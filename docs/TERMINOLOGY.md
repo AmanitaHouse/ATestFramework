@@ -1,0 +1,132 @@
+# Terminology
+
+This glossary establishes a shared vocabulary for ATestFramework. Where a term carries a specific boundary or distinction in this project (such as target environments or documentation statuses), that definition is authoritative across all repository documents.
+
+---
+
+## Governance and Documentation Status Terms
+
+### Agreed Requirement
+A requirement, boundary, or principle that has been explicitly confirmed as part of the project's foundation.
+
+### Proposal
+A recommended default or design direction that has not yet been formally confirmed and remains open to revision following review or discovery.
+
+### Assumption
+A condition treated as provisionally true for design purposes that has not yet been independently verified and must be validated before implementation depends on it.
+
+### Unresolved Design Matter (Open Question)
+A design decision, technical capability, or operational detail intentionally left open because insufficient evidence or stakeholder consensus currently exists to resolve it.
+
+---
+
+## Systems and Actors
+
+### Host System (Host)
+The computer external to the target machine that stores canonical test specifications, coordinates test execution, performs safety gating, persists collected evidence, and presents outcomes and recovery prompts to the operator.
+
+### Target System (Target / System Under Test, SUT)
+The Amiga-compatible machine and operating system environment being tested — initially **ApolloOS** running on physical hardware, and subsequently **AmigaOS** and potentially other compatible environments.
+
+### AmiGent
+An independent external agent/service that exposes remote execution, interaction, observation, and evidence-collection capabilities for Amiga-compatible targets (initially via MCP). ATestFramework consumes AmiGent's capabilities without becoming part of AmiGent's implementation.
+
+### MCP (Model Context Protocol)
+The initial enabling protocol used to communicate with AmiGent's capabilities. MCP is treated as an initial adapter boundary rather than a permanent architectural constraint on ATestFramework.
+
+### Operator
+The human user overseeing test execution, performing manual observations or verifications when required, and carrying out physical recovery actions on the target hardware.
+
+---
+
+## Target Testing Environments
+
+### CLI without Workbench Running
+A target testing environment in which the operating system has completed its normal startup initialisation (providing standard assigns, libraries, and required system/agent services as configured), **without** the Workbench graphical desktop running.
+
+> **Important distinction:** *CLI without Workbench running* is **not** the same as *booting without `Startup-Sequence`*.
+
+### Booting without `Startup-Sequence`
+A minimal early-boot diagnostic shell state obtained by bypassing `S:Startup-Sequence`. In this state, standard startup configuration, assigns, drivers, networking, and remote agent infrastructure may be absent. It is **not** interchangeable with the *CLI without Workbench running* environment and is not assumed to support standard remote MCP execution.
+
+### Workbench
+The target graphical desktop environment for ApolloOS and AmigaOS. Directory Opus is **not** assumed to be the ApolloOS desktop; Workbench is the target desktop environment for ATestFramework.
+
+### Installed Applications
+User-facing software installed on the target system, explicitly including **Preferences** programs and **system utilities**, exercised as one of the three primary testing environments.
+
+### Cross-Cutting OS Services
+Operating system subsystems and shared services (for example, filesystem handlers, memory management, inter-process communication, ARexx hosts, graphics/windowing subsystems, networking, or shared libraries) whose behaviour spans environments and may be tested from CLI, Workbench, or installed applications.
+
+---
+
+## Execution Modes and Testing Types
+
+### Human-Operated Testing
+Test execution initiated, guided, or verified directly by a human operator using ATestFramework procedures and evidence recording.
+
+### Model-Assisted Testing
+Test execution in which an AI model assists with orchestration, interaction (such as graphical interaction), observation, or triage while adhering to ATestFramework's lifecycle, safety rules, and model-independent specifications.
+
+### Model-Independent Automated Testing
+Deterministic automated execution of test specifications that does not require an AI model at runtime.
+
+### Exploratory Testing
+A supplementary, investigative testing approach — particularly useful for application developers — where a human or model-assisted tester probes system or application behaviour without a rigid pre-authored assertion script, while still benefiting from ATestFramework's safety boundaries and progressive evidence capture.
+
+### Testing Categories
+- **Functional testing:** Verifying that a command, OS service, desktop feature, or application performs its intended behaviour under defined inputs and preconditions.
+- **Integration testing:** Verifying interactions across multiple OS services, components, or applications (for example, ARexx coordination, clipboard/data exchange, or Workbench-to-application workflows).
+- **Compatibility testing:** Verifying consistent behaviour across target OS versions, environments, or platforms (such as ApolloOS and AmigaOS).
+- **Stability testing:** Verifying reliable operation under repeated, sustained, or resource-constrained execution without crashes, hangs, or progressive resource degradation.
+- **Regression testing:** Re-running established test specifications to detect unintended behavioural changes following OS, library, or application updates.
+
+---
+
+## Lifecycle, Safety, and Outcome Terms
+
+### Test Specification
+A structured, model-independent and harness-independent definition of a test's intent, target environment, prerequisites, resource requirements, steps, assertions, evidence expectations, and cleanup requirements.
+
+### Capability Check
+A pre-execution verification (lifecycle stage 1) confirming that the target system and active adapter/agent provide all capabilities and prerequisites required by a test specification.
+
+### Resource and Safety Check (Safety Gate)
+A pre-execution verification (lifecycle stage 2) confirming that the target has sufficient memory headroom (including the OS memory reserve), that target-side writes are confined to `RAM:`, and that safety constraints are satisfied before the test begins.
+
+### `RAM:` Confinement
+The rule that all target-side files, temporary data, staging artefacts, and logs generated by test execution must reside exclusively in the target's volatile `RAM:` device rather than persistent storage.
+
+### Implicit Persistent Write
+A write to persistent storage performed automatically or indirectly by an application, utility, Preferences program, or OS component as a side effect of launching, running, configuring, or closing, even when the test itself only writes to `RAM:`.
+
+### OS Memory Reserve
+The minimum amount of free target memory that must remain unallocated by test payloads and `RAM:` artefacts so the operating system and remote-access infrastructure remain stable during test execution.
+
+### Test Evidence (Artefacts)
+Observable outputs captured before, during, and after a test to substantiate the recorded outcome — such as command output, exit codes, logs, state snapshots, screenshots, memory readings, or operator notes.
+
+### Progressive Evidence Retrieval
+The practice of transferring and persisting test evidence on the host incrementally throughout execution, rather than waiting solely for the final retrieval stage, to reduce data loss on target crashes and limit `RAM:` consumption.
+
+### Cleanup Verification
+Confirmation during lifecycle stage 8 that test-generated `RAM:` artefacts, spawned processes, open windows, locks, or transient state changes have been removed and that the target has returned to an acceptable clean baseline.
+
+### Target Taint (Dirty State)
+A condition in which a target system can no longer be assumed to be in a known clean state — for example, after failed cleanup, an unhandled crash, a hung task, suspected memory leak, or lost connectivity — requiring operator assessment or physical recovery before subsequent tests run.
+
+### Outcome Classification
+The structured categorisation of a test run's result that explicitly separates **operating system / subject-under-test failures** from **testing infrastructure, environment, and communications failures**.
+
+### Physical Operator Intervention
+Manual action taken by an operator directly at the physical target hardware (such as inspecting the display, dismissing a system requester, resetting, or rebooting the machine) to recover from an unrecoverable or tainted state.
+
+### Post-Reboot Recovery States
+The distinct progression of states required after a target reboot before testing may resume. Although a reboot clears `RAM:` (removing the temporary test workspace and test-generated data), clearing `RAM:` does **not**, by itself, demonstrate that the operating system has returned to a verified operational baseline:
+
+- **Target restarted:** The physical target hardware or operating system restart has completed.
+- **Volatile test workspace cleared:** Volatile `RAM:` has been cleared by the restart, removing test-generated files and temporary workspaces.
+- **Target reachable:** The host can re-establish communications with the target/agent.
+- **Target operational:** Required operating system services and the intended testing environment (for example, *CLI without Workbench running* or *Workbench*) are running normally.
+- **Target baseline verified:** Pre-test baseline indicators (such as active environment confirmation, available memory against OS reserves, and clean `RAM:` state) have been checked and confirmed.
+- **Target eligible for subsequent testing:** Target taint has been cleared and the target satisfies stage 1 and stage 2 preconditions to admit the next test.
