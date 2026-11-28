@@ -8,7 +8,7 @@
 
 When executing multiple tests against a single physical ApolloOS (or later AmigaOS) target, tests share finite system RAM, `RAM:` storage, a single graphical desktop (Workbench), input focus, global ARexx ports, and a single remote-control channel. Running multiple independent tests concurrently against one target risks resource contention, non-deterministic interference, and ambiguous failure attribution.
 
-In addition, executing a queue of tests against physical hardware without automated recovery requires clear rules governing when execution may continue after a test failure or block, when the queue must suspend, how completed work and pending entries are preserved, and how an operator may retry, resume, or terminate the queue once safe conditions are restored.
+In addition, executing a queue of tests against physical hardware without automated recovery requires clear rules governing when execution may continue after a test failure or block, when the queue must suspend, how completed work and pending entries are preserved, how an operator may resume execution once safe conditions are restored, and how an operator may terminate the remaining queue without recovering the target.
 
 ## Decision
 
@@ -29,7 +29,7 @@ In addition, executing a queue of tests against physical hardware without automa
   - compliance with each subsequent test's own admission checks (stages 1 and 2).
 - **Test-specific prerequisite or resource blocks** (for example, a test blocked at stage 1 due to an unavailable capability or mismatched environment, or blocked at stage 2 due to a test-specific memory footprint or safety-profile restriction) may permit consideration of subsequent queued tests, provided no unresolved target condition (such as target taint) or infrastructure condition prevents safe continuation.
 
-### 3. Queue Suspension and Resumption (Agreed Requirement)
+### 3. Queue Suspension, Resumption, and Termination (Agreed Requirement)
 
 - The orchestrator shall **suspend** the affected target's queue following any of the following conditions:
   - Failed, withheld, or unverifiable cleanup.
@@ -39,17 +39,17 @@ In addition, executing a queue of tests against physical hardware without automa
   - Infrastructure failure preventing safe continuation (for example, host persistence or orchestrator failure, or failed evidence transfer leaving target-side evidence retained and the target tainted).
   - Operator interruption.
 - While a queue is suspended, the orchestrator shall preserve all **completed results**, progressively persisted **evidence**, and **pending queue entries**.
-- Following applicable **recovery verification** ([`ADR-0005`](0005-physical-recovery-and-deferred-automation.md)), **infrastructure restoration**, and **explicit operator authorisation**, the operator may:
-  - **retry** the interrupted or affected test;
-  - **resume** with the next pending test; or
-  - **terminate** the remaining queue.
+- **Resuming execution** requires applicable **recovery verification** ([`ADR-0005`](0005-physical-recovery-and-deferred-automation.md)), **infrastructure restoration**, and **explicit operator authorisation**, after which the operator may:
+  - **retry** the interrupted or affected test; or
+  - **resume** with the next pending test.
+- **Terminating the remaining queue** is distinct from resuming execution: the operator may **terminate** a suspended queue without recovering the target. Queue termination shall preserve all completed results and progressively persisted evidence, shall **not** clear target taint, and shall **not** classify unexecuted tests as failed tests.
 - **Retries constitute separately recorded executions** and must **not** overwrite previous results or previously persisted evidence.
 - **Unexecuted tests** (whether pending during suspension or remaining after queue termination) must **not** be reported as failed tests.
 
 ## Rationale
 
 - **Isolation and reproducibility:** Sequential per-target execution eliminates cross-test interference over memory reserves, `RAM:` space, Workbench windows, input focus, and shared OS services.
-- **Accurate failure attribution:** When a target crashes, hangs, or loses memory headroom during a test, responsibility is unambiguously linked to the active test.
+- **Clearer failure attribution (without presuming causation):** Sequential orchestration establishes which test was active when a crash, hang, communications loss, or resource anomaly occurred and reduces attribution ambiguity, but does not by itself establish causation — preserving the separation of operating system, infrastructure, and communications failures ([`ADR-0008`](0008-failure-classification-separation.md)).
 - **Practical continuation:** Allowing a queue to continue after an ordinary assertion failure — once cleanup and a clean operational baseline are verified — avoids halting an entire regression run over a single well-behaved functional defect, while test-specific blocks do not needlessly discard unrelated tests that remain safe to evaluate.
 - **Honest suspension and auditability:** Suspending immediately on unsafe, unverified, or interrupted states aligns with physical operator recovery ([`ADR-0005`](0005-physical-recovery-and-deferred-automation.md)) and prevents cascading contamination. Recording retries separately preserves full diagnostic history (including intermittent failures or recovery attempts), and prohibiting unexecuted tests from being reported as failures maintains the integrity of outcome classification ([`ADR-0008`](0008-failure-classification-separation.md)).
 
@@ -75,7 +75,7 @@ Alternatives rejected or deferred:
 
 ### Operational Implications
 - A per-target execution queue must track completed entries, pending entries, and suspension reasons without losing completed results or progressive evidence.
-- Resuming a suspended queue requires both restored technical preconditions (recovery verification and/or infrastructure restoration) and explicit operator authorisation selecting retry, resume, or terminate.
+- Retrying an interrupted test or resuming with the next pending test requires both restored technical preconditions (recovery verification and/or infrastructure restoration) and explicit operator authorisation. By contrast, terminating the remaining queue may be authorised without recovering the target; termination preserves completed results and evidence, leaves any target taint intact, and does not classify unexecuted tests as failures.
 - Suite grouping (for example, separating fast automated CLI checks from slower manual or long-running stability tests) may be used to keep operator workflows practical.
 
 ## Assumptions

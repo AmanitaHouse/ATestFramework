@@ -310,7 +310,8 @@ Under the **agreed** sequential execution default ([`ADR-0007`](adr/0007-sequent
   - confirmed or suspected target crash or lockup;
   - infrastructure failure preventing safe continuation; or
   - operator interruption.
-- **Preservation and resumption:** Suspension preserves all completed results, progressively persisted evidence, and pending queue entries. Following applicable recovery verification (Section 6.4), infrastructure restoration, and explicit operator authorisation, the operator may **retry** the interrupted or affected test, **resume** with the next pending test, or **terminate** the remaining queue.
+- **Preservation and resumption:** Suspension preserves all completed results, progressively persisted evidence, and pending queue entries. Following applicable recovery verification (Section 6.4), infrastructure restoration, and explicit operator authorisation, the operator may resume execution by **retrying** the interrupted or affected test or **resuming** with the next pending test.
+- **Queue termination:** Distinct from resuming execution, the operator may **terminate** the remaining queue without recovering the target. Termination preserves all completed results and progressively persisted evidence, does **not** clear target taint, and does **not** classify unexecuted tests as failed tests.
 - **Retries and unexecuted entries:** Retries constitute separately recorded executions and must not overwrite previous results or evidence. Unexecuted tests (whether pending during suspension or remaining after queue termination) must not be reported as failed tests.
 
 Concrete queue persistence, concrete retry policies, optional fail-fast behaviour, and aggregate suite status remain **unresolved** for Phase 2 ([`ADR-0007`](adr/0007-sequential-test-execution-default.md), [`ADR-0008`](adr/0008-failure-classification-separation.md)).
