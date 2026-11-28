@@ -3,7 +3,7 @@
 **Project:** ATestFramework (Amiga Test Framework)
 **Organisation:** AmanitaHouse
 **Repository:** [https://github.com/AmanitaHouse/ATestFramework](https://github.com/AmanitaHouse/ATestFramework)
-**Phase:** Phase 1 — Foundational Design
+**Phase:** Phase 1 Complete — Transitioning to Phase 2 (Capability Discovery Methodology Established)
 
 ---
 
@@ -57,11 +57,12 @@ The framework's persistent-write restrictions and memory protections apply equal
 ### 5.1 In Scope (Initial Phases)
 
 - Foundational methodology, conceptual architecture, terminology, and decision records.
+- Staged capability discovery across documented, exposed, and observed classifications prior to formal test automation ([`CAPABILITY-DISCOVERY.md`](CAPABILITY-DISCOVERY.md), [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md)).
 - Testing on physical ApolloOS hardware via AmiGent's MCP capabilities (once verified).
 - Testing across the three primary environments and cross-cutting OS services using AmigaDOS commands/scripts, native Amiga test executables, graphical interaction via MCP, ARexx, manual verification, or combinations thereof.
 - Non-persistent target execution confined to `RAM:`, with explicit handling (constraint or exclusion) of applications that implicitly write to persistent storage.
 - Memory-aware execution and progressive host-side evidence persistence.
-- Sequential test execution as the proposed initial default.
+- Sequential test execution per target system as the initial default, with structured queue continuation, suspension, and resumption ([`ADR-0007`](adr/0007-sequential-test-execution-default.md)).
 - Physical operator intervention for target recovery.
 
 ### 5.2 Explicitly Out of Scope (Initial Phases)
@@ -81,7 +82,7 @@ The following capabilities are recognised as valuable but intentionally deferred
 - Unattended recovery from target hangs, crashes, or dirty states.
 - Controlled persistent-storage or boot-configuration testing (which would require safe snapshot/restore or sacrificial media).
 - Non-MCP execution/transport adapters where needed for broader target compatibility.
-- Non-sequential or concurrent test orchestration, if later justified.
+- Concurrent multi-test execution on a single target, and parallel multi-target orchestration across independent targets, if later justified ([`ADR-0007`](adr/0007-sequential-test-execution-default.md)).
 
 ## 6. Relationship to Other Projects
 
