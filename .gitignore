@@ -22,6 +22,7 @@ Desktop.ini
 !.env.example
 !.env.template
 /.mcp.local.json
+/.cursor/mcp.json
 
 # Generated test evidence
 /results/

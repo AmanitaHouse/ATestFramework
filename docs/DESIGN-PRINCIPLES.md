@@ -120,7 +120,7 @@ Architectural trade-offs and formal decisions arising from these principles are 
 - **Implications:**
   - Resource and safety checks (lifecycle stage 2) must verify available memory against both the test's estimated footprint (executables, working data, `RAM:` artefacts) and a mandatory OS reserve margin.
   - Tests that exceed safe memory headroom must be blocked before execution rather than allowed to starve the target.
-  - A successful pre-execution memory check does not guarantee continued compliance with the OS memory reserve during execution. Runtime resource protection, and safe responses to resource budget breaches, are therefore required (see [`ARCHITECTURE.md`](ARCHITECTURE.md), Section 6.2).
+  - A successful pre-execution memory check does not guarantee continued compliance with the OS memory reserve during execution. Runtime resource protection, and safe responses to resource budget breaches, are therefore required during target-modifying stages and during baseline capture where that activity consumes significant target resources (see [`ARCHITECTURE.md`](ARCHITECTURE.md), Section 6.2).
 - **Unresolved considerations:** How free memory (and any relevant memory type distinctions, if applicable on ApolloOS/AmigaOS) is measured via verified capabilities, and what minimum OS reserve thresholds apply per environment, remain to be determined. Concrete runtime monitoring mechanisms, thresholds, enforcement methods, and breach responses are deferred to Phase 2.
 
 ### DP-10: Progressive Evidence Retrieval and Host-Side Persistence
@@ -133,6 +133,7 @@ Architectural trade-offs and formal decisions arising from these principles are 
   - Stage 7 consolidates test evidence generated before cleanup; evidence generated during stage 8 cleanup is persisted progressively, and the completeness of the overall evidence bundle is recorded in stage 9 (see [`ARCHITECTURE.md`](ARCHITECTURE.md), Section 4.2).
   - Evidence is distinguished by availability state — *durably persisted on the host*, *collected but not yet transferred*, *inaccessible*, and *lost on reboot* — and only durably persisted evidence is treated as preserved (see [`TERMINOLOGY.md`](TERMINOLOGY.md)).
   - Once an intermediate artefact is durably persisted on the host, target-side copies in `RAM:` may be eligible for early purging if memory headroom requires it.
+  - Target safety takes precedence over evidence preservation: where retaining untransferred evidence would compromise target safety, testing halts and operator direction is sought, and any resulting evidence loss is recorded explicitly.
 
 ### DP-11: Physical Operator Intervention as Initial Recovery Mechanism
 

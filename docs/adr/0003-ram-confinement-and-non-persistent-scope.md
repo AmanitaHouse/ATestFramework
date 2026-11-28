@@ -19,7 +19,7 @@ Clarifications of scope (agreed):
 
 - Requirements 1–3 apply equally to human-operated, model-assisted, model-independent automated, and exploratory testing, including one-off operations performed outside a formal test specification. They are not limited to automated or repeated execution.
 - Unknown or unclassified persistent-write behaviour shall not be treated as evidence of safety. An application, command, or operation whose persistent-write behaviour has not been classified is treated as potentially persistent and is not admitted until classified.
-- Under requirement 4, a successful pre-execution memory check does not guarantee continued compliance with the OS memory reserve during execution. Runtime resource protection, and safe responses to resource budget breaches, are required. Concrete monitoring mechanisms, thresholds, and enforcement methods are deferred to Phase 2.
+- Under requirement 4, a successful pre-execution memory check does not guarantee continued compliance with the OS memory reserve during execution. Runtime resource protection, and safe responses to resource budget breaches, are required during target-modifying stages and during baseline capture where that activity consumes significant target resources. Concrete monitoring mechanisms, thresholds, enforcement methods, and the specific breach response policy are deferred to Phase 2.
 
 ## Rationale
 
@@ -51,7 +51,7 @@ Alternatives rejected:
 - Every test specification must declare (or inherit) its memory and `RAM:` storage requirements and confirm compliance with non-persistent constraints.
 - Applications with unpreventable implicit persistent writes must be flagged in a verified application catalogue and excluded unless a verified volatile-only constraint exists.
 - Applications and operations not yet classified are treated as excluded in every operating mode, including exploratory sessions and one-off operations.
-- Runtime resource protection complements stage 2 admission checks during target-modifying stages, and a detected budget breach is handled as an abnormal lifecycle path (see [`ARCHITECTURE.md`](../ARCHITECTURE.md), Sections 4.3 and 6.2).
+- Runtime resource protection complements stage 2 admission checks during target-modifying stages and resource-intensive baseline capture, and a detected budget breach requires a safe response; the specific response policy remains an unratified proposal (see [`ARCHITECTURE.md`](../ARCHITECTURE.md), Sections 4.3 and 6.2).
 
 ## Assumptions
 

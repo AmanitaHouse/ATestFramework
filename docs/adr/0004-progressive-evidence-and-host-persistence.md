@@ -13,11 +13,13 @@ Because all target-side test writes are confined to volatile `RAM:` ([`ADR-0003`
 1. **Agreed requirement:** Test evidence shall be retrieved progressively throughout test execution and persisted durably on the host, rather than collected solely at the end of a test.
 2. **Agreed requirement (lifecycle reconciliation):** Within the nine-stage common test lifecycle ([`ADR-0006`](0006-common-test-lifecycle.md)), evidence capture and host persistence occur continuously across stages 3 to 8. Stage 7 (*Retrieve evidence*) serves as the final consolidation and completeness-verification step for test evidence generated before cleanup — performed before stage 8 removes target-side sources — rather than the sole retrieval point. Evidence generated during stage 8 cleanup is persisted progressively as it is produced, and the completeness of the overall evidence bundle, including stage 8 evidence, is recorded in stage 9.
 3. **Agreed requirement (evidence semantics):** Evidence shall be distinguished by availability state — *durably persisted on the host*, *collected but not yet transferred*, *inaccessible*, and *lost on reboot* (defined in [`TERMINOLOGY.md`](../TERMINOLOGY.md)). Only evidence durably persisted on the host is treated as preserved.
+4. **Agreed requirement (precedence):** Target safety takes precedence over evidence preservation. Where retaining untransferred target-side evidence would compromise target safety (for example, by threatening the OS memory reserve), testing shall halt and operator direction shall be sought. Any resulting evidence loss — including evidence discarded at operator direction — shall be recorded explicitly, with its cause.
 
 ## Rationale
 
 - **Crash survival:** If the target hangs or crashes during preparation, execution, or assertion evaluation, all evidence already durably persisted on the host remains available to aid diagnosis, regardless of whether the target's own copies become inaccessible or are lost on reboot.
 - **Honest evidence reporting:** Distinguishing availability states prevents a result from implying that evidence was preserved when it was only collected on the target, or lost when it may still be retrievable.
+- **Target safety first:** Evidence exists to support diagnosis of the target; retaining it in a way that destabilises the physical target would undermine the subsequent results that evidence is meant to explain. Halting and seeking operator direction keeps any evidence loss a deliberate, recorded decision.
 - **Memory relief:** Moving artefacts off `RAM:` to the host progressively — and purging already-persisted target copies when needed — protects the target's OS memory reserve.
 - **Auditability:** Incremental timestamped persistence creates a reliable timeline for distinguishing OS failures from mid-run communications drops.
 
@@ -37,9 +39,9 @@ Alternatives rejected:
 
 ### Operational Implications
 - The host Evidence Store must support incremental, crash-safe writes (append/flush per milestone) so a mid-run abort still leaves a coherent partial evidence bundle.
-- Where target-side evidence is staged briefly in `RAM:` before transfer, cleanup and optional mid-test purging must only delete target files after host-side durability is confirmed.
-- If evidence transfer fails while the target remains reachable, the affected evidence remains *collected but not yet transferred* and is not deleted; because cleanup cannot then be verified as complete, the target is marked tainted pending an operator decision (see [`ARCHITECTURE.md`](../ARCHITECTURE.md), Section 4.3).
-- If host persistence itself fails, further test steps halt as safely as possible and target-side evidence is retained, because progressive preservation can no longer be guaranteed.
+- Where target-side evidence is staged briefly in `RAM:` before transfer, cleanup and optional mid-test purging must only delete target files after host-side durability is confirmed, except at operator direction where retention compromises target safety (decision 4).
+- If evidence transfer fails while the target remains reachable, the affected evidence remains *collected but not yet transferred* and is not deleted; because cleanup cannot then be verified as complete, the target is conservatively marked tainted pending an operator decision (see [`ARCHITECTURE.md`](../ARCHITECTURE.md), Section 4.3).
+- If host persistence itself fails or the host runner fails mid-run, further test steps halt as safely as possible, target-side evidence is retained (subject to decision 4), and the target is conservatively treated as tainted until assessed.
 - Stage 9 records the completeness of the evidence bundle, identifying any evidence that remains inaccessible, not yet transferred, or lost on reboot.
 
 ## Assumptions
