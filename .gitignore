@@ -1,0 +1,39 @@
+# Operating system artefacts
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+
+# Editor and temporary files
+*.swp
+*.swo
+*.tmp
+*.bak
+*~
+.idea/
+
+# Local project state
+/.atestframework/
+
+# Local environment and configuration
+.env
+.env.*
+!.env.example
+!.env.template
+/.mcp.local.json
+
+# Generated test evidence
+/results/
+/artifacts/
+/logs/
+/reports/
+/coverage/
+
+# Build and distribution output
+/build/
+/dist/
+
+# Local caches
+/.cache/
+/tmp/
