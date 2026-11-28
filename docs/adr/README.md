@@ -1,0 +1,104 @@
+# Architectural Decision Records (ADRs)
+
+This directory contains the Architectural Decision Records (ADRs) for ATestFramework. ADRs document significant architectural and methodological decisions, their context, rationale, consequences, underlying assumptions, and unresolved matters.
+
+---
+
+## Convention
+
+### File Naming
+
+Each ADR is stored as an individual Markdown file in `docs/adr/` using a four-digit zero-padded sequence number and a concise kebab-case slug:
+
+```text
+NNNN-short-kebab-case-title.md
+```
+
+Example: `0001-amigent-independence-and-mcp-abstraction.md`
+
+### Lifecycle Statuses
+
+Every ADR carries a **Status** and a **Decision Basis** to distinguish confirmed requirements from open proposals:
+
+- **Status:**
+  - `Proposed` — Drafted and recommended, awaiting stakeholder confirmation.
+  - `Accepted` — Confirmed and active.
+  - `Superseded` — Replaced by a newer ADR (link the superseding ADR).
+  - `Deprecated` — No longer applicable due to changed scope or direction.
+  - `Rejected` — Considered and explicitly not adopted (retained for historical record).
+- **Decision Basis:**
+  - `Agreed Requirement` — Directly implements a confirmed project requirement or established design principle.
+  - `Proposal` — Records a recommended default or design direction that has not yet been formally ratified.
+
+### Immutability and Amendments
+
+Once an ADR is `Accepted`, its core decision should not be silently rewritten. Clarifications that do not alter the decision may be noted in place; material changes require a new ADR that explicitly supersedes the previous record.
+
+### Language
+
+All ADRs are written in Australian English and must explicitly distinguish **agreed requirements**, **proposals**, **assumptions**, and **unresolved matters**.
+
+---
+
+## ADR Template
+
+```markdown
+# ADR-NNNN: Short Descriptive Title
+
+- **Status:** Proposed | Accepted | Superseded | Deprecated | Rejected
+- **Decision Basis:** Agreed Requirement | Proposal
+- **Date:** YYYY-MM-DD
+- **Supersedes:** *(optional)*
+- **Superseded by:** *(optional)*
+
+## Context
+
+Background, forces, constraints, and the problem being addressed.
+
+## Decision
+
+Clear statement of what is decided. Distinguish agreed requirements from any
+associated proposals.
+
+## Rationale
+
+Why this decision was chosen and what alternatives were rejected or deferred.
+
+## Consequences
+
+### Positive
+- ...
+
+### Negative and Trade-Offs
+- ...
+
+### Operational Implications
+- ...
+
+## Assumptions
+
+Conditions provisionally treated as true that require verification.
+
+## Unresolved Matters
+
+Open questions, uncertainties, or follow-up decisions intentionally deferred.
+
+## Related Documents
+
+- Links to relevant docs and ADRs.
+```
+
+---
+
+## Index of Founding ADRs
+
+| ID | Title | Status | Decision Basis | Date |
+| --- | --- | --- | --- | --- |
+| [ADR-0001](0001-amigent-independence-and-mcp-abstraction.md) | Independence from AmiGent and MCP Capability Abstraction | Accepted | Agreed Requirement | 2026-11-28 |
+| [ADR-0002](0002-target-platform-progression-and-environments.md) | Target Platform Progression and Primary Testing Environments | Accepted | Agreed Requirement | 2026-11-28 |
+| [ADR-0003](0003-ram-confinement-and-non-persistent-scope.md) | `RAM:` Write Confinement, Non-Persistent Scope, and Memory Reserve Protection | Accepted | Agreed Requirement | 2026-11-28 |
+| [ADR-0004](0004-progressive-evidence-and-host-persistence.md) | Progressive Evidence Retrieval and Host-Side Persistence | Accepted | Agreed Requirement | 2026-11-28 |
+| [ADR-0005](0005-physical-recovery-and-deferred-automation.md) | Physical Operator Intervention as Initial Recovery Mechanism | Accepted | Agreed Requirement | 2026-11-28 |
+| [ADR-0006](0006-common-test-lifecycle.md) | Nine-Stage Common Test Lifecycle with Fault and Interruption Handling | Accepted | Agreed Requirement | 2026-11-28 |
+| [ADR-0007](0007-sequential-test-execution-default.md) | Sequential Test Execution as Initial Default | **Proposed** | **Proposal** | 2026-11-28 |
+| [ADR-0008](0008-failure-classification-separation.md) | Separation of Operating System Failures from Infrastructure and Communications Failures | Accepted | Agreed Requirement | 2026-11-28 |
