@@ -148,3 +148,43 @@ The distinct progression of states required after a target reboot before testing
 - **Target eligible for subsequent testing:** Recovery verification has succeeded, the operator has confirmed recovery, and target taint has been cleared; the next test may proceed to its own stage 1 admission checks.
 
 Where recovery does not involve a restart, the *target restarted* and *volatile test workspace cleared* states do not apply; because `RAM:` has not been cleared, recovery verification must explicitly establish the state of the test workspace and any residual test-generated state before the baseline can be verified.
+
+---
+
+## Orchestration and Queue Terms
+
+### Sequential Test Execution (Sequential Orchestration)
+The agreed initial default execution model per target system ([`ADR-0007`](adr/0007-sequential-test-execution-default.md)), under which each admitted test completes its applicable lifecycle before another test is admitted against the same target. Sequential orchestration governs ordering between separate tests; it does **not** prohibit multitasking or concurrent activity within an individual test, and remains compatible with future parallel execution across independent target systems.
+
+### Queue Continuation
+The rule governing when a per-target test queue may proceed to subsequent queued tests ([`ADR-0007`](adr/0007-sequential-test-execution-default.md)). An ordinary assertion failure does not, by itself, prevent continuation where cleanup is verified (where applicable), the operational baseline is satisfactory, infrastructure is functioning, and subsequent test-specific admission checks pass. Test-specific prerequisite or resource blocks may similarly permit consideration of subsequent tests where no unresolved target or infrastructure condition prevents safe continuation.
+
+### Queue Suspension and Resumption
+Pausing an affected target's test queue upon unsafe, unverified, or interrupted conditions — specifically failed, withheld, or unverifiable cleanup; unexpected or unverified target state; communications loss; confirmed or suspected target crash or lockup; infrastructure failure preventing safe continuation; or operator interruption — while preserving completed results, progressively persisted evidence, and pending queue entries ([`ADR-0007`](adr/0007-sequential-test-execution-default.md)). Resumption occurs only after applicable recovery verification, infrastructure restoration, and explicit operator authorisation, allowing the operator to retry the interrupted test (as a separately recorded execution that does not overwrite previous results), resume with the next pending test, or terminate the remaining queue. Unexecuted tests must not be reported as failed tests.
+
+---
+
+## Capability Discovery Terms
+
+### Capability Discovery
+The structured, staged investigation that establishes what target, adapter, and interface operations are possible and under what environments, preconditions, resource bounds, and failure modes ([`CAPABILITY-DISCOVERY.md`](CAPABILITY-DISCOVERY.md), [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md)). Capability discovery is distinct from **formal testing** (which verifies expected subject-under-test behaviour against defined specifications) and may precede availability of every capability required by the full nine-stage formal test lifecycle, while remaining subject to operator authorisation, persistent-write restrictions, resource protection, progressive evidence preservation, safe cleanup, and recovery requirements. Capability discovery failures must not automatically be classified as ApolloOS defects.
+
+### Capability Classifications (Documented, Exposed, Observed)
+Three independent classifications applied to capabilities during discovery ([`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md)):
+
+- **Documented:** Capabilities described by relevant documentation, source code, or published interfaces.
+- **Exposed:** Capabilities actually advertised through the configured MCP interface, including tool names, schemas, and parameters.
+- **Observed:** Capabilities demonstrated through controlled interaction with the physical target.
+
+Neither documentation nor interface exposure establishes operational verification. Discovery records conceptually distinguish **missing**, **unavailable**, **untested**, **unsuccessful**, and **partially demonstrated** capabilities without prematurely selecting concrete status codes.
+
+### Four-Stage Discovery Progression
+The agreed staged sequence for Phase 2 capability discovery ([`CAPABILITY-DISCOVERY.md`](CAPABILITY-DISCOVERY.md), [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md)), with review and assessment concluding each stage before progression:
+
+1. **Stage 1 — Passive inspection:** Inspecting documentation, source code, interface definitions, and host configuration without interacting with the physical target (interface metadata retrieval is permitted only where established not to invoke target-side operations).
+2. **Stage 2 — Read-only target interrogation:** Establishing target identity, connectivity, environment, and observable baseline characteristics using appropriately assessed operations, requiring explicit operator authorisation and without assuming advertised read-only operations are free of persistent side effects.
+3. **Stage 3 — Controlled volatile operations:** Verifying appropriately bounded command execution, temporary files, transfers, evidence retrieval, and cleanup confined to `RAM:`, subject to resource protection, cleanup verification, and explicit operator authorisation.
+4. **Stage 4 — Graphical and application interaction:** Verifying applicable screen observation, Workbench interaction, graphical input, and appropriately classified application behaviour, requiring application-specific persistent-write assessment and explicit operator authorisation.
+
+### Conceptual Capability Inventory
+The format-agnostic conceptual record used to capture capability discovery findings across thirteen defined information fields — including stable identifier, documentation/source references, exposed interface/schema, target environment, preconditions, safety classification, observed behaviour, resource implications, error/timeout behaviour, evidence references, limitations/unresolved matters, and relevant target, AmiGent, adapter, and host configuration information ([`CAPABILITY-DISCOVERY.md`](CAPABILITY-DISCOVERY.md), [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md)). It must not be populated with speculative capabilities.

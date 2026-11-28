@@ -90,7 +90,7 @@ Open questions, uncertainties, or follow-up decisions intentionally deferred.
 
 ---
 
-## Index of Founding ADRs
+## Index of ADRs
 
 | ID | Title | Status | Decision Basis | Date |
 | --- | --- | --- | --- | --- |
@@ -100,5 +100,6 @@ Open questions, uncertainties, or follow-up decisions intentionally deferred.
 | [ADR-0004](0004-progressive-evidence-and-host-persistence.md) | Progressive Evidence Retrieval and Host-Side Persistence | Accepted | Agreed Requirement | 2026-11-28 |
 | [ADR-0005](0005-physical-recovery-and-deferred-automation.md) | Physical Operator Intervention as Initial Recovery Mechanism | Accepted | Agreed Requirement | 2026-11-28 |
 | [ADR-0006](0006-common-test-lifecycle.md) | Nine-Stage Common Test Lifecycle with Fault and Interruption Handling | Accepted | Agreed Requirement | 2026-11-28 |
-| [ADR-0007](0007-sequential-test-execution-default.md) | Sequential Test Execution as Initial Default | **Proposed** | **Proposal** | 2026-11-28 |
+| [ADR-0007](0007-sequential-test-execution-default.md) | Sequential Test Execution as Initial Default | Accepted | Agreed Requirement | 2026-11-28 |
 | [ADR-0008](0008-failure-classification-separation.md) | Separation of Operating System Failures from Infrastructure and Communications Failures | Accepted | Agreed Requirement | 2026-11-28 |
+| [ADR-0009](0009-capability-classification-and-staged-discovery.md) | Capability Classification and Staged Discovery Methodology | Accepted | Agreed Requirement | 2026-11-28 |

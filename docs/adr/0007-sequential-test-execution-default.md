@@ -1,57 +1,102 @@
 # ADR-0007: Sequential Test Execution as Initial Default
 
-- **Status:** Proposed
-- **Decision Basis:** Proposal
+- **Status:** Accepted
+- **Decision Basis:** Agreed Requirement
 - **Date:** 2026-11-28
 
 ## Context
 
 When executing multiple tests against a single physical ApolloOS (or later AmigaOS) target, tests share finite system RAM, `RAM:` storage, a single graphical desktop (Workbench), input focus, global ARexx ports, and a single remote-control channel. Running multiple independent tests concurrently against one target risks resource contention, non-deterministic interference, and ambiguous failure attribution.
 
+In addition, executing a queue of tests against physical hardware without automated recovery requires clear rules governing when execution may continue after a test failure or block, when the queue must suspend, how completed work and pending entries are preserved, and how an operator may retry, resume, or terminate the queue once safe conditions are restored.
+
 ## Decision
 
-1. **Proposal:** **Sequential test execution** — running one test specification to completion (through stage 8 cleanup verification and stage 9 result recording) before starting the next — is proposed as the initial default execution model for a target system.
-2. **Clarification:** Sequential *test orchestration* governs ordering between separate test runs; it does **not** prohibit a single test specification from internally exercising multitasking or concurrent OS behaviour where concurrency is itself the subject under test.
+### 1. Sequential Orchestration (Agreed Requirement)
+
+- **Sequential test execution per target system** is the initial default execution model.
+- Each admitted test completes its applicable lifecycle (including stage 8 cleanup verification where applicable, and stage 9 result recording; see [`ADR-0006`](0006-common-test-lifecycle.md)) before another test is admitted against the same target.
+- Sequential *test orchestration* governs ordering between separate tests; it does **not** prohibit multitasking or concurrent activity within an individual test (for example, where OS multitasking or concurrent application interaction is part of the scenario under test).
+- Future parallel execution across independent target systems remains possible and is conceptually compatible with per-target sequential execution.
+
+### 2. Queue Continuation (Agreed Requirement)
+
+- An **ordinary assertion failure** (stage 6) does **not**, by itself, prevent subsequent tests in the queue from executing.
+- Continuation to subsequent queued tests requires:
+  - verified cleanup where applicable (stage 8);
+  - a satisfactory operational baseline;
+  - functioning testing infrastructure; and
+  - compliance with each subsequent test's own admission checks (stages 1 and 2).
+- **Test-specific prerequisite or resource blocks** (for example, a test blocked at stage 1 due to an unavailable capability or mismatched environment, or blocked at stage 2 due to a test-specific memory footprint or safety-profile restriction) may permit consideration of subsequent queued tests, provided no unresolved target condition (such as target taint) or infrastructure condition prevents safe continuation.
+
+### 3. Queue Suspension and Resumption (Agreed Requirement)
+
+- The orchestrator shall **suspend** the affected target's queue following any of the following conditions:
+  - Failed, withheld, or unverifiable cleanup.
+  - Unexpected or unverified target state (including target taint).
+  - Communications loss (at any lifecycle stage).
+  - Confirmed or suspected target crash or lockup.
+  - Infrastructure failure preventing safe continuation (for example, host persistence or orchestrator failure, or failed evidence transfer leaving target-side evidence retained and the target tainted).
+  - Operator interruption.
+- While a queue is suspended, the orchestrator shall preserve all **completed results**, progressively persisted **evidence**, and **pending queue entries**.
+- Following applicable **recovery verification** ([`ADR-0005`](0005-physical-recovery-and-deferred-automation.md)), **infrastructure restoration**, and **explicit operator authorisation**, the operator may:
+  - **retry** the interrupted or affected test;
+  - **resume** with the next pending test; or
+  - **terminate** the remaining queue.
+- **Retries constitute separately recorded executions** and must **not** overwrite previous results or previously persisted evidence.
+- **Unexecuted tests** (whether pending during suspension or remaining after queue termination) must **not** be reported as failed tests.
 
 ## Rationale
 
-- **Isolation and reproducibility:** Eliminates cross-test interference over memory reserves, `RAM:` space, Workbench windows, input focus, and shared OS services.
-- **Accurate failure attribution:** If the target crashes, hangs, or loses memory headroom during a test, responsibility is unambiguously linked to the active test.
-- **Alignment with physical recovery:** When cleanup fails or connectivity drops, pausing a sequential queue for physical operator intervention ([`ADR-0005`](0005-physical-recovery-and-deferred-automation.md)) is straightforward and safe.
+- **Isolation and reproducibility:** Sequential per-target execution eliminates cross-test interference over memory reserves, `RAM:` space, Workbench windows, input focus, and shared OS services.
+- **Accurate failure attribution:** When a target crashes, hangs, or loses memory headroom during a test, responsibility is unambiguously linked to the active test.
+- **Practical continuation:** Allowing a queue to continue after an ordinary assertion failure — once cleanup and a clean operational baseline are verified — avoids halting an entire regression run over a single well-behaved functional defect, while test-specific blocks do not needlessly discard unrelated tests that remain safe to evaluate.
+- **Honest suspension and auditability:** Suspending immediately on unsafe, unverified, or interrupted states aligns with physical operator recovery ([`ADR-0005`](0005-physical-recovery-and-deferred-automation.md)) and prevents cascading contamination. Recording retries separately preserves full diagnostic history (including intermittent failures or recovery attempts), and prohibiting unexecuted tests from being reported as failures maintains the integrity of outcome classification ([`ADR-0008`](0008-failure-classification-separation.md)).
 
-Alternatives deferred:
-- *Concurrent execution of multiple tests on one target:* High risk of resource exhaustion, GUI/focus collisions, and invalid stability/memory observations.
-- *Multi-target parallel execution (one test per physical machine across multiple machines):* Conceptually compatible with per-target sequential execution, but unnecessary until multiple targets are actively managed.
+Alternatives rejected or deferred:
+- *Concurrent execution of multiple independent tests on one target:* High risk of resource exhaustion, GUI/focus collisions, and invalid stability/memory observations.
+- *Continuing a queue after failed cleanup, taint, or infrastructure loss:* Risks silent cross-test contamination and cascading false failures.
+- *Overwriting prior attempt records on retry:* Destroys evidence of earlier crashes, flakes, or infrastructure interruptions.
+- *Reporting unexecuted queued tests as failed:* Conflates skipped or unrun entries with verified subject-under-test failures.
+- *Multi-target parallel orchestration:* Conceptually compatible with per-target sequential execution, but deferred until multiple targets are actively managed.
 
 ## Consequences
 
 ### Positive
-- Simpler initial host orchestration and predictable memory budgeting.
-- Clean taint propagation: a failed cleanup or crash halts the remaining queue on that target immediately.
-- Clearer evidence timelines and simpler operator oversight.
+- Simple, predictable single-target orchestration and memory budgeting.
+- Clear boundary between safe continuation (after verified cleanup or test-specific blocks) and mandatory suspension (after unsafe, unknown, or interrupted states).
+- Complete audit trail across interrupted runs, recovery actions, and operator-authorised retries.
+- Clean conceptual path to future parallel execution across independent target machines.
 
 ### Negative and Trade-Offs
 - Total suite execution time scales linearly with the number of tests on a single physical target.
-- Slow manual or stability tests block subsequent queued tests on the same machine unless scheduled separately.
+- Slow manual or stability tests delay subsequent queued tests on the same machine unless grouped or scheduled separately.
+- Preserving pending queue state and separately recorded retry histories adds conceptual state-management requirements for Phase 2 specification design.
 
 ### Operational Implications
-- A single-target run queue should support clean halt-on-taint behaviour and resumability once the operator restores a clean target state.
-- Suite grouping (for example, separating fast automated CLI checks from slower manual or long-running stability tests) may be needed to keep operator workflows practical.
+- A per-target execution queue must track completed entries, pending entries, and suspension reasons without losing completed results or progressive evidence.
+- Resuming a suspended queue requires both restored technical preconditions (recovery verification and/or infrastructure restoration) and explicit operator authorisation selecting retry, resume, or terminate.
+- Suite grouping (for example, separating fast automated CLI checks from slower manual or long-running stability tests) may be used to keep operator workflows practical.
 
 ## Assumptions
 
 - Initial validation suites will run against a single physical ApolloOS machine at a time.
-- Sequential throughput is acceptable for initial functional, integration, compatibility, and regression validation.
+- Sequential per-target throughput is acceptable for initial functional, integration, compatibility, and regression validation.
 
 ## Unresolved Matters
 
-- Formal stakeholder ratification of sequential execution as the initial default (moving this ADR from `Proposed` to `Accepted`).
-- Exact queue policy when a test fails cleanly (assertion failure in stage 6, cleanup verified in stage 8): continue to the next test by default, or offer configurable fail-fast behaviour?
-- Exact queue policy when a test fails cleanup or loses connectivity: always halt the suite pending operator recovery, or allow skipping remaining tests with a `BLOCKED_PREREQUISITE` (target tainted) status?
+- Concrete **queue persistence** mechanism and storage format (deferred to Phase 2/3 design and technology selection).
+- Concrete **retry policies** (for example, whether retry limits, cooldown rules, or retry eligibility classifications are needed beyond operator-initiated retries).
+- **Optional fail-fast behaviour** (for example, whether operators may opt into halting a queue immediately upon an ordinary assertion failure).
+- **Aggregate suite status** and summary or exit semantics across completed, retried, blocked, and unexecuted tests (see also [`ADR-0008`](0008-failure-classification-separation.md)).
+- Concrete recovery verification and infrastructure restoration checks required prior to operator-authorised resumption (see [`ADR-0005`](0005-physical-recovery-and-deferred-automation.md)).
 
 ## Related Documents
 
-- [`DESIGN-PRINCIPLES.md`](../DESIGN-PRINCIPLES.md) (DP-13)
-- [`ARCHITECTURE.md`](../ARCHITECTURE.md) (Section 6.3)
+- [`DESIGN-PRINCIPLES.md`](../DESIGN-PRINCIPLES.md) (DP-13, DP-14)
+- [`ARCHITECTURE.md`](../ARCHITECTURE.md) (Sections 1.1, 4.3, 5, 6.3, 6.4)
+- [`TERMINOLOGY.md`](../TERMINOLOGY.md)
+- [`ROADMAP.md`](../ROADMAP.md)
 - [`ADR-0005`](0005-physical-recovery-and-deferred-automation.md)
 - [`ADR-0006`](0006-common-test-lifecycle.md)
+- [`ADR-0008`](0008-failure-classification-separation.md)
