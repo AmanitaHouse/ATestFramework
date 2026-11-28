@@ -22,8 +22,9 @@ Architectural trade-offs and formal decisions arising from these principles are 
 | DP-10 | Progressive Evidence Retrieval and Host-Side Persistence | Agreed | [`ADR-0004`](adr/0004-progressive-evidence-and-host-persistence.md) |
 | DP-11 | Physical Operator Intervention as Initial Recovery Mechanism | Agreed | [`ADR-0005`](adr/0005-physical-recovery-and-deferred-automation.md) |
 | DP-12 | Deferral of Remote Power Control, Video Capture, and Unattended Recovery | Agreed | [`ADR-0005`](adr/0005-physical-recovery-and-deferred-automation.md) |
-| DP-13 | Sequential Test Execution as Initial Default | **Proposed** | [`ADR-0007`](adr/0007-sequential-test-execution-default.md) |
+| DP-13 | Sequential Test Execution as Initial Default | Agreed | [`ADR-0007`](adr/0007-sequential-test-execution-default.md) |
 | DP-14 | Separation of OS Failures from Infrastructure and Communications Failures | Agreed | [`ADR-0008`](adr/0008-failure-classification-separation.md) |
+| DP-15 | Independent Capability Classification and Staged Discovery | Agreed | [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md) |
 
 ---
 
@@ -37,7 +38,7 @@ Architectural trade-offs and formal decisions arising from these principles are 
 - **Implications:**
   - Interaction with AmiGent and MCP must sit behind a clear capability/adapter boundary on the host side.
   - Canonical test specifications must not embed AmiGent-internal implementation details or model-specific prompts.
-- **Unresolved considerations:** The exact capability contract between ATestFramework and AmiGent awaits verification of documented AmiGent MCP capabilities.
+- **Unresolved considerations:** The exact capability contract between ATestFramework and AmiGent awaits Phase 2 staged capability discovery ([`CAPABILITY-DISCOVERY.md`](CAPABILITY-DISCOVERY.md), [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md)).
 
 ### DP-02: ApolloOS as Initial Target
 
@@ -158,13 +159,16 @@ Architectural trade-offs and formal decisions arising from these principles are 
 
 ### DP-13: Sequential Test Execution as Initial Default
 
-- **Status:** **Proposed** (initial default, subject to confirmation)
-- **Statement:** Sequential test execution is the proposed initial default.
-- **Rationale:** Running one test at a time eliminates cross-test interference on shared target resources (memory, `RAM:`, Workbench state, ARexx ports, focus/input), simplifies failure attribution, and aligns with physical operator recovery.
+- **Status:** Agreed
+- **Statement:** Sequential test execution per target system is the initial default, governed by explicit queue continuation, suspension, and resumption rules.
+- **Rationale:** Running one test at a time against a target system eliminates cross-test interference on shared target resources (memory, `RAM:`, Workbench state, ARexx ports, focus/input), reduces failure attribution ambiguity by establishing which test was active (without presuming causation across OS, infrastructure, and communications failure domains; see DP-14), and aligns with physical operator recovery.
 - **Implications:**
-  - Test suites execute tests one after another, requiring successful cleanup verification (or successful recovery verification) before the next test begins.
-  - Sequential *test orchestration* does not prevent an *individual test* from internally exercising concurrent or multitasking OS behaviour where that is the subject under test.
-- **Unresolved considerations:** Confirm whether any early use cases require concurrent test orchestration, and define exact rules for halting versus skipping remaining queued tests after a dirty failure.
+  - Each admitted test completes its applicable lifecycle before another test is admitted against the same target. Sequential *test orchestration* does not prohibit multitasking or concurrent activity within an individual test, and future parallel execution across independent target systems remains possible.
+  - An ordinary assertion failure does not, by itself, prevent subsequent queued tests from executing, provided cleanup is verified where applicable, the operational baseline is satisfactory, infrastructure is functioning, and subsequent test-specific admission checks pass. Test-specific prerequisite or resource blocks may permit consideration of subsequent tests where no unresolved target or infrastructure condition prevents safe continuation.
+  - The affected queue is suspended following failed, withheld, or unverifiable cleanup; unexpected or unverified target state; communications loss; confirmed or suspected target crash or lockup; infrastructure failure preventing safe continuation; or operator interruption — preserving completed results, progressively persisted evidence, and pending queue entries.
+  - Retrying an interrupted test or resuming with the next pending test requires applicable recovery verification, infrastructure restoration, and explicit operator authorisation. Distinct from resuming execution, the operator may terminate the remaining queue without recovering the target; termination preserves existing results and evidence, does not clear target taint, and does not classify unexecuted tests as failures.
+  - Retries constitute separately recorded executions and must not overwrite previous results; unexecuted tests (whether pending during suspension or remaining after queue termination) must not be reported as failed tests.
+- **Unresolved considerations:** Concrete queue persistence, concrete retry policies, optional fail-fast behaviour, and aggregate suite status remain unresolved (see [`ADR-0007`](adr/0007-sequential-test-execution-default.md)).
 
 ### DP-14: Separation of OS Failures from Infrastructure and Communications Failures
 
@@ -175,3 +179,17 @@ Architectural trade-offs and formal decisions arising from these principles are 
   - The outcome classification model must maintain distinct categories for subject-under-test failures versus infrastructure, transport, environment, and safety-gate failures.
   - The functional assertion verdict, the execution/infrastructure outcome, and the cleanup/target disposition must be recorded independently, so that (for example) a functional pass does not conceal a failed cleanup (see [`ARCHITECTURE.md`](ARCHITECTURE.md), Section 5). The final status-code schema and suite aggregation policy remain unresolved.
   - Where a target crash causes loss of communications, the framework must handle the ambiguity honestly (for example, marking the outcome as communications-loss / suspected target crash pending operator confirmation, rather than silently reporting a clean pass or an unverified assertion failure).
+  - Capability discovery failures must not automatically be classified as ApolloOS defects (see DP-15 and [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md)).
+
+### DP-15: Independent Capability Classification and Staged Discovery
+
+- **Status:** Agreed
+- **Statement:** Target and interface capabilities shall be classified independently as **documented**, **exposed**, and **observed**, verified against their applicable target environments through a four-stage discovery progression, and kept distinct from formal testing while remaining subject to safety, authorisation, evidence, cleanup, and recovery requirements.
+- **Rationale:** Neither documentation nor interface exposure establishes operational verification, and capabilities can behave differently across *CLI without Workbench running*, *Workbench*, and installed applications. Staged progression protects physical hardware from unassessed side effects, records unsupported capabilities honestly, and avoids conflating discovery gaps with ApolloOS defects.
+- **Implications:**
+  - Missing, unavailable, untested, unsuccessful, and partially demonstrated capabilities must remain conceptually distinguishable (without prematurely selecting concrete status codes).
+  - Successful verification in one environment must not automatically establish verification in another; every observation must record relevant target, AmiGent, adapter, and host configuration context.
+  - Discovery progresses through Stage 1 (Passive inspection), Stage 2 (Read-only target interrogation), Stage 3 (Controlled volatile operations confined to `RAM:`), and Stage 4 (Graphical and application interaction), with review and assessment concluding each stage, explicit operator authorisation required for Stages 2–4, and application-specific persistent-write assessment required for Stage 4 ([`CAPABILITY-DISCOVERY.md`](CAPABILITY-DISCOVERY.md), [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md)).
+  - Findings are organised against the thirteen-field conceptual capability inventory without pre-populating speculative AmiGent capabilities or prematurely selecting storage formats.
+  - Discovery may precede availability of every capability required by the full nine-stage formal test lifecycle, but remains governed by operator authorisation, persistent-write restrictions, resource protection, progressive evidence preservation, safe cleanup, and recovery requirements.
+- **Unresolved considerations:** Concrete capability verification status codes, concrete inventory file format or storage technology, and confirmation that Stage 1 MCP metadata retrieval invokes no target-side operations remain open for Phase 2.

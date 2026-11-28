@@ -2,8 +2,8 @@
 
 **ATestFramework** is an AmanitaHouse project establishing a reproducible methodology and framework for functional, integration, compatibility, stability, and regression testing of Amiga-compatible operating systems and their applications.
 
-> **Project status:** Phase 1 — Foundational Design.
-> This repository currently contains foundational design documentation and Architectural Decision Records (ADRs) only. Programming languages, test-definition formats, libraries, and implementation tooling have not yet been selected.
+> **Project status:** Phase 1 — Foundational Design **Complete**; transitioning towards Phase 2 (Capability Discovery).
+> This repository currently contains foundational design documentation, the agreed Phase 2 capability discovery methodology, and accepted Architectural Decision Records (`ADR-0001`–`ADR-0009`). Actual AmiGent/ApolloOS capability interrogation has not yet commenced, and programming languages, test-definition formats, libraries, and implementation tooling have not yet been selected.
 
 ## Overview
 
@@ -13,7 +13,7 @@ ATestFramework is designed to:
 - Remain independent of **AmiGent**, consuming AmiGent and its Model Context Protocol (MCP) capabilities initially without coupling the framework's longer-term architecture to MCP or to AmiGent's implementation.
 - Support **human-operated**, **model-assisted**, and **model-independent automated** testing, alongside **exploratory testing** as a supplementary capability.
 - Keep test specifications independent of individual AI models and test harnesses.
-- Protect the target system by confining target-side test writes to `RAM:`, respecting target memory reserves, persisting evidence progressively on the host, and cleanly separating operating system failures from infrastructure and communications failures.
+- Protect the target system by confining target-side test writes to `RAM:`, respecting target memory reserves, persisting evidence progressively on the host, executing tests sequentially per target with structured queue suspension and resumption, verifying capabilities through a four-stage discovery progression, and cleanly separating operating system failures from infrastructure and communications failures.
 
 ## Documentation Structure
 
@@ -23,10 +23,11 @@ Each document has a distinct role to minimise duplication across the repository:
 | --- | --- |
 | [`docs/CHARTER.md`](docs/CHARTER.md) | Project mission, objectives, scope boundaries, operating modes, target platform strategy, and open governance questions. |
 | [`docs/DESIGN-PRINCIPLES.md`](docs/DESIGN-PRINCIPLES.md) | Authoritative catalogue of the established design principles, their status (`Agreed` or `Proposed`), rationale, and implications. |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Technology-agnostic conceptual architecture, logical boundaries, testing mechanisms, common test lifecycle, fault handling, and safety model. |
-| [`docs/TERMINOLOGY.md`](docs/TERMINOLOGY.md) | Shared vocabulary and precise distinctions (including target environments, execution modes, and status classifications). |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Technology-agnostic conceptual architecture, logical boundaries, testing mechanisms, common test lifecycle, queue orchestration, fault handling, and safety model. |
+| [`docs/CAPABILITY-DISCOVERY.md`](docs/CAPABILITY-DISCOVERY.md) | Agreed Phase 2 capability discovery methodology: independent capability classifications, environment-specific verification, four-stage progression, and conceptual capability inventory. |
+| [`docs/TERMINOLOGY.md`](docs/TERMINOLOGY.md) | Shared vocabulary and precise distinctions (including target environments, execution modes, orchestration, capability discovery, and status classifications). |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Phased design, discovery, prototyping, and expansion roadmap, including deferred capabilities. |
-| [`docs/adr/README.md`](docs/adr/README.md) | Architectural Decision Record (ADR) convention, template, and index of founding decisions. |
+| [`docs/adr/README.md`](docs/adr/README.md) | Architectural Decision Record (ADR) convention, template, and index of decisions. |
 
 ## Documentation Conventions
 
