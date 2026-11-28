@@ -46,7 +46,7 @@ Guidelines:
 2. **Create a working branch:** Branch from `main` using the naming conventions in Section 2 (for example, `docs/phase-1-foundation`).
 3. **Develop and verify locally:**
    - Keep changes focused on the branch's stated objective.
-   - Verify `git status` before staging so local project state (`.atestframework/`), generated artefacts, and sensitive local configuration (`.env`, `.mcp.local.json`) are never staged.
+   - Verify `git status` before staging so local project state (`.atestframework/`), generated artefacts, and sensitive or machine-specific local configuration (`.env`, `.mcp.local.json`, `.cursor/mcp.json`) are never staged.
 4. **Push and open a GitHub Pull Request:**
    - Target `main` as the base branch.
    - Write a clear PR title (which becomes the squashed commit title on `main`).
@@ -83,11 +83,15 @@ ATestFramework uses AI assistants (such as Cursor and the ATestFramework ChatGPT
 
 - **Operator authorisation gate:** Do **not** commit, push, create or merge Pull Requests, delete branches, modify GitHub repository settings, or perform destructive Git operations without explicit operator authorisation.
 - **Target hardware safety:** Do **not** modify or execute tests against physical target hardware without explicit operator authorisation and adherence to safety gates.
+- **Local and remote agent access:**
+  - *Local agents* (such as Cursor operating within the operator's working tree) can access the local working tree, including uncommitted and unpushed work and excluded local files such as `.atestframework/STATE.md`.
+  - *Remote agents* (such as the ATestFramework ChatGPT project through its GitHub integration) can access only content pushed to GitHub and information supplied to them directly; they cannot see the local working tree or excluded local files.
+  - Remote integrations that expose write operations are restricted to inspection and review unless the operator explicitly authorises otherwise; the operator authorisation gate applies equally to local and remote agents.
 - **Local state continuity:**
   - Consult `.atestframework/STATE.md` at the beginning of substantive working sessions.
   - Update `.atestframework/STATE.md` after substantive work and upon receiving relevant decisions from the operator or the ATestFramework ChatGPT project.
   - Never stage or commit `.atestframework/STATE.md` or any file under `/.atestframework/`.
-  - Do not assume that external chat tools (such as ChatGPT) have direct access to the local repository; provide explicit summaries or state extracts when synchronising.
+  - When synchronising with remote agents, provide only the relevant extracts or state changes from `.atestframework/STATE.md`; do not routinely reproduce the entire file.
 - **Authoritative sources:** Treat version-controlled documentation in `docs/` and `docs/adr/` as authoritative; `.atestframework/STATE.md` supplements rather than supersedes them.
 - **No silent decisions:** Surface uncertainties, trade-offs, and unverified assumptions explicitly rather than resolving them silently.
 
@@ -98,6 +102,7 @@ ATestFramework uses AI assistants (such as Cursor and the ATestFramework ChatGPT
 Repository ignore rules are defined in [`.gitignore`](.gitignore):
 
 - **Excluded from version control:** Local project state (`/.atestframework/`), local environment files (`.env`, `.env.*`), local MCP configuration (`/.mcp.local.json`), generated test evidence (`/results/`, `/artifacts/`, `/logs/`, `/reports/`, `/coverage/`), build outputs, and local caches.
-- **Preserved for version control:** Shared editor configuration, Cursor rules, agent/harness instructions, test fixtures, and sanitised templates (such as `.env.example` and `.env.template`).
+- **Excluded locally (not via `.gitignore`):** Machine-specific workspace MCP configuration, such as `.cursor/mcp.json`, is currently kept out of version control through each contributor's local `.git/info/exclude`, pending review of whether a portable shared configuration is appropriate. Contributors using such configuration should add an equivalent local exclusion and confirm it is not staged.
+- **Preserved for version control:** Shared editor configuration, Cursor rules, agent/harness instructions, test fixtures, and sanitised templates (such as `.env.example` and `.env.template`). Machine-specific workspace MCP configuration is an exception, as above.
 
 Never store secrets, tokens, or credentials in version-controlled files or in `.atestframework/STATE.md`.

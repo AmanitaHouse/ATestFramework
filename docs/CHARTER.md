@@ -50,6 +50,8 @@ ATestFramework is chartered to accommodate four complementary operating modes:
 - **Model-independent automated testing:** Test specifications execute deterministically without requiring an AI model in the execution loop.
 - **Exploratory testing (supplementary):** Structured yet flexible investigative sessions — particularly useful for application developers — that benefit from the framework's safety gates and progressive evidence collection without requiring a pre-authored pass/fail regression specification.
 
+The framework's persistent-write restrictions and memory protections apply equally to all four operating modes, including one-off operations within them.
+
 ## 5. Scope Boundaries
 
 ### 5.1 In Scope (Initial Phases)
@@ -96,7 +98,7 @@ The following capabilities are recognised as valuable but intentionally deferred
 
 ### 7.2 Unresolved Matters Requiring Discussion
 
-1. **Repository governance and licensing:** Open-source licence selection, contribution guidelines, and release cadence have not yet been agreed.
+1. **Repository governance and licensing:** Contribution guidelines — the branch-based Pull Request workflow, branch naming, review requirements, the squash-and-merge default, human merge authority, and AI-agent responsibilities — are established in [`CONTRIBUTING.md`](../CONTRIBUTING.md) and [`AGENTS.md`](../AGENTS.md). Open-source licence selection and release cadence have not yet been agreed. Configuring GitHub repository settings to enforce the documented governance remains an operator responsibility.
 2. **Baseline hardware and OS configuration:** The reference physical ApolloOS hardware model, installed RAM size, OS version baseline, and standard installed-application set need to be formally documented before Phase 2/3 validation.
 3. **Exploratory testing integration:** It is not yet decided whether exploratory sessions share the full 9-stage lifecycle or use a lightweight variant while retaining safety checks and progressive evidence capture.
 4. **Scope of future compatible environments:** Which operating systems beyond ApolloOS and AmigaOS (if any) are candidate targets has not yet been prioritised.

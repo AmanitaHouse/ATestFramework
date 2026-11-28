@@ -8,8 +8,17 @@ These harness-independent instructions govern AI-agent participation (Cursor, Ch
 
 - **Consult before acting:** Read `.atestframework/STATE.md` at the beginning of every substantive working session.
 - **Update after acting:** Update `.atestframework/STATE.md` following substantive work and whenever relevant decisions or context are received from the operator or the ATestFramework ChatGPT project.
-- **Inter-agent visibility:** Do not assume that external chat tools (such as ChatGPT) have direct access to this local repository. Provide concise summaries or relevant extracts of `.atestframework/STATE.md` when synchronising.
+- **Inter-agent synchronisation:** Maintain `.atestframework/STATE.md` locally, but when synchronising with other agents provide only the relevant extracts or state changes. Do not routinely reproduce the entire file.
 - **Never commit local state:** `.atestframework/` is excluded by both `.gitignore` and `.git/info/exclude` and must never be staged or committed.
+
+### 1.1 Local and Remote Agent Access
+
+Agents differ in what they can see (see also [`CONTRIBUTING.md`](CONTRIBUTING.md), Section 5):
+
+- **Local agents** (such as Cursor operating within the operator's working tree) can access the local working tree, including uncommitted changes, unpushed commits, `.atestframework/STATE.md`, and other excluded local files and configuration.
+- **Remote agents** (such as the ATestFramework ChatGPT project through its GitHub integration) can access only content pushed to GitHub — branches, commits, and Pull Requests — and information supplied to them directly. They cannot see the local working tree, unpushed work, `.atestframework/STATE.md`, or excluded local files.
+- When exchanging findings, state the branch or commit relied upon, and do not assume another agent shares the same view of the repository.
+- Where a remote integration exposes write operations, the remote agent remains restricted to inspection and review unless the operator explicitly authorises otherwise. The authorisation gates in Section 3 apply equally to local and remote agents.
 
 ## 2. Authoritative Sources and Epistemic Discipline
 
@@ -39,3 +48,4 @@ These harness-independent instructions govern AI-agent participation (Cursor, Ch
 
 - Never store secrets, API keys, tokens, or credentials in version-controlled files or in `.atestframework/STATE.md`.
 - Keep local state (`/.atestframework/`), local environment files (`.env`, `.env.*`), local MCP configuration (`/.mcp.local.json`), and generated artefacts excluded from version control.
+- Keep machine-specific workspace MCP configuration (such as `.cursor/mcp.json`) out of version control. It is currently excluded locally through `.git/info/exclude` rather than `.gitignore` (see [`CONTRIBUTING.md`](CONTRIBUTING.md), Section 6); verify that it is not staged before committing.

@@ -40,12 +40,12 @@ This roadmap outlines the phased progression of ATestFramework from foundational
 **Goals:**
 - **AmiGent & MCP Capability Audit:** Document verified AmiGent MCP capabilities, limitations, error semantics, latency/timeout characteristics, and behaviour in both *CLI without Workbench running* and *Workbench* environments (without assuming undocumented features).
 - **ApolloOS Baseline Documentation:** Record the reference physical ApolloOS hardware, memory configuration, OS version, Workbench baseline, and clean-state verification checks.
-- **Implicit Persistent-Write Audit:** Catalogue candidate installed applications, Preferences programs, and system utilities, classifying each as volatile-safe, constrainable, or excluded for initial non-persistent testing.
+- **Implicit Persistent-Write Audit:** Catalogue candidate installed applications, Preferences programs, and system utilities, classifying each as volatile-safe, constrainable, or excluded for initial non-persistent testing (with unclassified items treated as excluded in every operating mode), and define how classification is checked before exploratory and one-off operations.
 - **Capability Abstraction Contract:** Define the host–target capability interface so AmiGent/MCP sits cleanly behind an adapter boundary.
-- **Safety & Resource Model:** Define memory measurement procedures, OS memory reserve thresholds, `RAM:` workspace conventions, and cleanup verification criteria.
-- **Outcome Taxonomy & Evidence Model:** Formalise outcome classifications (separating OS vs infrastructure/communications failures), target taint semantics, and progressive host-side evidence bundle structure.
+- **Safety & Resource Model:** Define memory measurement procedures, OS memory reserve thresholds, runtime resource protection mechanisms and breach responses, `RAM:` workspace conventions, cleanup safety criteria, and cleanup verification criteria.
+- **Outcome Taxonomy & Evidence Model:** Formalise outcome classifications across the three independent result dimensions (separating OS vs infrastructure/communications failures), status codes and suite aggregation policy, target taint semantics, evidence availability states, and progressive host-side evidence bundle structure.
 - **Test Specification Conceptual Model:** Define the model- and harness-independent fields and lifecycle hooks required in a test specification (prior to choosing a concrete serialisation format).
-- **Operator Workflows:** Document standard operating procedures for manual verification steps, exploratory sessions, and physical recovery from crashes or tainted states.
+- **Operator Workflows:** Document standard operating procedures for manual verification steps, exploratory sessions, and recovery verification after crashes or tainted states (including recovery with and without reboot).
 
 **Exit Criteria:**
 - Verified capability matrix for AmiGent on ApolloOS.
