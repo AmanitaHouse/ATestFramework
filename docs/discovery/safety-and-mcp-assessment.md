@@ -1,8 +1,8 @@
 # MCP Metadata Safety and Side-Effect Assessment (Stage 1)
 
-> **Epistemic basis:** Findings below are **Documented** from static analysis of one AmiGent **source revision** (local `amigent` repository, `fbbecc78e4ae7135fa6b0e29eaff56dd77646642`, `__version__ = "1.5.0"`) and the `mcp` SDK `1.30.0` found in that checkout's local virtual environment. No AmiGent MCP server process was launched or queried, no WSL2 distribution was started, and zero network or physical target operations were performed.
+> **Epistemic basis:** Findings below are **Documented** from static analysis of one AmiGent **source revision** (local `amigent` repository, `fbbecc78e4ae7135fa6b0e29eaff56dd77646642`, `__version__ = "1.5.0"`) and the `mcp` SDK `1.30.0` found in that checkout's local virtual environment. No AmiGent MCP server process was launched or queried for metadata, the sibling WSL2 distribution was **not** started (isolation could not be established without further operator action; see [`README.md`](README.md), Section 5), and zero network or physical target operations were performed.
 >
-> **What this document does not establish:** It does not describe the WSL2 runtime referenced by the sibling workspace's MCP configuration (uninspected), the installed `amigentd` on the physical target (unverified), the interface that a configured MCP client would actually be offered (**Exposed**: `unverified`), or any observed behaviour (**Observed**: `untested`). "Safe", "read-only" and "zero-contact" below always mean *in the inspected source*, as claimed by AmiGent or deduced from it, and never an ATestFramework-verified property of the actual configured runtime or target.
+> **What this document does not establish:** It does not describe the installed package or patches inside the sibling WSL2 MCP runtime (**Exposed** remains `unverified`), the installed `amigentd` on the physical target (unverified), or any observed target behaviour (**Observed**: `untested`). Source-level phrases such as "read-only", "zero-contact" or "omitted under `AMIGENT_READ_ONLY`" always mean *in the inspected source*, as claimed by AmiGent or deduced from it, and never an ATestFramework-verified property of the actual configured runtime or target. Misleading summary verdicts such as "safe only under `READ_ONLY`" or "safe with caution" are avoided; side effects are described by the conditions under which the source omits or introduces them.
 
 ---
 
@@ -94,7 +94,7 @@ Under `ADR-0003` (`RAM:` confinement) and `CAPABILITY-DISCOVERY.md` (Stage 2 rea
 | Tool | Source Location | Hidden Target / Network / Host Side Effects | Stage 2 Risk |
 | --- | --- | --- | --- |
 | **`amiga_status`** | `server.py:426-558` | Runs `EXEC` (`Version`, `CPU`, `Version FILE` on `68040/68060/powerpc/ppc.library`, `Search >NIL: S:User-Startup ...`, `List >NIL: ...` for `amiagent`/`amiga-bridge`); `c_exec` writes and removes `T:amigentd-exec-<n>`. Also triggers PyPI HTTPS update check (`_update_note()`) and writes host `uptime.json` (plus `link.json` on first `SYSINFO`). | **Excluded from Stage 2** (`EXEC` + `T:` scratch writes) |
-| **`amiga_tasks`** (unrestricted only) | `server.py:1107-1144` | Calls `_ppc_task_section()` when `READ_ONLY=False`, triggering `_system_facts()` (`EXEC Version/CPU`) and WarpOS `showinfo`/`stat` via `EXEC`. Safe only when `AMIGENT_READ_ONLY=1` (skips `_ppc_task_section()`). | **Safe only under `READ_ONLY=1`** |
+| **`amiga_tasks`** | `server.py:1107-1144` | Under `AMIGENT_READ_ONLY=1`, `_ppc_task_section()` is omitted (`server.py:1114`), so the WarpOS `Version`/`CPU`/`showinfo`/`stat` `EXEC` path is not taken and only the `TASKS` wire opcode runs. Without that flag, unrestricted mode **introduces** those `EXEC` side effects (`T:` scratch files). | **Source-conditioned side-effect omission:** WarpOS `EXEC` path omitted only when the read-only flag is set; not an independently established Stage 2 safety verdict |
 | **`amiga_rexx_ports`** | `server.py:777-780` | Calls `amiga_arexx("say show('P',, '0a'x)")`, which **writes `RAM:amigent.rexx`** (never deleted) and executes `rx RAM:amigent.rexx` via `EXEC`. | **Deferred to Stage 3** |
 | **`amiga_audio_levels`** | `server.py:1352-1380` | Copies `amigent-levels` binary to **`T:amigent-levels`** (never deleted) and runs it via `EXEC`. | **Deferred to Stage 3 / Excluded if `T:` persistent** |
 | **`amiga_graphics`** | `server.py:1398-1409` | Runs `EXEC` (`Version FILE LIBS:Warp3D.library` / `minigl.library` / `Picasso96API.library`) plus recursive `DIR`. | **Excluded from Stage 2** (`EXEC`) |
@@ -104,7 +104,7 @@ Under `ADR-0003` (`RAM:` confinement) and `CAPABILITY-DISCOVERY.md` (Stage 2 rea
 | **`amiga_find`** (empty `address`) | `server.py:621-644` | Broadcasts `/24` LAN TCP port probes (unless `AMIGENT_REQUIRE_TLS=1`) and updates `amigas.json`. | **Host/LAN scan** |
 | **`amiga_link`** | `server.py:3475-3497` | Calls `sysinfo()` if policy unknown (triggers `measure_pack()` on first daemon boot); writes `<config>/link.json` if `compress` given or policy learnt. | **Side effect: `measure_pack()` + `link.json`** |
 | **`amiga_cpu`** | `server.py:1500-1518` | Raises target `amigentd` channel task priority to **30** for `1..60 s` and quiets `amigent-monitor`. | **Timing/scheduling perturbation** |
-| **`amiga_ui_tree`** | `server.py:2683-2735` | Opens screen socket (`Amigentd`, taking over any active screen client such as `amigent-viewer`); `amigentd` probes Intuition hold via `ScreenToFront` on a helper process (`PROTOCOL.md:390-392`); `pictures=True` captures gadget bitmaps. | **Takes over screen client; safe with caution** |
+| **`amiga_ui_tree`** | `server.py:2683-2735` | **Active graphical operation**, not ordinary non-persistent telemetry: opens the screen socket (`Amigentd`), displacing any active screen client such as `amigent-viewer`; `amigentd` probes Intuition hold via `ScreenToFront` on a helper process (`PROTOCOL.md:390-392`); `pictures=True` captures gadget bitmaps. Distinct from arbitrary memory inspection (`PEEK`) and from passive hooked-text reads (`TEXT`). | **Active graphical effects (screen-client takeover + `ScreenToFront` probe); not auto-qualified as Stage 2** |
 
 ### 3.2 The `T:` Assignment Concern (`amigentd.c:4862`, `ADR-0003`)
 
@@ -134,15 +134,37 @@ Whenever the unrestricted MCP server executes targeted tools, `_noted` (`server.
 
 Under ATestFramework's rules, communications loss at any lifecycle stage leaves the target in an unknown state, taints it, and suspends further target interaction until operator assessment and recovery verification ([`ARCHITECTURE.md`](../ARCHITECTURE.md), Sections 4.3, 6.3 and 6.4; [`ADR-0005`](../adr/0005-physical-recovery-and-deferred-automation.md); [`ADR-0007`](../adr/0007-sequential-test-execution-default.md)). Source inspection shows AmiGent performing follow-up actions on its own initiative after a dropped link. These are **Documented** source behaviours; none has been Observed, and the configured runtime's behaviour is unverified.
 
+#### 3.5.1 Framework-Side Halt Is Insufficient Against AmiGent-Internal Behaviour
+
+ATestFramework cannot treat "stop issuing further MCP `tools/call` requests after a communications-loss indication returns" as sufficient enforcement. In the inspected source, reconnect, repeat, transport change and post-drop follow-up can already have occurred **inside** AmiGent before the MCP call returns to the client:
+
+- `_with_ctl()` (`server.py:377-399`) closes the dropped link, reconnects, and **repeats** `fn()` before returning.
+- Screen-socket traffic uses `Amigentd._retry()` (`amigentd.py:496-512`), which reconnects once and repeats the request; `_with_screen()` (`server.py:402-405`) relies on that client-side reconnect.
+- `amiga_run` (`server.py:3977-3983`), after a drop, waits 5 s and invokes `amiga_status()` (further `EXEC` and probes) as part of the same tool call's return path.
+- `Commands.connect()` (`channel.py:919-943`) may change transport to plaintext `amigactld` on some failures.
+
+Any of those steps contacts a potentially tainted target before the framework observes the tool result. **Operations whose internal communications-loss behaviour cannot be reconciled with ATestFramework's accepted safety requirements must remain blocked**, even when their happy-path wire opcodes look read-only.
+
+#### 3.5.2 `AMIGENT_READ_ONLY` and `AMIGENT_REQUIRE_TLS` Do Not Disable Automatic Reconnection
+
+Do **not** assume that `AMIGENT_READ_ONLY=1` or `AMIGENT_REQUIRE_TLS=1` disables automatic reconnection:
+
+| Switch | What it does change (source-level) | What it does **not** disable |
+| --- | --- | --- |
+| `AMIGENT_READ_ONLY=1` | Restricts the MCP offer surface and wire opcodes; suppresses `amigactld` fallback together with `REQUIRE_TLS` in `Commands.connect()` (`channel.py:929-932`); omits some `EXEC` paths (for example `_ppc_task_section`). | `_with_ctl()` reconnect-and-repeat for allowed opcodes; `Amigentd._retry()` screen reconnect; any reconnect that occurs before a tool returns. |
+| `AMIGENT_REQUIRE_TLS=1` | Forces pinned TLS to `amigentd`; blocks plain-port hello inspection, LAN sweeps and `amigactld` fallback in the cases above. | The same reconnect-and-repeat helpers on the TLS path; post-drop `amiga_status()` inside `amiga_run` (that tool is outside the read-only surface, but the pattern shows TLS alone is not a reconnection off-switch). |
+
+#### 3.5.3 Source Behaviours Requiring Assessment
+
 | Source behaviour | Location (`fbbecc78`) | Tension with taint rules |
 | --- | --- | --- |
-| `_with_ctl()` (which wraps `amigentd` and `amigactld` command traffic, including `amiga_exec`, `amiga_run` `server.py:377-399` | A reconnect and repeat is an automatic follow-up interaction with a target whose state is unknown. For non-idempotent operations (any `EXEC`, write, delete) a repeat may act twice. Under `AMIGENT_READ_ONLY=1` only idempotent read opcodes are permitted, but the reconnect itself still contacts a potentially tainted target. |
-| The `amigentd` client "reconnects by itself" for screen-socket operations. | `server.py:402-405` | Same concern for screen-socket traffic; reconnect scope is not independently characterised. |
+| `_with_ctl()` wraps `amigentd` / `amigactld` command traffic (including paths used by `amiga_exec` and `amiga_run`) | `server.py:377-399` | A reconnect and repeat is an automatic follow-up interaction with a target whose state is unknown. For non-idempotent operations (any `EXEC`, write, delete) a repeat may act twice. Under `AMIGENT_READ_ONLY=1` only allowlisted read opcodes are offered, but the reconnect itself still contacts a potentially tainted target and can complete before the MCP result returns. |
+| Screen-socket client reconnects via `_retry()` | `server.py:402-405`, `amigentd.py:496-512` | Same concern for screen-socket traffic; reconnect and request repeat occur inside the client before return. |
 | After a dropped connection during `amiga_run`, the tool waits 5 s and calls `amiga_status()`, which runs several `EXEC` commands (`T:` scratch), TCP port probes (unless `AMIGENT_REQUIRE_TLS=1`), and a PyPI check (unless `AMIGENT_NO_UPDATE_CHECK=1`). | `server.py:3977-3983` | Target-directed `EXEC` immediately after communications loss conflicts directly with halt-on-taint ([`ADR-0005`](../adr/0005-physical-recovery-and-deferred-automation.md)): no automatic assessment or recovery probe is permitted before operator assessment. |
 | `amiga_follow` continues polling after disconnection and records the disconnect time. | `server.py:3566-3568` | Continued polling may contact a tainted target; the polling policy is unverified. |
-| `Commands.connect()` falls back from `amigentd` to plaintext `amigactld` (port `6800`) for most connection failures, except bad or missing key, `RegistryError`, `AMIGENT_REQUIRE_TLS=1` and `AMIGENT_READ_ONLY=1`. | `channel.py:919-943` | A fallback is a transport change the framework did not choose; it is suppressed only when the two environment variables are set in the runtime. |
+| `Commands.connect()` falls back from `amigentd` to plaintext `amigactld` (port `6800`) for most connection failures, except bad or missing key, `RegistryError`, `AMIGENT_REQUIRE_TLS=1` and `AMIGENT_READ_ONLY=1`. | `channel.py:919-943` | A fallback is a transport change the framework did not choose; suppression of that fallback still leaves reconnect-and-repeat on the primary transport. |
 
-**Assessment required:** before any Stage 2 or later operation, each of these behaviours must be assessed against the taint rules. Until then ATestFramework must not rely on AmiGent's reconnect or follow-up behaviour, and its own orchestration must treat a communications loss as a halt condition regardless of what AmiGent does next. This is recorded as a discovery finding; no change to AmiGent is proposed here.
+**Assessment required:** before any Stage 2 or later operation, each of these behaviours must be assessed against the taint rules. Until then ATestFramework must not rely on AmiGent's reconnect or follow-up behaviour; a framework-side halt after an MCP return cannot undo actions already taken inside AmiGent; and operations that cannot be reconciled with those rules remain blocked. This is recorded as a discovery finding; no change to AmiGent is proposed here.
 
 ### 3.6 `amigentd` Hooks, Startup Flags and Daemon Revisions as Baseline Characteristics
 
