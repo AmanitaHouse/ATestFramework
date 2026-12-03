@@ -10,9 +10,9 @@
 
 Inspection of AmiGent `1.5.0` (`fbbecc78e4ae7135fa6b0e29eaff56dd77646642`) against ATestFramework's architectural and safety requirements ([`ARCHITECTURE.md`](../ARCHITECTURE.md), [`CAPABILITY-DISCOVERY.md`](../CAPABILITY-DISCOVERY.md), `ADR-0001`–`ADR-0009`) surfaces seven critical gaps. Each is recorded as a **discovery finding**; see Section 1.1 for how potential AmiGent capability gaps are treated.
 
-1. **Missing AmiGent MCP configuration in `ATestFramework` and unverified external WSL runtime:**
-   - `ATestFramework` has no AmiGent MCP server configured; the sibling workspace's MCP config targets an external virtual-environment binary inside a stopped WSL2 distribution (`AMIGENT_REQUIRE_TLS=1`, `AMIGENT_READ_ONLY=1`) whose exact revision, local patches and tool list were not inspected in Stage 1. The inspected source revision must not be presumed to match it.
-   - Until that MCP runtime is inspected or a verified MCP configuration is established, **Exposed** capability status remains **`unverified`**.
+1. **Missing AmiGent MCP configuration in `ATestFramework`, and sibling runtime ≠ inspected source:**
+   - `ATestFramework` has no AmiGent MCP server configured; the sibling workspace MCP entry targets an external virtual-environment binary.
+   - That binary is installed wheel **`amigent==1.4.0`** (`mcp==1.30.0`), not the inspected `fbbecc78` / `1.5.0` source. Under isolated metadata retrieval, **Exposed** for the six restricted tools is verified; other tools remain unverified ([`README.md`](README.md), Section 5.2).
 
 2. **`AMIGENT_READ_ONLY=1` is too narrow for ATestFramework Stage 2–4, while unrestricted mode lacks safety guardrails:**
    - `AMIGENT_READ_ONLY=1` restricts MCP to 6 tools (`amiga_list`, `amiga_screen_text`, `amiga_tasks`, `amiga_loaded`, `amiga_notes`, `amiga_installs`). It excludes **all** memory/guru/lock inspection (`amiga_memory`, `amiga_where`, `amiga_locks`, `amiga_gurus`, `amiga_debug_log`), screen enumeration and captures (`amiga_screens`, `amiga_ui_tree`, `amiga_menus`, `amiga_screenshot`), read-only file reading (`amiga_read_text`, `amiga_get`), machine reachability (`amiga_machines`), and audio capture (`amiga_listen`), as well as all Stage 3–4 operations (`RAM:` writes/execution/input).
@@ -47,13 +47,15 @@ The gaps above (notably the absence of standalone read-only `SYSINFO`, `VOLUMES`
 
 > **Prerequisite tier:** This is **P1/P2** work in [`README.md`](README.md) Section 6. It is not Stage 2 (P3) and must not circularly depend on target interrogation.
 
-**2026-12-03 authorised attempt (partial):** Operator direction authorised host-only investigation of the existing sibling WSL2 runtime and, only after effective isolation, an isolated stdio MCP metadata session. Results:
+**2026-12-03 results (completed under temporary isolation):**
 
-1. **P1 (partial):** Host-side inspection of the sibling MCP configuration content, WSL distribution `Stopped` state, offline virtual-disk presence, mirrored networking mode, and absence of matching Hyper-V AmiGent/target firewall rules — completed without starting the distribution ([`README.md`](README.md), Section 5). Installed package revision, local patches relative to `fbbecc78`, MCP SDK version inside that environment, and startup-service inventory remain **unknown** because the filesystem was not mounted and the distribution was not started.
-2. **Isolation:** Not established under current mirrored WSL networking without further operator action or configuration changes. No target-directed probe was used to "test" isolation.
-3. **P2 (blocked):** No MCP session was started. No `initialize` / `tools/list` / `resources/list` / `prompts/list` evidence was obtained. **Exposed** remains `unverified`. Unverified source-level classifications are preserved; no exposure findings were manufactured.
+1. **P1:** Sibling MCP configuration content inspected; later, under operator-authorised temporary `networkingMode=none`, the installed package was identified as wheel **`amigent==1.4.0`** with **`mcp==1.30.0`**, not `fbbecc78` / `1.5.0` ([`README.md`](README.md), Section 5.2).
+2. **Isolation:** Established temporarily via `networkingMode=none` (loopback only; external network unreachable). Original WSL configuration restored byte-for-byte afterwards.
+3. **P2:** Isolated stdio metadata session completed with `AMIGENT_READ_ONLY=1`, `AMIGENT_REQUIRE_TLS=1`, `AMIGENT_NO_UPDATE_CHECK=1` (inert on `1.4.0`). **Exposed (verified) tools:** `amiga_installs`, `amiga_list`, `amiga_loaded`, `amiga_notes`, `amiga_screen_text`, `amiga_tasks`. No `tools/call`. Resources/templates/prompts empty.
+4. **Communications-loss:** Installed `1.4.0` still reconnects/repeats/follows up; **no disable switch**. Compatibility problem remains open.
+5. **Sufficiency:** Verified restricted surface remains insufficient for ATestFramework's initial safety-check primitives; unrestricted mode is not an automatic workaround; further AmiGent capability or an alternative adapter remains a discovery finding only.
 
-**Still requiring operator action before P2:** a reliable isolation arrangement (network-none / offline start, operator-confirmed unreachable targets, or operator-authored firewall rules), then confirmation that the actual runtime honours `AMIGENT_READ_ONLY=1`, `AMIGENT_REQUIRE_TLS=1` and `AMIGENT_NO_UPDATE_CHECK=1` before relying on those settings. Configuring a new MCP entry for `ATestFramework` remains a separate operator decision.
+**Not done / not claimed:** Stage 2 target interrogation; operational verification of network or target behaviour; generalisation of exposure beyond the isolated sibling configuration.
 
 ---
 
@@ -142,9 +144,9 @@ No candidate may be authorised on the strength of `AMIGENT_READ_ONLY=1` or a Tra
    - evaluate extending/wrapping `AmigaChannel` / `amigent-server` (or requesting upstream AmiGent enhancements) for pure read-only `SYSINFO`, `VOLUMES`, `SCREENS`, `READ`, and `PEEK`?
    *Note:* selecting the unrestricted option is not an automatic workaround; the third option, if pursued, would take the form of a potential external capability request or a separately governed design evaluation, not an authorised change to AmiGent, and no technology is selected here (Section 1.1).
 5. **Transition Between *CLI without Workbench running* and *Workbench* (P4 / environment-specific):** How will the operator boot or transition the physical ApolloOS target cleanly between *CLI without Workbench running* and *Workbench* (without altering persistent startup files) when environment-specific verification begins?
-6. **External WSL2 Runtime Patch Divergence (P1):** Does the external virtual environment in the stopped WSL2 distribution contain any unmerged patches (e.g. expanded `READ_ONLY_TOOLS` or additional safety gates) beyond `fbbecc78e4ae7135fa6b0e29eaff56dd77646642`?
-   *Note:* unanswered as of 2026-12-03 because isolation blocked starting or mounting that environment (Section 2). Source-level findings still describe the inspected revision only.
-7. **Isolation arrangement for P2 (new):** What operator-approved isolation will prevent contact with the physical ApolloOS target and other configured targets when starting the chosen MCP runtime for metadata retrieval?
+6. **External WSL2 Runtime Patch Divergence (P1):** Does the external virtual environment contain unmerged patches beyond `fbbecc78`?
+   *Answered for the current sibling install:* it is release wheel **`1.4.0`**, not a patched `fbbecc78` tree; no disable-reconnect gates and no expanded `READ_ONLY_TOOLS` were found. Choosing whether Phase 2 continues against `1.4.0` or a dedicated `1.5.0`/`fbbecc78` environment remains an operator decision (question 1).
+7. **Isolation arrangement for P2:** Temporary `networkingMode=none` was used and restored for metadata retrieval. Any future MCP session under mirrored networking needs a fresh isolation decision.
 
 ---
 

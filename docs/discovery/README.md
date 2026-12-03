@@ -1,11 +1,11 @@
 # Phase 2, Stage 1 — Passive Capability Discovery
 
-> **Status and scope:** This directory records the **Stage 1 (Passive Inspection)** findings for **ATestFramework**, conducted without contacting the physical ApolloOS target, connecting to `amigentd` or `amigactld`, or starting an AmiGent MCP session. Stage 1 remains **open** pending review closure and the resolution, or explicit operator acceptance, of the outstanding interface-exposure and isolation limitations recorded below.
-> - **Documented** classifications reflect static inspection of one AmiGent **source revision** and its documentation. They are not statements about any installed or running software.
-> - **Exposed** classifications remain **`unverified`** across all entries. `ATestFramework` has no AmiGent MCP server configured. Host-only inspection of the sibling workspace MCP configuration and WSL registration state was performed; the sibling WSL2 distribution was **not** started because effective isolation from configured targets could not be established without further operator action (Section 5). No live `tools/list` was obtained.
-> - **Observed** classifications remain **`untested`** across all entries in accordance with Stage 1 constraints ([`CAPABILITY-DISCOVERY.md`](../CAPABILITY-DISCOVERY.md), [`ADR-0009`](../adr/0009-capability-classification-and-staged-discovery.md)).
-> - **Technology neutrality:** Markdown is used here solely as a provisional human-readable Stage 1 reporting medium. This does **not** select ATestFramework's eventual capability inventory file format, schema language, storage technology, or implementation technology, and nothing in this directory authorises a modification to AmiGent.
-> - **Path convention:** Source paths and line numbers written without a hyperlink (for example `src/amigent/server.py:343`) refer to the AmiGent repository at the inspected commit, not to ATestFramework. Private host paths, distribution names, credentials and target addresses are omitted from version control.
+> **Status and scope:** This directory records the **Stage 1 (Passive Inspection)** findings for **ATestFramework**. No physical ApolloOS target contact, no `amigentd`/`amigactld` connection, and no MCP `tools/call` occurred. Stage 1 remains **open** pending review closure and resolution or explicit acceptance of remaining interface and communications-loss limitations.
+> - **Documented** classifications reflect static inspection of AmiGent source revision `fbbecc78` (`1.5.0`) and its documentation. They are not statements about installed software in general.
+> - **Exposed** classifications: for the sibling WSL2 MCP runtime, under the exact isolated configuration in Section 5.2, the restricted six-tool surface was **verified** via metadata retrieval only. That exposure finding is **not** generalised to unrestricted mode, other installs, or the `1.5.0` source tree. Capabilities outside that verified six-tool surface remain **`unverified`** for runtime exposure. `ATestFramework` itself still has no AmiGent MCP server entry.
+> - **Observed** classifications remain **`untested`** across all entries ([`CAPABILITY-DISCOVERY.md`](../CAPABILITY-DISCOVERY.md), [`ADR-0009`](../adr/0009-capability-classification-and-staged-discovery.md)).
+> - **Technology neutrality:** Markdown is a provisional Stage 1 reporting medium only. Nothing here authorises AmiGent modification or selects ATestFramework implementation technology.
+> - **Path convention:** Unlinked paths such as `src/amigent/server.py:343` refer to the AmiGent repository at the cited commit. Private host paths, distribution names, credentials and target addresses are omitted from version control.
 
 ---
 
@@ -15,11 +15,11 @@
 
 | # | Distinction | Established in Stage 1 *(source inspection)* | Not established in Stage 1 |
 | --- | --- | --- | --- |
-| 1 | **Inspected source revision vs runtime and installed software** | AmiGent source at commit `fbbecc78e4ae7135fa6b0e29eaff56dd77646642` (`1.5.0`, `v1.5.0-132-gfbbecc7`) was read directly (Section 3.1). | The uninspected, stopped WSL2 runtime (its installed package, any local patches, its actual `tools/list` output) and the **unverified installed `amigentd` daemon** on the physical target (revision, protocol, startup flags, hooks). The source revision must not be presumed to describe either. |
-| 2 | **Source-defined MCP tool registration vs actual runtime interface exposure** | `server.py` defines 97 `@mcp.tool()` functions and, under `AMIGENT_READ_ONLY=1`, a six-tool allowlist (**Documented**). | What a configured MCP client would actually be offered (**Exposed** = `unverified`), and whether a runtime build matches that source. |
+| 1 | **Inspected source revision vs runtime and installed software** | AmiGent source at commit `fbbecc78e4ae7135fa6b0e29eaff56dd77646642` (`1.5.0`, `v1.5.0-132-gfbbecc7`) was read directly (Section 3.1). | The sibling WSL2 MCP runtime is a separate **installed wheel `amigent==1.4.0`** (Section 5.2), not that source tree. The installed `amigentd` on the physical target remains unverified. |
+| 2 | **Source-defined MCP tool registration vs actual runtime interface exposure** | `fbbecc78` defines 97 `@mcp.tool()` functions and a six-tool read-only allowlist (**Documented**). Installed `1.4.0` defines **79** tool functions in its package and the same six-name read-only allowlist. | Under the isolated sibling configuration (Section 5.2), **Exposed** for those six tools was verified by `tools/list`. Other tools and other configurations remain unverified. |
 | 3 | **AmiGent's read-only mode vs independently established non-persistent operation safety** | `AMIGENT_READ_ONLY=1` is a source-level *tool-surface and wire-opcode allowlist* with documented behavioural reductions. | That any operation is non-persistent on the actual target. The flag is an AmiGent design choice, not an ATestFramework safety verdict; it does not establish `T:` or `RAM:` destinations, resource impact, side effects of connecting, or daemon baseline effects. Each candidate operation requires its own assessment. |
 | 4 | **Host-side vs target-side operations, including indirect effects** | Each operation's host-side writes, host network traffic, and target-directed traffic were identified from source. | Observed behaviour. Host-side operations can have indirect target consequences (for example a connection that triggers a daemon benchmark, a screen-client takeover, or an automatic follow-up command). See `stage-2-candidates-and-questions.md`, Section 3. |
-| 5 | **Source-level MCP metadata safety findings vs verification of the actual configured runtime** | In the inspected source, startup and metadata retrieval (`initialize`, `tools/list`, `resources/list`, `prompts/list`) open no sockets to `amigentd` or `amigactld` (**Documented**). | That the configured runtime behaves the same way. The finding applies to the source revision only until a host-only runtime check is separately authorised and performed. |
+| 5 | **Source-level MCP metadata safety findings vs verification of the actual configured runtime** | In `fbbecc78`, metadata retrieval opens no `amigentd`/`amigactld` sockets (**Documented**). | Under temporary `networkingMode=none` isolation, the installed `1.4.0` server completed metadata retrieval with no network route available (Section 5.2). That does **not** verify behaviour under mirrored networking or during `tools/call`. |
 
 ### B. Findings recorded prominently
 
@@ -31,10 +31,12 @@
 6. **`amigentd` hooks, startup flags and daemon revisions are baseline characteristics.** The daemon patches system vectors, alters the DOS requester window pointer, and behaves differently by revision and flags (`NOTEXT`, `NODEBUG`, `TLSONLY`, `ALLOWPOKE`). These are part of the target baseline and are currently unknown for the physical target (`amigent-architecture.md`, Section 4; `safety-and-mcp-assessment.md`, Section 3.6).
 7. **Candidate Stage 2 operations require individual safety assessment** and must not rely solely on the `AMIGENT_READ_ONLY` flag (`stage-2-candidates-and-questions.md`, Section 3).
 8. **Potential AmiGent capability gaps are retained as discovery findings or potential external capability requests.** They are not authorised modifications to AmiGent, and no change to AmiGent or any other repository is proposed or implied by this directory (`stage-2-candidates-and-questions.md`, Section 1.1).
+9. **The installed sibling runtime is AmiGent `1.4.0`, not the inspected `1.5.0` / `fbbecc78` source.** It remains a wheel install with reconnect/repeat/follow-up behaviour and **no** switch to disable those behaviours. It does **not** already resolve the communications-loss compatibility problem (Section 5.2).
+10. **Restricted exposure is verified only for the isolated sibling configuration.** The six exposed tools match the documented allowlist and remain insufficient for identity / `T:` / environment primitives without further AmiGent capability or an alternative adapter design.
 
 ### C. Stage 2 gate
 
-No Stage 2 activity has begun. The six prerequisite questions in `stage-2-candidates-and-questions.md` (Section 4) remain open and are preserved in full.
+No Stage 2 activity has begun. The prerequisite questions in `stage-2-candidates-and-questions.md` (Section 4) remain open.
 
 ---
 
@@ -52,7 +54,7 @@ No Stage 2 activity has begun. The six prerequisite questions in `stage-2-candid
 
 ## 2. Authoritative Reference Baseline (ATestFramework)
 
-All Stage 1 discovery work was carried out on working branch `docs/phase-2-passive-discovery`, created from synchronised `main` (`708f575c4d3705e04146a3fb57a874ed339ca813`, PR #2 squash-merge). Authoritative constraints were drawn from:
+Passive inspection was recorded on `docs/phase-2-passive-discovery` (merged as PR #3 at `0fbfb54`). Installed-runtime verification in Section 5.2 was recorded on working branch `docs/phase-2-runtime-verification` from synchronised `main` at that commit. Authoritative constraints were drawn from:
 
 - [`AGENTS.md`](../../AGENTS.md) and [`CONTRIBUTING.md`](../../CONTRIBUTING.md)
 - [`docs/CAPABILITY-DISCOVERY.md`](../CAPABILITY-DISCOVERY.md) and [`docs/adr/0009-capability-classification-and-staged-discovery.md`](../adr/0009-capability-classification-and-staged-discovery.md)
@@ -104,8 +106,8 @@ All files below were read directly from the `amigent` checkout at commit `fbbecc
 | Component | Observed Availability | Notes and Limitations |
 | --- | --- | --- |
 | **ATestFramework workspace MCP config** | **Absent** for AmiGent | Workspace MCP configuration defines only `github-atestframework`; global user MCP configuration defines only `GitLab`. |
-| **Sibling AmiGent workspace MCP config** | Present (local, untracked and excluded from AmiGent Git) | *Host-side inspection evidence (Cursor read the configuration file content); not an operator confirmation unless the operator separately confirms it.* The entry named `"amigent"` launches a separate virtual-environment binary inside a WSL2 Linux distribution with `AMIGENT_REQUIRE_TLS=1` and `AMIGENT_READ_ONLY=1` (and does not set `AMIGENT_NO_UPDATE_CHECK` in that file). Distribution name, user name and in-distribution paths are omitted from this repository. Whether the configured binary honours those variables as the inspected source does remains **unverified**. |
-| **External WSL2 MCP binary** | **Not started / filesystem not inspected** | The WSL2 distribution's registration state was read from the host and was `Stopped`. Host-only isolation assessment concluded that starting it under the current mirrored WSL networking arrangement would share the host network path to configured targets, with no ATestFramework-authorised network-none start and no matching Hyper-V firewall deny rules for AmiGent/target ports. The distribution was therefore left unstarted; installed package version, local patches, startup services and actual `tools/list` remain unknown. |
+| **Sibling AmiGent workspace MCP config** | Present (local, untracked and excluded from AmiGent Git) | *Host-side inspection evidence (Cursor read the configuration file content); not an operator confirmation unless the operator separately confirms it.* The entry named `"amigent"` launches a separate virtual-environment binary inside a WSL2 Linux distribution with `AMIGENT_REQUIRE_TLS=1` and `AMIGENT_READ_ONLY=1` (and does not set `AMIGENT_NO_UPDATE_CHECK` in that file). Distribution name, user name and in-distribution paths are omitted from this repository. |
+| **External WSL2 MCP binary** | Inspected under temporary isolation (Section 5.2) | Wheel **`amigent==1.4.0`** / `mcp==1.30.0`; restricted six-tool **Exposed** verified via metadata-only session. Distribution returned to `Stopped` after restoration of `networkingMode=mirrored`. |
 | **Windows native host CLIs** | **Absent from `PATH`** | `amigent-server`, `amigent-viewer`, `amigent-setup`, `amigent-doctor`, `amigent-fleet`, `amigent-serial`, and `pipx` were not found on Windows `PATH`. |
 | **Host user config directory** | Present (`link.json` only) | User-level `.config/amigent` exists on the Windows host and contains only `link.json` (machine-specific compression telemetry omitted here). No `amigas.json`, keys, or TLS pins exist under the Windows user config directory; `%LOCALAPPDATA%\amigent` does not exist. |
 
@@ -113,30 +115,47 @@ All files below were read directly from the `amigent` checkout at commit `fbbecc
 
 ## 4. Missing Materials, Access Limitations, and Epistemic Boundary
 
-1. **Unverified runtime MCP environment (source revision ≠ runtime):** Because `ATestFramework` has no AmiGent MCP server entry and the sibling workspace's MCP entry executes a separate external virtual-environment binary inside a stopped WSL2 distribution that was not started, the exact deployed revision inside that WSL environment and its live `tools/list` output remain **unverified**. Source-level findings (97 registered tools, six-tool read-only allowlist, zero-socket metadata retrieval) describe the inspected commit only.
-2. **Stale `.venv` metadata warning:** The local `amigent/.venv` contains an older `amigent-1.3.1rc2.dist-info` alongside `src/amigent.egg-info` (`1.5.0`); version provenance therefore relies on `src/amigent/__init__.py` (`1.5.0`) and Git commit `fbbecc78e4ae7135fa6b0e29eaff56dd77646642`. This `.venv` is a Linux-layout environment inside the AmiGent checkout and must not be confused with the separate WSL2 runtime referenced by the MCP configuration.
-3. **Live V4-SA daemon uncertainty (installed daemon ≠ source):** Per AmiGent's `docs/APOLLO_V4_HARDWARE_ACCEPTANCE_1_5_0.md` (Section 9), the physical Apollo V4-SA was documented on 23 November 2026 as having production protocol-5/TLS daemon **A** (`b00fef0e...`) on disk while `1.5.0` candidate **C** (`0f1405a1...`) was only RAM-tested for Viewer Hear and then removed. This is AmiGent documentation of a past state, not an ATestFramework observation. The actual installed and running daemon, its startup flags (`TLSONLY`, `NOTEXT`, `NODEBUG`, `ALLOWPOKE`, `SETUP`, `QUIET`), and its configuration on the physical target remain **untested** and **unknown** until operator-authorised Stage 2 interrogation.
-4. **No physical hardware contact:** Neither `amigentd`, `amigactld`, nor the ApolloOS target was contacted in Stage 1, and no target-directed network request was issued.
-5. **Interface-exposure limitation (open):** Even once runtime exposure is verified, the restricted interface may lack capabilities required for ATestFramework's safety checks, and unrestricted operation is not an acceptable automatic workaround. This limitation requires resolution or explicit operator acceptance before Stage 1 can close (see Key Findings above and `stage-2-candidates-and-questions.md`).
-6. **WSL isolation blocker (open):** Host-only assessment of the sibling WSL2 runtime is recorded in Section 5. Isolated MCP metadata retrieval remains blocked until the operator provides an isolation arrangement that does not require unauthorised host networking or security changes.
+1. **Source revision ≠ installed runtime:** Documented findings for `fbbecc78` (`1.5.0`, 97 tools) must not be treated as describing the sibling WSL2 install, which is wheel **`amigent==1.4.0`** (79 tool definitions; Section 5.2).
+2. **Stale checkout `.venv` metadata warning:** The Windows AmiGent checkout's local `.venv` still contains older dist-info alongside `1.5.0` egg-info and must not be confused with the sibling WSL2 runtime.
+3. **Live V4-SA daemon uncertainty:** AmiGent's acceptance notes of 23 November 2026 remain historical documentation only. The physical target's installed `amigentd` revision/flags remain **untested**.
+4. **No physical hardware contact / no `tools/call`:** Stage 1 issued no target-directed traffic and invoked no MCP tools.
+5. **Interface-exposure limitation (open):** The verified restricted six-tool surface still lacks standalone `SYSINFO`, `VOLUMES`, `STAT`, `CHECKSUM`, `READ`, `PEEK` and screen enumeration. Unrestricted operation is not an acceptable automatic workaround.
+6. **Communications-loss limitation (open):** Installed `1.4.0` still implements reconnect/repeat/follow-up and provides **no** disable switch (Section 5.2).
 
 ---
 
-## 5. Host-Only Runtime Investigation and Isolation Blocker (2026-12-03)
+## 5. Host-Only Runtime Investigation (2026-12-03)
 
-Operator direction authorised host-only investigation of the existing sibling WSL2 MCP runtime, including starting that environment **only if** effective isolation from the physical ApolloOS target and other configured targets could first be established. The following was performed **without** starting the distribution, without mounting its filesystem, without modifying AmiGent, WSL settings, host firewall rules or networking, and without any MCP session:
+### 5.1 Initial assessment under mirrored networking (blocker)
 
-| Check | Result |
+Before any temporary networking change, host-only inspection established that starting the sibling distribution under **mirrored** WSL networking would share the host network path to configured targets, with no matching Hyper-V AmiGent/target deny rules. That arrangement was therefore **not** used for MCP metadata retrieval. Sibling MCP configuration content (host-side file inspection, not operator confirmation) sets `AMIGENT_REQUIRE_TLS=1` and `AMIGENT_READ_ONLY=1` and does not set `AMIGENT_NO_UPDATE_CHECK`.
+
+### 5.2 Authorised temporary isolation and installed-runtime verification
+
+The operator later authorised a **temporary** host WSL setting `networkingMode=none`, with exact preservation and restoration of the prior configuration, no permanent firewall changes, and no AmiGent modifications.
+
+| Step | Result |
 | --- | --- |
-| Sibling MCP configuration content | Host-side file inspection: stdio launch via `wsl.exe` into a stopped distribution; environment includes `AMIGENT_REQUIRE_TLS=1` and `AMIGENT_READ_ONLY=1`; `AMIGENT_NO_UPDATE_CHECK` is **not** set in that file. This is configuration-content evidence, not operator confirmation. |
-| Distribution registration state | Reported `Stopped` (WSL2). No `amigent*` process was running on the Windows host. |
-| Offline disk store | A WSL2 virtual hard disk for that distribution exists on the host; its internal filesystem was **not** mounted or read (mounting would engage WSL infrastructure under the same networking mode). |
-| Host WSL networking mode | Current user WSL2 settings use **mirrored** networking with the WSL Hyper-V firewall feature enabled. No Hyper-V firewall rules matching AmiGent/target ports were found. Under mirrored networking, starting the distribution shares the host network path to whatever addresses the host can reach. |
-| Source-level startup claim | Inspected source (`fbbecc78`) still documents zero `amigentd`/`amigactld` sockets during import and MCP metadata listing when `AMIGENT_READ_ONLY=1`. That claim was **not** verified against the installed runtime binary. |
+| Unrelated WSL workloads | Only the Windows `wslservice` process was present; the sibling distribution was `Stopped`; no other WSL distributions were running. |
+| Temporary isolation | `networkingMode=none` applied; WSL shut down and restarted. Inside the distribution: only `lo`/`127.0.0.1`, empty routing table, empty resolver config, external ping `Network is unreachable`. Windows interop paths remained visible, but Linux sockets had no off-host route. Isolation was treated as adequate for metadata-only work; it was **not** assumed to be a general security boundary. |
+| Installed package | Non-editable wheel **`amigent==1.4.0`** in the sibling virtual environment; entry point `amigent.server:main`. **MCP SDK `mcp==1.30.0`**. Not a git checkout of `fbbecc78`; no local source tree was attached to that install. |
+| Difference from `fbbecc78` / `1.5.0` | Material: installed **`1.4.0`** vs inspected source **`1.5.0`**. Package defines **79** `@mcp.tool()` functions vs **97** in `fbbecc78`. Same six-name `READ_ONLY_TOOLS` set. Advertised restricted schemas omit the `1.5.0` keyword-only `machine` parameter. No evidence of additional local patches beyond the released `1.4.0` wheel contents (no editable install, no overlay git). |
+| Read-only / TLS | `safety.py` still exposes only `AMIGENT_READ_ONLY` and `AMIGENT_REQUIRE_TLS`. Runtime `initialize` instructions under the test env stated only the six read-only tools are offered. |
+| Update-check switch | **`AMIGENT_NO_UPDATE_CHECK` is absent** from installed `1.4.0` modules; setting it in the metadata session was therefore inert. Installed `main()` has no `refresh_in_background()` path. |
+| Communications-loss behaviour | `_with_ctl` reconnect-and-repeat, screen `_retry`, `amiga_run`→`amiga_status` follow-up, and `amigactld` fallback logic remain present. Grep for disable switches (`NO_RECONNECT`, `AMIGENT_NO_RECONNECT`, etc.) found **none**. **The installed runtime does not already address the communications-loss compatibility problem.** |
+| MCP metadata session | Isolated stdio session with `AMIGENT_READ_ONLY=1`, `AMIGENT_REQUIRE_TLS=1`, `AMIGENT_NO_UPDATE_CHECK=1`. Methods only: `initialize`, `notifications/initialized`, `tools/list`, `resources/list`, `resources/templates/list`, `prompts/list`. **No `tools/call`.** |
+| Exposed interface | **6 tools:** `amiga_installs`, `amiga_list`, `amiga_loaded`, `amiga_notes`, `amiga_screen_text`, `amiga_tasks` (all with `readOnlyHint=true`). Resources/templates/prompts empty. Matches the documented restricted allowlist. |
+| Configuration restoration | Original WSL configuration restored byte-for-byte from the pre-change backup; `networkingMode=mirrored` confirmed; distribution returned to `Stopped`. |
 
-**Isolation decision:** Effective isolation could **not** be established without additional operator action or configuration changes (for example an operator-approved network-none / offline start, an operator-confirmed temporary network cut that leaves the physical target unreachable, or operator-authored firewall rules). Per the authorised brief, the distribution was **not** started, and no isolated stdio MCP metadata session (`initialize` / `tools/list` / …) was attempted. **Exposed** classifications therefore remain `unverified`; unverified source-level classifications are preserved.
+**Exposure scope statement:** The six-tool **Exposed** result applies only to this sibling virtual-environment binary under the environment variables above and under temporary `networkingMode=none`. It is not a claim about mirrored networking, unrestricted mode, `1.5.0`, or any other deployment.
 
-**Not generalised:** Nothing below is claimed about other deployments, unrestricted mode, or any configuration other than the sibling workspace MCP entry described above.
+### 5.3 Compatibility assessment (installed runtime)
+
+| Question | Assessment |
+| --- | --- |
+| Sufficient restricted capabilities for initial target interrogation? | **No.** Verified exposure still lacks standalone identity / volume / file-read / memory / screen-enumeration primitives required for ATestFramework safety checks. |
+| Can it prevent automatic reconnection / repeat after communications loss? | **No.** Behaviours remain; no disable mechanism found in `1.4.0`. |
+| Further AmiGent enhancement or alternative adapter? | **Yes, still required** for a restricted-but-sufficient surface and for communications-loss compatibility. Retained as discovery findings / potential external capability requests only; no AmiGent change authorised here. |
 
 ---
 
