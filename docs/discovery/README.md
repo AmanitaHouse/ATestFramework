@@ -1,6 +1,6 @@
 # Phase 2, Stage 1 — Passive Capability Discovery
 
-> **Status and scope:** This directory records the **Stage 1 (Passive Inspection)** findings for **ATestFramework**. No physical ApolloOS target contact, no `amigentd`/`amigactld` connection, and no MCP `tools/call` occurred. Stage 1 documentation (including installed-runtime verification) is **complete** with established limitations recorded below and in [`amigent-capability-requirements.md`](amigent-capability-requirements.md). Stage 2 has not begun.
+> **Status and scope:** This directory records the **Stage 1 (Passive Inspection)** findings for **ATestFramework**. No physical ApolloOS target contact, no `amigentd`/`amigactld` connection, and no MCP `tools/call` occurred. Stage 1 documentation (including installed-runtime verification) is **complete** with established limitations recorded below and in [`amigent-capability-requirements.md`](amigent-capability-requirements.md). Stage 2 MCP target interrogation has **not** begun. AmiGent Areas A/B are recorded as **host-development deliveries** (not Exposed on the Stage 1 sibling install; not Observed); Area C is **parked** — see [`amigent-capability-integration.md`](amigent-capability-integration.md). Host-only implementation preparation is proposed in [`host-only-implementation-increment.md`](host-only-implementation-increment.md).
 > - **Documented** classifications reflect static inspection of AmiGent source revision `fbbecc78` (`1.5.0`) and its documentation. They are not statements about installed software in general.
 > - **Exposed** classifications: for the sibling WSL2 MCP runtime, under the exact isolated configuration in Section 5.2, the restricted six-tool surface was **verified** via metadata retrieval only. That exposure finding is **not** generalised to unrestricted mode, other installs, or the `1.5.0` source tree. Capabilities outside that verified six-tool surface remain **`unverified`** for runtime exposure. `ATestFramework` itself still has no AmiGent MCP server entry.
 > - **Observed** classifications remain **`untested`** across all entries ([`CAPABILITY-DISCOVERY.md`](../CAPABILITY-DISCOVERY.md), [`ADR-0009`](../adr/0009-capability-classification-and-staged-discovery.md)).
@@ -34,9 +34,9 @@
 9. **The installed sibling runtime is AmiGent `1.4.0`, not the inspected `1.5.0` / `fbbecc78` source.** It remains a wheel install with reconnect/repeat/follow-up behaviour and **no** switch to disable those behaviours. It does **not** already resolve the communications-loss compatibility problem (Section 5.2).
 10. **Restricted exposure is verified only for the isolated sibling configuration.** The six exposed tools match the documented allowlist and remain insufficient for identity / `T:` / environment primitives without further AmiGent capability or an alternative adapter design.
 
-### C. Stage 2 gate
+### C. Stage 2 gate and integration posture
 
-No Stage 2 activity has begun. Capability requirements for a testing-compatible AmiGent interface are proposed in [`amigent-capability-requirements.md`](amigent-capability-requirements.md). The prerequisite questions in `stage-2-candidates-and-questions.md` (Section 4) remain open where not superseded by that close-out.
+No Stage 2 **MCP target** activity has begun. Capability requirements remain in [`amigent-capability-requirements.md`](amigent-capability-requirements.md). Integration status of AmiGent Areas A–C (committed vs simulated vs Exposed vs physical) is in [`amigent-capability-integration.md`](amigent-capability-integration.md). Operator-assisted Stage 2 recording (no required `tools/call`) is proposed in [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md). The prerequisite questions in `stage-2-candidates-and-questions.md` (Section 4) remain open where not superseded.
 
 ---
 
@@ -50,6 +50,9 @@ No Stage 2 activity has begun. Capability requirements for a testing-compatible 
 | [`initial-capability-inventory.md`](initial-capability-inventory.md) | Complete 97-tool MCP index and provisional thirteen-field conceptual capability inventory ([`CAPABILITY-DISCOVERY.md`](../CAPABILITY-DISCOVERY.md), Section 5). |
 | [`stage-2-candidates-and-questions.md`](stage-2-candidates-and-questions.md) | Identified limitations and capability gaps (retained as discovery findings), host-only versus target-communicating classification of candidate Stage 2 operations (none executed), individual safety-assessment requirements, separated prerequisite questions, and review-derived assessment items. |
 | [`amigent-capability-requirements.md`](amigent-capability-requirements.md) | Stage 1 close-out: technology-neutral testing-compatible AmiGent capability requirements (communications-loss mode, restricted baseline inspection, controlled temporary storage), external capability request draft, and operator-assisted interim observations. |
+| [`amigent-capability-integration.md`](amigent-capability-integration.md) | AmiGent Areas A/B host-development delivery record, Area C parked/incomplete, evidence-tier distinctions, and ATestFramework admission posture (no implied runtime/daemon upgrade). |
+| [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md) | Proposed operator-assisted Stage 2 baseline recording procedure (no required MCP target calls; EXEC remains blocked). |
+| [`host-only-implementation-increment.md`](host-only-implementation-increment.md) | Proposed first host-only implementation increment: simulated adapter, lifecycle, admission, disposition, evidence, independent results, sequential orchestration. |
 
 ---
 

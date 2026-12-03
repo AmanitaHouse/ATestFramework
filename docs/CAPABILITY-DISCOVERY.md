@@ -2,7 +2,7 @@
 
 This document defines the authoritative methodology governing Phase 2 capability discovery for **ATestFramework**, implementing [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md).
 
-> **Scope and status note:** This document establishes the **agreed methodology** for capability discovery. Actual capability interrogation of AmiGent, MCP interfaces, or the physical ApolloOS target has **not** commenced. This document does **not** assume or list speculative AmiGent capabilities, and does **not** select concrete status codes, file formats, storage technologies, or implementation tooling.
+> **Scope and status note:** This document establishes the **agreed methodology** for capability discovery. Phase 2 **Stage 1** (passive inspection and isolated installed-runtime metadata) is recorded under [`discovery/`](discovery/README.md). Stage 2+ physical target interrogation and MCP `tools/call` still require explicit operator authorisation and have **not** commenced here. This document does **not** assume undocumented AmiGent capabilities, and does **not** select concrete status codes, file formats, storage technologies, or implementation tooling.
 
 For the formal decision rationale and trade-offs, see [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md). For shared definitions, see [`TERMINOLOGY.md`](TERMINOLOGY.md).
 

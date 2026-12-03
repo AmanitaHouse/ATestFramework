@@ -1,10 +1,10 @@
 # AmiGent Testing-Compatible Capability Requirements (Stage 1 Close-out)
 
-> **Status:** Proposal pending operator ratification. This document translates Stage 1 discovery findings into technology-neutral requirements for a testing-compatible AmiGent interface. It does **not** authorise AmiGent modifications, select an adapter design, or ratify a new architecture.
+> **Status:** Requirements retained as ATestFramework needs. **Delivery tracking** for AmiGent Areas A–C (committed implementation vs simulated verification vs Exposed runtime vs physical observation) lives in [`amigent-capability-integration.md`](amigent-capability-integration.md) and must not be read as an upgrade of the Stage 1 sibling install or physical daemon.
 >
-> **Basis:** Stage 1 Documented inspection of AmiGent source `fbbecc78` (`1.5.0`) and Exposed verification of sibling installed wheel **`amigent==1.4.0`** / `mcp==1.30.0` under isolated metadata retrieval ([`README.md`](README.md), Section 5.2). No `tools/call`, no physical target contact, and no Observed classifications were established.
+> **Basis:** Stage 1 Documented inspection of AmiGent source `fbbecc78` (`1.5.0`) and Exposed verification of sibling installed wheel **`amigent==1.4.0`** / `mcp==1.30.0` under isolated metadata retrieval ([`README.md`](README.md), Section 5.2). No `tools/call`, no physical target contact, and no Observed classifications were established in Stage 1.
 >
-> **Epistemic note:** Requirements below are ATestFramework needs derived from accepted ADRs and discovery evidence. Candidate resolutions are proposals only. Host-only simulated-transport verification can exercise host-side behaviour; physical target verification remains required for any claim about target effects.
+> **Epistemic note:** Requirements below are ATestFramework needs derived from accepted ADRs and discovery evidence. Candidate resolutions were proposals at close-out; AmiGent later committed host-development work for Areas A and B on its own `main` (see integration record). Area C remains incomplete/parked. Host-only simulated-transport verification can exercise host-side behaviour; physical target verification remains required for any claim about target effects.
 
 ---
 
@@ -226,12 +226,12 @@ Applies before Stage 3 volatile operations and to any AmiGent-created scratch, e
 
 ## 4. Recommended resolution order
 
-1. **Area A (communications-failure mode)** — without it, almost any target-communicating MCP call remains hard to reconcile with taint rules.
-2. **Area B non-`EXEC` baseline primitives** — especially identity/memory/volumes — so automated Stage 2 safety checks can proceed without unrestricted mode.
-3. **Operator-assisted interim for `T:`, daemon flags, and environment** — unblocks planning and some Stage 2 recording without waiting for every enhancement.
-4. **Area C temporary-storage controls** — required before Stage 3 volatile/`EXEC` work, after `T:`/`RAM:` policy is settled.
+1. **Area A (communications-failure mode)** — without it, almost any target-communicating MCP call remains hard to reconcile with taint rules. *(AmiGent host-development: delivered on AmiGent `main` PR #30 / `df51a31`; still unexposed on Stage 1 sibling `1.4.0` — [`amigent-capability-integration.md`](amigent-capability-integration.md).)*
+2. **Area B non-`EXEC` baseline primitives** — especially identity/memory/volumes — so automated Stage 2 safety checks can proceed without unrestricted mode. *(AmiGent host-development: delivered on AmiGent `main` PR #31 / `f3990b6`; same Exposed caveat.)*
+3. **Operator-assisted interim for `T:`, daemon flags, and environment** — unblocks planning and some Stage 2 recording without waiting for every enhancement. *(Procedure: [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md).)*
+4. **Area C temporary-storage controls** — required before Stage 3 volatile/`EXEC` work, after `T:`/`RAM:` policy is settled. *(**Parked / incomplete** on AmiGent draft PR #32 / `594a6ef`; general EXEC admission remains blocked; must not block ATestFramework host-only work.)*
 
-Alternative adapter designs remain possible under [`ADR-0001`](../adr/0001-amigent-independence-and-mcp-abstraction.md); none is selected here.
+Alternative adapter designs remain possible under [`ADR-0001`](../adr/0001-amigent-independence-and-mcp-abstraction.md); none is selected here. Host-only preparation with a simulated adapter is proposed in [`host-only-implementation-increment.md`](host-only-implementation-increment.md).
 
 ---
 

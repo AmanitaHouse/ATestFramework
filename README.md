@@ -2,8 +2,7 @@
 
 **ATestFramework** is an AmanitaHouse project establishing a reproducible methodology and framework for functional, integration, compatibility, stability, and regression testing of Amiga-compatible operating systems and their applications.
 
-> **Project status:** Phase 1 — Foundational Design **Complete**; transitioning towards Phase 2 (Capability Discovery).
-> This repository currently contains foundational design documentation, the agreed Phase 2 capability discovery methodology, and accepted Architectural Decision Records (`ADR-0001`–`ADR-0009`). Actual AmiGent/ApolloOS capability interrogation has not yet commenced, and programming languages, test-definition formats, libraries, and implementation tooling have not yet been selected.
+> **Project status:** Phase 1 — Foundational Design **Complete**. Phase 2 Stage 1 (passive discovery + installed-runtime metadata) **Complete** with established limitations; Stage 2 MCP target interrogation **not** started. AmiGent Areas A/B are recorded as upstream host-development deliveries (not Exposed on the Stage 1 sibling install; not Observed); Area C is parked. A host-only simulated-adapter implementation increment is proposed under `docs/discovery/`. Programming languages and formats remain **proposals** until operator ratification / ADRs.
 
 ## Overview
 
