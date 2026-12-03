@@ -17,7 +17,7 @@
 | **Exposed runtime** | Advertised by a configured, running MCP/server install under recorded env | Operational correctness on the physical target (**Observed**) |
 | **Physical observation** | Independently verified on the ApolloOS target | — |
 
-Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-tool restricted **Exposed** under isolation; reconnect/repeat present; no testing mode). See [`README.md`](README.md) §5.2. Until that install (or another deliberately chosen runtime) is re-verified, Areas A–C below remain **unexposed** on the operator host and **untested** on the physical target.
+Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-tool restricted **Exposed** under isolation; reconnect/repeat present; no testing mode). See [`README.md`](README.md) §5.2. Separately, an **isolated candidate runtime** at AmiGent `f3990b6` was verified host-side against FakeAmiga (seven-tool restricted/testing surface; Areas A/B behaviour under simulation) — see [`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md). That candidate is **not** an upgrade of the sibling install or production MCP configuration. Physical **Observed** behaviour remains untested.
 
 ---
 
@@ -28,8 +28,8 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | **ATestFramework requirement** | A-REQ-1–4 in [`amigent-capability-requirements.md`](amigent-capability-requirements.md) §1 |
 | **AmiGent delivery (host-development)** | **Delivered** on AmiGent `main` via PR #30, merge SHA `df51a3167c099ed63eb00e669c626e7b7d70fd5d` |
 | **Committed implementation** | `AMIGENT_TESTING` opt-in mode; stable failure markers; process-local holds after uncertain completion; operation allowlist (`TESTING_TOOLS`); no automatic reconnect / repeat / transport fallback / post-drop follow-up while held |
-| **Simulated verification** | AmiGent host/FakeAmiga test suites under development of PR #30 (simulated drops / holds). Not re-run inside this ATestFramework documentation session |
-| **Exposed on operator runtime** | **Not established.** Sibling install remains recorded as `1.4.0` without `AMIGENT_TESTING` |
+| **Simulated verification** | AmiGent host/FakeAmiga suites under PR #30 development; **plus** ATestFramework isolated candidate verification ([`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md)) exercising hold / `not_attempted` / nested interrupt markers against FakeAmiga |
+| **Exposed on operator runtime** | Sibling install remains `1.4.0` without `AMIGENT_TESTING`. **Candidate** editable `f3990b6` runtime: MCP metadata **Exposed** under the recorded isolated configuration (not the production install) |
 | **Physical observation** | **None.** No target contact |
 | **Framework responsibility retained** | Durable taint across process restarts; recovery authorisation; capability admission; assessment of **composite** operations (each constituent still assessed individually) |
 | **Admission implication** | Target-communicating automation must not assume Area A behaviour until the **chosen** runtime is re-verified as Exposed and, for Observed claims, exercised on the physical target |
@@ -45,8 +45,8 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | **Committed implementation** | `amiga_baseline`: restricted identity / memory / volume telemetry without `EXEC`, agent scans, or update checks; usable under combined `AMIGENT_READ_ONLY` + `AMIGENT_TESTING`; MCP result is a single JSON object; missing fields listed rather than invented |
 | **Recorded semantics (from AmiGent delivery notes)** | Missing-field reporting is first-class; daemon **binary revision** is not claimed by baseline; live assignments / `T:` are **not** resolved by this tool; environment discrimination remains incomplete / operator-assisted |
 | **Residual connection / packing effects** | Connect-time packing-rate learning and `COMPRESS` sync may still occur as documented residual side effects of opening a channel — assess per operation; do not treat baseline as “zero target effect” without that assessment |
-| **Simulated verification** | AmiGent host tests for baseline under development of PR #31. Not re-run here |
-| **Exposed on operator runtime** | **Not established** for the recorded `1.4.0` sibling install |
+| **Simulated verification** | AmiGent host tests under PR #31; **plus** isolated candidate FakeAmiga `amiga_baseline` success / sparse / refusal exchanges ([`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md)) |
+| **Exposed on operator runtime** | Sibling `1.4.0` still lacks `amiga_baseline`. **Candidate** `f3990b6` editable runtime: seven-tool surface including `amiga_baseline` **Exposed** via `tools/list` under the recorded env |
 | **Physical observation** | **None** |
 | **Operator-assisted interim (unchanged)** | Identity strings, `T:` / Assign, daemon path/flags, and *CLI without Workbench* vs *Workbench* may still be recorded as **operator-confirmed** per [`amigent-capability-requirements.md`](amigent-capability-requirements.md) §6 and [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md) |
 | **Admission implication** | Automated Stage 2 safety checks that depend on baseline must wait for Exposed re-verification of a runtime that includes PR #31; operator-assisted recording may proceed without that upgrade |
@@ -72,7 +72,7 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | Topic | Posture |
 | --- | --- |
 | Stage 1 | Complete with established limitations ([`README.md`](README.md)) |
-| Areas A & B | Usable as **external capability expectations** once a runtime Exposing them is chosen and re-verified; until then, treat as Documented/committed upstream only |
+| Areas A & B | Documented on `f3990b6`; **Exposed** on the isolated candidate runtime (not the sibling `1.4.0` install). Live ATestFramework transport and physical Stage 2 remain separately authorised |
 | Area C | Incomplete; EXEC blocked; do not wait on AmiGent |
 | Stage 2 MCP target ops | Still require explicit operator authorisation, per-operation assessment, and communications-loss compatibility on the **actual** runtime |
 | Host-only preparation | Authorised path forward: simulated adapter + lifecycle / admission / disposition / evidence / orchestration ([`host-only-implementation-increment.md`](host-only-implementation-increment.md)) |
@@ -82,6 +82,7 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 
 ## 5. Open follow-ups (not decided here)
 
-1. Which AmiGent install ATestFramework will next verify for Exposed Area A/B (`1.4.0` vs a build containing `df51a31`/`f3990b6`).
+1. Whether ATestFramework's next live-admission path uses the isolated `f3990b6` candidate pattern (with TLS verification) or another deliberately chosen install — sibling `1.4.0` remains insufficient for Areas A/B.
 2. Whether operator-assisted Stage 2 recording proceeds before any MCP `tools/call` ([`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md)).
 3. When (if ever) Area C returns from park — ATestFramework keeps EXEC blocked until C-REQ-3 is honestly satisfied.
+4. Closing live-admission residuals in [`deferred-host-hardening.md`](deferred-host-hardening.md) before physical execution.

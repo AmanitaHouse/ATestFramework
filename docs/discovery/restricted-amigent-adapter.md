@@ -1,8 +1,8 @@
 # Restricted AmiGent Adapter — Host-Only Increment 2
 
-> **Status:** Implemented on branch / PR (awaiting operator review). Offline simulated MCP only.
+> **Status:** Accepted and merged (PR #9). Offline simulated MCP only for the adapter itself.
 >
-> **Does not claim:** Exposed Area A/B on the installed sibling runtime (`amigent==1.4.0`), physical Observed behaviour, live MCP sessions, or Stage 2 commencement.
+> **Does not claim:** Exposed Area A/B on the installed sibling runtime (`amigent==1.4.0`), physical Observed behaviour, a live ATestFramework MCP transport, or Stage 2 commencement. A separate isolated candidate runtime at `f3990b6` was verified outside this adapter — see [`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md).
 >
 > **Independence:** Optional package `atestframework.adapt.amigent`. Core lifecycle and Increment 1 simulator have **no** mandatory AmiGent, MCP SDK, or AI provider dependency ([`ADR-0001`](../adr/0001-amigent-independence-and-mcp-abstraction.md), [`ADR-0010`](../adr/0010-initial-implementation-technology-stack.md)).
 
@@ -119,9 +119,9 @@ Functional verdict stays `NOT_EXECUTED` — infrastructure classifications do no
 
 ## 8. Remaining uncertainties and follow-ups
 
-1. **Isolated runtime metadata verification:** Re-verify whichever AmiGent install will be used next for Exposed Area A/B (still recorded as 1.4.0 without A/B).
+1. **Isolated candidate runtime:** `f3990b6` editable candidate verified host-side ([`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md)); sibling `1.4.0` unchanged. Loopback configuration is not enforced non-loopback isolation; TLS still unverified on the FakeAmiga profile.
 2. **Stage 2:** Still requires separate operator authorisation; this increment does not commence physical discovery.
-3. **Deferred host hardening:** Still required before physical execution ([`deferred-host-hardening.md`](deferred-host-hardening.md)).
+3. **Deferred host hardening + live-admission residuals:** Still required before physical execution ([`deferred-host-hardening.md`](deferred-host-hardening.md)).
 4. **Area C / EXEC:** Remains blocked.
 5. Live MCP transport: deliberately unimplemented.
 

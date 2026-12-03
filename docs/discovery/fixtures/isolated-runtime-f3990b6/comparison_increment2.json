@@ -1,0 +1,42 @@
+{
+  "accurate_assumptions": [
+    "seven-tool READ_ONLY \u2229 TESTING surface matches Increment 2 fixture",
+    "amiga_baseline machine selector is string-typed",
+    "baseline payload contains target",
+    "baseline payload contains os",
+    "baseline payload contains memory",
+    "baseline payload contains volumes",
+    "baseline payload contains daemon",
+    "baseline payload contains unavailable",
+    "baseline payload contains side_effects",
+    "assignments.status == not_provided",
+    "daemon.revision.status == unavailable"
+  ],
+  "differences": [],
+  "opcode_counts": {
+    "allowed_only": true,
+    "counts_before_second_phase": {
+      "20": 1,
+      "30": 2,
+      "31": 1,
+      "34": 1
+    },
+    "ctl_tripwire_knocks": 0,
+    "named": {
+      "CMD_CHANNEL": 1,
+      "COMPRESS": 1,
+      "EXEC": 0,
+      "NOTE": 0,
+      "SYSINFO": 2,
+      "VOLUMES": 1
+    },
+    "no_exec": true,
+    "no_note": true,
+    "raw": {
+      "20": 1,
+      "30": 2,
+      "31": 1,
+      "34": 1
+    }
+  }
+}

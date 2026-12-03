@@ -1,0 +1,22 @@
+{
+  "configured_loopback_only": true,
+  "dedicated_xdg_config": true,
+  "enforced_non_loopback_block": false,
+  "enforced_non_loopback_block_established": false,
+  "fakeamiga_bind_was_loopback": true,
+  "future_harness_prerequisite": "Independently establish a boundary preventing non-loopback target communication, then pass --confirm-non-loopback-blocked. Otherwise the harness must record the prerequisite and stop.",
+  "historical_run_note": "The 2026-12-04 harness reported verified_before_launch after configuration checks only. That did not establish an enforced non-loopback boundary. Stronger isolation was unavailable for this close-out and was not implemented; shared networking was not modified.",
+  "method": "loopback-only FakeAmiga configuration + dedicated XDG config (not enforced network isolation)",
+  "production_roster_reused": false,
+  "production_tls_keys_reused": false,
+  "shared_networking_changed": false,
+  "verify_isolation_checked": [
+    "configured roster host == 127.0.0.1",
+    "FakeAmiga listener port > 0",
+    "dedicated temporary XDG tree"
+  ],
+  "verify_isolation_did_not_establish": [
+    "process-level or host-level restriction preventing non-loopback target communication",
+    "effective network namespace / firewall / WSL networkingMode isolation"
+  ]
+}

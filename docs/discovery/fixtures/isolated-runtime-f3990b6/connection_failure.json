@@ -1,0 +1,25 @@
+{
+  "first": {
+    "content": [
+      {
+        "text": "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-c5a971797a664e7c8e65d881f64b6872:54270: [WinError 10061] No connection could be made because the target machine actively refused it. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  },
+  "held": {
+    "content": [
+      {
+        "text": "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=held AMIGENT_TESTING: this Amiga is held after a communications loss; call amigent.safety.resume(...) only after recovery is authorised",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  },
+  "markers": {
+    "first_has_not_attempted": true,
+    "first_has_uncertain": false,
+    "held_has_held": true
+  }
+}

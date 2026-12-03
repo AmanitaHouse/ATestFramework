@@ -1,0 +1,77 @@
+{
+  "assignments": {
+    "note": "Live assignment resolution (including T:) is not part of this increment; use operator-assisted Assign inspection.",
+    "status": "not_provided"
+  },
+  "daemon": {
+    "protocol": 4,
+    "revision": {
+      "note": "Neither SYSINFO self= (install path) nor the handshake protocol number identifies the daemon binary revision.",
+      "status": "unavailable"
+    },
+    "sysinfo": {
+      "screen_paused": "0"
+    }
+  },
+  "memory": {
+    "chip_free": 100,
+    "unit": "bytes"
+  },
+  "os": {
+    "kickstart": "40.60"
+  },
+  "side_effects": [
+    "Wire scope for this tool: command-channel open (hello/auth/CMD_CHANNEL), optional connect-time SYSINFO for packing-rate learning (policy.learn), SYSINFO and VOLUMES for the report, and COMPRESS when the host packing level changes (_sync_packing). No EXEC, NOTE, DIR, screen client, agent scans or update checks.",
+    "On protocol 5+ the daemon may measure deflate/inflate rates once per boot on the first SYSINFO (documented residual effect).",
+    "Packing rates were not yet known on this host for this Amiga before connect; the connect-time SYSINFO may have been the first measurement."
+  ],
+  "target": {
+    "address": "127.0.0.1",
+    "id": "amiga-307d1fb1a2bc46e3ba6dae59301c250c",
+    "name": "SimBox",
+    "note": "Roster id/name/address are host-side; they are not OS or daemon identity.",
+    "runtime": {}
+  },
+  "unavailable": [
+    "os.os",
+    "os.exec_version",
+    "os.bsdsocket",
+    "os.graphics",
+    "os.cpu",
+    "os.attn_flags",
+    "memory.chip_total",
+    "memory.chip_largest",
+    "memory.fast_free",
+    "memory.fast_total",
+    "memory.fast_largest",
+    "memory.total_free",
+    "daemon.sysinfo.self",
+    "daemon.sysinfo.daemon_uptime",
+    "daemon.sysinfo.note",
+    "daemon.sysinfo.text",
+    "daemon.sysinfo.debug",
+    "daemon.sysinfo.readfrom",
+    "daemon.sysinfo.loaded",
+    "daemon.sysinfo.poke",
+    "daemon.sysinfo.probe",
+    "daemon.sysinfo.emu68",
+    "daemon.sysinfo.zz9000",
+    "daemon.sysinfo.last_alert",
+    "daemon.sysinfo.last_alert_where",
+    "daemon.sysinfo.execbase",
+    "daemon.sysinfo.deflate_fast",
+    "daemon.sysinfo.deflate_best",
+    "daemon.sysinfo.inflate",
+    "target.uptime",
+    "daemon.revision"
+  ],
+  "volumes": [
+    {
+      "blocksize_bytes": 512,
+      "capacity_bytes": 1,
+      "free_bytes": 1,
+      "name": "RAM Disk:",
+      "used_bytes": 0
+    }
+  ]
+}
