@@ -417,10 +417,14 @@ def test_refuse_non_simulated_before_any_request(store: DispositionStore) -> Non
         store=store,
         binding=_binding(),
     )
-    with pytest.raises(RestrictedAdapterError, match="only SimulatedMcpExchange"):
+    with pytest.raises(
+        RestrictedAdapterError, match="RuntimeCompatibilityAssertions"
+    ):
         adapter.assess_compatibility()
     assert fake.calls == 0
-    with pytest.raises(RestrictedAdapterError, match="only SimulatedMcpExchange"):
+    with pytest.raises(
+        RestrictedAdapterError, match="RuntimeCompatibilityAssertions"
+    ):
         adapter.discover_baseline()
     assert fake.calls == 0
 

@@ -1,8 +1,8 @@
 # Restricted AmiGent Adapter — Host-Only Increment 2
 
-> **Status:** Accepted and merged (PR #9). Offline simulated MCP only for the adapter itself.
+> **Status:** Accepted and merged (PR #9). Increment 3 extends the same adapter over captured fixtures and optional stdio transport — see [`restricted-stdio-integration.md`](restricted-stdio-integration.md).
 >
-> **Does not claim:** Exposed Area A/B on the installed sibling runtime (`amigent==1.4.0`), physical Observed behaviour, a live ATestFramework MCP transport, or Stage 2 commencement. A separate isolated candidate runtime at `f3990b6` was verified outside this adapter — see [`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md).
+> **Does not claim:** Exposed Area A/B on the installed sibling runtime (`amigent==1.4.0`), physical Observed behaviour, enforced non-loopback isolation, or Stage 2 commencement. A separate isolated candidate runtime at `f3990b6` was verified outside this adapter — see [`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md).
 >
 > **Independence:** Optional package `atestframework.adapt.amigent`. Core lifecycle and Increment 1 simulator have **no** mandatory AmiGent, MCP SDK, or AI provider dependency ([`ADR-0001`](../adr/0001-amigent-independence-and-mcp-abstraction.md), [`ADR-0010`](../adr/0010-initial-implementation-technology-stack.md)).
 
@@ -14,12 +14,12 @@
 | --- | --- |
 | `atestframework.capability` | Provider-independent contracts, classification tiers, normalised baseline types |
 | `atestframework.adapt.discovery.TargetDiscovery` | Read-only discovery protocol **alongside** `TargetAdapter` (not forced into mutation lifecycle) |
-| `atestframework.adapt.mcp` | Injectable request/response interface + offline `SimulatedMcpExchange` |
-| `atestframework.adapt.amigent` | Provider-specific tool names, schema checks, Area A/B mapping, allowlist |
+| `atestframework.adapt.mcp` | Injectable request/response interface; offline `SimulatedMcpExchange`; captured fixtures; optional NDJSON stdio transport |
+| `atestframework.adapt.amigent` | Provider-specific tool names, schema checks, Area A/B mapping, allowlist, independent runtime assertions |
 
 **Interface decision:** Baseline discovery is a small read-only `TargetDiscovery` contract beside `TargetAdapter`. Forcing SYSINFO/VOLUMES-style inspection through `prepare`/`execute`/`cleanup` would conflate discovery with the simulated volatile mutation lifecycle. Disposition, evidence preservation, and infrastructure/functional result dimensions are reused where their semantics fit.
 
-Physical contact remains prohibited (`physical_contact_allowed() -> False`). Live transports are not implemented.
+Physical contact remains prohibited (`physical_contact_allowed() -> False`). General MCP client features beyond the restricted discovery subset are not implemented.
 
 ---
 
@@ -62,10 +62,11 @@ Installed sibling runtime previously recorded as **1.4.0** is **not** assumed up
 
 Before any baseline `tools/call`, the adapter requires an explicit compatibility assessment:
 
-1. **Actual MCP metadata** from initialize (`protocol_version`, server name/version, instructions, capabilities).
+1. **Actual MCP metadata** from initialize (`protocol_version`, server name/version, instructions, capabilities). Verified reference protocol: `2025-06-18`.
 2. **Simulated compatibility assertions** (`testing_mode` / `read_only_mode`) — fictional offline fixture inputs, **not** verified fields of the pinned AmiGent initialise response.
-3. When the simulated restricted/testing profile is asserted, contradictions against the pinned **seven-tool** surface are **compatibility refusals**. The positive fixture also requires a compatible `machine` string selector schema on `amiga_baseline` (`amiga_status` is not in that surface).
-4. **Later runtime-verification prerequisites** (recorded, not established here): `AMIGENT_REQUIRE_TLS`, update-check behaviour.
+3. **Independent `RuntimeCompatibilityAssertions`** — required for non-simulated exchanges; never manufactured into initialise metadata.
+4. When the restricted/testing profile is asserted, contradictions against the pinned **seven-tool** surface are **compatibility refusals**. The positive fixture also requires a compatible `machine` string selector schema on `amiga_baseline` (`amiga_status` is not in that surface).
+5. **Later runtime-verification prerequisites** (recorded, not established here): `AMIGENT_REQUIRE_TLS`, update-check behaviour.
 
 **`readOnlyHint` alone never establishes operational safety.** Where simulated assertions cannot establish testing communications behaviour or restricted profile, prerequisites are recorded and discovery is refused — assurance is not invented.
 
@@ -119,16 +120,15 @@ Functional verdict stays `NOT_EXECUTED` — infrastructure classifications do no
 
 ## 8. Remaining uncertainties and follow-ups
 
-1. **Isolated candidate runtime:** `f3990b6` editable candidate verified host-side ([`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md)); sibling `1.4.0` unchanged. Loopback configuration is not enforced non-loopback isolation; TLS still unverified on the FakeAmiga profile.
+1. **Isolated candidate runtime:** `f3990b6` editable candidate verified host-side ([`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md)); sibling `1.4.0` unchanged. Loopback configuration is not enforced non-loopback isolation; TLS still unverified on the FakeAmiga profile. Increment 3 therefore **did not** launch the actual candidate through the new stdio transport ([`restricted-stdio-integration.md`](restricted-stdio-integration.md) §6).
 2. **Stage 2:** Still requires separate operator authorisation; this increment does not commence physical discovery.
-3. **Deferred host hardening + live-admission residuals:** Still required before physical execution ([`deferred-host-hardening.md`](deferred-host-hardening.md)).
+3. **Deferred host hardening items 1–5:** Still required before physical execution ([`deferred-host-hardening.md`](deferred-host-hardening.md)). Residuals 6–8 resolved in Increment 3.
 4. **Area C / EXEC:** Remains blocked.
-5. Live MCP transport: deliberately unimplemented.
 
 ---
 
 ## 9. Verification
 
-- Increment 1 **74**-test regression retained; Increment 2 offline suite includes R31–R36 corrections.
-- Focused offline unit suite: `tests/unit/test_restricted_amigent_adapter.py`.
+- Increment 1 **74**-test and Increment 2 **118**-test regression baselines retained; Increment 3 adds Gate 1/2 coverage (see [`restricted-stdio-integration.md`](restricted-stdio-integration.md)).
+- Focused suites: `tests/unit/test_restricted_amigent_adapter.py`, `test_mcp_protocol_gate1.py`, `test_mcp_stdio_gate2.py`.
 - Host CI matrix: Linux + Windows × Python 3.11 + 3.15 (`.github/workflows/host-ci.yml`).

@@ -1,8 +1,9 @@
-"""Restricted AmiGent discovery adapter (host-only, simulated MCP).
+"""Restricted AmiGent discovery adapter (host-only Increment 2/3).
 
 Implements ``TargetDiscovery`` with durable DispositionStore exclusion for
-discovery runs. Does not implement live transport. Does not perform automatic
-retries, reconnects, fallback transports, or post-loss probes.
+discovery runs. Supports simulated, captured-fixture and optional stdio
+exchanges. Does not perform automatic retries, reconnects, fallback transports,
+or post-loss probes. Physical contact remains prohibited.
 """
 
 from __future__ import annotations
@@ -18,12 +19,20 @@ from atestframework.adapt.amigent.baseline_map import (
     map_amiga_baseline,
 )
 from atestframework.adapt.amigent.binding import TargetBinding
-from atestframework.adapt.amigent.compatibility import assess_restricted_compatibility
+from atestframework.adapt.amigent.compatibility import (
+    RuntimeCompatibilityAssertions,
+    assess_restricted_compatibility,
+)
 from atestframework.adapt.amigent.failures import (
     FailureClassification,
     classify_provider_failure,
     identity_uncertainty,
 )
+from atestframework.adapt.mcp.baseline_extract import (
+    BaselineExtractionError,
+    extract_baseline_or_error,
+)
+from atestframework.adapt.mcp.evidence_limits import bound_jsonable
 from atestframework.adapt.mcp.exchange import McpError, McpErrorKind, McpExchange
 from atestframework.adapt.mcp.simulated import SimulatedMcpExchange
 from atestframework.capability.baseline import ProviderIndependentBaseline
@@ -68,6 +77,8 @@ class RestrictedAmiGentDiscovery:
     exchange: McpExchange
     store: DispositionStore
     binding: TargetBinding
+    # Independently established assertions for non-simulated exchanges.
+    runtime_assertions: RuntimeCompatibilityAssertions | None = None
     # Optional mirror root; mirrors are nested under <mirror>/<run_id>/ and never
     # overwrite another run's files.
     evidence_dir: Path | None = None
@@ -87,6 +98,7 @@ class RestrictedAmiGentDiscovery:
     # Run-specific durable evidence accounting (reset each discover_baseline).
     _run_durable_evidence_paths: list[str] = field(default_factory=list, repr=False)
     _all_durable_evidence_paths: list[str] = field(default_factory=list, repr=False)
+    _run_evidence_truncated: bool = False
 
     @property
     def target_id(self) -> str:
@@ -95,11 +107,20 @@ class RestrictedAmiGentDiscovery:
     def physical_contact_allowed(self) -> bool:
         return False
 
-    def _require_simulated(self) -> SimulatedMcpExchange:
-        if not isinstance(self.exchange, SimulatedMcpExchange):
+    def _provenance_tier(self) -> CapabilityTier:
+        if isinstance(self.exchange, SimulatedMcpExchange):
+            return CapabilityTier.SIMULATED_VERIFICATION
+        if self.runtime_assertions is not None:
+            return self.runtime_assertions.claim_tier
+        return CapabilityTier.SIMULATED_VERIFICATION
+
+    def _require_exchange(self) -> McpExchange:
+        if isinstance(self.exchange, SimulatedMcpExchange):
+            return self.exchange
+        if self.runtime_assertions is None:
             raise RestrictedAdapterError(
-                "Increment 2 admits only SimulatedMcpExchange; refusing "
-                "non-simulated exchange before initialize/list_tools/call_tool"
+                "non-simulated exchange requires independently established "
+                "RuntimeCompatibilityAssertions"
             )
         return self.exchange
 
@@ -130,14 +151,16 @@ class RestrictedAmiGentDiscovery:
 
     def assess_compatibility(self) -> CompatibilityAssessment:
         self._entry_guard(allow_metadata=True)
-        exchange = self._require_simulated()
-        assessment = assess_restricted_compatibility(exchange)
+        exchange = self._require_exchange()
+        assessment = assess_restricted_compatibility(
+            exchange, runtime_assertions=self.runtime_assertions
+        )
         self._compatibility = assessment
         self._preserved_evidence.append(
             {
                 "kind": "compatibility_assessment",
                 "assessment": assessment.to_dict(),
-                "claim_tier": CapabilityTier.SIMULATED_VERIFICATION.value,
+                "claim_tier": self._provenance_tier().value,
                 "durable": False,
             }
         )
@@ -145,7 +168,7 @@ class RestrictedAmiGentDiscovery:
 
     def discover_baseline(self) -> ProviderIndependentBaseline:
         self._entry_guard(allow_metadata=False)
-        exchange = self._require_simulated()
+        exchange = self._require_exchange()
 
         admission = assess_operation_admission("amiga_baseline")
         if not admission.admitted:
@@ -154,14 +177,18 @@ class RestrictedAmiGentDiscovery:
         run_id = self.store.begin_execution(self.target_id, DISCOVERY_TEST_ID)
         self._active_run_id = run_id
         self._run_durable_evidence_paths = []
+        self._run_evidence_truncated = False
         evidence_root = self.store.runs / run_id / "discovery-evidence"
         evidence_root.mkdir(parents=True, exist_ok=True)
         retain_exclusion = False
+        provenance = self._provenance_tier()
 
         try:
             assessment = self._compatibility
             if assessment is None:
-                assessment = assess_restricted_compatibility(exchange)
+                assessment = assess_restricted_compatibility(
+                    exchange, runtime_assertions=self.runtime_assertions
+                )
                 self._compatibility = assessment
             try:
                 self._durable_preserve(
@@ -170,7 +197,7 @@ class RestrictedAmiGentDiscovery:
                     {
                         "kind": "compatibility_assessment",
                         "assessment": assessment.to_dict(),
-                        "claim_tier": CapabilityTier.SIMULATED_VERIFICATION.value,
+                        "claim_tier": provenance.value,
                         "binding": self.binding.to_dict(),
                     },
                 )
@@ -211,10 +238,49 @@ class RestrictedAmiGentDiscovery:
                 ) from e
 
             try:
+                extraction = extract_baseline_or_error(raw)
+            except BaselineExtractionError as e:
+                # Wholly malformed / contradictory envelopes → identity uncertainty.
+                try:
+                    self._durable_preserve(
+                        run_id,
+                        evidence_root,
+                        {
+                            "kind": "raw_baseline_response",
+                            "raw": _safe_raw(raw),
+                            "extraction_error": str(e),
+                        },
+                    )
+                except OSError as persist_err:
+                    raise self._host_persist_error(run_id, persist_err) from persist_err
+                raise self._apply_classification(
+                    run_id,
+                    evidence_root,
+                    identity_uncertainty(
+                        f"baseline response malformed/ambiguous; identity "
+                        f"uncertain without another target request: {e}"
+                    ),
+                    retain_exclusion_on_taint_failure=True,
+                ) from e
+
+            if extraction.is_error:
+                raise self._handle_provider_failure(
+                    run_id,
+                    evidence_root,
+                    extraction.error_text or "tool error",
+                    interrupted=False,
+                    error_kind=McpErrorKind.TOOL_ERROR,
+                )
+
+            try:
                 self._durable_preserve(
                     run_id,
                     evidence_root,
-                    {"kind": "raw_baseline_response", "raw": _safe_raw(raw)},
+                    {
+                        "kind": "raw_baseline_response",
+                        "raw": extraction.raw_preserved.to_dict(),
+                        "sources_used": list(extraction.sources_used),
+                    },
                 )
             except OSError as e:
                 raise self._host_persist_error(
@@ -223,30 +289,31 @@ class RestrictedAmiGentDiscovery:
 
             try:
                 baseline = map_amiga_baseline(
-                    raw,
-                    provenance_tier=CapabilityTier.SIMULATED_VERIFICATION,
-                    provenance_source="offline_simulated_mcp",
+                    extraction.payload,
+                    provenance_tier=provenance,
+                    provenance_source=(
+                        "offline_simulated_mcp"
+                        if isinstance(self.exchange, SimulatedMcpExchange)
+                        else "restricted_mcp_exchange"
+                    ),
                 )
             except BaselineMappingError as e:
-                if _is_identity_mapping_error(str(e)):
-                    raise self._apply_classification(
-                        run_id,
-                        evidence_root,
-                        identity_uncertainty(
-                            f"roster identity uncertain (malformed mapping): {e}"
-                        ),
-                        retain_exclusion_on_taint_failure=True,
-                    ) from e
-                result = self._finish_blocked(
+                # Residual 6: wholly malformed baseline → identity uncertainty hold.
+                raise self._apply_classification(
                     run_id,
                     evidence_root,
-                    str(e),
-                    infrastructure=InfrastructureOutcome.SETUP_FAILED,
-                    extra={"kind": "baseline_mapping_error", "error": str(e)},
-                )
-                raise RestrictedAdapterError(str(e), result=result) from e
+                    identity_uncertainty(
+                        f"baseline mapping failed; identity uncertain without "
+                        f"another ordinary request: {e}"
+                    ),
+                    retain_exclusion_on_taint_failure=True,
+                ) from e
 
-            if baseline.provenance_tier != CapabilityTier.SIMULATED_VERIFICATION.value:
+            if (
+                provenance is CapabilityTier.SIMULATED_VERIFICATION
+                and baseline.provenance_tier
+                != CapabilityTier.SIMULATED_VERIFICATION.value
+            ):
                 raise RestrictedAdapterError(
                     "simulated verification must not be recorded as Exposed or Observed"
                 )
@@ -267,20 +334,31 @@ class RestrictedAmiGentDiscovery:
                     {
                         "kind": "normalised_baseline",
                         "baseline": baseline.to_dict(),
-                        "claim_tier": CapabilityTier.SIMULATED_VERIFICATION.value,
+                        "claim_tier": provenance.value,
                     },
                 )
             except OSError as e:
                 raise self._host_persist_error(run_id, e) from e
 
+            completeness = (
+                EvidenceCompleteness.PARTIAL
+                if self._run_evidence_truncated
+                else EvidenceCompleteness.COMPLETE
+            )
+            messages = ["restricted baseline discovery completed (non-functional)"]
+            if self._run_evidence_truncated:
+                messages.append(
+                    "raw provider evidence was truncated under bounded-retention policy; "
+                    "do not claim complete raw capture"
+                )
             result = RunResult(
                 run_id=run_id,
                 test_id=DISCOVERY_TEST_ID,
                 target_id=self.target_id,
                 functional=FunctionalVerdict.NOT_EXECUTED,
                 infrastructure=InfrastructureOutcome.COMPLETED,
-                evidence_completeness=EvidenceCompleteness.COMPLETE,
-                messages=["restricted baseline discovery completed (non-functional)"],
+                evidence_completeness=completeness,
+                messages=messages,
             )
             return self._finalize_success(run_id, result, baseline)
         except RestrictedAdapterError:
@@ -334,7 +412,7 @@ class RestrictedAmiGentDiscovery:
 
     def request_operation(self, operation: str) -> AdmissionDecisionProxy:
         self._entry_guard(allow_metadata=False)
-        self._require_simulated()
+        self._require_exchange()
         decision = assess_operation_admission(operation)
         if not decision.admitted:
             raise RestrictedAdapterError(decision.reason)
@@ -432,8 +510,9 @@ class RestrictedAmiGentDiscovery:
         retain_exclusion = False
         if classification.refuse_further_ordinary_ops:
             self._held_for_comms = True
-            if isinstance(self.exchange, SimulatedMcpExchange):
-                self.exchange.mark_held()
+            mark = getattr(self.exchange, "mark_held", None)
+            if callable(mark):
+                mark()
             if classification.durable_disposition is not None:
                 try:
                     self.store.mark_tainted(
@@ -629,6 +708,21 @@ class RestrictedAmiGentDiscovery:
     ) -> None:
         """Persist evidence; mark durable only after successful write."""
         record = dict(payload)
+        # Apply bounded retention to nested raw blobs when present.
+        if "raw" in record:
+            bounded = bound_jsonable(record["raw"])
+            record["raw"] = bounded.value
+            record["raw_retention"] = {
+                "truncated": bounded.truncated,
+                "original_size": bounded.original_size,
+                "retained_size": bounded.retained_size,
+                "note": bounded.note,
+            }
+            if bounded.truncated:
+                self._run_evidence_truncated = True
+                record["evidence_completeness_note"] = (
+                    "mandatory raw material truncated; do not claim complete evidence"
+                )
         record["durable"] = False
         record["run_id"] = run_id
         self._preserved_evidence.append(record)
@@ -659,26 +753,14 @@ class AdmissionDecisionProxy:
     reason: str
 
 
-def _is_identity_mapping_error(message: str) -> bool:
-    lower = message.lower()
-    return any(
-        needle in lower
-        for needle in (
-            "target.id",
-            "roster",
-            "identity",
-            "target.name",
-            "target.address",
-        )
-    )
-
-
 def _safe_raw(raw: Any) -> Any:
-    if isinstance(raw, (dict, list, str, int, float, type(None), bool)):
-        if isinstance(raw, str) and len(raw) > 4000:
-            return raw[:4000] + "…"
-        return raw
-    try:
-        return json.loads(json.dumps(raw, default=str))
-    except (TypeError, ValueError):
-        return repr(raw)
+    bounded = bound_jsonable(raw)
+    if bounded.truncated:
+        return {
+            "value": bounded.value,
+            "truncated": True,
+            "original_size": bounded.original_size,
+            "retained_size": bounded.retained_size,
+            "note": bounded.note,
+        }
+    return bounded.value

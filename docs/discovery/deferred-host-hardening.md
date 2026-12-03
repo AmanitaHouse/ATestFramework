@@ -27,19 +27,14 @@ Related: [`ADR-0010`](../adr/0010-initial-implementation-technology-stack.md), [
 
 ## Live-admission residuals (post–PR #9)
 
-Identified during restricted-adapter acceptance. They **do not** reopen acceptance of the simulated Increment 2 adapter, but must be addressed or explicitly resolved before live admission:
+Identified during restricted-adapter acceptance. Items **6–8** are **resolved at the Increment 3 protocol/adapter boundary** ([`restricted-stdio-integration.md`](restricted-stdio-integration.md)); they no longer block further host-only protocol work. Items **1–5** above remain open before physical execution.
 
-6. **Identity uncertainty on wholly malformed baseline responses**  
-   When an entire `amiga_baseline` payload is malformed, identity uncertainty must remain a hold — not an ordinary mapping failure that permits another target request.
-
-7. **Persistence failures during blocked-result handling**  
-   Evidence / result / completion-record persistence failures during blocked paths must continue to classify as infrastructure failures while retaining exclusion and any known communications outcome (amend-after-completion-failure remains the Increment 1 pattern).
-
-8. **Truncation of long raw provider responses**  
-   Long provider texts may be truncated in persisted evidence; live admission needs an explicit policy for preserving enough raw material for audit without unbounded storage.
+6. **Identity uncertainty on wholly malformed baseline responses** — **Resolved (Increment 3).** Malformed / contradictory envelopes and mapping failures record `identity_uncertain` and refuse further ordinary requests.
+7. **Persistence failures during blocked-result handling** — **Resolved (Increment 3).** Blocked-path evidence/result/completion failures retain exclusion and classify as host persistence / infrastructure failure without inventing recovery.
+8. **Truncation of long raw provider responses** — **Resolved (Increment 3).** Explicit bounded-retention policy (`evidence_limits`); truncation is recorded and completeness is not overclaimed.
 
 ---
 
 ## Boundary
 
-Do not treat closure of this list as a prerequisite for simulated-foundation acceptance, Increment 2 acceptance, or automated host CI. Do treat it as a gate discussion before physical execution, live adapters with mutating capability, or unattended recovery automation.
+Do not treat closure of this list as a prerequisite for simulated-foundation acceptance, Increment 2/3 host-only acceptance, or automated host CI. Do treat remaining items 1–5 as a gate discussion before physical execution, live adapters with mutating capability, or unattended recovery automation.

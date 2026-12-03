@@ -12,7 +12,10 @@ from .admission import (
     assess_operation_admission,
 )
 from .binding import TargetBinding
-from .compatibility import assess_restricted_compatibility
+from .compatibility import (
+    RuntimeCompatibilityAssertions,
+    assess_restricted_compatibility,
+)
 from .failures import (
     FailureClassification,
     FrameworkFailureKind,
@@ -28,6 +31,7 @@ __all__ = [
     "FrameworkFailureKind",
     "RestrictedAdapterError",
     "RestrictedAmiGentDiscovery",
+    "RuntimeCompatibilityAssertions",
     "TargetBinding",
     "assess_operation_admission",
     "assess_restricted_compatibility",
