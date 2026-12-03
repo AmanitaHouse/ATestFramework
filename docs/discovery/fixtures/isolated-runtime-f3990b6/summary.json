@@ -1,15 +1,32 @@
 {
   "candidate_revision": "f3990b6bcb1c08155da50701eea488d9ecf748ff",
-  "fixture_publish_dir": "D:\\Development\\per\\ATestFramework\\docs\\discovery\\fixtures\\isolated-runtime-f3990b6",
-  "isolation_method": "process-scoped FakeAmiga on 127.0.0.1 + dedicated XDG config",
-  "package_version": "1.5.0",
+  "checks": {
+    "baseline_mapping_replay_ok": true,
+    "connection_failure_captured": true,
+    "failure_classifier_replay_recorded": true,
+    "held_after_failure_captured": true,
+    "held_after_interrupt_captured": true,
+    "interrupt_error_captured": true,
+    "isolation_fixture_corrected": true,
+    "nested_interrupt_not_single_clean_marker": true,
+    "resource_templates_not_invented": true,
+    "resources_prompts_published": true,
+    "runtime_identity_provenance_recorded": true,
+    "tool_surface_matches_seven": true
+  },
+  "close_out": "R37-R40 offline correction from private captures; no re-run",
+  "enforced_non_loopback_block_established": false,
+  "fixture_publish_dir": "docs/discovery/fixtures/isolated-runtime-f3990b6",
+  "isolation_method": "loopback-only FakeAmiga configuration + dedicated XDG config (not enforced network isolation)",
+  "package_version_from_harness_import": "1.5.0",
   "physical_stage2_still_requires": [
     "AMIGENT_REQUIRE_TLS verified effective",
     "deferred host hardening",
     "operator authorisation",
-    "no live ATestFramework transport yet"
+    "no live ATestFramework transport yet",
+    "independently established non-loopback communication boundary"
   ],
+  "record_accepted_only_if_all_checks_true": true,
   "require_tls_in_this_run": "unset/not verified",
   "tool_surface_matches_seven": true
 }
-

@@ -1,32 +1,33 @@
 {
-    "candidate_python":  "\u003ccandidate-venv\u003e/python",
-    "has_amiga_baseline":  true,
-    "installation_method":  "pip install -e \u003cdetached-worktree\u003e",
-    "intersection_tools":  [
-                               "amiga_baseline",
-                               "amiga_installs",
-                               "amiga_list",
-                               "amiga_loaded",
-                               "amiga_notes",
-                               "amiga_screen_text",
-                               "amiga_tasks"
-                           ],
-    "mcp_version":  "1.30.0",
-    "package_file":  "\u003ccandidate-worktree\u003e/src/amigent/__init__.py",
-    "package_version":  "1.5.0",
-    "python":  "3.13.14 (tags/v3.13.14:fd17997, Jun 10 2026, 13:03:48) [MSC v.1944 64 bit (AMD64)]",
-    "read_only_tools":  [
-                            "amiga_baseline",
-                            "amiga_installs",
-                            "amiga_list",
-                            "amiga_loaded",
-                            "amiga_notes",
-                            "amiga_screen_text",
-                            "amiga_tasks"
-                        ],
-    "source_revision":  "f3990b6bcb1c08155da50701eea488d9ecf748ff",
-    "source_status":  "clean",
-    "testing_contains_baseline":  true,
-    "version_vs_areas":  "Package version 1.5.0 alone does not prove Areas A/B; revision f3990b6 and presence of amiga_baseline / AMIGENT_TESTING markers do.",
-    "working_amigent_untouched_note":  "Operator working AmiGent checkout must remain on its own branch; this harness uses only --amigent-src."
+  "candidate_server": {
+    "configured_interpreter": "<candidate-venv>/python",
+    "has_amiga_baseline_from_harness_import": true,
+    "independently_probed_via_candidate_interpreter_subprocess": false,
+    "initialize_serverInfo_version_exposed": "1.30.0",
+    "initialize_serverInfo_version_note": "MCP SDK version from actual initialize response \u2014 not amigent package version.",
+    "intersection_tools_from_harness_import": [
+      "amiga_baseline",
+      "amiga_installs",
+      "amiga_list",
+      "amiga_loaded",
+      "amiga_notes",
+      "amiga_screen_text",
+      "amiga_tasks"
+    ],
+    "launch_command": "<candidate-venv>/python -m amigent.server",
+    "mcp_version_from_harness_import": "1.30.0",
+    "package_file_from_harness_import": "<candidate-worktree>/src/amigent/__init__.py",
+    "package_version_from_harness_import": "1.5.0",
+    "provenance": "Historical run launched the server with the candidate venv interpreter and recorded package/tool identity via imports in the same process before launch. Future runs must probe revision, clean status, imported package and dependency identity using the actual candidate interpreter (subprocess) before launch.",
+    "source_revision": "f3990b6bcb1c08155da50701eea488d9ecf748ff",
+    "source_status": "clean"
+  },
+  "harness_process": {
+    "provenance": "Interpreter that ran verify_candidate.py. In the historical run this was the candidate venv python, but fields below from import amigent were harness-process imports, not an independent candidate-server probe.",
+    "python": "3.13.14 (tags/v3.13.14:fd17997, Jun 10 2026, 13:03:48) [MSC v.1944 64 bit (AMD64)]",
+    "role": "verification driver"
+  },
+  "installation_method": "pip install -e <detached-worktree>",
+  "version_vs_areas": "Package version 1.5.0 alone does not prove Areas A/B; revision f3990b6 and presence of amiga_baseline / AMIGENT_TESTING markers do.",
+  "working_amigent_untouched_note": "Operator working AmiGent checkout must remain on its own branch; this harness uses only --amigent-src."
 }

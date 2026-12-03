@@ -1,14 +1,77 @@
 {
+  "failure_classifications_from_captured_envelopes": {
+    "connection_failure_first": {
+      "classification": {
+        "durable_disposition": "TAINTED",
+        "infrastructure": "COMMUNICATIONS_LOST",
+        "is_communications_loss": true,
+        "is_uncertain_target_state": false,
+        "kind": "not_attempted",
+        "provider_marker": "AMIGENT_TESTING_ERR=not_attempted",
+        "refuse_further_ordinary_ops": true
+      },
+      "error_kind_envelope": "tool_error",
+      "text_excerpt": "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at am"
+    },
+    "connection_failure_held": {
+      "classification": {
+        "durable_disposition": "TAINTED",
+        "infrastructure": "PREREQUISITE_BLOCKED",
+        "is_communications_loss": false,
+        "is_uncertain_target_state": true,
+        "kind": "held",
+        "provider_marker": "AMIGENT_TESTING_ERR=held",
+        "refuse_further_ordinary_ops": true
+      },
+      "error_kind_envelope": "tool_error",
+      "text_excerpt": "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=held AMIGENT_TESTING: this Amiga is held after a communications loss; call amigent.safety.resume(...) only after recovery is authorised"
+    },
+    "interrupt_held": {
+      "classification": {
+        "durable_disposition": "TAINTED",
+        "infrastructure": "PREREQUISITE_BLOCKED",
+        "is_communications_loss": false,
+        "is_uncertain_target_state": true,
+        "kind": "held",
+        "provider_marker": "AMIGENT_TESTING_ERR=held",
+        "refuse_further_ordinary_ops": true
+      },
+      "error_kind_envelope": "tool_error",
+      "text_excerpt": "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=held AMIGENT_TESTING: this Amiga is held after a communications loss; call amigent.safety.resume(...) only after recovery is authorised"
+    },
+    "interrupt_nested_first": {
+      "classification": {
+        "durable_disposition": "UNKNOWN",
+        "infrastructure": "COMMUNICATIONS_LOST",
+        "is_communications_loss": true,
+        "is_uncertain_target_state": true,
+        "kind": "conflicting_markers",
+        "provider_marker": null,
+        "refuse_further_ordinary_ops": true
+      },
+      "error_kind_envelope": "tool_error",
+      "text_excerpt": "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=uncerta"
+    },
+    "outside_surface_refusal": {
+      "classification": {
+        "durable_disposition": null,
+        "infrastructure": "PREREQUISITE_BLOCKED",
+        "is_communications_loss": false,
+        "is_uncertain_target_state": false,
+        "kind": "ordinary_refusal",
+        "provider_marker": null,
+        "refuse_further_ordinary_ops": false
+      },
+      "error_kind_envelope": "tool_error",
+      "text_excerpt": "AMIGENT_READ_ONLY: amiga_exec is not offered by this server"
+    }
+  },
   "memory_chip_free": 1048576,
+  "note": "Baseline mapping replay uses the sanitised success payload. Failure classifications replay actual captured tool-error texts through classify_provider_failure with tool_error envelopes.",
   "ok": true,
   "provenance_tier": "simulated_verification",
   "target_id": "amiga-649c3a1200a9441aa0364bb53417f73d",
   "target_name": "SimBox",
   "unavailable_count": 18,
-  "unsupported_classification": {
-    "is_communications_loss": false,
-    "kind": "unsupported",
-    "refuse_further": false
-  },
   "volume_count": 2
 }
