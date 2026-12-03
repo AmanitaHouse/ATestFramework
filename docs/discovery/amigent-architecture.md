@@ -1,10 +1,10 @@
 # AmiGent Architectural Findings (Stage 1 Passive Inspection)
 
-> **Epistemic basis:** All findings below are **Documented**: they are derived from passive inspection of one AmiGent source revision, the local `amigent` repository at commit `fbbecc78e4ae7135fa6b0e29eaff56dd77646642` (`v1.5.0-132-gfbbecc7`, `__version__ = "1.5.0"`), and from AmiGent's own documentation. They describe what that source defines, not what is installed or running:
-> - The uninspected WSL2 MCP runtime may differ from this source revision (**Exposed**: `unverified`).
-> - The installed `amigentd` on the physical ApolloOS target is **unverified** (revision, protocol, startup flags and hooks are unknown; **Observed**: `untested`).
-> - Statements about the target-side daemon (Section 4) are **source-defined behaviours of the daemon source at this commit**; they become target baseline facts only after the installed daemon is identified.
-> - Source paths and line numbers cited here refer to the AmiGent repository, not to ATestFramework.
+> **Epistemic basis:** Findings below are **Documented** from AmiGent source `fbbecc78e4ae7135fa6b0e29eaff56dd77646642` (`1.5.0`) and AmiGent's documentation, unless marked otherwise:
+> - The sibling WSL2 MCP runtime is a separate installed wheel **`amigent==1.4.0`** (not this source tree). Restricted six-tool **Exposed** verification for that install is recorded in [`README.md`](README.md) Section 5.2.
+> - The installed `amigentd` on the physical ApolloOS target remains **unverified** (**Observed**: `untested`).
+> - Target-side daemon statements (Section 4) are source-defined at `fbbecc78` until the installed daemon is identified.
+> - Source paths cited here refer to the AmiGent repository at the cited commit, not to ATestFramework.
 
 ---
 
