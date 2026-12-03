@@ -66,14 +66,27 @@ Operator records, as available: binary path/name, startup flags (`TLSONLY`, `NOT
 
 On the host, record which AmiGent install would be used for a future MCP session: package version if known, path/entry point, env flags (`AMIGENT_READ_ONLY`, `AMIGENT_REQUIRE_TLS`, `AMIGENT_TESTING` if present). Explicitly state whether Areas A/B commits are present in that install (**likely no** for the Stage 1 `1.4.0` sibling).
 
-### Step O7 — Memory / volumes (operator-assisted interim)
+### Step O7 — Memory measurements (required)
 
-Optional: operator records `Avail` (or equivalent) and mounted volumes from the console. Prefer these over any unsafe composite such as historical `amiga_status` (EXEC). When a future runtime Exposes `amiga_baseline`, automated capture may **supplement** — not silently replace — this record after Exposed re-verification.
+Operator records free/available memory using a console method that does **not** use AmiGent `EXEC` (for example `Avail` or an equivalent operator-confirmed reading).
 
-### Step O8 — Package seal
+- If obtained: record the figures, units, method, and timestamp as **operator-confirmed**.
+- If unavailable: record explicitly `memory=unavailable` with the reason (for example “console inaccessible”, “command refused”). Do **not** leave the field blank or invent values.
 
-Write a short `MANIFEST.md` listing files captured, epistemic labels, and open gaps (especially: Exposed Area A/B pending; Area C parked; EXEC blocked).
+These measurements support later admission planning. They do **not** establish Observed MCP capability and do **not** prove runtime resource protection on the target.
 
+### Step O8 — Volumes and operational baseline (required)
+
+Operator records:
+
+1. Mounted volumes (names / rough free space if known), or `volumes=unavailable` with reason.
+2. Operational baseline observations relevant to later cleanup verification (for example whether `RAM:` is usable, whether the target is responsive, whether Workbench/CLI matches Step O2), or mark each item `unavailable` with reason.
+
+Prefer console/operator methods over unsafe composites such as historical `amiga_status` (EXEC). When a future runtime Exposes `amiga_baseline`, automated capture may **supplement** — not silently replace — this record after Exposed re-verification.
+
+### Step O9 — Package seal
+
+Write a short `MANIFEST.md` listing files captured, epistemic labels, unavailable fields, and open gaps (especially: Exposed Area A/B pending; Area C parked; EXEC blocked).
 ---
 
 ## 5. Explicit non-goals
@@ -89,7 +102,9 @@ Write a short `MANIFEST.md` listing files captured, epistemic labels, and open g
 
 ## 6. Exit criteria for this procedure
 
-- Host evidence package exists with O1–O6 complete (O7 optional).
+- Host evidence package exists with O1–O6 complete.
+- O7 memory measurements recorded as values **or** explicit `unavailable`.
+- O8 volumes / operational baseline recorded as values **or** explicit `unavailable`.
 - `T:` destination recorded or explicitly marked unknown (EXEC stays blocked either way until Area C and policy allow).
 - Environment and daemon baseline recorded as operator-confirmed or marked unknown.
 - No claim that installed runtime Exposes Areas A/B unless independently re-verified.

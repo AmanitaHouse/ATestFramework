@@ -1,0 +1,613 @@
+from __future__ import annotations
+
+from typing import Any
+
+from atestframework.adapt.errors import (
+    AdapterError,
+    BaselineError,
+    CleanupError,
+    CommunicationsError,
+    ResourceBreach,
+)
+from atestframework.adapt.paths import is_path_under, validate_target_id
+from atestframework.adapt.protocol import BaselineSnapshot, TargetAdapter
+from atestframework.admit.gates import (
+    AdmissionError,
+    admit_capabilities,
+    admit_resources_and_safety,
+    check_disposition,
+)
+from atestframework.disposition.store import (
+    DispositionStore,
+    OverlappingExecutionError,
+    TargetDisposition,
+)
+from atestframework.evidence.bundle import EvidenceBundle, EvidenceStatus
+from atestframework.model.types import TestDefinition
+from atestframework.persist import atomic_write_json
+from atestframework.results.types import (
+    CleanupDisposition,
+    EvidenceCompleteness,
+    FunctionalVerdict,
+    InfrastructureOutcome,
+    RunResult,
+    StageRecord,
+)
+from atestframework.validate.validate import MUTATING_OPS, validate_test_definition
+
+STAGE_NAMES = {
+    1: "capability_and_prerequisite_checks",
+    2: "resource_and_safety_checks",
+    3: "capture_initial_state",
+    4: "prepare_test_environment",
+    5: "execute_test",
+    6: "evaluate_assertions",
+    7: "retrieve_evidence",
+    8: "cleanup_and_verify",
+    9: "record_result",
+}
+
+
+def _ops_mutate(ops) -> bool:
+    return any(op.op.lower() in MUTATING_OPS for op in ops)
+
+
+class LifecycleRunner:
+    def __init__(
+        self,
+        store: DispositionStore,
+        adapter: TargetAdapter,
+        *,
+        target_id: str = "sim-target",
+    ) -> None:
+        self.store = store
+        self.adapter = adapter
+        self.target_id = validate_target_id(target_id)
+
+    def run(self, defn: TestDefinition, *, raw: dict | None = None) -> RunResult:
+        validate_test_definition(defn, raw=raw)
+        self.store.detect_incomplete()
+
+        # R22: disposition before ANY adapter contact.
+        try:
+            check_disposition(self.store, self.target_id)
+        except AdmissionError as e:
+            return self._blocked_without_adapter(defn, str(e), test_specific=e.test_specific)
+
+        run_id = self.store.begin_execution(self.target_id, defn.id)
+        result = RunResult(run_id=run_id, test_id=defn.id, target_id=self.target_id)
+        evidence = EvidenceBundle(
+            self.store.runs / run_id,
+            required_kinds=tuple(e.kind for e in defn.evidence),
+        )
+        if not self.adapter.host_persist_ok():
+            evidence.host_persist_blocked = True
+
+        baseline: BaselineSnapshot | None = None
+        mutated = False
+        assertions_done = False
+        durable_complete = False
+
+        try:
+            # ---- Stage 1: prerequisites (probe only after disposition OK) ----
+            try:
+                caps = self.adapter.probe_capabilities()
+                admit_capabilities(defn, caps)
+                self._stage(result, 1, "completed")
+            except CommunicationsError as e:
+                self._comms_early(result, evidence, 1, str(e))
+                return self._finish(result, evidence, run_id, durable_complete)
+            except AdmissionError as e:
+                result.infrastructure = InfrastructureOutcome.PREREQUISITE_BLOCKED
+                result.messages.append(str(e))
+                self._stage(result, 1, "failed", str(e))
+                for s in range(2, 9):
+                    self._stage(result, s, "skipped", "stage 1 blocked")
+                result.cleanup = CleanupDisposition.CLEANUP_NOT_REQUIRED
+                return self._finish(result, evidence, run_id, durable_complete)
+
+            # ---- Stage 2: resources and safety ----
+            try:
+                resources = self.adapter.read_resources()
+                admit_resources_and_safety(defn, resources)
+                self._stage(result, 2, "completed")
+            except CommunicationsError as e:
+                self._comms_early(result, evidence, 2, str(e))
+                return self._finish(result, evidence, run_id, durable_complete)
+            except AdmissionError as e:
+                result.infrastructure = InfrastructureOutcome.PREREQUISITE_BLOCKED
+                result.messages.append(str(e))
+                self._stage(result, 2, "failed", str(e))
+                for s in range(3, 9):
+                    self._stage(result, s, "skipped", "stage 2 blocked")
+                result.cleanup = CleanupDisposition.CLEANUP_NOT_REQUIRED
+                return self._finish(result, evidence, run_id, durable_complete)
+
+            # ---- Stage 3 ----
+            try:
+                baseline = self.adapter.capture_baseline()
+                item = evidence.add_collected("baseline", 3, {
+                    "free_bytes": baseline.free_bytes,
+                    "paths": list(baseline.paths),
+                    "owned_paths": list(baseline.owned_paths),
+                    "environment": baseline.environment,
+                    "fictional": True,
+                })
+                if not self._persist_item(result, evidence, item, stage=3):
+                    for s in range(4, 9):
+                        self._stage(result, s, "skipped", "baseline unavailable")
+                    return self._finish(result, evidence, run_id, durable_complete)
+                self._stage(result, 3, "completed")
+            except CommunicationsError as e:
+                self._comms_mid(result, evidence, 3, str(e), mutated=False)
+                return self._finish(result, evidence, run_id, durable_complete)
+            except BaselineError as e:
+                result.infrastructure = InfrastructureOutcome.SETUP_FAILED
+                result.messages.append(str(e))
+                self._stage(result, 3, "failed", str(e))
+                for s in range(4, 9):
+                    self._stage(result, s, "skipped", "baseline capture failed")
+                return self._finish(result, evidence, run_id, durable_complete)
+            except ResourceBreach as e:
+                result.infrastructure = InfrastructureOutcome.RESOURCE_BREACH
+                result.messages.append(str(e))
+                self._stage(result, 3, "failed", str(e))
+                self._taint(result, "resource breach during baseline")
+                for s in range(4, 9):
+                    self._stage(result, s, "skipped", "resource breach")
+                return self._finish(result, evidence, run_id, durable_complete)
+
+            max_scratch = defn.resources.max_scratch_bytes
+
+            # ---- Stage 4 ----
+            try:
+                prep = self.adapter.prepare(defn.prepare, max_scratch_bytes=max_scratch)
+                mutated = mutated or _ops_mutate(defn.prepare)
+                item = evidence.add_collected("prepare", 4, prep)
+                if not self._persist_item(result, evidence, item, stage=4):
+                    self._halt_after_evidence_fail(
+                        result, evidence, defn, mutated=mutated, baseline=baseline,
+                    )
+                    return self._finish(result, evidence, run_id, durable_complete)
+                self._stage(result, 4, "completed")
+            except CommunicationsError as e:
+                self._comms_mid(
+                    result, evidence, 4, str(e),
+                    mutated=mutated or _ops_mutate(defn.prepare),
+                )
+                return self._finish(result, evidence, run_id, durable_complete)
+            except ResourceBreach as e:
+                result.infrastructure = InfrastructureOutcome.RESOURCE_BREACH
+                result.messages.append(str(e))
+                self._stage(result, 4, "failed", str(e))
+                mutated = mutated or _ops_mutate(defn.prepare)
+                self._taint(result, "resource breach during prepare")
+                self._attempt_cleanup(
+                    result, evidence, defn, baseline,
+                    mutated=mutated, skip_if_unpersisted=True,
+                )
+                return self._finish(result, evidence, run_id, durable_complete)
+            except AdapterError as e:
+                result.infrastructure = InfrastructureOutcome.SETUP_FAILED
+                result.messages.append(str(e))
+                self._stage(result, 4, "failed", str(e))
+                mutated = mutated or _ops_mutate(defn.prepare)
+                self._attempt_cleanup(
+                    result, evidence, defn, baseline, mutated=mutated,
+                )
+                return self._finish(result, evidence, run_id, durable_complete)
+
+            # ---- Stage 5 ----
+            try:
+                exe = self.adapter.execute(defn.execute, max_scratch_bytes=max_scratch)
+                mutated = mutated or _ops_mutate(defn.execute)
+                item = evidence.add_collected("execute", 5, exe)
+                if not self._persist_item(result, evidence, item, stage=5):
+                    self._halt_after_evidence_fail(
+                        result, evidence, defn, mutated=True, baseline=baseline,
+                    )
+                    return self._finish(result, evidence, run_id, durable_complete)
+                self._stage(result, 5, "completed")
+            except CommunicationsError as e:
+                self._comms_mid(result, evidence, 5, str(e), mutated=True)
+                return self._finish(result, evidence, run_id, durable_complete)
+            except ResourceBreach as e:
+                result.infrastructure = InfrastructureOutcome.RESOURCE_BREACH
+                result.messages.append(str(e))
+                self._stage(result, 5, "failed", str(e))
+                self._taint(result, "resource breach during execution")
+                self._attempt_cleanup(
+                    result, evidence, defn, baseline, mutated=True,
+                    skip_if_unpersisted=True,
+                )
+                return self._finish(result, evidence, run_id, durable_complete)
+
+            # ---- Stage 6 ----
+            try:
+                self.adapter.signal_stage(6)
+                view = self.adapter.state_view()
+                passed, detail = self._evaluate(defn, view.last_output, view)
+                assertions_done = True
+                result.functional = (
+                    FunctionalVerdict.PASS if passed else FunctionalVerdict.FAIL
+                )
+                self._stage(result, 6, "completed" if passed else "failed", detail)
+                item = evidence.add_collected(
+                    "assertions", 6, {"passed": passed, "detail": detail},
+                )
+                if not self._persist_item(result, evidence, item, stage=6):
+                    # Functional verdict already recorded; halt further ops.
+                    self._halt_after_evidence_fail(
+                        result, evidence, defn, mutated=mutated, baseline=baseline,
+                    )
+                    return self._finish(result, evidence, run_id, durable_complete)
+            except CommunicationsError as e:
+                if not assertions_done:
+                    result.functional = FunctionalVerdict.NOT_EXECUTED
+                self._comms_mid(result, evidence, 6, str(e), mutated=mutated)
+                return self._finish(result, evidence, run_id, durable_complete)
+
+            # ---- Stage 7 ----
+            try:
+                kinds = tuple(e.kind for e in defn.evidence) or ("stdout",)
+                payload = self.adapter.fetch_evidence(kinds)
+                item = evidence.add_collected("retrieved", 7, payload)
+                if not self._persist_item(result, evidence, item, stage=7):
+                    self._halt_after_evidence_fail(
+                        result, evidence, defn, mutated=mutated, baseline=baseline,
+                    )
+                    return self._finish(result, evidence, run_id, durable_complete)
+                self._stage(result, 7, "completed")
+            except CommunicationsError as e:
+                if "lost" in str(e).lower() or "reboot" in str(e).lower():
+                    evidence.mark_lost("retrieved", 7, str(e))
+                else:
+                    evidence.mark_inaccessible("retrieved", 7, str(e))
+                self._comms_mid(result, evidence, 7, str(e), mutated=mutated)
+                return self._finish(result, evidence, run_id, durable_complete)
+
+            # ---- Stage 8 ----
+            self._attempt_cleanup(
+                result, evidence, defn, baseline, mutated=mutated,
+            )
+
+            if result.infrastructure == InfrastructureOutcome.NOT_ATTEMPTED:
+                result.infrastructure = InfrastructureOutcome.COMPLETED
+            durable_complete = True
+            return self._finish(result, evidence, run_id, durable_complete)
+
+        except OverlappingExecutionError:
+            raise
+        except OSError as e:
+            result.messages.append(f"host persistence error: {e}")
+            result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+            self._taint(result, f"host persistence error: {e}")
+            return self._finish(result, evidence, run_id, durable_complete)
+        except Exception as e:  # noqa: BLE001
+            result.messages.append(f"runner error: {e}")
+            result.infrastructure = InfrastructureOutcome.INTERRUPTED
+            self._taint(result, f"runner error: {e}")
+            return self._finish(result, evidence, run_id, durable_complete)
+
+    def _blocked_without_adapter(
+        self, defn: TestDefinition, message: str, *, test_specific: bool,
+    ) -> RunResult:
+        """Zero adapter calls: host-only blocked result with unique run id."""
+        run_id = self.store.allocate_blocked_run_id(self.target_id, defn.id)
+        result = RunResult(run_id=run_id, test_id=defn.id, target_id=self.target_id)
+        result.infrastructure = InfrastructureOutcome.PREREQUISITE_BLOCKED
+        result.messages.append(message)
+        result.cleanup = CleanupDisposition.CLEANUP_NOT_REQUIRED
+        self._stage(result, 1, "failed", message)
+        for s in range(2, 10):
+            self._stage(result, s, "skipped", "blocked before adapter contact")
+        out = self.store.runs / run_id
+        result.evidence_completeness = EvidenceCompleteness.NONE
+        atomic_write_json(out / "result.json", result.to_dict())
+        return result
+
+    def _persist_item(
+        self, result: RunResult, evidence: EvidenceBundle, item, *, stage: int,
+    ) -> bool:
+        try:
+            status = evidence.transfer_and_persist(
+                item, transfer_ok=self.adapter.transfer_ok(),
+            )
+        except OSError as e:
+            result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+            result.messages.append(f"evidence index/persist failed: {e}")
+            self._stage(result, stage, "failed", str(e))
+            self._taint(result, "evidence persistence failed")
+            return False
+        if status != EvidenceStatus.DURABLY_PERSISTED:
+            if status == EvidenceStatus.TRANSFERRED_NOT_PERSISTED or evidence.host_persist_blocked:
+                result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+            else:
+                result.infrastructure = InfrastructureOutcome.EVIDENCE_TRANSFER_FAILED
+            result.messages.append(f"evidence not durably persisted at stage {stage}")
+            self._stage(result, stage, "failed", status.value)
+            self._taint(result, "unpersisted evidence")
+            return False
+        return True
+
+    def _halt_after_evidence_fail(
+        self, result, evidence, defn, *, mutated, baseline,
+    ) -> None:
+        for s in range(max((x.stage for x in result.stages), default=0) + 1, 9):
+            if s == 8:
+                continue
+            if not any(st.stage == s for st in result.stages):
+                self._stage(result, s, "skipped", "halted after evidence failure")
+        self._attempt_cleanup(
+            result, evidence, defn, baseline,
+            mutated=mutated, skip_if_unpersisted=True,
+        )
+
+    def _evaluate(self, defn, output: str, view) -> tuple[bool, str]:
+        if not defn.assertions:
+            return True, "no assertions"
+        for a in defn.assertions:
+            if a.kind == "always_pass":
+                continue
+            if a.kind == "always_fail":
+                return False, "always_fail"
+            if a.kind == "output_equals":
+                expected = str(a.args.get("value", ""))
+                if output != expected:
+                    return False, f"output_equals: got {output!r} want {expected!r}"
+            elif a.kind == "output_contains":
+                needle = str(a.args.get("value", ""))
+                if needle not in output:
+                    return False, f"output_contains: missing {needle!r}"
+            elif a.kind == "path_absent":
+                path = str(a.args.get("path", ""))
+                if any(is_path_under(p, path) for p in view.paths):
+                    return False, f"path_absent: {path} still present"
+            elif a.kind == "path_present":
+                path = str(a.args.get("path", ""))
+                if path not in view.paths and (path.rstrip("/") + "/") not in view.paths:
+                    return False, f"path_present: {path} missing"
+        return True, "assertions satisfied"
+
+    def _attempt_cleanup(
+        self,
+        result: RunResult,
+        evidence: EvidenceBundle,
+        defn: TestDefinition,
+        baseline: BaselineSnapshot | None,
+        *,
+        mutated: bool,
+        skip_if_unpersisted: bool = False,
+    ) -> None:
+        if not mutated and not defn.cleanup:
+            result.cleanup = CleanupDisposition.CLEANUP_NOT_REQUIRED
+            self._stage(result, 8, "skipped", "no target mutation")
+            return
+
+        if skip_if_unpersisted and evidence.has_unpersisted_target_side():
+            result.cleanup = CleanupDisposition.CLEANUP_WITHHELD
+            self._stage(
+                result, 8, "withheld",
+                "unpersisted target-side evidence must not be deleted",
+            )
+            self._taint(result, "cleanup withheld: unpersisted evidence")
+            return
+
+        safe, reason = self.adapter.cleanup_safe()
+        if not safe:
+            result.cleanup = CleanupDisposition.CLEANUP_WITHHELD
+            self._stage(result, 8, "withheld", reason)
+            item = evidence.add_collected("cleanup_withheld", 8, {"reason": reason})
+            try:
+                evidence.transfer_and_persist(item, transfer_ok=self.adapter.transfer_ok())
+            except OSError:
+                pass
+            self._taint(result, reason)
+            return
+
+        try:
+            payload = self.adapter.cleanup(defn.cleanup)
+            verify_ok = True
+            details: list[str] = []
+            if baseline is None:
+                verify_ok = False
+                details.append("no baseline for cleanup verification")
+            else:
+                ok, vdetails = self.adapter.verify_cleanup(baseline)
+                if not ok:
+                    verify_ok = False
+                    details.extend(vdetails)
+            for v in defn.cleanup_verify:
+                if v.kind == "path_absent":
+                    path = str(v.args.get("path", ""))
+                    view = self.adapter.state_view()
+                    if any(is_path_under(p, path) for p in view.owned_paths):
+                        verify_ok = False
+                        details.append(f"owned path still present: {path}")
+                elif v.kind == "memory_restored" and baseline is not None:
+                    view = self.adapter.state_view()
+                    if view.free_bytes != baseline.free_bytes:
+                        verify_ok = False
+                        details.append("free_bytes not restored to baseline")
+            item = evidence.add_collected(
+                "cleanup", 8, {"result": payload, "verify": details},
+            )
+            try:
+                status = evidence.transfer_and_persist(
+                    item, transfer_ok=self.adapter.transfer_ok(),
+                )
+                if status != EvidenceStatus.DURABLY_PERSISTED:
+                    verify_ok = False
+                    details.append("cleanup evidence not durably persisted")
+                    if result.infrastructure == InfrastructureOutcome.NOT_ATTEMPTED:
+                        if status == EvidenceStatus.TRANSFERRED_NOT_PERSISTED:
+                            result.infrastructure = (
+                                InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+                            )
+                        else:
+                            result.infrastructure = (
+                                InfrastructureOutcome.EVIDENCE_TRANSFER_FAILED
+                            )
+            except OSError as e:
+                verify_ok = False
+                details.append(str(e))
+                result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+
+            # Cleanup disposition is independent of target disposition.
+            if verify_ok:
+                result.cleanup = CleanupDisposition.CLEAN
+                self._stage(result, 8, "completed")
+            else:
+                result.cleanup = CleanupDisposition.CLEANUP_FAILED
+                self._stage(result, 8, "failed", "; ".join(details))
+                self._taint(result, "cleanup verification failed")
+        except CommunicationsError as e:
+            result.cleanup = CleanupDisposition.UNCERTAIN
+            self._stage(result, 8, "failed", str(e))
+            if result.infrastructure == InfrastructureOutcome.NOT_ATTEMPTED:
+                result.infrastructure = InfrastructureOutcome.COMMUNICATIONS_LOST
+            self._taint(
+                result, str(e),
+                disposition=TargetDisposition.RECOVERY_REQUIRED,
+            )
+        except CleanupError as e:
+            result.cleanup = CleanupDisposition.CLEANUP_FAILED
+            self._stage(result, 8, "failed", str(e))
+            self._taint(result, f"cleanup failed: {e}")
+
+    def _comms_early(
+        self, result: RunResult, evidence: EvidenceBundle, stage: int, msg: str,
+    ) -> None:
+        result.infrastructure = InfrastructureOutcome.COMMUNICATIONS_LOST
+        result.messages.append(msg)
+        self._stage(result, stage, "failed", msg)
+        for s in range(stage + 1, 9):
+            self._stage(result, s, "skipped", "communications lost")
+        result.cleanup = CleanupDisposition.CLEANUP_NOT_REQUIRED
+        self._taint(result, msg, disposition=TargetDisposition.UNKNOWN)
+
+    def _comms_mid(
+        self, result: RunResult, evidence: EvidenceBundle, stage: int, msg: str,
+        *, mutated: bool,
+    ) -> None:
+        result.infrastructure = InfrastructureOutcome.COMMUNICATIONS_LOST
+        result.messages.append(msg)
+        self._stage(result, stage, "failed", msg)
+        for s in range(stage + 1, 9):
+            if s == 8:
+                result.cleanup = CleanupDisposition.CLEANUP_WITHHELD
+                self._stage(result, 8, "withheld", "target unreachable")
+            else:
+                self._stage(result, s, "skipped", "communications lost")
+        evidence.mark_inaccessible(f"stage_{stage}", stage, msg)
+        self._taint(
+            result, msg,
+            disposition=TargetDisposition.RECOVERY_REQUIRED if mutated
+            else TargetDisposition.UNKNOWN,
+        )
+
+    def _taint(
+        self,
+        result: RunResult,
+        reason: str,
+        disposition: TargetDisposition = TargetDisposition.TAINTED,
+    ) -> bool:
+        """Record taint. Returns True if durable disposition persistence succeeded."""
+        result.tainted = True
+        result.taint_reason = reason
+        try:
+            self.store.mark_tainted(self.target_id, reason, disposition=disposition)
+            return True
+        except OSError as e:
+            # Keep in-memory taint; exclusion must remain until durable disposition exists.
+            result.disposition_persist_failed = True
+            result.messages.append(f"could not durably record taint: {e}")
+            if result.infrastructure in {
+                InfrastructureOutcome.NOT_ATTEMPTED,
+                InfrastructureOutcome.COMPLETED,
+            }:
+                result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+            return False
+
+    def _stage(self, result: RunResult, stage: int, status: str, detail: str = "") -> None:
+        result.stages.append(StageRecord(
+            stage=stage, name=STAGE_NAMES[stage], status=status, detail=detail,
+        ))
+
+    def _finish(
+        self,
+        result: RunResult,
+        evidence: EvidenceBundle,
+        run_id: str,
+        prefer_complete: bool,
+    ) -> RunResult:
+        result.evidence_completeness = evidence.completeness()
+        # Build stage 9 into the result *before* durable write so persisted == returned.
+        stage9_status = "completed"
+        stage9_detail = ""
+        can_write_result = True
+        can_complete = True
+        if evidence.host_persist_blocked or not self.adapter.host_persist_ok():
+            can_write_result = False
+            can_complete = False
+            stage9_status = "failed"
+            stage9_detail = "host persistence blocked"
+            result.infrastructure = (
+                result.infrastructure
+                if result.infrastructure != InfrastructureOutcome.NOT_ATTEMPTED
+                else InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+            )
+            result.evidence_completeness = EvidenceCompleteness.UNVERIFIED
+            self._taint(result, "host persistence failed during record")
+        if can_write_result and not self.adapter.result_write_ok():
+            can_write_result = False
+            can_complete = False
+            stage9_status = "failed"
+            stage9_detail = "result write failed"
+            result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+            self._taint(result, "result write failed")
+
+        # Durable taint failure: never release exclusion / never mark complete (R23).
+        # result.json may still be written for audit when the host allows it.
+        if result.disposition_persist_failed:
+            can_complete = False
+            stage9_status = "failed"
+            stage9_detail = "durable taint persistence failed; exclusion retained"
+            result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+
+        self._stage(result, 9, stage9_status, stage9_detail)
+
+        path = self.store.runs / run_id / "result.json"
+        if can_write_result:
+            try:
+                atomic_write_json(path, result.to_dict())
+            except OSError as e:
+                result.messages.append(f"stage 9 result persist failed: {e}")
+                result.stages[-1].status = "failed"
+                result.stages[-1].detail = str(e)
+                result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+                self._taint(result, "host persistence failed during record")
+                return result
+
+        if not can_complete:
+            # Incomplete exclusion retained (taint and/or write failure).
+            return result
+
+        try:
+            self.store.complete_execution(self.target_id, run_id)
+        except OSError as e:
+            result.messages.append(f"completion-record persist failed: {e}")
+            result.stages[-1].status = "failed"
+            result.stages[-1].detail = str(e)
+            result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+            self._taint(result, "completion-record persistence failed")
+            # Rewrite result so inspection cannot treat this as a full success.
+            if can_write_result:
+                try:
+                    atomic_write_json(path, result.to_dict())
+                except OSError as e2:
+                    result.messages.append(
+                        f"could not amend result after completion failure: {e2}"
+                    )
+            # Exclusion and incomplete marker remain.
+        return result
