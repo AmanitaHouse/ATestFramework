@@ -2,7 +2,7 @@
 
 **ATestFramework** is an AmanitaHouse project establishing a reproducible methodology and framework for functional, integration, compatibility, stability, and regression testing of Amiga-compatible operating systems and their applications.
 
-> **Project status:** Phase 1 **Complete**. Phase 2 Stage 1 **Complete** (with limitations). Stage 2 MCP target interrogation **not** started. Host-only Increment 1 is **accepted and merged**. Initial implementation technologies are ratified in [`ADR-0010`](docs/adr/0010-initial-implementation-technology-stack.md). Automated host CI verifies the simulated foundation on Linux and Windows. AmiGent Areas A/B remain upstream host-development deliveries (not Observed); Area C is **parked** and general physical EXEC remains blocked. The next proposed increment is a **restricted AmiGent adapter** (not commenced). Physical capability verification still requires separate operator authorisation.
+> **Project status:** Phase 1 **Complete**. Phase 2 Stage 1 **Complete** (with limitations). Stage 2 MCP target interrogation **not** started. Host-only Increment 1 is **accepted and merged**. Initial implementation technologies are ratified in [`ADR-0010`](docs/adr/0010-initial-implementation-technology-stack.md). Automated host CI is **installed** ([`.github/workflows/host-ci.yml`](.github/workflows/host-ci.yml)); see Actions for executed run outcomes. AmiGent Areas A/B remain upstream host-development deliveries (not Observed); Area C is **parked** and general physical EXEC remains blocked. The next proposed increment is a **restricted AmiGent adapter** (not commenced). Physical capability verification still requires separate operator authorisation.
 
 ## Overview
 

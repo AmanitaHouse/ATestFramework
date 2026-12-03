@@ -1,20 +1,28 @@
-# Host CI workflow draft
+# Host CI
 
-Canonical workflow source for automated host verification:
+Canonical automated host verification lives at:
 
-- [`host-ci.yml`](host-ci.yml)
+**[`.github/workflows/host-ci.yml`](../../.github/workflows/host-ci.yml)**
 
-**Intended install path:** `.github/workflows/host-ci.yml`
+## Matrix
 
-## Permission note (2026-12-04)
+| Runner | Python |
+| --- | --- |
+| `ubuntu-latest` | 3.11, 3.15 |
+| `windows-latest` | 3.11, 3.15 |
 
-Pushing or updating files under `.github/workflows/` was refused by GitHub for the repository fine-grained PAT in use:
+Jobs install the development package, run the full pytest suite, and execute a simulated CLI smoke test that checks:
 
-```text
-refusing to allow a Personal Access Token to create or update workflow
-`.github/workflows/host-ci.yml` without `workflow` scope
-```
+- CLI exit code `0`
+- Durable `result.json` with functional `PASS`, infrastructure `COMPLETED`, cleanup `CLEAN`, evidence completeness `COMPLETE`
+- Stage 9 `completed`
+- Evidence index entries `durably_persisted` with on-disk payload files and payload contents
 
-Operator action required: grant the token **Workflows** write (fine-grained) or the classic `workflow` scope, then copy this file to `.github/workflows/host-ci.yml` (or re-push a commit that adds that path). Do not broaden credentials without operator approval.
+## Status distinction
 
-Until then, the draft in this directory is the reviewable CI definition for the technology-ratification PR.
+- **Installed CI** means the workflow file is present under `.github/workflows/` and eligible to run on push/PR events.
+- **Successfully executed CI** means a concrete workflow run completed with all matrix jobs green. Installation alone does not imply successful execution; consult the Actions run for job outcomes.
+
+## Scope
+
+No repository secrets, physical targets, private machine configuration or live AmiGent installations are required. Framework acceptance tests must not need target or external-service connectivity (ordinary package-index access for install only).

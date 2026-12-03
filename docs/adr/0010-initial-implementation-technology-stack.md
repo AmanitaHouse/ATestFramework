@@ -83,7 +83,7 @@ Reconsider one or more choices via a superseding ADR when:
 
 - GitHub Actions continues to provide Linux and Windows runners with CPython 3.11 and a current supported stable CPython (3.15 as of this ADR's date).
 - Ordinary package-index access is available to install the development package in CI; acceptance tests themselves require no target or external-service connectivity.
-- Installing the workflow under `.github/workflows/` requires a credential with Workflows write permission (see [`docs/ci/README.md`](../ci/README.md)).
+- Automated host verification is installed at [`.github/workflows/host-ci.yml`](../../.github/workflows/host-ci.yml) (see [`docs/ci/README.md`](../ci/README.md)). Installation does not by itself imply a successful Actions run.
 
 ## Unresolved Matters
 

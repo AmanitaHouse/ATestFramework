@@ -1,0 +1,102 @@
+# Automated host verification for ATestFramework (simulated foundation).
+# No credentials, physical targets, private machine config or live AmiGent.
+# Canonical workflow location: .github/workflows/host-ci.yml
+name: Host CI
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        # Floor: 3.11 (requires-python). Current supported stable (bugfix): 3.15
+        # as of 2026-12 (python.org / PEP 790). Pre-releases are not used.
+        python-version: ["3.11", "3.15"]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install development package
+        run: python -m pip install -U pip && python -m pip install -e ".[dev]"
+
+      - name: Verify package import
+        run: python -c "import atestframework; print(atestframework.__version__)"
+
+      - name: Run complete pytest suite
+        # -ra reports failures, errors, skips and xfails clearly; do not hide skips.
+        run: python -m pytest --tb=short -ra
+
+      - name: CLI simulated smoke test and evidence check
+        shell: bash
+        run: |
+          set -euo pipefail
+          STATE_DIR="${RUNNER_TEMP}/atest-ci-state"
+          mkdir -p "${STATE_DIR}"
+          set +e
+          python -m atestframework.cli examples/tests/echo_pass.json --state-dir "${STATE_DIR}" \
+            >"${STATE_DIR}/cli-stdout.json" 2>"${STATE_DIR}/cli-stderr.txt"
+          rc=$?
+          set -e
+          echo "CLI exit code: ${rc}"
+          cat "${STATE_DIR}/cli-stderr.txt"
+          test "${rc}" -eq 0
+          run_id="$(sed -n 's/^run_id=//p' "${STATE_DIR}/cli-stderr.txt" | head -n1 | tr -d '\r')"
+          test -n "${run_id}"
+          RUN_DIR="${STATE_DIR}/runs/${run_id}"
+          result="${RUN_DIR}/result.json"
+          index="${RUN_DIR}/evidence_index.json"
+          test -f "${result}"
+          test -f "${index}"
+          python - "${result}" "${index}" "${RUN_DIR}/evidence" <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          result_path, index_path, evidence_dir = map(Path, sys.argv[1:4])
+          result = json.loads(result_path.read_text(encoding="utf-8"))
+          index = json.loads(index_path.read_text(encoding="utf-8"))
+
+          assert result["functional"] == "PASS", result["functional"]
+          assert result["infrastructure"] == "COMPLETED", result["infrastructure"]
+          assert result["cleanup"] == "CLEAN", result["cleanup"]
+          assert result.get("evidence_completeness") == "COMPLETE", result.get("evidence_completeness")
+          assert result.get("tainted") is False, result.get("tainted")
+
+          stage9 = [s for s in result["stages"] if s.get("stage") == 9]
+          assert stage9 and stage9[0].get("status") == "completed", stage9
+
+          assert isinstance(index, list) and index, "evidence index empty"
+          for entry in index:
+              assert entry.get("status") == "durably_persisted", entry
+              payload = entry.get("payload_file")
+              assert payload, entry
+              path = evidence_dir / payload
+              assert path.is_file(), path
+              payload_data = json.loads(path.read_text(encoding="utf-8"))
+              assert payload_data.get("name") == entry.get("name"), payload_data
+              assert "payload" in payload_data, payload_data
+
+          print("Smoke OK: result, stage 9, CLEAN cleanup, and evidence payloads verified")
+          PY

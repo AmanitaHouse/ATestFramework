@@ -1,6 +1,6 @@
 # Host-Only Implementation Increment 1
 
-> **Status:** **Accepted and merged** (PR #7 squash → `main`). Review corrections R22–R30, the bounded foundation safety close-out, and the final R23/R27 durable-taint and queue-recovery close-out are included. Initial implementation technologies are ratified in [`ADR-0010`](../adr/0010-initial-implementation-technology-stack.md). Automated host verification is defined for GitHub Actions ([`docs/ci/host-ci.yml`](../ci/host-ci.yml); install under `.github/workflows/` once the repository token has Workflows write permission — see [`docs/ci/README.md`](../ci/README.md)).
+> **Status:** **Accepted and merged** (PR #7 squash → `main`). Review corrections R22–R30, the bounded foundation safety close-out, and the final R23/R27 durable-taint and queue-recovery close-out are included. Initial implementation technologies are ratified in [`ADR-0010`](../adr/0010-initial-implementation-technology-stack.md). Automated host CI is **installed** at [`.github/workflows/host-ci.yml`](../../.github/workflows/host-ci.yml) (see [`docs/ci/README.md`](../ci/README.md)); consult Actions runs for successful execution status.
 >
 > **Independence:** No runtime dependency on AmiGent, MCP, or AI provider SDKs ([`ADR-0001`](../adr/0001-amigent-independence-and-mcp-abstraction.md), [`ADR-0010`](../adr/0010-initial-implementation-technology-stack.md)). The simulated adapter is explicitly fictional and does **not** authorise equivalent physical operations. AmiGent Area C remains incomplete; general physical EXEC stays blocked.
 >
@@ -57,7 +57,7 @@ src/atestframework/
 examples/tests/   # sample JSON definitions (RAM:atest/ workspace)
 tests/unit/
 tests/acceptance/
-docs/ci/host-ci.yml   # Actions draft → .github/workflows/ when permitted
+.github/workflows/host-ci.yml
 pyproject.toml
 ```
 
