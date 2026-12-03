@@ -45,7 +45,7 @@ This roadmap outlines the phased progression of ATestFramework from foundational
 - Testing-compatible capability requirements (Areas A–C) — recorded ([`discovery/amigent-capability-requirements.md`](discovery/amigent-capability-requirements.md)).
 - AmiGent Areas A/B host-development delivery + Area C parked — integration record ([`discovery/amigent-capability-integration.md`](discovery/amigent-capability-integration.md)).
 - Operator-assisted Stage 2 procedure — proposed ([`discovery/stage-2-operator-assisted-procedure.md`](discovery/stage-2-operator-assisted-procedure.md)).
-- First host-only simulated-adapter increment — proposed ([`discovery/host-only-implementation-increment.md`](discovery/host-only-implementation-increment.md)).
+- First host-only simulated-adapter increment — implemented on PR #7 (review corrections R22–R30 applied; not merged) ([`discovery/host-only-implementation-increment.md`](discovery/host-only-implementation-increment.md)).
 
 **Goals (remaining):**
 - **Operator-assisted / Stage 2 readiness:** Complete operator-confirmed baseline (`T:`, daemon flags, environment) without implying runtime upgrade; only then consider authorised MCP Track A/B calls against a re-verified runtime that Exposes Areas A/B.

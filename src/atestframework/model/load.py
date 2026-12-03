@@ -107,3 +107,9 @@ def load_test_file(path: str | Path) -> TestDefinition:
     text = Path(path).read_text(encoding="utf-8")
     data = json.loads(text)
     return load_test_definition(data)
+
+
+def load_test_file_with_raw(path: str | Path) -> tuple[TestDefinition, dict[str, Any]]:
+    text = Path(path).read_text(encoding="utf-8")
+    data = json.loads(text)
+    return load_test_definition(data), data

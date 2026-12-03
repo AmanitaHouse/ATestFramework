@@ -1,6 +1,6 @@
 # Host-Only Implementation Increment 1
 
-> **Status:** Implemented on branch `feature/host-runner-foundation` (provisional). Technology choices below are **approved for this increment** and are **not** permanent architectural commitments. A later Phase 3 ADR must ratify or replace them.
+> **Status:** Implemented on branch `feature/host-runner-foundation` (provisional), including review corrections R22–R30. Technology choices below are **approved for this increment** and are **not** permanent architectural commitments. A later Phase 3 ADR must ratify or replace them.
 >
 > **Independence:** No runtime dependency on AmiGent, MCP, or AI provider SDKs ([`ADR-0001`](../adr/0001-amigent-independence-and-mcp-abstraction.md)). The simulated adapter is explicitly fictional and does **not** authorise equivalent physical operations. AmiGent Area C remains incomplete; general physical EXEC stays blocked.
 
@@ -41,22 +41,23 @@ Out of scope: physical target contact, live AmiGent/MCP adapter, Area C / EXEC, 
 ```text
 src/atestframework/
   model/          # TestDefinition + JSON loader
-  validate/       # fail-closed validation
-  adapt/          # TargetAdapter protocol + SimulatedAdapter
-  admit/          # admission gates
+  validate/       # fail-closed validation (paths, args, caps)
+  adapt/          # TargetAdapter protocol, errors, paths, SimulatedAdapter
+  admit/          # disposition (pre-adapter) + stage 1/2 gates
   disposition/    # durable taint / in-progress / recovery
   evidence/       # progressive evidence statuses
   results/        # independent result dimensions
-  lifecycle/      # nine-stage runner
-  orchestrate/    # sequential queue
+  lifecycle/      # nine-stage runner (protocol only)
+  orchestrate/    # sequential queue + authorised_resume
+  persist.py      # atomic write + fsync where supported
   cli.py          # `atest` entry point
-examples/tests/   # sample JSON definitions
+examples/tests/   # sample JSON definitions (RAM:atest/ workspace)
 tests/unit/
 tests/acceptance/
 pyproject.toml
 ```
 
-Local state/evidence: pass `--state-dir` or use a temporary directory. Do not commit `.atestframework/` run artefacts.
+Default CLI state/evidence directory: `.atestframework/host-state` (gitignored). Override with `--state-dir`. Completed evidence is never deleted automatically.
 
 ---
 
@@ -67,38 +68,39 @@ Local state/evidence: pass `--state-dir` or use a temporary directory. Do not co
 python -m pip install -e ".[dev]"
 python -m pytest
 python -m atestframework.cli examples/tests/echo_pass.json
-# or, if Scripts is on PATH:
-atest examples/tests/echo_pass.json --state-dir /tmp/atest-state
+# stderr reports run_id=… and evidence_dir=…
+# exit 0 = entirely successful; 2 = assertion FAIL with clean infra/cleanup; 1 = other
 ```
-
-The CLI prints a JSON `RunResult`. Simulated capabilities are fictional only.
 
 ---
 
-## 5. Behaviour summary
+## 5. Behaviour summary (post R22–R30)
 
 | Area | Behaviour |
 | --- | --- |
-| Definitions | Require id, description, environment, capabilities, safety.write_scope (`none` \| `ram_volatile`). Unknown ops/assertions/write scopes fail closed. Physical `exec` / `amiga_exec` refused (Area C). |
-| Simulator | Deterministic paths/memory/output; faults via `SimulatedFault`; never opens sockets; `CapabilitySet.fictional=True` always. No “unsafe physical” flag. |
-| Lifecycle | Stages 1–9; no stage 4 without durable baseline; stage 9 attempted whenever host can record; cleanup only when safe; withheld reason recorded. |
-| Admission | Disposition, environment, capabilities, resource headroom after reserve, per-operation write-scope; composites assessed per op. |
-| Disposition | `begin_execution` before target contact; incomplete markers → UNKNOWN on restart; clear taint needs recovery verification **and** operator confirmation. |
-| Evidence | Statuses: collected_not_transferred → transferred_not_persisted → durably_persisted; inaccessible; lost. Only durable counts as preserved. Unpersisted target evidence not deleted in cleanup. |
-| Results | `functional`, `infrastructure`, `cleanup` independent; evidence completeness separate. PASS may coexist with cleanup failure or later comms loss. |
-| Queue | Sequential; continue after ordinary assertion failure when cleanup/infra allow; suspend on taint/comms/unsafe cleanup/infra; retry = new run id after recovery; terminate-without-recovery leaves pending as `skipped_terminated`, not failures. |
+| Definitions | Validate op args/types, resource quantities, capabilities, allowed `RAM:atest/` paths; reject unknown safety/resource fields. `ram_volatile` alone does not authorise `SYS:` or paths outside the workspace. Op-derived capabilities must be declared. Mutating defs require cleanup + cleanup_verify. Physical EXEC refused (Area C). |
+| Simulator | Deterministic paths/memory/output under `RAM:atest/`; enforces `max_scratch_bytes` and memory reserve on ordinary ops; refuses foreign/non-owned deletion; faults via `SimulatedFault` only. Never opens sockets. |
+| Admission | **R22:** durable disposition checked before any adapter contact (incl. probes). Stage 1 = prerequisites/capabilities; stage 2 = resources/safety. Test-specific vs unresolved target/infra blocks preserved. |
+| Lifecycle | Stages 1–9 via `TargetAdapter` only (**R29**). Evidence transfer/persist checked at stages 3–8; failure halts ordinary execution; cleanup withheld when unpersisted target-side evidence remains (**R24**). Stage 9 written into the result before durable write; `complete_execution` only if `result.json` exists (**R23**). |
+| Disposition | Exclusive in-progress marker per target in the shared host state dir (not distributed locking). Incomplete markers → UNKNOWN on restart; history retained. Clear taint needs recovery **evidence** (`perform_recovery_checks`) **and** operator confirmation. |
+| Cleanup | CLEAN only after baseline/owned-artefact/memory verification succeeds (**R25**). Cleanup disposition independent of target disposition. |
+| Resources | Practical simulated accounting; negative allocations refused; further allocation stopped after breach. Policy is provisional — not physical enforcement (**R26**). |
+| Queue | Suspended `run()` raises; resume only via `authorised_resume()` after admissible disposition (**R27**). Host persist failure / interruption suspend. Terminate-without-recovery preserves taint and marks pending `skipped_terminated`. |
+| Results / CLI | Independent dimensions preserved. Default persistent evidence dir; report `run_id` + `evidence_dir`; do not auto-delete (**R30**). |
 
 ---
 
 ## 6. Acceptance coverage
 
-`tests/acceptance/test_host_runner.py` and unit validation tests cover AT-01–AT-10 plus: comms loss at stages 1–8; baseline failure; resource breaches; PASS+failed cleanup; PASS+comms in cleanup; evidence transfer / host persist failures; incomplete-run restart detection; recovery gates; sequential continuation; suspend / retry / terminate; invalid definitions; no network flag.
+`tests/acceptance/test_host_runner.py` and unit validation tests cover AT-01–AT-10 plus R22–R30 regressions: zero adapter calls when tainted; stage 1 vs 2 boundaries; subprocess interrupt + restart detection; result-write failure preserving incomplete state; mid-stage evidence halt; foreign artefact refusal; dirty baseline/memory blocking CLEAN; ordinary scratch-budget breach; suspended queue refusing `run()`; invalid args / non-RAM paths; CLI evidence surviving exit; runner via adapter contract; socket monkeypatch network guard.
 
 ---
 
 ## 7. Remaining limitations (review)
 
 - Concrete status names / JSON schemas remain provisional.
-- Runtime resource-breach response is a conservative simulated policy, not physical protection.
-- No live adapter; no Observed claims.
+- Simulated resource enforcement is not physical protection.
+- Host overlapping-execution guard is single-host / shared state-dir only — not distributed locking.
+- No live adapter; no Observed claims; no general plugin framework.
 - Exploratory-session mapping to the lifecycle remains unresolved (ADR-0006).
+- Phase 3 ADR still required before treating the stack as permanent.

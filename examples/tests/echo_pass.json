@@ -2,7 +2,7 @@
   "id": "example.sim.echo_pass",
   "description": "Simulated echo with matching assertion (fictional only).",
   "environment": "cli_without_workbench",
-  "required_capabilities": ["sim.echo"],
+  "required_capabilities": ["sim.echo", "sim.filesystem"],
   "resources": {
     "min_free_bytes": 1024,
     "max_scratch_bytes": 4096
@@ -11,7 +11,7 @@
     "write_scope": "ram_volatile"
   },
   "prepare": [
-    {"op": "mkdir", "path": "RAM:atest-example/"}
+    {"op": "mkdir", "path": "RAM:atest/example/"}
   ],
   "execute": [
     {"op": "echo", "text": "hello-atest"}
@@ -24,9 +24,10 @@
     {"kind": "baseline"}
   ],
   "cleanup": [
-    {"op": "rmdir", "path": "RAM:atest-example/"}
+    {"op": "rmdir", "path": "RAM:atest/example/"}
   ],
   "cleanup_verify": [
-    {"kind": "path_absent", "path": "RAM:atest-example/"}
+    {"kind": "path_absent", "path": "RAM:atest/example/"},
+    {"kind": "memory_restored"}
   ]
 }

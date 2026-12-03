@@ -20,9 +20,10 @@ ATestFramework is designed to:
 python -m pip install -e ".[dev]"
 python -m pytest
 python -m atestframework.cli examples/tests/echo_pass.json
+# evidence defaults to .atestframework/host-state/runs/<run_id>/
 ```
 
-This exercises the simulated adapter only. It does not contact physical targets or AmiGent.
+This exercises the simulated adapter only. It does not contact physical targets or AmiGent. Provisional CLI exits: `0` entirely successful; `2` assertion FAIL with clean infra/cleanup; `1` infrastructure, taint, cleanup failure, or blocked.
 
 ## Documentation Structure
 

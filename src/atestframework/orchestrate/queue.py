@@ -1,18 +1,17 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from enum import Enum
-from pathlib import Path
 from typing import Any
 
-from atestframework.adapt.simulated import SimulatedAdapter
-from atestframework.disposition.store import DispositionStore, TargetDisposition
+from atestframework.adapt.protocol import TargetAdapter
+from atestframework.disposition.store import DispositionStore
 from atestframework.lifecycle.runner import LifecycleRunner
 from atestframework.model.types import TestDefinition
+from atestframework.persist import atomic_write_json
 from atestframework.results.types import (
     CleanupDisposition,
-    FunctionalVerdict,
     InfrastructureOutcome,
     RunResult,
 )
@@ -35,7 +34,7 @@ class QueueEntry:
 @dataclass
 class SequentialQueue:
     store: DispositionStore
-    adapter: SimulatedAdapter
+    adapter: TargetAdapter
     target_id: str = "sim-target"
     entries: list[QueueEntry] = field(default_factory=list)
     state: QueueState = QueueState.IDLE
@@ -49,13 +48,16 @@ class SequentialQueue:
     def run(self) -> list[RunResult]:
         if self.state == QueueState.TERMINATED:
             return list(self.results)
+        if self.state == QueueState.SUSPENDED:
+            raise RuntimeError(
+                "queue is suspended; call authorised_resume() after recovery "
+                "verification, infrastructure restoration, and operator authorisation"
+            )
         self.state = QueueState.RUNNING
         runner = LifecycleRunner(self.store, self.adapter, target_id=self.target_id)
         for entry in self.entries:
             if entry.status != "pending":
                 continue
-            if self.state == QueueState.SUSPENDED:
-                break
             result = runner.run(entry.test)
             entry.run_id = result.run_id
             entry.status = "completed"
@@ -66,8 +68,6 @@ class SequentialQueue:
                 self.suspend_reason = result.taint_reason or result.infrastructure.value
                 self._persist()
                 break
-            # Ordinary assertion failure may continue if cleanup/baseline/infra OK.
-            continue
         if self.state == QueueState.RUNNING:
             self.state = QueueState.IDLE
         self._persist()
@@ -92,9 +92,21 @@ class SequentialQueue:
             return True
         return False
 
+    def authorised_resume(self) -> list[RunResult]:
+        """Explicit resumption after recovery verification + operator authorisation."""
+        if self.state != QueueState.SUSPENDED:
+            raise RuntimeError(f"queue state {self.state.value} is not suspended")
+        ok, reason = self.store.is_admissible(self.target_id)
+        if not ok:
+            raise PermissionError(f"resume refused: {reason}")
+        self.state = QueueState.IDLE
+        self.suspend_reason = ""
+        self._persist()
+        return self.run()
+
     def authorised_retry(self, test: TestDefinition) -> RunResult:
         """Retry creates a distinct execution record after verified recovery."""
-        if self.state != QueueState.SUSPENDED and self.state != QueueState.IDLE:
+        if self.state not in {QueueState.SUSPENDED, QueueState.IDLE}:
             raise RuntimeError(f"queue state {self.state.value} does not allow retry")
         ok, reason = self.store.is_admissible(self.target_id)
         if not ok:
@@ -138,4 +150,4 @@ class SequentialQueue:
             ],
             "results": [r.to_dict() for r in self.results],
         }
-        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        atomic_write_json(path, data)

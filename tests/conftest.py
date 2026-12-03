@@ -38,8 +38,8 @@ def make_test(**overrides) -> TestDefinition:
         "description": "sample",
         "environment": "cli_without_workbench",
         "required_capabilities": ["sim.echo"],
-        "resources": {"min_free_bytes": 100},
-        "safety": {"write_scope": "ram_volatile"},
+        "resources": {"min_free_bytes": 100, "max_scratch_bytes": 65536},
+        "safety": {"write_scope": "none"},
         "prepare": [],
         "execute": [{"op": "echo", "text": "ok"}],
         "assertions": [{"kind": "output_equals", "value": "ok"}],
@@ -48,6 +48,30 @@ def make_test(**overrides) -> TestDefinition:
         "cleanup_verify": [],
     }
     base.update(overrides)
+    # If caller adds mutating ops without caps/cleanup, fill sensible defaults.
+    raw_ops = []
+    for key in ("prepare", "execute", "cleanup"):
+        raw_ops.extend(base.get(key) or [])
+    mutating = any(
+        isinstance(o, dict) and o.get("op") in {"mkdir", "write", "rmdir", "consume_memory"}
+        for o in raw_ops
+    )
+    if mutating:
+        caps = list(base.get("required_capabilities") or [])
+        for need in ("sim.filesystem", "sim.echo"):
+            if need not in caps:
+                caps.append(need)
+        base["required_capabilities"] = caps
+        safety = dict(base.get("safety") or {})
+        safety["write_scope"] = "ram_volatile"
+        base["safety"] = safety
+        if not base.get("cleanup"):
+            base["cleanup"] = [{"op": "rmdir", "path": "RAM:atest/t/"}]
+        if not base.get("cleanup_verify"):
+            base["cleanup_verify"] = [
+                {"kind": "path_absent", "path": "RAM:atest/t/"},
+                {"kind": "memory_restored"},
+            ]
     return load_test_definition(base)
 
 

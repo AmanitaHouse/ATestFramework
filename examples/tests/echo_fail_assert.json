@@ -7,7 +7,7 @@
     "min_free_bytes": 1024
   },
   "safety": {
-    "write_scope": "ram_volatile"
+    "write_scope": "none"
   },
   "prepare": [],
   "execute": [

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from atestframework.persist import atomic_write_json
 from atestframework.results.types import EvidenceCompleteness
 
 
@@ -25,9 +26,18 @@ class EvidenceItem:
     payload: Any = None
     note: str = ""
 
-    def to_dict(self) -> dict[str, Any]:
-        d = asdict(self)
-        d["status"] = self.status.value
+    def to_index_dict(self) -> dict[str, Any]:
+        """Index entries never present unpersisted payloads as preserved."""
+        d: dict[str, Any] = {
+            "name": self.name,
+            "stage": self.stage,
+            "status": self.status.value,
+            "note": self.note,
+        }
+        if self.status == EvidenceStatus.DURABLY_PERSISTED:
+            d["payload_file"] = f"{self.stage:02d}_{self.name}.json"
+        else:
+            d["payload_present_on_host"] = False
         return d
 
 
@@ -57,22 +67,18 @@ class EvidenceBundle:
             item.status = EvidenceStatus.TRANSFERRED_NOT_PERSISTED
 
     def persist(self, item: EvidenceItem) -> bool:
-        """Attempt durable host persistence. Returns False on failure."""
         if self.host_persist_blocked:
             return False
         if item.status in (EvidenceStatus.INACCESSIBLE, EvidenceStatus.LOST):
             return False
         path = self.run_dir / "evidence" / f"{item.stage:02d}_{item.name}.json"
         try:
-            path.write_text(
-                json.dumps({
-                    "name": item.name,
-                    "stage": item.stage,
-                    "payload": item.payload,
-                    "note": item.note,
-                }, indent=2) + "\n",
-                encoding="utf-8",
-            )
+            atomic_write_json(path, {
+                "name": item.name,
+                "stage": item.stage,
+                "payload": item.payload,
+                "note": item.note,
+            })
             item.status = EvidenceStatus.DURABLY_PERSISTED
             self._rewrite_index()
             return True
@@ -120,6 +126,10 @@ class EvidenceBundle:
         if not self.items:
             return EvidenceCompleteness.NONE
         statuses = {i.status for i in self.items}
+        if EvidenceStatus.INACCESSIBLE in statuses or EvidenceStatus.LOST in statuses:
+            if EvidenceStatus.DURABLY_PERSISTED in statuses:
+                return EvidenceCompleteness.PARTIAL
+            return EvidenceCompleteness.PARTIAL
         if statuses == {EvidenceStatus.DURABLY_PERSISTED}:
             return EvidenceCompleteness.COMPLETE
         if EvidenceStatus.DURABLY_PERSISTED in statuses:
@@ -130,12 +140,6 @@ class EvidenceBundle:
 
     def _rewrite_index(self) -> None:
         if self.host_persist_blocked:
-            return
+            raise OSError("host persistence blocked; cannot rewrite evidence index")
         index = self.run_dir / "evidence_index.json"
-        try:
-            index.write_text(
-                json.dumps([i.to_dict() for i in self.items], indent=2) + "\n",
-                encoding="utf-8",
-            )
-        except OSError:
-            pass
+        atomic_write_json(index, [i.to_index_dict() for i in self.items])
