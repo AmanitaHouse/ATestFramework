@@ -1,8 +1,8 @@
 # MCP Metadata Safety and Side-Effect Assessment (Stage 1)
 
-> **Epistemic basis:** Findings below are **Documented** from static analysis of one AmiGent **source revision** (local `amigent` repository, `fbbecc78e4ae7135fa6b0e29eaff56dd77646642`, `__version__ = "1.5.0"`) and the `mcp` SDK `1.30.0` found in that checkout's local virtual environment. No AmiGent MCP server process was launched or queried for metadata, the sibling WSL2 distribution was **not** started (isolation could not be established without further operator action; see [`README.md`](README.md), Section 5), and zero network or physical target operations were performed.
+> **Epistemic basis:** Most findings below are **Documented** from AmiGent source `fbbecc78` (`1.5.0`) and that checkout's `mcp` `1.30.0`. Separately, Section 1.3 records **Exposed** verification against the sibling WSL2 installed wheel **`amigent==1.4.0`** / `mcp==1.30.0` under temporary `networkingMode=none` ([`README.md`](README.md), Section 5.2). No MCP `tools/call`, no `amigentd`/`amigactld` connection, and no physical target contact occurred.
 >
-> **What this document does not establish:** It does not describe the installed package or patches inside the sibling WSL2 MCP runtime (**Exposed** remains `unverified`), the installed `amigentd` on the physical target (unverified), or any observed target behaviour (**Observed**: `untested`). Source-level phrases such as "read-only", "zero-contact" or "omitted under `AMIGENT_READ_ONLY`" always mean *in the inspected source*, as claimed by AmiGent or deduced from it, and never an ATestFramework-verified property of the actual configured runtime or target. Misleading summary verdicts such as "safe only under `READ_ONLY`" or "safe with caution" are avoided; side effects are described by the conditions under which the source omits or introduces them.
+> **What this document does not establish:** Observed target behaviour remains **`untested`**. Source-level phrases such as "read-only" or "omitted under `AMIGENT_READ_ONLY`" describe the cited revision only unless Section 1.3 explicitly marks runtime exposure. Misleading summary verdicts such as "safe only under `READ_ONLY`" or "safe with caution" are avoided.
 
 ---
 
@@ -10,11 +10,11 @@
 
 | Separation | Source-level statement (this document) | Left open |
 | --- | --- | --- |
-| Inspected source vs runtime/installed software | Statements cite `fbbecc78` (`1.5.0`). | WSL2 runtime package and patches; installed `amigentd` revision, protocol and flags. |
-| Source-defined registration vs runtime exposure | 97 tools are registered in source; six survive `AMIGENT_READ_ONLY=1`. | Actual `tools/list` of the configured runtime. |
+| Inspected source vs runtime/installed software | Statements cite `fbbecc78` (`1.5.0`) unless Section 1.3 says otherwise. | Installed `amigentd` revision, protocol and flags on the physical target. |
+| Source-defined registration vs runtime exposure | 97 tools in `fbbecc78`; six survive `AMIGENT_READ_ONLY=1`. Sibling wheel `1.4.0` defines 79 tools; six exposed under Section 1.3. | Unrestricted-mode exposure; other installs/configurations. |
 | Read-only mode vs independently established non-persistent safety | `AMIGENT_READ_ONLY=1` is AmiGent's own allowlist (Section 2.3). | Per-operation target safety, `T:` destination, daemon baseline, communications-loss behaviour. |
 | Host-side vs target-side (including indirect) effects | Classified per operation in Section 3 and in [`stage-2-candidates-and-questions.md`](stage-2-candidates-and-questions.md), Section 3. | Whether any indirect effect actually occurs on the target. |
-| Source-level metadata safety vs configured-runtime verification | Metadata retrieval opens no `amigentd`/`amigactld` sockets in the inspected source (Section 1). | Equivalent verification of the configured runtime (requires separate operator authorisation). |
+| Source-level metadata safety vs configured-runtime verification | Metadata retrieval opens no `amigentd`/`amigactld` sockets in the inspected source (Section 1). | Section 1.3 verified metadata-only exposure under temporary isolation; not mirrored networking or `tools/call`. |
 
 ---
 
@@ -42,10 +42,26 @@ Static inspection of `src/amigent/server.py`, `tests/test_mcp_safety.py`, and `m
 | Question | Stage 1 Conclusion |
 | --- | --- |
 | Does `amigent` `1.5.0` **source** startup or MCP metadata retrieval (`initialize`, `tools/list`) contact the target or `amigentd`? | **No, in the inspected source (Documented, source-level only).** Zero target/daemon sockets are created during startup, `initialize`, `tools/list`, `resources/list`, or `prompts/list` under either mode (and zero PyPI HTTPS checks occur when `AMIGENT_READ_ONLY=1`). This is **not** a verification of the configured runtime: the same guarantee holds there only if that runtime is built from equivalent source and unpatched, which is unknown. |
-| Was any live AmiGent MCP server launched or queried in Stage 1? | **No.** `ATestFramework` configures no AmiGent MCP server, and the sibling workspace's local MCP configuration launches a separate external virtual-environment binary inside a stopped WSL2 distribution whose exact code version was not inspected. |
-| Status of **Exposed** capability classification at Stage 1 exit | **`unverified`** across all capabilities. Source-defined registration is not runtime exposure. Before relying on runtime `tools/list` output, the configured MCP binary and virtual environment must first be checked (under a separately authorised, host-only procedure) against the audited read-only and zero-contact startup properties. |
-| Does the restricted (`AMIGENT_READ_ONLY=1`) interface expose what ATestFramework's safety checks need? | **Possibly not (open limitation).** See Section 2.3. Standalone `SYSINFO`, `VOLUMES`, `STAT`, `CHECKSUM`, `READ`, `PEEK` and screen enumeration are absent from the six-tool surface. |
-| Is unrestricted mode an acceptable way to obtain the missing primitives? | **No, not automatically.** Unrestricted mode registers all 97 tools with no read-only annotations. Its use requires explicit operator authorisation and individual operation assessment (Section 2.3). |
+| Was any live AmiGent MCP server launched or queried in Stage 1? | **Metadata only**, under Section 1.3: an isolated stdio session against the sibling `1.4.0` binary (no `tools/call`). `ATestFramework` itself still configures no AmiGent MCP server. |
+| Status of **Exposed** capability classification | For the sibling install under Section 1.3: the six restricted tools are **Exposed (verified)**. All other tools/configurations remain **`unverified`**. |
+| Does the restricted (`AMIGENT_READ_ONLY=1`) interface expose what ATestFramework's safety checks need? | **No (open limitation), including after runtime verification.** Standalone `SYSINFO`, `VOLUMES`, `STAT`, `CHECKSUM`, `READ`, `PEEK` and screen enumeration remain absent. |
+| Is unrestricted mode an acceptable way to obtain the missing primitives? | **No, not automatically.** Unrestricted mode registers the full tool surface with no read-only annotations. Its use requires explicit operator authorisation and individual operation assessment (Section 2.3). |
+
+### 1.3 Runtime metadata verification (sibling WSL2 install, 2026-12-03)
+
+Under operator-authorised temporary `networkingMode=none` isolation ([`README.md`](README.md), Section 5.2):
+
+| Fact | Verified value |
+| --- | --- |
+| Package | Wheel `amigent==1.4.0` (not editable `fbbecc78`) |
+| MCP SDK | `mcp==1.30.0` |
+| Environment | `AMIGENT_READ_ONLY=1`, `AMIGENT_REQUIRE_TLS=1`, `AMIGENT_NO_UPDATE_CHECK=1` (the last is **inert** on `1.4.0`) |
+| Methods | `initialize`, `notifications/initialized`, `tools/list`, `resources/list`, `resources/templates/list`, `prompts/list` only |
+| Exposed tools | `amiga_installs`, `amiga_list`, `amiga_loaded`, `amiga_notes`, `amiga_screen_text`, `amiga_tasks` |
+| Resources / prompts | Empty |
+| Communications-loss disable switch | **None** found in installed modules |
+
+This verifies interface **exposure** for that configuration only. It does not verify network or target operation.
 
 ---
 
