@@ -1,7 +1,8 @@
-"""ATestFramework host-side foundation (provisional Increment 1).
+"""ATestFramework host-side foundation (simulated Increment 1).
 
-Technology choices in this package are provisional for the host-only simulated
-vertical slice and are not permanent architectural commitments.
+Initial implementation technologies are ratified in ADR-0010. Concrete result
+schemas, persistence formats and status codes remain provisional. The core has
+no mandatory AmiGent, MCP or AI provider SDK dependency.
 """
 
 from __future__ import annotations
