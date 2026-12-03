@@ -581,19 +581,35 @@ def test_incompatible_schema_and_malformed_baseline_quantities(
 
 
 def test_subprocess_interruption_during_discovery(tmp_path: Path) -> None:
-    """Actual subprocess interruption leaves detectable incomplete discovery state."""
+    """Child invokes discover_baseline and exits inside the simulated baseline call."""
     state = tmp_path / "state"
     state.mkdir()
     script = textwrap.dedent(
         f"""
         import os
         from pathlib import Path
+        from atestframework.adapt.amigent import RestrictedAmiGentDiscovery, TargetBinding
+        from atestframework.adapt.mcp.simulated import SimulatedMcpExchange, SimulatedScenario
         from atestframework.disposition.store import DispositionStore
+
+        def boom(_args):
+            os._exit(99)
+
         store = DispositionStore(Path({str(state)!r}))
-        run_id = store.begin_execution("sim-amiga", "discovery:restricted_baseline_inspect")
-        (store.runs / run_id / "discovery-evidence").mkdir(parents=True, exist_ok=True)
-        # Abrupt exit without complete_execution — simulates process interruption.
-        os._exit(1)
+        scenario = SimulatedScenario(
+            require_machine_selector="Box",
+            call_handlers={{"amiga_baseline": boom}},
+        )
+        adapter = RestrictedAmiGentDiscovery(
+            exchange=SimulatedMcpExchange(scenario),
+            store=store,
+            binding=TargetBinding(
+                framework_target_id="sim-amiga",
+                machine_selector="Box",
+                expected_roster_id="id-box",
+            ),
+        )
+        adapter.discover_baseline()
         """
     )
     proc = subprocess.Popen(
@@ -602,17 +618,23 @@ def test_subprocess_interruption_during_discovery(tmp_path: Path) -> None:
         stderr=subprocess.DEVNULL,
     )
     rc = proc.wait(timeout=30)
-    assert rc == 1
+    assert rc == 99
     lock = state / "in_progress" / "sim-amiga.lock"
     assert lock.exists()
     store = DispositionStore(state)
-    # Host model: PID liveness is best-effort; Windows may reuse PIDs. Force the
-    # interrupted child's marker to a dead PID before abandoned detection
-    # (same pattern as acceptance interrupt tests).
     meta = store.in_progress / "sim-amiga.json"
     assert meta.exists()
     data = json.loads(meta.read_text(encoding="utf-8"))
     assert data.get("test_id") == "discovery:restricted_baseline_inspect"
+    run_id = data["run_id"]
+    # Progressive evidence from before the baseline exchange must survive.
+    evidence = list((store.runs / run_id / "discovery-evidence").glob("evidence-*.json"))
+    assert evidence
+    kinds = [
+        json.loads(p.read_text(encoding="utf-8")).get("kind") for p in evidence
+    ]
+    assert "compatibility_assessment" in kinds
+    # Windows may reuse PIDs; force dead PID before abandoned detection.
     data["pid"] = 1_000_000_001
     meta.write_text(json.dumps(data), encoding="utf-8")
     incomplete = store.detect_incomplete()
@@ -622,6 +644,167 @@ def test_subprocess_interruption_during_discovery(tmp_path: Path) -> None:
     assert rec.disposition is TargetDisposition.UNKNOWN
     ok, _ = store.is_admissible("sim-amiga")
     assert not ok
+
+
+def test_contradictory_restricted_tool_surface(store: DispositionStore) -> None:
+    # Asserted restricted/testing profile but wrong enumerated surface.
+    tools = compatible_restricted_tools()[:-1]  # drop one tool
+    scenario = SimulatedScenario(
+        tools=tools, testing_mode=True, read_only_mode=True,
+        require_machine_selector="Box",
+    )
+    adapter, _ = _adapter(store, scenario)
+    assessment = adapter.assess_compatibility()
+    assert not assessment.compatible
+    assert any("contradictory restricted/testing tool surface" in r
+               for r in assessment.refusal_reasons)
+
+
+def test_incompatible_machine_selector_schema(store: DispositionStore) -> None:
+    tools = []
+    for name in COMBINED_RESTRICTED_TESTING_TOOLS:
+        if name == "amiga_baseline":
+            tools.append(
+                McpToolDescriptor(
+                    name=name,
+                    input_schema={"type": "object", "properties": {}},
+                    annotations={"readOnlyHint": True},
+                )
+            )
+        else:
+            tools.append(
+                McpToolDescriptor(
+                    name=name,
+                    input_schema={"type": "object", "properties": {}},
+                    annotations={"readOnlyHint": True},
+                )
+            )
+    scenario = SimulatedScenario(
+        tools=tuple(tools), testing_mode=True, read_only_mode=True,
+        require_machine_selector="Box",
+    )
+    adapter, _ = _adapter(store, scenario)
+    assessment = adapter.assess_compatibility()
+    assert not assessment.compatible
+    assert any("machine-selector schema" in r for r in assessment.refusal_reasons)
+
+
+def test_invalid_target_binding_fields() -> None:
+    with pytest.raises(ValueError):
+        TargetBinding(framework_target_id="", machine_selector="Box", expected_roster_id="id")
+    with pytest.raises(ValueError):
+        TargetBinding(
+            framework_target_id="bad id!",  # fails SAFE_TARGET_ID
+            machine_selector="Box",
+            expected_roster_id="id-box",
+        )
+    with pytest.raises(ValueError):
+        TargetBinding(
+            framework_target_id="sim-amiga",
+            machine_selector=123,  # type: ignore[arg-type]
+            expected_roster_id="id-box",
+        )
+
+
+def test_malformed_roster_identity_holds_without_further_request(
+    store: DispositionStore,
+) -> None:
+    payload = default_baseline_payload()
+    payload["target"]["id"] = {"nested": True}
+    adapter, exchange = _adapter(
+        store,
+        SimulatedScenario(baseline_payload=payload, require_machine_selector="Box"),
+    )
+    with pytest.raises(RestrictedAdapterError) as raised:
+        adapter.discover_baseline()
+    assert raised.value.classification is not None
+    assert raised.value.classification.kind is FrameworkFailureKind.IDENTITY_UNCERTAIN
+    assert raised.value.classification.refuse_further_ordinary_ops
+    assert store.load_target("sim-amiga").disposition is TargetDisposition.UNKNOWN
+    before = exchange.request_count()
+    with pytest.raises(RestrictedAdapterError):
+        adapter.discover_baseline()
+    assert exchange.request_count() == before
+
+
+def test_protocol_error_with_unsupported_marker_is_conservative() -> None:
+    c = classify_provider_failure(
+        f"{ERR_UNSUPPORTED} outside scope during protocol failure",
+        error_kind=McpErrorKind.PROTOCOL_ERROR,
+    )
+    assert c.kind is FrameworkFailureKind.UNKNOWN_AMBIGUOUS
+    assert c.refuse_further_ordinary_ops
+    assert c.durable_disposition is TargetDisposition.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "AMIGENT_TESTING_ERR=",
+        "AMIGENT_TESTING_ERR:unsupported",
+        "AMIGENT_TESTING_ERR=unsupported!",
+        "AMIGENT_TESTING_ERR",
+    ],
+)
+def test_malformed_marker_delimiters(text: str) -> None:
+    c = classify_provider_failure(text, error_kind=McpErrorKind.TOOL_ERROR)
+    assert c.kind is FrameworkFailureKind.MALFORMED_MARKER
+    assert c.refuse_further_ordinary_ops
+
+
+def test_evidence_persistence_failure_retains_exclusion(
+    store: DispositionStore,
+) -> None:
+    adapter, _ = _adapter(store)
+    adapter.fail_evidence_persist = True
+    with pytest.raises(RestrictedAdapterError, match="evidence persistence failed"):
+        adapter.discover_baseline()
+    result = adapter.last_result()
+    assert result is not None
+    assert result.infrastructure is InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+    assert result.disposition_persist_failed
+    assert store.marker_holder_state("sim-amiga") is not None
+    ok, _ = store.is_admissible("sim-amiga")
+    assert not ok
+
+
+def test_completion_record_failure_amends_result(
+    store: DispositionStore,
+) -> None:
+    adapter, _ = _adapter(store)
+    store.fail_completion_record = True
+    with pytest.raises(RestrictedAdapterError, match="completion-record"):
+        adapter.discover_baseline()
+    result = adapter.last_result()
+    assert result is not None
+    assert result.infrastructure is InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+    assert result.disposition_persist_failed
+    assert store.marker_holder_state("sim-amiga") is not None
+    # Amended result.json must reflect the failure, not a silent success.
+    run_dirs = list(store.runs.iterdir())
+    assert run_dirs
+    persisted = json.loads((run_dirs[0] / "result.json").read_text(encoding="utf-8"))
+    assert persisted["infrastructure"] == "HOST_PERSISTENCE_FAILED"
+    assert any("completion-record" in m for m in persisted["messages"])
+
+
+def test_evidence_mirror_preservation_across_reconstruction(
+    store: DispositionStore, tmp_path: Path
+) -> None:
+    mirror = tmp_path / "mirror"
+    adapter, _ = _adapter(store, evidence_dir=mirror)
+    adapter.discover_baseline()
+    mirrored = sorted(mirror.rglob("evidence-*.json"))
+    assert mirrored
+    original = {p: p.read_text(encoding="utf-8") for p in mirrored}
+    # Second discovery under a reconstructed adapter.
+    adapter2, _ = _adapter(store, evidence_dir=mirror)
+    adapter2.discover_baseline()
+    for path, text in original.items():
+        assert path.read_text(encoding="utf-8") == text
+    # New run uses a distinct subdirectory — no overwrite of prior mirrors.
+    run_dirs = sorted(p for p in mirror.iterdir() if p.is_dir())
+    assert len(run_dirs) >= 2
 
 
 def test_existing_simulator_regression_untouched() -> None:

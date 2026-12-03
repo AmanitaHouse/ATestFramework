@@ -201,13 +201,26 @@ def assess_restricted_compatibility(
         )
     )
 
-    # Positive fixture expectation: combined restricted/testing surface is 7 tools.
-    if tool_names == set(COMBINED_RESTRICTED_TESTING_TOOLS):
+    # When restricted/testing profile is asserted, the pinned seven-tool surface
+    # is required — contradictions are refusal grounds, not descriptive notes.
+    expected_surface = set(COMBINED_RESTRICTED_TESTING_TOOLS)
+    surface_ok = True
+    if testing_ok and profile_ok:
+        if tool_names != expected_surface:
+            surface_ok = False
+            refusals.append(
+                "contradictory restricted/testing tool surface: expected "
+                f"exactly {sorted(expected_surface)}, got {sorted(tool_names)}"
+            )
+            surface_note = "contradicts pinned seven-tool combined restricted/testing surface"
+        else:
+            surface_note = "matches pinned seven-tool combined restricted/testing surface"
+    elif tool_names == expected_surface:
         surface_note = "matches pinned seven-tool combined restricted/testing surface"
     else:
         surface_note = (
             "enumerated surface differs from pinned seven-tool combined "
-            f"restricted/testing set {list(COMBINED_RESTRICTED_TESTING_TOOLS)}"
+            f"restricted/testing set {sorted(expected_surface)}"
         )
 
     baseline_tool = next((t for t in tools if t.name == REQUIRED_TOOL), None)
@@ -221,7 +234,11 @@ def assess_restricted_compatibility(
                 "(amiga_baseline not exposed)"
             )
     else:
-        schema_ok, schema_reason = _schema_compatible(baseline_tool, profile_ok)
+        # Positive restricted/testing fixture requires a compatible machine selector.
+        require_machine = bool(testing_ok and profile_ok)
+        schema_ok, schema_reason = _schema_compatible(
+            baseline_tool, profile_ok, require_machine_selector=require_machine
+        )
         if not schema_ok:
             refusals.append(schema_reason)
             tools_ok = False
@@ -231,7 +248,7 @@ def assess_restricted_compatibility(
             kind=CapabilityKind.RESTRICTED_BASELINE,
             identifier=REQUIRED_TOOL,
             tier=claim_tier,
-            present=tools_ok and schema_ok,
+            present=tools_ok and schema_ok and surface_ok,
             detail=(
                 (baseline_tool.description if baseline_tool is not None else "missing")
                 + f"; {surface_note}"
@@ -271,7 +288,14 @@ def assess_restricted_compatibility(
         )
 
     unmet = [p for p in prerequisites if not p.established]
-    compatible = tools_ok and schema_ok and testing_ok and profile_ok and not unmet
+    compatible = (
+        tools_ok
+        and schema_ok
+        and surface_ok
+        and testing_ok
+        and profile_ok
+        and not unmet
+    )
     if unmet:
         compatible = False
         for p in unmet:
@@ -285,7 +309,7 @@ def assess_restricted_compatibility(
         read_only_hint_sufficient=False,
         testing_comms_behaviour_established=testing_ok,
         restricted_profile_established=profile_ok,
-        required_tools_present=tools_ok and schema_ok,
+        required_tools_present=tools_ok and schema_ok and surface_ok,
         mcp_metadata=mcp_metadata,
         simulated_compatibility_assertions=simulated_assertions,
         runtime_verification_prerequisites=runtime_prereqs,
@@ -293,7 +317,10 @@ def assess_restricted_compatibility(
 
 
 def _schema_compatible(
-    tool: McpToolDescriptor, restricted_profile_asserted: bool
+    tool: McpToolDescriptor,
+    restricted_profile_asserted: bool,
+    *,
+    require_machine_selector: bool = False,
 ) -> tuple[bool, str]:
     schema = tool.input_schema or {}
     if not isinstance(schema, dict):
@@ -317,6 +344,13 @@ def _schema_compatible(
             f"{tool.name}: unexpected schema properties {unexpected_props} "
             "incompatible with restricted baseline inspection"
         )
+    if require_machine_selector:
+        machine = props.get("machine")
+        if not isinstance(machine, dict) or machine.get("type") != "string":
+            return False, (
+                f"{tool.name}: incompatible machine-selector schema "
+                "(properties.machine.type must be 'string')"
+            )
     required = schema.get("required")
     if required is None:
         required = []
@@ -340,7 +374,6 @@ def _schema_compatible(
             f"{tool.name}: contradictory restricted-profile claim with required "
             f"fields {bad_required}"
         )
-    # Contradictory: restricted profile asserted but schema advertises write ops.
     for prop, spec in props.items():
         if isinstance(spec, dict) and spec.get("writeOnly") is True:
             return False, (

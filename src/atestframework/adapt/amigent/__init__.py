@@ -17,6 +17,7 @@ from .failures import (
     FailureClassification,
     FrameworkFailureKind,
     classify_provider_failure,
+    identity_uncertainty,
 )
 
 __all__ = [
@@ -31,4 +32,5 @@ __all__ = [
     "assess_operation_admission",
     "assess_restricted_compatibility",
     "classify_provider_failure",
+    "identity_uncertainty",
 ]

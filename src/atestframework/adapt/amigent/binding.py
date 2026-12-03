@@ -9,6 +9,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from atestframework.adapt.paths import validate_target_id
+
+
+def _require_nonempty_str(value: Any, *, field: str) -> str:
+    if type(value) is not str:
+        raise ValueError(f"{field} must be a non-empty string, got {type(value).__name__}")
+    if not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    return value
+
 
 @dataclass(frozen=True)
 class TargetBinding:
@@ -23,14 +33,21 @@ class TargetBinding:
     expected_roster_id: str
 
     def __post_init__(self) -> None:
-        if not self.framework_target_id or not str(self.framework_target_id).strip():
-            raise ValueError("framework_target_id is required")
-        if not self.machine_selector or not str(self.machine_selector).strip():
-            raise ValueError(
-                "machine_selector is required; refusing AmiGent default resolution"
-            )
-        if not self.expected_roster_id or not str(self.expected_roster_id).strip():
-            raise ValueError("expected_roster_id is required")
+        target = _require_nonempty_str(
+            self.framework_target_id, field="framework_target_id"
+        )
+        validate_target_id(target)
+        object.__setattr__(self, "framework_target_id", target)
+        object.__setattr__(
+            self,
+            "machine_selector",
+            _require_nonempty_str(self.machine_selector, field="machine_selector"),
+        )
+        object.__setattr__(
+            self,
+            "expected_roster_id",
+            _require_nonempty_str(self.expected_roster_id, field="expected_roster_id"),
+        )
 
     def tool_arguments(self) -> dict[str, str]:
         return {"machine": self.machine_selector}

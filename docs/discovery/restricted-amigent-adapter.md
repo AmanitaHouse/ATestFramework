@@ -64,7 +64,7 @@ Before any baseline `tools/call`, the adapter requires an explicit compatibility
 
 1. **Actual MCP metadata** from initialize (`protocol_version`, server name/version, instructions, capabilities).
 2. **Simulated compatibility assertions** (`testing_mode` / `read_only_mode`) — fictional offline fixture inputs, **not** verified fields of the pinned AmiGent initialise response.
-3. Required tool `amiga_baseline` present with a compatible (non-mutating) input schema against the pinned **seven-tool** combined restricted/testing surface (`amiga_status` is not in that surface).
+3. When the simulated restricted/testing profile is asserted, contradictions against the pinned **seven-tool** surface are **compatibility refusals**. The positive fixture also requires a compatible `machine` string selector schema on `amiga_baseline` (`amiga_status` is not in that surface).
 4. **Later runtime-verification prerequisites** (recorded, not established here): `AMIGENT_REQUIRE_TLS`, update-check behaviour.
 
 **`readOnlyHint` alone never establishes operational safety.** Where simulated assertions cannot establish testing communications behaviour or restricted profile, prerequisites are recorded and discovery is refused — assurance is not invented.

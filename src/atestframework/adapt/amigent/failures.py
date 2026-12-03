@@ -1,13 +1,11 @@
 """Map AmiGent Area A failure markers to framework classifications.
 
-Pinned source: AmiGent ``df51a3167c099ed63eb00e669c626e7b7d70fd5d``
-(``safety.py`` markers ``AMIGENT_TESTING_ERR=…``).
+Pinned source: AmiGent ``df51a3167c099ed63eb00e669c626e7b7d70fd5d``.
 
-Complete, unambiguous markers are required. Unknown suffixes, conflicting
-markers and malformed marker values are rejected conservatively. Interrupted
-exchanges never become harmless refusals merely because error text contains
-``unsupported`` or ``read_only``. Broad substring matching is not used for
-ordinary refusals.
+Non-tainting provider refusal markers are accepted only from an unambiguous
+``tool_error`` envelope. Protocol and transport failures remain conservative
+regardless of refusal-like text. Malformed delimiters, empty values,
+punctuation suffixes and conflicting tokens are rejected.
 """
 
 from __future__ import annotations
@@ -36,10 +34,11 @@ _KNOWN_MARKER_VALUES = frozenset({
     "unsupported",
 })
 
-# Capture known and unknown suffixes; case-sensitive token after '='.
-_MARKER_TOKEN_RE = re.compile(r"AMIGENT_TESTING_ERR=([A-Za-z0-9_]+)")
+# Well-formed: ERR=<token> bounded by end or a safe separator (not '!' etc.).
+_WELL_FORMED_MARKER_RE = re.compile(
+    r"AMIGENT_TESTING_ERR=([A-Za-z0-9_]+)(?=$|[\s,;:.)\]])"
+)
 
-# Explicit AmiGent read-only refusal from pinned server.py — not broad search.
 _READ_ONLY_REFUSAL_RE = re.compile(
     r"^AMIGENT_READ_ONLY:\s+\S+ is not offered by this server\s*$"
 )
@@ -55,6 +54,7 @@ class FrameworkFailureKind(str, Enum):
     INTERRUPTED = "interrupted"
     MALFORMED_MARKER = "malformed_marker"
     CONFLICTING_MARKERS = "conflicting_markers"
+    IDENTITY_UNCERTAIN = "identity_uncertain"
 
 
 @dataclass(frozen=True)
@@ -93,24 +93,49 @@ class FailureClassification:
         }
 
 
-def extract_marker_tokens(text: str) -> tuple[list[str], list[str]]:
-    """Return (known_values, unknown_values) from AMIGENT_TESTING_ERR tokens."""
+def extract_marker_tokens(text: str) -> tuple[list[str], list[str], bool]:
+    """Return (known_values, unknown_values, malformed_present)."""
+    text = text or ""
     known: list[str] = []
     unknown: list[str] = []
-    for match in _MARKER_TOKEN_RE.finditer(text or ""):
+    malformed = False
+    for match in _WELL_FORMED_MARKER_RE.finditer(text):
         value = match.group(1)
         if value in _KNOWN_MARKER_VALUES:
             known.append(value)
         else:
             unknown.append(value)
-    return known, unknown
+    # Every AMIGENT_TESTING_ERR occurrence must be a well-formed marker.
+    for m in re.finditer(r"AMIGENT_TESTING_ERR", text):
+        if _WELL_FORMED_MARKER_RE.match(text, m.start()):
+            continue
+        # Wrong delimiter, empty value, punctuation suffix, or bare prefix.
+        malformed = True
+    return known, unknown, malformed
 
 
 def extract_marker(text: str) -> str | None:
-    known, unknown = extract_marker_tokens(text)
-    if unknown or len(set(known)) != 1:
+    known, unknown, malformed = extract_marker_tokens(text)
+    if malformed or unknown or len(set(known)) != 1:
         return None
     return f"AMIGENT_TESTING_ERR={known[0]}"
+
+
+def identity_uncertainty(detail: str) -> FailureClassification:
+    """Missing / malformed / mismatched roster identity — refuse further ops."""
+    return FailureClassification(
+        kind=FrameworkFailureKind.IDENTITY_UNCERTAIN,
+        provider_marker=None,
+        is_communications_loss=False,
+        is_uncertain_target_state=True,
+        durable_disposition=TargetDisposition.UNKNOWN,
+        infrastructure=InfrastructureOutcome.SETUP_FAILED,
+        functional=FunctionalVerdict.NOT_EXECUTED,
+        cleanup=CleanupDisposition.UNCERTAIN,
+        refuse_further_ordinary_ops=True,
+        detail=detail,
+        error_kind=None,
+    )
 
 
 def _conservative(
@@ -146,8 +171,9 @@ def classify_provider_failure(
     """Classify a provider failure using the explicit envelope contract."""
     text = message or ""
     kind = McpErrorKind(error_kind) if error_kind is not None else None
+
+    # Transport / interrupted: always conservative; ignore refusal-like text.
     if interrupted or kind is McpErrorKind.INTERRUPTED:
-        # Interrupted transport never becomes a harmless refusal.
         return _conservative(
             FrameworkFailureKind.INTERRUPTED,
             text or "interrupted exchange",
@@ -155,11 +181,20 @@ def classify_provider_failure(
             error_kind=McpErrorKind.INTERRUPTED.value,
         )
 
-    known, unknown = extract_marker_tokens(text)
-    if unknown:
+    # Protocol errors: always conservative regardless of marker text.
+    if kind is McpErrorKind.PROTOCOL_ERROR:
+        return _conservative(
+            FrameworkFailureKind.UNKNOWN_AMBIGUOUS,
+            text or "protocol error",
+            infrastructure=InfrastructureOutcome.SETUP_FAILED,
+            error_kind=kind.value,
+        )
+
+    known, unknown, malformed = extract_marker_tokens(text)
+    if malformed or unknown:
         return _conservative(
             FrameworkFailureKind.MALFORMED_MARKER,
-            f"malformed AMIGENT_TESTING_ERR suffix(es): {unknown}; {text}",
+            f"malformed AMIGENT_TESTING_ERR token(s); {text}",
             error_kind=kind.value if kind else None,
         )
     distinct = sorted(set(known))
@@ -171,6 +206,29 @@ def classify_provider_failure(
         )
 
     marker = f"AMIGENT_TESTING_ERR={distinct[0]}" if distinct else None
+
+    # Non-tainting unsupported / ordinary refusal: tool_error envelope only.
+    if marker == MARKER_UNSUPPORTED:
+        if kind is not McpErrorKind.TOOL_ERROR:
+            return _conservative(
+                FrameworkFailureKind.UNKNOWN_AMBIGUOUS,
+                f"unsupported marker outside tool_error envelope; {text}",
+                provider_marker=MARKER_UNSUPPORTED,
+                error_kind=kind.value if kind else None,
+            )
+        return FailureClassification(
+            kind=FrameworkFailureKind.UNSUPPORTED,
+            provider_marker=MARKER_UNSUPPORTED,
+            is_communications_loss=False,
+            is_uncertain_target_state=False,
+            durable_disposition=None,
+            infrastructure=InfrastructureOutcome.PREREQUISITE_BLOCKED,
+            functional=FunctionalVerdict.NOT_EXECUTED,
+            cleanup=CleanupDisposition.CLEANUP_NOT_REQUIRED,
+            refuse_further_ordinary_ops=False,
+            detail=text,
+            error_kind=kind.value,
+        )
 
     if marker == MARKER_UNCERTAIN:
         return FailureClassification(
@@ -217,22 +275,6 @@ def classify_provider_failure(
             error_kind=kind.value if kind else None,
         )
 
-    if marker == MARKER_UNSUPPORTED:
-        return FailureClassification(
-            kind=FrameworkFailureKind.UNSUPPORTED,
-            provider_marker=MARKER_UNSUPPORTED,
-            is_communications_loss=False,
-            is_uncertain_target_state=False,
-            durable_disposition=None,
-            infrastructure=InfrastructureOutcome.PREREQUISITE_BLOCKED,
-            functional=FunctionalVerdict.NOT_EXECUTED,
-            cleanup=CleanupDisposition.CLEANUP_NOT_REQUIRED,
-            refuse_further_ordinary_ops=False,
-            detail=text,
-            error_kind=kind.value if kind else None,
-        )
-
-    # Ordinary refusal only via explicit contract — no broad substring matching.
     if operation_refusal or (
         kind is McpErrorKind.TOOL_ERROR and _READ_ONLY_REFUSAL_RE.match(text.strip())
     ):
@@ -248,14 +290,6 @@ def classify_provider_failure(
             refuse_further_ordinary_ops=False,
             detail=text,
             error_kind=kind.value if kind else None,
-        )
-
-    if kind is McpErrorKind.PROTOCOL_ERROR:
-        return _conservative(
-            FrameworkFailureKind.UNKNOWN_AMBIGUOUS,
-            text or "protocol error without stable Area A marker",
-            infrastructure=InfrastructureOutcome.SETUP_FAILED,
-            error_kind=kind.value,
         )
 
     return _conservative(

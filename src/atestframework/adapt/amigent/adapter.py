@@ -22,13 +22,14 @@ from atestframework.adapt.amigent.compatibility import assess_restricted_compati
 from atestframework.adapt.amigent.failures import (
     FailureClassification,
     classify_provider_failure,
+    identity_uncertainty,
 )
 from atestframework.adapt.mcp.exchange import McpError, McpErrorKind, McpExchange
 from atestframework.adapt.mcp.simulated import SimulatedMcpExchange
 from atestframework.capability.baseline import ProviderIndependentBaseline
 from atestframework.capability.classification import CapabilityTier
 from atestframework.capability.contracts import CompatibilityAssessment
-from atestframework.disposition.store import DispositionStore, TargetDisposition
+from atestframework.disposition.store import DispositionStore
 from atestframework.persist import atomic_write_json
 from atestframework.results.types import (
     EvidenceCompleteness,
@@ -38,6 +39,11 @@ from atestframework.results.types import (
 )
 
 DISCOVERY_TEST_ID = "discovery:restricted_baseline_inspect"
+
+_COMMS_OUTCOMES = frozenset({
+    InfrastructureOutcome.COMMUNICATIONS_LOST,
+    InfrastructureOutcome.INTERRUPTED,
+})
 
 
 class RestrictedAdapterError(Exception):
@@ -62,8 +68,12 @@ class RestrictedAmiGentDiscovery:
     exchange: McpExchange
     store: DispositionStore
     binding: TargetBinding
-    # Optional extra mirror only — durable evidence always uses store run dirs.
+    # Optional mirror root; mirrors are nested under <mirror>/<run_id>/ and never
+    # overwrite another run's files.
     evidence_dir: Path | None = None
+    # Test hooks (host harness only).
+    fail_evidence_persist: bool = False
+    fail_result_persist: bool = False
     retry_attempts: int = 0
     reconnect_attempts: int = 0
     fallback_transport_attempts: int = 0
@@ -74,7 +84,9 @@ class RestrictedAmiGentDiscovery:
     _preserved_evidence: list[dict[str, Any]] = field(default_factory=list, repr=False)
     _last_result: RunResult | None = field(default=None, repr=False)
     _active_run_id: str | None = field(default=None, repr=False)
-    _durable_evidence_paths: list[str] = field(default_factory=list, repr=False)
+    # Run-specific durable evidence accounting (reset each discover_baseline).
+    _run_durable_evidence_paths: list[str] = field(default_factory=list, repr=False)
+    _all_durable_evidence_paths: list[str] = field(default_factory=list, repr=False)
 
     @property
     def target_id(self) -> str:
@@ -92,7 +104,6 @@ class RestrictedAmiGentDiscovery:
         return self.exchange
 
     def _entry_guard(self, *, allow_metadata: bool) -> None:
-        """Check disposition and hold at every public entry point."""
         del allow_metadata
         if self._held_for_comms:
             self.ordinary_requests_after_hold += 1
@@ -118,13 +129,10 @@ class RestrictedAmiGentDiscovery:
             )
 
     def assess_compatibility(self) -> CompatibilityAssessment:
-        """Metadata compatibility assessment (not a post-loss probe)."""
         self._entry_guard(allow_metadata=True)
         exchange = self._require_simulated()
         assessment = assess_restricted_compatibility(exchange)
         self._compatibility = assessment
-        # Compatibility alone has no discovery run id yet — persist in-memory;
-        # durable copy is written when a discovery run starts.
         self._preserved_evidence.append(
             {
                 "kind": "compatibility_assessment",
@@ -136,7 +144,6 @@ class RestrictedAmiGentDiscovery:
         return assessment
 
     def discover_baseline(self) -> ProviderIndependentBaseline:
-        """Perform restricted baseline discovery via the admitted tool only."""
         self._entry_guard(allow_metadata=False)
         exchange = self._require_simulated()
 
@@ -144,9 +151,9 @@ class RestrictedAmiGentDiscovery:
         if not admission.admitted:
             raise RestrictedAdapterError(admission.reason)
 
-        # Persist in-progress discovery before any target-communicating request.
         run_id = self.store.begin_execution(self.target_id, DISCOVERY_TEST_ID)
         self._active_run_id = run_id
+        self._run_durable_evidence_paths = []
         evidence_root = self.store.runs / run_id / "discovery-evidence"
         evidence_root.mkdir(parents=True, exist_ok=True)
         retain_exclusion = False
@@ -156,15 +163,19 @@ class RestrictedAmiGentDiscovery:
             if assessment is None:
                 assessment = assess_restricted_compatibility(exchange)
                 self._compatibility = assessment
-            self._durable_preserve(
-                evidence_root,
-                {
-                    "kind": "compatibility_assessment",
-                    "assessment": assessment.to_dict(),
-                    "claim_tier": CapabilityTier.SIMULATED_VERIFICATION.value,
-                    "binding": self.binding.to_dict(),
-                },
-            )
+            try:
+                self._durable_preserve(
+                    run_id,
+                    evidence_root,
+                    {
+                        "kind": "compatibility_assessment",
+                        "assessment": assessment.to_dict(),
+                        "claim_tier": CapabilityTier.SIMULATED_VERIFICATION.value,
+                        "binding": self.binding.to_dict(),
+                    },
+                )
+            except OSError as e:
+                raise self._host_persist_error(run_id, e) from e
             if not assessment.compatible:
                 result = self._finish_blocked(
                     run_id,
@@ -199,10 +210,16 @@ class RestrictedAmiGentDiscovery:
                     error_kind=McpErrorKind.PROTOCOL_ERROR,
                 ) from e
 
-            self._durable_preserve(
-                evidence_root,
-                {"kind": "raw_baseline_response", "raw": _safe_raw(raw)},
-            )
+            try:
+                self._durable_preserve(
+                    run_id,
+                    evidence_root,
+                    {"kind": "raw_baseline_response", "raw": _safe_raw(raw)},
+                )
+            except OSError as e:
+                raise self._host_persist_error(
+                    run_id, e, prior_infrastructure=None
+                ) from e
 
             try:
                 baseline = map_amiga_baseline(
@@ -211,6 +228,15 @@ class RestrictedAmiGentDiscovery:
                     provenance_source="offline_simulated_mcp",
                 )
             except BaselineMappingError as e:
+                if _is_identity_mapping_error(str(e)):
+                    raise self._apply_classification(
+                        run_id,
+                        evidence_root,
+                        identity_uncertainty(
+                            f"roster identity uncertain (malformed mapping): {e}"
+                        ),
+                        retain_exclusion_on_taint_failure=True,
+                    ) from e
                 result = self._finish_blocked(
                     run_id,
                     evidence_root,
@@ -220,7 +246,6 @@ class RestrictedAmiGentDiscovery:
                 )
                 raise RestrictedAdapterError(str(e), result=result) from e
 
-            # Always simulated_verification for offline simulator results.
             if baseline.provenance_tier != CapabilityTier.SIMULATED_VERIFICATION.value:
                 raise RestrictedAdapterError(
                     "simulated verification must not be recorded as Exposed or Observed"
@@ -228,26 +253,25 @@ class RestrictedAmiGentDiscovery:
 
             identity_error = self._verify_roster_binding(baseline)
             if identity_error is not None:
-                classification = classify_provider_failure(
-                    identity_error,
-                    error_kind=McpErrorKind.TOOL_ERROR,
-                )
-                # Conservative uncertainty — no further probe.
                 raise self._apply_classification(
                     run_id,
                     evidence_root,
-                    classification,
+                    identity_uncertainty(identity_error),
                     retain_exclusion_on_taint_failure=True,
                 )
 
-            self._durable_preserve(
-                evidence_root,
-                {
-                    "kind": "normalised_baseline",
-                    "baseline": baseline.to_dict(),
-                    "claim_tier": CapabilityTier.SIMULATED_VERIFICATION.value,
-                },
-            )
+            try:
+                self._durable_preserve(
+                    run_id,
+                    evidence_root,
+                    {
+                        "kind": "normalised_baseline",
+                        "baseline": baseline.to_dict(),
+                        "claim_tier": CapabilityTier.SIMULATED_VERIFICATION.value,
+                    },
+                )
+            except OSError as e:
+                raise self._host_persist_error(run_id, e) from e
 
             result = RunResult(
                 run_id=run_id,
@@ -258,30 +282,55 @@ class RestrictedAmiGentDiscovery:
                 evidence_completeness=EvidenceCompleteness.COMPLETE,
                 messages=["restricted baseline discovery completed (non-functional)"],
             )
-            try:
-                self._write_result(run_id, result)
-                self.store.complete_execution(self.target_id, run_id)
-            except OSError as e:
-                retain_exclusion = True
-                result.disposition_persist_failed = True
-                result.evidence_completeness = EvidenceCompleteness.PARTIAL
-                result.messages.append(f"result persistence failed: {e}")
-                self._last_result = result
-                raise RestrictedAdapterError(
-                    f"result persistence failed; exclusion retained: {e}",
-                    result=result,
-                ) from e
-            self._last_result = result
-            self._active_run_id = None
-            return baseline
+            return self._finalize_success(run_id, result, baseline)
         except RestrictedAdapterError:
-            if retain_exclusion:
-                # Leave exclusion in place.
-                pass
             raise
         finally:
             if retain_exclusion:
                 self._active_run_id = run_id
+
+    def _finalize_success(
+        self,
+        run_id: str,
+        result: RunResult,
+        baseline: ProviderIndependentBaseline,
+    ) -> ProviderIndependentBaseline:
+        try:
+            if self.fail_result_persist:
+                raise OSError("injected result persistence failure")
+            self._write_result(run_id, result)
+        except OSError as e:
+            self._mark_persistence_failure(result, f"result persistence failed: {e}")
+            self._active_run_id = run_id
+            self._last_result = result
+            raise RestrictedAdapterError(
+                f"result persistence failed; exclusion retained: {e}",
+                result=result,
+            ) from e
+
+        try:
+            self.store.complete_execution(self.target_id, run_id)
+        except OSError as e:
+            self._mark_persistence_failure(
+                result, f"completion-record persist failed: {e}"
+            )
+            # Amend persisted result (Increment 1 pattern).
+            try:
+                self._write_result(run_id, result)
+            except OSError as e2:
+                result.messages.append(
+                    f"could not amend result after completion failure: {e2}"
+                )
+            self._active_run_id = run_id
+            self._last_result = result
+            raise RestrictedAdapterError(
+                f"completion-record persistence failed; exclusion retained: {e}",
+                result=result,
+            ) from e
+
+        self._active_run_id = None
+        self._last_result = result
+        return baseline
 
     def request_operation(self, operation: str) -> AdmissionDecisionProxy:
         self._entry_guard(allow_metadata=False)
@@ -298,7 +347,7 @@ class RestrictedAmiGentDiscovery:
         return tuple(self._preserved_evidence)
 
     def durable_evidence_paths(self) -> tuple[str, ...]:
-        return tuple(self._durable_evidence_paths)
+        return tuple(self._all_durable_evidence_paths)
 
     def automatic_recovery_action_counts(self) -> dict[str, int]:
         return {
@@ -317,6 +366,11 @@ class RestrictedAmiGentDiscovery:
         if returned is None:
             return (
                 "baseline returned no roster id; identity uncertain without "
+                "another target probe"
+            )
+        if type(returned) is not str or not returned.strip():
+            return (
+                "baseline roster id malformed; identity uncertain without "
                 "another target probe"
             )
         if returned != expected:
@@ -354,7 +408,6 @@ class RestrictedAmiGentDiscovery:
         *,
         retain_exclusion_on_taint_failure: bool,
     ) -> RestrictedAdapterError:
-        durable_ok = bool(self._durable_evidence_paths)
         result = RunResult(
             run_id=run_id,
             test_id=DISCOVERY_TEST_ID,
@@ -364,7 +417,7 @@ class RestrictedAmiGentDiscovery:
             cleanup=classification.cleanup,
             evidence_completeness=(
                 EvidenceCompleteness.PARTIAL
-                if durable_ok
+                if self._run_durable_evidence_paths
                 else EvidenceCompleteness.UNVERIFIED
             ),
             messages=[classification.detail],
@@ -395,43 +448,62 @@ class RestrictedAmiGentDiscovery:
                 except OSError as e:
                     result.disposition_persist_failed = True
                     result.messages.append(f"durable taint persistence failed: {e}")
+                    self._note_host_persistence(result)
                     if retain_exclusion_on_taint_failure:
                         retain_exclusion = True
 
-        self._durable_preserve(
-            evidence_root,
-            {
-                "kind": "provider_failure",
-                "classification": classification.to_dict(),
-                "result": result.to_dict(),
-            },
-        )
-
         try:
-            self._write_result(run_id, result)
+            self._durable_preserve(
+                run_id,
+                evidence_root,
+                {
+                    "kind": "provider_failure",
+                    "classification": classification.to_dict(),
+                    "result": result.to_dict(),
+                },
+            )
         except OSError as e:
-            result.disposition_persist_failed = True
-            result.messages.append(f"result persistence failed: {e}")
+            result.messages.append(f"evidence persistence failed: {e}")
+            self._note_host_persistence(result)
             retain_exclusion = True
 
-        if not retain_exclusion:
+        try:
+            if self.fail_result_persist:
+                raise OSError("injected result persistence failure")
+            self._write_result(run_id, result)
+        except OSError as e:
+            result.messages.append(f"result persistence failed: {e}")
+            self._note_host_persistence(result)
+            retain_exclusion = True
+
+        if not retain_exclusion and not result.disposition_persist_failed:
             try:
-                # Release only when result was written and taint (if any) persisted.
                 if (self.store.runs / run_id / "result.json").exists():
-                    if not result.disposition_persist_failed:
-                        self.store.complete_execution(self.target_id, run_id)
-                        self._active_run_id = None
-                    else:
-                        retain_exclusion = True
-            except OSError:
+                    self.store.complete_execution(self.target_id, run_id)
+                    self._active_run_id = None
+                else:
+                    retain_exclusion = True
+            except OSError as e:
+                result.messages.append(f"completion-record persist failed: {e}")
+                self._note_host_persistence(result)
+                try:
+                    self._write_result(run_id, result)
+                except OSError as e2:
+                    result.messages.append(
+                        f"could not amend result after completion failure: {e2}"
+                    )
                 retain_exclusion = True
+        else:
+            retain_exclusion = True
+
         if retain_exclusion:
             self._active_run_id = run_id
 
-        # Honest completeness: in-memory alone is not durable.
-        if not self._durable_evidence_paths:
+        if not self._run_durable_evidence_paths:
             result.evidence_completeness = EvidenceCompleteness.UNVERIFIED
-        elif result.disposition_persist_failed:
+        elif result.disposition_persist_failed or any(
+            "persistence failed" in m for m in result.messages
+        ):
             result.evidence_completeness = EvidenceCompleteness.PARTIAL
 
         self._last_result = result
@@ -451,7 +523,16 @@ class RestrictedAmiGentDiscovery:
         extra: dict[str, Any] | None = None,
     ) -> RunResult:
         if extra:
-            self._durable_preserve(evidence_root, extra)
+            try:
+                self._durable_preserve(run_id, evidence_root, extra)
+            except OSError as e:
+                # Evidence failure during blocked path — still try to record result.
+                message = f"{message}; evidence persistence failed: {e}"
+                infrastructure = (
+                    infrastructure
+                    if infrastructure in _COMMS_OUTCOMES
+                    else InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+                )
         result = RunResult(
             run_id=run_id,
             test_id=DISCOVERY_TEST_ID,
@@ -460,49 +541,136 @@ class RestrictedAmiGentDiscovery:
             infrastructure=infrastructure,
             evidence_completeness=(
                 EvidenceCompleteness.PARTIAL
-                if self._durable_evidence_paths
+                if self._run_durable_evidence_paths
                 else EvidenceCompleteness.UNVERIFIED
             ),
             messages=[message],
         )
-        self._durable_preserve(
-            evidence_root, {"kind": "blocked_result", "result": result.to_dict()}
-        )
         try:
+            self._durable_preserve(
+                run_id,
+                evidence_root,
+                {"kind": "blocked_result", "result": result.to_dict()},
+            )
+        except OSError as e:
+            result.messages.append(f"evidence persistence failed: {e}")
+            self._note_host_persistence(result)
+            self._active_run_id = run_id
+            self._last_result = result
+            return result
+
+        try:
+            if self.fail_result_persist:
+                raise OSError("injected result persistence failure")
             self._write_result(run_id, result)
             self.store.complete_execution(self.target_id, run_id)
             self._active_run_id = None
         except OSError as e:
-            result.disposition_persist_failed = True
-            result.messages.append(f"result persistence failed: {e}")
+            result.messages.append(f"result/completion persistence failed: {e}")
+            self._note_host_persistence(result)
+            try:
+                self._write_result(run_id, result)
+            except OSError as e2:
+                result.messages.append(
+                    f"could not amend result after completion failure: {e2}"
+                )
             self._active_run_id = run_id
         self._last_result = result
         return result
 
+    def _mark_persistence_failure(self, result: RunResult, message: str) -> None:
+        result.disposition_persist_failed = True
+        result.messages.append(message)
+        result.evidence_completeness = EvidenceCompleteness.PARTIAL
+        self._note_host_persistence(result)
+
+    def _host_persist_error(
+        self,
+        run_id: str,
+        error: OSError,
+        *,
+        prior_infrastructure: InfrastructureOutcome | None = None,
+    ) -> RestrictedAdapterError:
+        result = RunResult(
+            run_id=run_id,
+            test_id=DISCOVERY_TEST_ID,
+            target_id=self.target_id,
+            functional=FunctionalVerdict.NOT_EXECUTED,
+            infrastructure=(
+                prior_infrastructure
+                if prior_infrastructure in _COMMS_OUTCOMES
+                else InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+            ),
+            evidence_completeness=(
+                EvidenceCompleteness.PARTIAL
+                if self._run_durable_evidence_paths
+                else EvidenceCompleteness.UNVERIFIED
+            ),
+            messages=[f"evidence persistence failed: {error}"],
+            disposition_persist_failed=True,
+        )
+        self._active_run_id = run_id
+        self._last_result = result
+        return RestrictedAdapterError(
+            f"evidence persistence failed; exclusion retained: {error}",
+            result=result,
+        )
+
+    def _note_host_persistence(self, result: RunResult) -> None:
+        result.disposition_persist_failed = True
+        if result.infrastructure not in _COMMS_OUTCOMES:
+            result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+
     def _write_result(self, run_id: str, result: RunResult) -> None:
         atomic_write_json(self.store.runs / run_id / "result.json", result.to_dict())
 
-    def _durable_preserve(self, evidence_root: Path, payload: dict[str, Any]) -> None:
+    def _durable_preserve(
+        self, run_id: str, evidence_root: Path, payload: dict[str, Any]
+    ) -> None:
+        """Persist evidence; mark durable only after successful write."""
         record = dict(payload)
-        record["durable"] = True
+        record["durable"] = False
+        record["run_id"] = run_id
         self._preserved_evidence.append(record)
+        if self.fail_evidence_persist:
+            raise OSError("injected evidence persistence failure")
         evidence_root.mkdir(parents=True, exist_ok=True)
-        path = evidence_root / f"evidence-{len(self._durable_evidence_paths) + 1:04d}.json"
-        atomic_write_json(path, record)
-        self._durable_evidence_paths.append(str(path))
+        seq = len(self._run_durable_evidence_paths) + 1
+        path = evidence_root / f"evidence-{seq:04d}.json"
+        to_write = dict(record)
+        to_write["durable"] = True
+        atomic_write_json(path, to_write)
+        # Only after successful persistence.
+        record["durable"] = True
+        self._run_durable_evidence_paths.append(str(path))
+        self._all_durable_evidence_paths.append(str(path))
         if self.evidence_dir is not None:
-            self.evidence_dir.mkdir(parents=True, exist_ok=True)
-            mirror = (
-                self.evidence_dir
-                / f"evidence-{len(self._durable_evidence_paths):04d}.json"
-            )
-            atomic_write_json(mirror, record)
+            # Run-specific mirror directory — never overwrite prior runs.
+            mirror_root = self.evidence_dir / run_id
+            mirror_root.mkdir(parents=True, exist_ok=True)
+            mirror = mirror_root / f"evidence-{seq:04d}.json"
+            atomic_write_json(mirror, to_write)
+            self._all_durable_evidence_paths.append(str(mirror))
 
 
 @dataclass(frozen=True)
 class AdmissionDecisionProxy:
     admitted: bool
     reason: str
+
+
+def _is_identity_mapping_error(message: str) -> bool:
+    lower = message.lower()
+    return any(
+        needle in lower
+        for needle in (
+            "target.id",
+            "roster",
+            "identity",
+            "target.name",
+            "target.address",
+        )
+    )
 
 
 def _safe_raw(raw: Any) -> Any:
