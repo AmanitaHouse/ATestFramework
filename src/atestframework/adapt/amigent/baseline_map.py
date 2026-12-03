@@ -1,7 +1,11 @@
 """Map Area B ``amiga_baseline`` JSON into provider-independent baseline.
 
-Pinned source: AmiGent ``f3990b6bcb1c08155da50701eea488d9ecf748ff``
-(``baseline.py`` / ``amiga_baseline`` tool).
+Pinned source: AmiGent ``f3990b6bcb1c08155da50701eea488d9ecf748ff``.
+
+Unavailable information is listed; malformed information raises
+``BaselineMappingError``. Values are never invented. Negative quantities,
+Boolean protocol numbers and arbitrary objects coerced into identity strings
+are rejected.
 """
 
 from __future__ import annotations
@@ -31,23 +35,61 @@ def _as_dict(value: Any, *, field: str) -> dict[str, Any]:
     return value
 
 
-def _optional_int(value: Any) -> int | None:
+def _strict_str(value: Any, *, field: str) -> str:
+    if not isinstance(value, str):
+        raise BaselineMappingError(
+            f"{field}: expected string identity, got {type(value).__name__}"
+        )
+    return value
+
+
+def _optional_strict_str(value: Any, *, field: str) -> str | None:
     if value is None:
         return None
-    if isinstance(value, bool):
+    return _strict_str(value, field=field)
+
+
+def _nonneg_int(value: Any, *, field: str, required: bool = False) -> int | None:
+    """Parse a non-negative int. Distinguishes missing from malformed."""
+    if value is None:
+        if required:
+            raise BaselineMappingError(f"{field}: required integer missing")
         return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str) and value.strip() != "":
+    # bool is a subclass of int — reject explicitly.
+    if type(value) is not int and not (isinstance(value, str) and value.strip() != ""):
+        if isinstance(value, bool) or not isinstance(value, (int, str)):
+            raise BaselineMappingError(
+                f"{field}: malformed quantity ({type(value).__name__})"
+            )
+    if isinstance(value, str):
         try:
-            return int(value)
-        except ValueError:
-            return None
-    return None
+            parsed = int(value)
+        except ValueError as e:
+            raise BaselineMappingError(f"{field}: malformed integer {value!r}") from e
+    else:
+        if type(value) is not int:
+            raise BaselineMappingError(
+                f"{field}: malformed quantity ({type(value).__name__})"
+            )
+        parsed = value
+    if parsed < 0:
+        raise BaselineMappingError(f"{field}: negative resource value {parsed}")
+    return parsed
+
+
+def _optional_protocol(value: Any) -> int | None:
+    if value is None:
+        return None
+    if type(value) is not int:
+        raise BaselineMappingError(
+            f"daemon.protocol must be int or null, got {type(value).__name__}"
+        )
+    if value < 0:
+        raise BaselineMappingError(f"daemon.protocol negative: {value}")
+    return value
 
 
 def parse_baseline_payload(raw: Any) -> dict[str, Any]:
-    """Accept JSON text or dict; refuse non-object top-level payloads."""
     if isinstance(raw, dict):
         return dict(raw)
     if isinstance(raw, str):
@@ -72,6 +114,15 @@ def map_amiga_baseline(
     provenance_source: str = "offline_simulated_mcp",
 ) -> ProviderIndependentBaseline:
     """Translate provider ``amiga_baseline`` result without inventing fields."""
+    if provenance_tier is not CapabilityTier.SIMULATED_VERIFICATION:
+        # Offline Increment 2 mapping always records simulated_verification when
+        # called from the simulated adapter; non-simulated tiers are refused here
+        # so callers cannot launder Exposed/Observed through mapping.
+        if provenance_tier in {CapabilityTier.EXPOSED, CapabilityTier.OBSERVED}:
+            raise BaselineMappingError(
+                f"refusing to mark mapped baseline as {provenance_tier.value}"
+            )
+
     data = parse_baseline_payload(raw)
     required_sections = ("target", "os", "memory", "volumes", "daemon", "unavailable")
     missing_sections = [s for s in required_sections if s not in data]
@@ -80,39 +131,68 @@ def map_amiga_baseline(
             f"baseline missing required sections: {', '.join(missing_sections)}"
         )
 
+    unavailable_raw = data.get("unavailable")
+    if not isinstance(unavailable_raw, list):
+        raise BaselineMappingError("unavailable: expected list")
+    unavailable: list[str] = []
+    for i, item in enumerate(unavailable_raw):
+        if not isinstance(item, str):
+            raise BaselineMappingError(
+                f"unavailable[{i}]: expected string, got {type(item).__name__}"
+            )
+        unavailable.append(item)
+
     target_raw = _as_dict(data["target"], field="target")
-    runtime = target_raw.get("runtime") or {}
-    if runtime is not None and not isinstance(runtime, dict):
+    runtime = target_raw.get("runtime")
+    if runtime is None:
+        runtime = {}
+    elif not isinstance(runtime, dict):
         raise BaselineMappingError("target.runtime must be an object when present")
-    runtime = runtime or {}
+
     target_unavailable: list[str] = []
-    uptime = _optional_int(runtime.get("uptime_seconds"))
-    if "uptime_seconds" in runtime and uptime is None and runtime.get("uptime_seconds") is not None:
+    if "uptime_seconds" not in runtime:
+        uptime = None
+    elif runtime.get("uptime_seconds") is None:
         target_unavailable.append("target.uptime")
+        uptime = None
+    else:
+        uptime = _nonneg_int(
+            runtime.get("uptime_seconds"), field="target.uptime_seconds"
+        )
 
     target = TargetIdentity(
-        target_id=str(target_raw["id"]) if target_raw.get("id") is not None else None,
-        name=str(target_raw["name"]) if target_raw.get("name") is not None else None,
-        address=(
-            str(target_raw["address"]) if target_raw.get("address") is not None else None
-        ),
+        target_id=_optional_strict_str(target_raw.get("id"), field="target.id"),
+        name=_optional_strict_str(target_raw.get("name"), field="target.name"),
+        address=_optional_strict_str(target_raw.get("address"), field="target.address"),
         uptime_seconds=uptime,
-        note=str(
-            target_raw.get("note")
-            or "Roster id/name/address are host-side; they are not OS or daemon identity."
+        note=(
+            _strict_str(target_raw["note"], field="target.note")
+            if "note" in target_raw and target_raw["note"] is not None
+            else (
+                "Roster id/name/address are host-side; they are not OS, daemon, or "
+                "physical hardware identity."
+            )
         ),
         unavailable=tuple(target_unavailable),
     )
 
     os_raw = _as_dict(data["os"], field="os")
-    os_fields = {str(k): str(v) for k, v in os_raw.items()}
-    unavailable = [str(x) for x in (data.get("unavailable") or [])]
+    os_fields: dict[str, str] = {}
+    for key, value in os_raw.items():
+        if not isinstance(key, str):
+            raise BaselineMappingError("os: keys must be strings")
+        os_fields[key] = _strict_str(value, field=f"os.{key}")
     os_unavailable = tuple(u[3:] for u in unavailable if u.startswith("os."))
     os_identity = OsIdentity(fields=os_fields, unavailable=os_unavailable)
 
     memory_raw = _as_dict(data["memory"], field="memory")
-    unit = str(memory_raw.get("unit") or "bytes")
-    memory_classes = _memory_classes(memory_raw, unavailable)
+    if "unit" in memory_raw and memory_raw["unit"] is not None:
+        unit = _strict_str(memory_raw["unit"], field="memory.unit")
+        if unit != "bytes":
+            raise BaselineMappingError(f"memory.unit unsupported: {unit!r}")
+    else:
+        unit = "bytes"
+    memory_classes = _memory_classes(memory_raw)
 
     volumes_raw = data["volumes"]
     if not isinstance(volumes_raw, list):
@@ -123,53 +203,88 @@ def map_amiga_baseline(
             raise BaselineMappingError(f"volumes[{i}]: expected object")
         volumes.append(
             VolumeReport(
-                name=None if row.get("name") is None else str(row.get("name")),
-                used_bytes=_optional_int(row.get("used_bytes")),
-                free_bytes=_optional_int(row.get("free_bytes")),
-                capacity_bytes=_optional_int(row.get("capacity_bytes")),
-                blocksize_bytes=_optional_int(row.get("blocksize_bytes")),
+                name=_optional_strict_str(row.get("name"), field=f"volumes[{i}].name"),
+                used_bytes=_nonneg_int(
+                    row.get("used_bytes"), field=f"volumes[{i}].used_bytes"
+                )
+                if "used_bytes" in row
+                else None,
+                free_bytes=_nonneg_int(
+                    row.get("free_bytes"), field=f"volumes[{i}].free_bytes"
+                )
+                if "free_bytes" in row
+                else None,
+                capacity_bytes=_nonneg_int(
+                    row.get("capacity_bytes"), field=f"volumes[{i}].capacity_bytes"
+                )
+                if "capacity_bytes" in row
+                else None,
+                blocksize_bytes=_nonneg_int(
+                    row.get("blocksize_bytes"), field=f"volumes[{i}].blocksize_bytes"
+                )
+                if "blocksize_bytes" in row
+                else None,
             )
         )
+        # Present-but-null quantity keys: treat as unavailable via leaving None;
+        # negative/bool already raised.
 
     daemon_raw = _as_dict(data["daemon"], field="daemon")
-    sysinfo = daemon_raw.get("sysinfo") or {}
-    if not isinstance(sysinfo, dict):
+    sysinfo = daemon_raw.get("sysinfo")
+    if sysinfo is None:
+        sysinfo = {}
+    elif not isinstance(sysinfo, dict):
         raise BaselineMappingError("daemon.sysinfo must be an object when present")
-    revision = daemon_raw.get("revision") or {}
-    if revision is not None and not isinstance(revision, dict):
+    revision = daemon_raw.get("revision")
+    if revision is None:
+        revision = {}
+    elif not isinstance(revision, dict):
         raise BaselineMappingError("daemon.revision must be an object when present")
-    revision = revision or {}
-    protocol = daemon_raw.get("protocol")
-    if protocol is not None and not isinstance(protocol, int):
-        # Do not coerce malformed protocol into an int silently.
-        raise BaselineMappingError(
-            f"daemon.protocol must be int or null, got {type(protocol).__name__}"
-        )
-    daemon_unavailable = tuple(
-        u for u in unavailable if u.startswith("daemon.")
-    )
+    protocol = _optional_protocol(daemon_raw.get("protocol"))
+    daemon_unavailable = tuple(u for u in unavailable if u.startswith("daemon."))
     daemon = DaemonInfo(
         protocol=protocol,
         sysinfo_fields=dict(sysinfo),
-        revision_status=str(revision.get("status") or "unavailable"),
-        revision_note=str(
-            revision.get("note")
-            or "Protocol version and install path do not identify the daemon binary revision."
+        revision_status=(
+            _strict_str(revision["status"], field="daemon.revision.status")
+            if "status" in revision and revision["status"] is not None
+            else "unavailable"
+        ),
+        revision_note=(
+            _strict_str(revision["note"], field="daemon.revision.note")
+            if "note" in revision and revision["note"] is not None
+            else (
+                "Protocol version and install path do not identify the daemon "
+                "binary revision."
+            )
         ),
         unavailable=daemon_unavailable,
     )
 
-    assignments = data.get("assignments") or {}
-    if assignments is not None and not isinstance(assignments, dict):
+    assignments = data.get("assignments")
+    if assignments is None:
+        assignments = {}
+    elif not isinstance(assignments, dict):
         raise BaselineMappingError("assignments must be an object when present")
-    assignments = assignments or {}
-    side_effects = tuple(str(s) for s in (data.get("side_effects") or []))
+    side_effects_raw = data.get("side_effects") or []
+    if not isinstance(side_effects_raw, list):
+        raise BaselineMappingError("side_effects: expected list")
+    side_effects = tuple(
+        _strict_str(s, field=f"side_effects[{i}]") for i, s in enumerate(side_effects_raw)
+    )
 
-    if provenance_tier is CapabilityTier.OBSERVED:
-        # Guard: callers must not mark simulated payloads as Observed here.
-        raise BaselineMappingError(
-            "refusing to mark mapped baseline as Observed from adapter mapping alone"
-        )
+    machine_label = data.get("machine_label")
+    if machine_label is not None:
+        machine_label = _strict_str(machine_label, field="machine_label")
+    client_warning = data.get("client_warning")
+    if client_warning is not None:
+        client_warning = _strict_str(client_warning, field="client_warning")
+
+    # Force simulated_verification for offline mapping path when requested.
+    tier = provenance_tier
+    if tier is not CapabilityTier.SIMULATED_VERIFICATION:
+        # Already refused Exposed/Observed above; other non-sim tiers also forced.
+        tier = CapabilityTier.SIMULATED_VERIFICATION
 
     return ProviderIndependentBaseline(
         target=target,
@@ -179,36 +294,39 @@ def map_amiga_baseline(
         volumes=tuple(volumes),
         daemon=daemon,
         unavailable=tuple(unavailable),
-        assignments_status=str(assignments.get("status") or "not_provided"),
-        assignments_note=str(
-            assignments.get("note")
-            or "Live assignment resolution (including T:) is not part of this increment."
+        assignments_status=(
+            _strict_str(assignments["status"], field="assignments.status")
+            if "status" in assignments and assignments["status"] is not None
+            else "not_provided"
+        ),
+        assignments_note=(
+            _strict_str(assignments["note"], field="assignments.note")
+            if "note" in assignments and assignments["note"] is not None
+            else (
+                "Live assignment resolution (including T:) is not part of this increment."
+            )
         ),
         side_effects_documented=side_effects,
         not_inferred=DEFAULT_NOT_INFERRED,
-        provenance_tier=provenance_tier.value,
+        provenance_tier=CapabilityTier.SIMULATED_VERIFICATION.value,
         provenance_source=provenance_source,
         source_units_preserved=True,
         raw_provider_payload=data,
+        machine_label=machine_label,
+        client_warning=client_warning,
     )
 
 
-def _memory_classes(
-    memory_raw: dict[str, Any], unavailable: list[str]
-) -> list[MemoryClassReport]:
-    """Preserve chip / fast / total distinctions; never invent missing counters."""
-    del unavailable  # provider unavailable list retained on the outer baseline
+def _memory_classes(memory_raw: dict[str, Any]) -> list[MemoryClassReport]:
     classes = [_one_memory_class(name, memory_raw) for name in ("chip", "fast")]
     total_miss: list[str] = []
     total_free: int | None = None
     if "total_free" not in memory_raw:
         total_miss.append("total_free")
+    elif memory_raw.get("total_free") is None:
+        total_miss.append("total_free")
     else:
-        raw = memory_raw.get("total_free")
-        total_free = _optional_int(raw)
-        if raw is None or total_free is None:
-            total_miss.append("total_free")
-            total_free = None
+        total_free = _nonneg_int(memory_raw.get("total_free"), field="memory.total_free")
     classes.append(
         MemoryClassReport(
             class_name="total",
@@ -232,15 +350,10 @@ def _one_memory_class(name: str, memory_raw: dict[str, Any]) -> MemoryClassRepor
         if key not in memory_raw:
             miss.append(key)
             return None
-        raw = memory_raw.get(key)
-        if raw is None:
+        if memory_raw.get(key) is None:
             miss.append(key)
             return None
-        value = _optional_int(raw)
-        if value is None:
-            miss.append(key)
-            return None
-        return value
+        return _nonneg_int(memory_raw.get(key), field=f"memory.{key}")
 
     return MemoryClassReport(
         class_name=name,

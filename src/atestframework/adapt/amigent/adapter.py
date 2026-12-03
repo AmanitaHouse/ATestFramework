@@ -1,7 +1,8 @@
 """Restricted AmiGent discovery adapter (host-only, simulated MCP).
 
-Implements ``TargetDiscovery``. Does not implement live transport. Does not
-perform automatic retries, reconnects, fallback transports, or post-loss probes.
+Implements ``TargetDiscovery`` with durable DispositionStore exclusion for
+discovery runs. Does not implement live transport. Does not perform automatic
+retries, reconnects, fallback transports, or post-loss probes.
 """
 
 from __future__ import annotations
@@ -16,17 +17,18 @@ from atestframework.adapt.amigent.baseline_map import (
     BaselineMappingError,
     map_amiga_baseline,
 )
+from atestframework.adapt.amigent.binding import TargetBinding
 from atestframework.adapt.amigent.compatibility import assess_restricted_compatibility
 from atestframework.adapt.amigent.failures import (
     FailureClassification,
     classify_provider_failure,
 )
-from atestframework.adapt.mcp.exchange import McpError, McpExchange
+from atestframework.adapt.mcp.exchange import McpError, McpErrorKind, McpExchange
 from atestframework.adapt.mcp.simulated import SimulatedMcpExchange
 from atestframework.capability.baseline import ProviderIndependentBaseline
 from atestframework.capability.classification import CapabilityTier
 from atestframework.capability.contracts import CompatibilityAssessment
-from atestframework.disposition.store import DispositionStore
+from atestframework.disposition.store import DispositionStore, TargetDisposition
 from atestframework.persist import atomic_write_json
 from atestframework.results.types import (
     EvidenceCompleteness,
@@ -34,6 +36,8 @@ from atestframework.results.types import (
     InfrastructureOutcome,
     RunResult,
 )
+
+DISCOVERY_TEST_ID = "discovery:restricted_baseline_inspect"
 
 
 class RestrictedAdapterError(Exception):
@@ -53,18 +57,13 @@ class RestrictedAdapterError(Exception):
 
 @dataclass
 class RestrictedAmiGentDiscovery:
-    """Optional restricted discovery adapter behind an injectable MCP exchange.
-
-    Physical contact is always refused. Compatible only when the exchange
-    satisfies the restricted/testing compatibility contract.
-    """
+    """Optional restricted discovery adapter behind an injectable MCP exchange."""
 
     exchange: McpExchange
     store: DispositionStore
-    target_id: str
-    claim_tier: CapabilityTier = CapabilityTier.SIMULATED_VERIFICATION
+    binding: TargetBinding
+    # Optional extra mirror only — durable evidence always uses store run dirs.
     evidence_dir: Path | None = None
-    # Internal audit: counts of recovery-like actions the adapter must keep at 0.
     retry_attempts: int = 0
     reconnect_attempts: int = 0
     fallback_transport_attempts: int = 0
@@ -74,148 +73,222 @@ class RestrictedAmiGentDiscovery:
     _held_for_comms: bool = False
     _preserved_evidence: list[dict[str, Any]] = field(default_factory=list, repr=False)
     _last_result: RunResult | None = field(default=None, repr=False)
+    _active_run_id: str | None = field(default=None, repr=False)
+    _durable_evidence_paths: list[str] = field(default_factory=list, repr=False)
+
+    @property
+    def target_id(self) -> str:
+        return self.binding.framework_target_id
 
     def physical_contact_allowed(self) -> bool:
         return False
 
-    def assess_compatibility(self) -> CompatibilityAssessment:
-        if self.claim_tier is CapabilityTier.OBSERVED:
+    def _require_simulated(self) -> SimulatedMcpExchange:
+        if not isinstance(self.exchange, SimulatedMcpExchange):
             raise RestrictedAdapterError(
-                "refusing Observed-tier compatibility assessment without physical authorisation"
+                "Increment 2 admits only SimulatedMcpExchange; refusing "
+                "non-simulated exchange before initialize/list_tools/call_tool"
             )
-        assessment = assess_restricted_compatibility(
-            self.exchange, claim_tier=self.claim_tier
-        )
+        return self.exchange
+
+    def _entry_guard(self, *, allow_metadata: bool) -> None:
+        """Check disposition and hold at every public entry point."""
+        del allow_metadata
+        if self._held_for_comms:
+            self.ordinary_requests_after_hold += 1
+            raise RestrictedAdapterError(
+                "communications-loss hold active; ordinary target operations "
+                "refused until recovery boundary satisfied",
+                classification=classify_provider_failure(
+                    "AMIGENT_TESTING_ERR=held AMIGENT_TESTING: this Amiga is held "
+                    "after a communications loss",
+                    error_kind=McpErrorKind.TOOL_ERROR,
+                ),
+            )
+        ok, reason = self.store.is_admissible(self.target_id)
+        if not ok:
+            self.ordinary_requests_after_hold += 1
+            raise RestrictedAdapterError(
+                f"durable disposition refuses discovery: {reason}",
+                classification=classify_provider_failure(
+                    "AMIGENT_TESTING_ERR=held AMIGENT_TESTING: this Amiga is held "
+                    f"after a communications loss; {reason}",
+                    error_kind=McpErrorKind.TOOL_ERROR,
+                ),
+            )
+
+    def assess_compatibility(self) -> CompatibilityAssessment:
+        """Metadata compatibility assessment (not a post-loss probe)."""
+        self._entry_guard(allow_metadata=True)
+        exchange = self._require_simulated()
+        assessment = assess_restricted_compatibility(exchange)
         self._compatibility = assessment
-        self._preserve(
+        # Compatibility alone has no discovery run id yet — persist in-memory;
+        # durable copy is written when a discovery run starts.
+        self._preserved_evidence.append(
             {
                 "kind": "compatibility_assessment",
                 "assessment": assessment.to_dict(),
-                "claim_tier": self.claim_tier.value,
+                "claim_tier": CapabilityTier.SIMULATED_VERIFICATION.value,
+                "durable": False,
             }
         )
         return assessment
 
     def discover_baseline(self) -> ProviderIndependentBaseline:
         """Perform restricted baseline discovery via the admitted tool only."""
-        if self._held_for_comms:
-            self.ordinary_requests_after_hold += 1
-            raise RestrictedAdapterError(
-                "communications-loss hold active; ordinary target operations refused "
-                "until recovery boundary satisfied",
-                classification=classify_provider_failure(
-                    "AMIGENT_TESTING_ERR=held AMIGENT_TESTING: this Amiga is held "
-                    "after a communications loss"
-                ),
-            )
-
-        ok, reason = self.store.is_admissible(self.target_id)
-        if not ok:
-            # Durable taint from a prior process/adapter still blocks; count as a
-            # refused ordinary attempt without contacting the exchange.
-            self.ordinary_requests_after_hold += 1
-            raise RestrictedAdapterError(
-                f"durable disposition refuses discovery: {reason}",
-                classification=classify_provider_failure(
-                    "AMIGENT_TESTING_ERR=held AMIGENT_TESTING: this Amiga is held "
-                    f"after a communications loss; {reason}"
-                ),
-            )
+        self._entry_guard(allow_metadata=False)
+        exchange = self._require_simulated()
 
         admission = assess_operation_admission("amiga_baseline")
         if not admission.admitted:
             raise RestrictedAdapterError(admission.reason)
 
-        assessment = self._compatibility or self.assess_compatibility()
-        if not assessment.compatible:
-            raise RestrictedAdapterError(
-                "compatibility contract not satisfied: "
-                + "; ".join(assessment.refusal_reasons or ["unspecified"])
-            )
-
-        if not self.physical_contact_allowed() and not isinstance(
-            self.exchange, SimulatedMcpExchange
-        ):
-            # Live transports are not implemented in this increment.
-            raise RestrictedAdapterError(
-                "physical/live MCP transport is not implemented; only offline "
-                "simulated exchanges are admitted in Increment 2"
-            )
+        # Persist in-progress discovery before any target-communicating request.
+        run_id = self.store.begin_execution(self.target_id, DISCOVERY_TEST_ID)
+        self._active_run_id = run_id
+        evidence_root = self.store.runs / run_id / "discovery-evidence"
+        evidence_root.mkdir(parents=True, exist_ok=True)
+        retain_exclusion = False
 
         try:
-            raw = self.exchange.call_tool("amiga_baseline", {})
-        except McpError as e:
-            raise self._handle_provider_failure(str(e), interrupted=e.interrupted) from e
-        except Exception as e:  # noqa: BLE001 — conservative unknown failures
-            raise self._handle_provider_failure(
-                str(e) or type(e).__name__, interrupted=False
-            ) from e
-
-        try:
-            baseline = map_amiga_baseline(
-                raw,
-                provenance_tier=self.claim_tier,
-                provenance_source=(
-                    "offline_simulated_mcp"
-                    if self.claim_tier is CapabilityTier.SIMULATED_VERIFICATION
-                    else "provider_mcp"
-                ),
+            assessment = self._compatibility
+            if assessment is None:
+                assessment = assess_restricted_compatibility(exchange)
+                self._compatibility = assessment
+            self._durable_preserve(
+                evidence_root,
+                {
+                    "kind": "compatibility_assessment",
+                    "assessment": assessment.to_dict(),
+                    "claim_tier": CapabilityTier.SIMULATED_VERIFICATION.value,
+                    "binding": self.binding.to_dict(),
+                },
             )
-        except BaselineMappingError as e:
-            # Malformed baseline is not a communications loss, but discovery fails.
+            if not assessment.compatible:
+                result = self._finish_blocked(
+                    run_id,
+                    evidence_root,
+                    "compatibility contract not satisfied: "
+                    + "; ".join(assessment.refusal_reasons or ["unspecified"]),
+                    infrastructure=InfrastructureOutcome.PREREQUISITE_BLOCKED,
+                )
+                raise RestrictedAdapterError(
+                    result.messages[0] if result.messages else "incompatible",
+                    result=result,
+                )
+
+            try:
+                raw = exchange.call_tool(
+                    "amiga_baseline", self.binding.tool_arguments()
+                )
+            except McpError as e:
+                raise self._handle_provider_failure(
+                    run_id,
+                    evidence_root,
+                    str(e),
+                    interrupted=e.interrupted,
+                    error_kind=e.error_kind,
+                ) from e
+            except Exception as e:  # noqa: BLE001
+                raise self._handle_provider_failure(
+                    run_id,
+                    evidence_root,
+                    str(e) or type(e).__name__,
+                    interrupted=False,
+                    error_kind=McpErrorKind.PROTOCOL_ERROR,
+                ) from e
+
+            self._durable_preserve(
+                evidence_root,
+                {"kind": "raw_baseline_response", "raw": _safe_raw(raw)},
+            )
+
+            try:
+                baseline = map_amiga_baseline(
+                    raw,
+                    provenance_tier=CapabilityTier.SIMULATED_VERIFICATION,
+                    provenance_source="offline_simulated_mcp",
+                )
+            except BaselineMappingError as e:
+                result = self._finish_blocked(
+                    run_id,
+                    evidence_root,
+                    str(e),
+                    infrastructure=InfrastructureOutcome.SETUP_FAILED,
+                    extra={"kind": "baseline_mapping_error", "error": str(e)},
+                )
+                raise RestrictedAdapterError(str(e), result=result) from e
+
+            # Always simulated_verification for offline simulator results.
+            if baseline.provenance_tier != CapabilityTier.SIMULATED_VERIFICATION.value:
+                raise RestrictedAdapterError(
+                    "simulated verification must not be recorded as Exposed or Observed"
+                )
+
+            identity_error = self._verify_roster_binding(baseline)
+            if identity_error is not None:
+                classification = classify_provider_failure(
+                    identity_error,
+                    error_kind=McpErrorKind.TOOL_ERROR,
+                )
+                # Conservative uncertainty — no further probe.
+                raise self._apply_classification(
+                    run_id,
+                    evidence_root,
+                    classification,
+                    retain_exclusion_on_taint_failure=True,
+                )
+
+            self._durable_preserve(
+                evidence_root,
+                {
+                    "kind": "normalised_baseline",
+                    "baseline": baseline.to_dict(),
+                    "claim_tier": CapabilityTier.SIMULATED_VERIFICATION.value,
+                },
+            )
+
             result = RunResult(
-                run_id="discovery-baseline",
-                test_id="restricted_baseline_inspect",
+                run_id=run_id,
+                test_id=DISCOVERY_TEST_ID,
                 target_id=self.target_id,
                 functional=FunctionalVerdict.NOT_EXECUTED,
-                infrastructure=InfrastructureOutcome.SETUP_FAILED,
-                evidence_completeness=EvidenceCompleteness.PARTIAL,
-                messages=[str(e)],
+                infrastructure=InfrastructureOutcome.COMPLETED,
+                evidence_completeness=EvidenceCompleteness.COMPLETE,
+                messages=["restricted baseline discovery completed (non-functional)"],
             )
+            try:
+                self._write_result(run_id, result)
+                self.store.complete_execution(self.target_id, run_id)
+            except OSError as e:
+                retain_exclusion = True
+                result.disposition_persist_failed = True
+                result.evidence_completeness = EvidenceCompleteness.PARTIAL
+                result.messages.append(f"result persistence failed: {e}")
+                self._last_result = result
+                raise RestrictedAdapterError(
+                    f"result persistence failed; exclusion retained: {e}",
+                    result=result,
+                ) from e
             self._last_result = result
-            self._preserve({"kind": "baseline_mapping_error", "error": str(e), "raw": _safe_raw(raw)})
-            raise RestrictedAdapterError(str(e), result=result) from e
-
-        # Never claim Observed/Exposed from simulated verification.
-        if (
-            self.claim_tier is CapabilityTier.SIMULATED_VERIFICATION
-            and baseline.provenance_tier
-            in {CapabilityTier.EXPOSED.value, CapabilityTier.OBSERVED.value}
-        ):
-            raise RestrictedAdapterError(
-                "simulated verification must not be recorded as Exposed or Observed"
-            )
-
-        self._preserve(
-            {
-                "kind": "baseline_discovery",
-                "baseline": baseline.to_dict(),
-                "claim_tier": self.claim_tier.value,
-            }
-        )
-        self._last_result = RunResult(
-            run_id="discovery-baseline",
-            test_id="restricted_baseline_inspect",
-            target_id=self.target_id,
-            functional=FunctionalVerdict.NOT_EXECUTED,
-            infrastructure=InfrastructureOutcome.COMPLETED,
-            evidence_completeness=EvidenceCompleteness.COMPLETE,
-            messages=["restricted baseline discovery completed (non-functional)"],
-        )
-        return baseline
+            self._active_run_id = None
+            return baseline
+        except RestrictedAdapterError:
+            if retain_exclusion:
+                # Leave exclusion in place.
+                pass
+            raise
+        finally:
+            if retain_exclusion:
+                self._active_run_id = run_id
 
     def request_operation(self, operation: str) -> AdmissionDecisionProxy:
-        """Explicit admission check for any requested provider/framework operation."""
+        self._entry_guard(allow_metadata=False)
+        self._require_simulated()
         decision = assess_operation_admission(operation)
         if not decision.admitted:
-            if self._held_for_comms:
-                self.ordinary_requests_after_hold += 1
             raise RestrictedAdapterError(decision.reason)
-        if self._held_for_comms:
-            self.ordinary_requests_after_hold += 1
-            raise RestrictedAdapterError(
-                "communications-loss hold active; ordinary target operations refused"
-            )
         return AdmissionDecisionProxy(decision.admitted, decision.reason)
 
     def last_result(self) -> RunResult | None:
@@ -223,6 +296,9 @@ class RestrictedAmiGentDiscovery:
 
     def preserved_evidence(self) -> tuple[dict[str, Any], ...]:
         return tuple(self._preserved_evidence)
+
+    def durable_evidence_paths(self) -> tuple[str, ...]:
+        return tuple(self._durable_evidence_paths)
 
     def automatic_recovery_action_counts(self) -> dict[str, int]:
         return {
@@ -233,26 +309,74 @@ class RestrictedAmiGentDiscovery:
             "ordinary_requests_after_hold": self.ordinary_requests_after_hold,
         }
 
+    def _verify_roster_binding(
+        self, baseline: ProviderIndependentBaseline
+    ) -> str | None:
+        returned = baseline.target.target_id
+        expected = self.binding.expected_roster_id
+        if returned is None:
+            return (
+                "baseline returned no roster id; identity uncertain without "
+                "another target probe"
+            )
+        if returned != expected:
+            return (
+                f"roster identity mismatch: expected {expected!r}, "
+                f"returned {returned!r}; recording uncertainty without another "
+                "target probe (host roster identity ≠ physical hardware identity)"
+            )
+        return None
+
     def _handle_provider_failure(
-        self, message: str, *, interrupted: bool
+        self,
+        run_id: str,
+        evidence_root: Path,
+        message: str,
+        *,
+        interrupted: bool,
+        error_kind: McpErrorKind | str | None,
     ) -> RestrictedAdapterError:
         classification = classify_provider_failure(
-            message, interrupted=interrupted
+            message, interrupted=interrupted, error_kind=error_kind
         )
-        # No automatic recovery actions — counts remain zero unless tests inject.
+        return self._apply_classification(
+            run_id,
+            evidence_root,
+            classification,
+            retain_exclusion_on_taint_failure=True,
+        )
+
+    def _apply_classification(
+        self,
+        run_id: str,
+        evidence_root: Path,
+        classification: FailureClassification,
+        *,
+        retain_exclusion_on_taint_failure: bool,
+    ) -> RestrictedAdapterError:
+        durable_ok = bool(self._durable_evidence_paths)
         result = RunResult(
-            run_id="discovery-baseline",
-            test_id="restricted_baseline_inspect",
+            run_id=run_id,
+            test_id=DISCOVERY_TEST_ID,
             target_id=self.target_id,
             functional=classification.functional,
             infrastructure=classification.infrastructure,
             cleanup=classification.cleanup,
-            evidence_completeness=EvidenceCompleteness.PARTIAL,
+            evidence_completeness=(
+                EvidenceCompleteness.PARTIAL
+                if durable_ok
+                else EvidenceCompleteness.UNVERIFIED
+            ),
             messages=[classification.detail],
             tainted=classification.refuse_further_ordinary_ops,
-            taint_reason=classification.kind.value if classification.refuse_further_ordinary_ops else "",
+            taint_reason=(
+                classification.kind.value
+                if classification.refuse_further_ordinary_ops
+                else ""
+            ),
         )
 
+        retain_exclusion = False
         if classification.refuse_further_ordinary_ops:
             self._held_for_comms = True
             if isinstance(self.exchange, SimulatedMcpExchange):
@@ -270,31 +394,109 @@ class RestrictedAmiGentDiscovery:
                     result.tainted = True
                 except OSError as e:
                     result.disposition_persist_failed = True
-                    result.messages.append(
-                        f"durable taint persistence failed: {e}"
-                    )
+                    result.messages.append(f"durable taint persistence failed: {e}")
+                    if retain_exclusion_on_taint_failure:
+                        retain_exclusion = True
 
-        self._preserve(
+        self._durable_preserve(
+            evidence_root,
             {
                 "kind": "provider_failure",
                 "classification": classification.to_dict(),
                 "result": result.to_dict(),
-            }
+            },
         )
+
+        try:
+            self._write_result(run_id, result)
+        except OSError as e:
+            result.disposition_persist_failed = True
+            result.messages.append(f"result persistence failed: {e}")
+            retain_exclusion = True
+
+        if not retain_exclusion:
+            try:
+                # Release only when result was written and taint (if any) persisted.
+                if (self.store.runs / run_id / "result.json").exists():
+                    if not result.disposition_persist_failed:
+                        self.store.complete_execution(self.target_id, run_id)
+                        self._active_run_id = None
+                    else:
+                        retain_exclusion = True
+            except OSError:
+                retain_exclusion = True
+        if retain_exclusion:
+            self._active_run_id = run_id
+
+        # Honest completeness: in-memory alone is not durable.
+        if not self._durable_evidence_paths:
+            result.evidence_completeness = EvidenceCompleteness.UNVERIFIED
+        elif result.disposition_persist_failed:
+            result.evidence_completeness = EvidenceCompleteness.PARTIAL
+
         self._last_result = result
         return RestrictedAdapterError(
-            classification.detail or message,
+            classification.detail,
             classification=classification,
             result=result,
         )
 
-    def _preserve(self, payload: dict[str, Any]) -> None:
-        self._preserved_evidence.append(dict(payload))
-        if self.evidence_dir is None:
-            return
-        self.evidence_dir.mkdir(parents=True, exist_ok=True)
-        path = self.evidence_dir / f"evidence-{len(self._preserved_evidence):04d}.json"
-        atomic_write_json(path, payload)
+    def _finish_blocked(
+        self,
+        run_id: str,
+        evidence_root: Path,
+        message: str,
+        *,
+        infrastructure: InfrastructureOutcome,
+        extra: dict[str, Any] | None = None,
+    ) -> RunResult:
+        if extra:
+            self._durable_preserve(evidence_root, extra)
+        result = RunResult(
+            run_id=run_id,
+            test_id=DISCOVERY_TEST_ID,
+            target_id=self.target_id,
+            functional=FunctionalVerdict.NOT_EXECUTED,
+            infrastructure=infrastructure,
+            evidence_completeness=(
+                EvidenceCompleteness.PARTIAL
+                if self._durable_evidence_paths
+                else EvidenceCompleteness.UNVERIFIED
+            ),
+            messages=[message],
+        )
+        self._durable_preserve(
+            evidence_root, {"kind": "blocked_result", "result": result.to_dict()}
+        )
+        try:
+            self._write_result(run_id, result)
+            self.store.complete_execution(self.target_id, run_id)
+            self._active_run_id = None
+        except OSError as e:
+            result.disposition_persist_failed = True
+            result.messages.append(f"result persistence failed: {e}")
+            self._active_run_id = run_id
+        self._last_result = result
+        return result
+
+    def _write_result(self, run_id: str, result: RunResult) -> None:
+        atomic_write_json(self.store.runs / run_id / "result.json", result.to_dict())
+
+    def _durable_preserve(self, evidence_root: Path, payload: dict[str, Any]) -> None:
+        record = dict(payload)
+        record["durable"] = True
+        self._preserved_evidence.append(record)
+        evidence_root.mkdir(parents=True, exist_ok=True)
+        path = evidence_root / f"evidence-{len(self._durable_evidence_paths) + 1:04d}.json"
+        atomic_write_json(path, record)
+        self._durable_evidence_paths.append(str(path))
+        if self.evidence_dir is not None:
+            self.evidence_dir.mkdir(parents=True, exist_ok=True)
+            mirror = (
+                self.evidence_dir
+                / f"evidence-{len(self._durable_evidence_paths):04d}.json"
+            )
+            atomic_write_json(mirror, record)
 
 
 @dataclass(frozen=True)

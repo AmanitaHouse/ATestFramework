@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from .exchange import (
     McpError,
+    McpErrorKind,
     McpInitializeResult,
     McpToolDescriptor,
 )
@@ -21,22 +22,26 @@ from .exchange import (
 AMIGENT_AREA_A_SHA = "df51a3167c099ed63eb00e669c626e7b7d70fd5d"
 AMIGENT_AREA_B_SHA = "f3990b6bcb1c08155da50701eea488d9ecf748ff"
 
-# Stable markers from AmiGent safety.py at Area A pin.
 ERR_UNCERTAIN = "AMIGENT_TESTING_ERR=uncertain_completion"
 ERR_NOT_ATTEMPTED = "AMIGENT_TESTING_ERR=not_attempted"
 ERR_HELD = "AMIGENT_TESTING_ERR=held"
 ERR_UNSUPPORTED = "AMIGENT_TESTING_ERR=unsupported"
 
-# Future-candidate tools may appear in enumeration but are not admitted by the
-# restricted adapter allowlist (Increment 2 admits amiga_baseline only).
-FUTURE_CANDIDATE_TOOLS = (
+# Pinned combined restricted/testing tool surface (READ_ONLY ∩ testing allowlist).
+# Exactly seven tools. ``amiga_status`` is NOT part of this surface.
+COMBINED_RESTRICTED_TESTING_TOOLS = (
     "amiga_list",
-    "amiga_loaded",
-    "amiga_tasks",
     "amiga_screen_text",
+    "amiga_tasks",
+    "amiga_loaded",
     "amiga_notes",
     "amiga_installs",
-    "amiga_status",
+    "amiga_baseline",
+)
+
+# Future candidates among that surface (not admitted in Increment 2).
+FUTURE_CANDIDATE_TOOLS = tuple(
+    t for t in COMBINED_RESTRICTED_TESTING_TOOLS if t != "amiga_baseline"
 )
 
 
@@ -132,6 +137,8 @@ def default_baseline_payload() -> dict[str, Any]:
                 "increment; use operator-assisted Assign inspection."
             ),
         },
+        "machine_label": "Box (192.0.2.10)",
+        "client_warning": None,
     }
 
 
@@ -154,32 +161,42 @@ def _tool(
 
 
 def compatible_restricted_tools() -> tuple[McpToolDescriptor, ...]:
-    """Tools exposed by a compatible restricted/testing profile (simulated)."""
-    tools = [
-        _tool(
-            "amiga_baseline",
-            description=(
-                "Restricted baseline telemetry: identity, memory and volumes "
-                "without EXEC."
-            ),
-            read_only_hint=True,
-            schema={"type": "object", "properties": {"machine": {"type": "string"}}},
-        ),
-    ]
-    for name in FUTURE_CANDIDATE_TOOLS:
-        tools.append(
-            _tool(
-                name,
-                description=f"Future candidate (not admitted): {name}",
-                read_only_hint=True,
+    """Positive fixture: pinned seven-tool combined restricted/testing surface."""
+    tools: list[McpToolDescriptor] = []
+    for name in COMBINED_RESTRICTED_TESTING_TOOLS:
+        if name == "amiga_baseline":
+            tools.append(
+                _tool(
+                    name,
+                    description=(
+                        "Restricted baseline telemetry: identity, memory and "
+                        "volumes without EXEC."
+                    ),
+                    read_only_hint=True,
+                    schema={
+                        "type": "object",
+                        "properties": {"machine": {"type": "string"}},
+                    },
+                )
             )
-        )
+        else:
+            tools.append(
+                _tool(
+                    name,
+                    description=f"Restricted surface tool (not admitted): {name}",
+                    read_only_hint=True,
+                )
+            )
     return tuple(tools)
 
 
 @dataclass
 class SimulatedScenario:
-    """Configurable offline MCP behaviour."""
+    """Configurable offline MCP behaviour.
+
+    ``testing_mode`` / ``read_only_mode`` are fictional compatibility inputs for
+    the offline simulator — not verified AmiGent initialize fields.
+    """
 
     server_name: str = "amigent"
     server_version: str = "sim-area-b"
@@ -195,22 +212,23 @@ class SimulatedScenario:
         default_factory=compatible_restricted_tools
     )
     baseline_payload: dict[str, Any] | None = None
-    # When set, tools/call for amiga_baseline raises McpError with this text.
     baseline_error: str | None = None
+    baseline_error_kind: McpErrorKind = McpErrorKind.TOOL_ERROR
     baseline_interrupted: bool = False
-    # Custom call handlers: name -> callable returning result or raising.
+    # When interrupted, optionally embed refusal-like text that must NOT win.
+    interrupted_message: str | None = None
     call_handlers: dict[str, Callable[[dict[str, Any]], Any]] = field(
         default_factory=dict
     )
-    # If True, initialize reports neither testing nor read_only (older runtime).
     omit_profile_flags: bool = False
-    # Malformed baseline: return non-JSON / wrong shape.
     baseline_raw_text: str | None = None
     refuse_initialize: str | None = None
+    # If set, tools/call amiga_baseline requires this machine selector.
+    require_machine_selector: str | None = None
 
 
 class SimulatedMcpExchange:
-    """In-process MCP stand-in. Guarantees no sockets and no subprocesses."""
+    """In-process MCP stand-in with effective offline I/O guards."""
 
     def __init__(self, scenario: SimulatedScenario | None = None) -> None:
         self.scenario = scenario or SimulatedScenario()
@@ -220,7 +238,18 @@ class SimulatedMcpExchange:
         self._network_attempts = 0
         self._subprocess_attempts = 0
 
-    # --- audit hooks used by tests ---
+    def open_socket(self, *args: Any, **kwargs: Any) -> None:
+        """Effective guard: any socket attempt is counted and refused."""
+        del args, kwargs
+        self._network_attempts += 1
+        raise RuntimeError("SimulatedMcpExchange forbids network sockets")
+
+    def start_subprocess(self, *args: Any, **kwargs: Any) -> None:
+        """Effective guard: any subprocess attempt is counted and refused."""
+        del args, kwargs
+        self._subprocess_attempts += 1
+        raise RuntimeError("SimulatedMcpExchange forbids subprocess launches")
+
     def network_connection_attempts(self) -> int:
         return self._network_attempts
 
@@ -234,22 +263,31 @@ class SimulatedMcpExchange:
         return self._ordinary_after_hold
 
     def mark_held(self) -> None:
-        """Adapter signals that a communications-loss hold is in effect."""
         self._held = True
 
     def is_held(self) -> bool:
         return self._held
 
+    def _assert_offline(self) -> None:
+        # Touch guards so accidental live I/O helpers cannot be silent no-ops.
+        if self._network_attempts or self._subprocess_attempts:
+            raise RuntimeError(
+                "offline simulated exchange already recorded forbidden I/O"
+            )
+
     def _record(self, method: str, params: dict[str, Any]) -> None:
+        self._assert_offline()
         if self._held:
-            # Adapter must refuse before calling; if a call still arrives, count it.
             self._ordinary_after_hold += 1
         self._requests.append((method, dict(params)))
 
     def initialize(self) -> McpInitializeResult:
         self._record("initialize", {})
         if self.scenario.refuse_initialize:
-            raise McpError(self.scenario.refuse_initialize)
+            raise McpError(
+                self.scenario.refuse_initialize,
+                error_kind=McpErrorKind.PROTOCOL_ERROR,
+            )
         testing = None if self.scenario.omit_profile_flags else self.scenario.testing_mode
         read_only = (
             None if self.scenario.omit_profile_flags else self.scenario.read_only_mode
@@ -274,27 +312,50 @@ class SimulatedMcpExchange:
         if name in self.scenario.call_handlers:
             return self.scenario.call_handlers[name](args)
         if name != "amiga_baseline":
-            # Mimic Area A unsupported marker for tools outside testing scope when
-            # testing mode is on; otherwise a generic refusal.
             if self.scenario.testing_mode:
                 raise McpError(
                     f"{ERR_UNSUPPORTED} AMIGENT_TESTING: {name} is outside the "
-                    "testing-compatible server scope"
+                    "testing-compatible server scope",
+                    error_kind=McpErrorKind.TOOL_ERROR,
                 )
-            raise McpError(f"tool not offered: {name}")
-        if self.scenario.baseline_interrupted:
             raise McpError(
+                f"AMIGENT_READ_ONLY: {name} is not offered by this server",
+                error_kind=McpErrorKind.TOOL_ERROR,
+            )
+        if self.scenario.require_machine_selector is not None:
+            machine = args.get("machine")
+            if not isinstance(machine, str) or not machine.strip():
+                raise McpError(
+                    "amiga_baseline requires explicit machine selector",
+                    error_kind=McpErrorKind.TOOL_ERROR,
+                )
+            if machine != self.scenario.require_machine_selector:
+                raise McpError(
+                    f"machine selector {machine!r} does not match bound "
+                    f"{self.scenario.require_machine_selector!r}",
+                    error_kind=McpErrorKind.TOOL_ERROR,
+                )
+        if self.scenario.baseline_interrupted:
+            msg = self.scenario.interrupted_message or (
                 f"{ERR_UNCERTAIN} AMIGENT_TESTING: uncertain completion "
                 "(during tool call): exchange interrupted. No reconnect, "
-                "repeat, fallback, rediscovery or follow-up was attempted.",
+                "repeat, fallback, rediscovery or follow-up was attempted."
+            )
+            raise McpError(
+                msg,
                 interrupted=True,
+                error_kind=McpErrorKind.INTERRUPTED,
             )
         if self.scenario.baseline_error is not None:
-            raise McpError(self.scenario.baseline_error)
+            raise McpError(
+                self.scenario.baseline_error,
+                error_kind=self.scenario.baseline_error_kind,
+                interrupted=self.scenario.baseline_error_kind
+                is McpErrorKind.INTERRUPTED,
+            )
         if self.scenario.baseline_raw_text is not None:
             return self.scenario.baseline_raw_text
         payload = self.scenario.baseline_payload
         if payload is None:
             payload = default_baseline_payload()
-        # MCP tools return JSON text for amiga_baseline (Area B).
         return json.dumps(copy.deepcopy(payload), indent=1)

@@ -4,13 +4,14 @@ Not imported by the core lifecycle runner. No mandatory install of AmiGent,
 MCP SDKs, or AI providers. Physical / live transport is not implemented here.
 """
 
-from .adapter import RestrictedAmiGentDiscovery
+from .adapter import RestrictedAmiGentDiscovery, RestrictedAdapterError
 from .admission import (
     ADMITTED_PROVIDER_TOOLS,
     FUTURE_CANDIDATE_PROVIDER_TOOLS,
     AdmissionDecision,
     assess_operation_admission,
 )
+from .binding import TargetBinding
 from .compatibility import assess_restricted_compatibility
 from .failures import (
     FailureClassification,
@@ -24,7 +25,9 @@ __all__ = [
     "FUTURE_CANDIDATE_PROVIDER_TOOLS",
     "FailureClassification",
     "FrameworkFailureKind",
+    "RestrictedAdapterError",
     "RestrictedAmiGentDiscovery",
+    "TargetBinding",
     "assess_operation_admission",
     "assess_restricted_compatibility",
     "classify_provider_failure",

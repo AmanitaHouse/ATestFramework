@@ -10,8 +10,9 @@ from typing import Any
 class TargetIdentity:
     """Host-roster / target identity as reported by the provider.
 
-    These fields are host-side labels unless otherwise noted; they are not OS
-    or daemon binary identity.
+    These fields are host-side labels unless otherwise noted; they are not OS,
+    daemon binary, or physical hardware identity. A matching roster identifier
+    alone does not prove physical identity.
     """
 
     target_id: str | None = None
@@ -19,7 +20,8 @@ class TargetIdentity:
     address: str | None = None
     uptime_seconds: int | None = None
     note: str = (
-        "Roster id/name/address are host-side; they are not OS or daemon identity."
+        "Roster id/name/address are host-side; they are not OS, daemon, or "
+        "physical hardware identity."
     )
     unavailable: tuple[str, ...] = ()
 
@@ -40,11 +42,7 @@ class OsIdentity:
 
 @dataclass(frozen=True)
 class MemoryClassReport:
-    """One memory class with source units preserved.
-
-    Distinctions such as chip / fast / total are kept separate. Absence is
-    recorded; values are never invented. Zero is a valid reported value.
-    """
+    """One memory class with source units preserved."""
 
     class_name: str
     unit: str = "bytes"
@@ -93,23 +91,18 @@ class DaemonInfo:
         }
 
 
-# Explicit non-inferences retained on every normalised baseline.
 DEFAULT_NOT_INFERRED: tuple[str, ...] = (
     "live_assignments_including_T",
     "daemon_binary_revision_from_protocol",
     "cli_versus_workbench_from_identity_memory_alone",
     "verified_operational_baseline_from_identity_and_memory_alone",
+    "physical_hardware_identity_from_roster_id_alone",
 )
 
 
 @dataclass
 class ProviderIndependentBaseline:
-    """Normalised baseline discovery result.
-
-    ``provenance_tier`` must be ``simulated_verification`` for offline simulated
-    MCP responses. It must never be recorded as Exposed or Observed solely
-    because a simulator returned a plausible payload.
-    """
+    """Normalised baseline discovery result."""
 
     target: TargetIdentity
     os: OsIdentity
@@ -128,6 +121,9 @@ class ProviderIndependentBaseline:
     provenance_source: str = "offline_simulated_mcp"
     source_units_preserved: bool = True
     raw_provider_payload: dict[str, Any] | None = None
+    # Provider-embedded warnings/labels preserved without reinterpretation.
+    machine_label: str | None = None
+    client_warning: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -145,4 +141,6 @@ class ProviderIndependentBaseline:
             "provenance_tier": self.provenance_tier,
             "provenance_source": self.provenance_source,
             "source_units_preserved": self.source_units_preserved,
+            "machine_label": self.machine_label,
+            "client_warning": self.client_warning,
         }

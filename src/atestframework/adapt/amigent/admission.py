@@ -14,7 +14,9 @@ from typing import Iterable
 # Sole admitted provider tool for target-communicating discovery this increment.
 ADMITTED_PROVIDER_TOOLS = frozenset({"amiga_baseline"})
 
-# Documented future candidates (Area B read-only set / Stage 2 assessments).
+# Documented future candidates from the pinned seven-tool combined
+# restricted/testing surface (excluding admitted amiga_baseline).
+# ``amiga_status`` is not part of that combined surface.
 # Presence in enumeration does **not** grant admission.
 FUTURE_CANDIDATE_PROVIDER_TOOLS = frozenset({
     "amiga_list",
@@ -23,7 +25,6 @@ FUTURE_CANDIDATE_PROVIDER_TOOLS = frozenset({
     "amiga_screen_text",
     "amiga_notes",
     "amiga_installs",
-    "amiga_status",
 })
 
 # Explicitly refused categories (provider tool names or framework op ids).

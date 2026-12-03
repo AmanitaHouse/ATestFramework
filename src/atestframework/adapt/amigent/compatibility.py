@@ -1,14 +1,17 @@
 """Compatibility assessment for restricted / testing AmiGent profiles.
 
-``readOnlyHint`` annotations never establish operational safety. Testing-
-compatible communications behaviour and restricted runtime configuration must
-be established through an explicit compatibility contract; otherwise
-prerequisites are recorded rather than inventing assurance.
+``readOnlyHint`` never establishes operational safety. Simulated
+``testing_mode`` / ``read_only_mode`` are fictional fixture inputs, not verified
+AmiGent initialise fields. Live runtime verification stays outside Increment 2.
 """
 
 from __future__ import annotations
 
-from atestframework.adapt.mcp.exchange import McpExchange, McpInitializeResult, McpToolDescriptor
+from atestframework.adapt.mcp.exchange import McpExchange, McpToolDescriptor
+from atestframework.adapt.mcp.simulated import (
+    COMBINED_RESTRICTED_TESTING_TOOLS,
+    SimulatedMcpExchange,
+)
 from atestframework.capability.classification import (
     CapabilityClaim,
     CapabilityKind,
@@ -22,10 +25,38 @@ from atestframework.capability.contracts import (
 from .admission import ADMITTED_PROVIDER_TOOLS
 
 REQUIRED_TOOL = "amiga_baseline"
-
-# Schema keys we expect for a compatible amiga_baseline tool descriptor.
-# Unexpected/incompatible schemas fail closed for discovery admission.
 _EXPECTED_SCHEMA_TYPE = "object"
+_ALLOWED_OPTIONAL_PROPS = frozenset({"machine"})
+
+
+def later_runtime_verification_prerequisites() -> list[CompatibilityPrerequisite]:
+    """Prerequisites for later isolated runtime verification (not this increment)."""
+    return [
+        CompatibilityPrerequisite(
+            identifier="AMIGENT_REQUIRE_TLS",
+            description=(
+                "REQUIRE_TLS / pinned-TLS behaviour must be independently verified "
+                "on the chosen runtime before physical Stage 2"
+            ),
+            established=False,
+            how_to_establish=(
+                "Isolated runtime metadata and configuration verification outside "
+                "Increment 2"
+            ),
+        ),
+        CompatibilityPrerequisite(
+            identifier="update_check_behaviour",
+            description=(
+                "Update-check / outbound update behaviour must be assessed and "
+                "disabled or accepted under operator policy before physical discovery"
+            ),
+            established=False,
+            how_to_establish=(
+                "Runtime configuration review; keep live verification outside "
+                "this increment"
+            ),
+        ),
+    ]
 
 
 def assess_restricted_compatibility(
@@ -33,19 +64,34 @@ def assess_restricted_compatibility(
     *,
     claim_tier: CapabilityTier = CapabilityTier.SIMULATED_VERIFICATION,
 ) -> CompatibilityAssessment:
-    """Assess whether the exchange presents a restricted/testing-compatible profile.
+    """Assess restricted/testing compatibility.
 
-    For offline simulation, ``claim_tier`` must remain ``SIMULATED_VERIFICATION``.
-    This function never upgrades simulated results to Exposed or Observed.
+    Refuses non-simulated exchanges before any initialize/list_tools call.
+    Forces simulated_verification provenance for offline results.
     """
-    if claim_tier is CapabilityTier.OBSERVED:
-        raise ValueError("compatibility assessment cannot claim Observed from metadata alone")
+    if not isinstance(exchange, SimulatedMcpExchange):
+        raise TypeError(
+            "Increment 2 admits only SimulatedMcpExchange; refusing non-simulated "
+            "exchange before initialize/list_tools/call_tool"
+        )
+    # Offline simulator results are always simulated_verification.
+    claim_tier = CapabilityTier.SIMULATED_VERIFICATION
 
     claims: list[CapabilityClaim] = []
     prerequisites: list[CompatibilityPrerequisite] = []
     refusals: list[str] = []
 
     init = exchange.initialize()
+    mcp_metadata = init.actual_mcp_metadata()
+    simulated_assertions = {
+        "testing_mode": init.testing_mode,
+        "read_only_mode": init.read_only_mode,
+        "note": (
+            "Fictional SimulatedMcpExchange compatibility inputs — not verified "
+            "fields of the pinned AmiGent initialise response"
+        ),
+    }
+
     claims.append(
         CapabilityClaim(
             kind=CapabilityKind.RUNTIME_IDENTITY,
@@ -53,13 +99,41 @@ def assess_restricted_compatibility(
             tier=claim_tier,
             present=True,
             detail=f"protocol={init.protocol_version}",
-            metadata=init.to_dict(),
+            metadata=mcp_metadata,
         )
     )
 
-    testing_ok, testing_prereq = _assess_testing_mode(init, claim_tier)
-    if testing_prereq:
-        prerequisites.append(testing_prereq)
+    testing_ok = init.testing_mode is True
+    if init.testing_mode is True:
+        pass
+    elif init.testing_mode is False:
+        prerequisites.append(
+            CompatibilityPrerequisite(
+                identifier="AMIGENT_TESTING",
+                description="Simulated assertion testing_mode=false",
+                established=False,
+                how_to_establish=(
+                    "For offline fixtures set simulated testing_mode=True; for a "
+                    "real runtime, independently verify AMIGENT_TESTING later"
+                ),
+            )
+        )
+    else:
+        prerequisites.append(
+            CompatibilityPrerequisite(
+                identifier="AMIGENT_TESTING",
+                description=(
+                    "Simulated testing_mode not asserted; cannot invent Area A "
+                    "communications-loss behaviour"
+                ),
+                established=False,
+                how_to_establish=(
+                    "Provide simulated testing_mode=True for offline fixtures, or "
+                    "later establish AMIGENT_TESTING on a real runtime"
+                ),
+            )
+        )
+
     claims.append(
         CapabilityClaim(
             kind=CapabilityKind.TESTING_COMMS_MARKERS,
@@ -67,22 +141,50 @@ def assess_restricted_compatibility(
             tier=claim_tier,
             present=testing_ok,
             detail=(
-                "Stable AMIGENT_TESTING_ERR markers and no automatic "
-                "reconnect/repeat/fallback/follow-up after communications loss"
+                "Simulated assertion of Area A markers / no automatic "
+                "reconnect/repeat/fallback/follow-up"
             ),
         )
     )
 
-    profile_ok, profile_prereq = _assess_restricted_profile(init, claim_tier)
-    if profile_prereq:
-        prerequisites.append(profile_prereq)
+    profile_ok = init.read_only_mode is True
+    if init.read_only_mode is True:
+        pass
+    elif init.read_only_mode is False:
+        prerequisites.append(
+            CompatibilityPrerequisite(
+                identifier="AMIGENT_READ_ONLY",
+                description="Simulated assertion read_only_mode=false",
+                established=False,
+                how_to_establish=(
+                    "For offline fixtures set simulated read_only_mode=True; for a "
+                    "real runtime, independently verify restricted profile later"
+                ),
+            )
+        )
+    else:
+        prerequisites.append(
+            CompatibilityPrerequisite(
+                identifier="AMIGENT_READ_ONLY",
+                description=(
+                    "Simulated read_only_mode not asserted; cannot invent "
+                    "restricted tool surface"
+                ),
+                established=False,
+                how_to_establish=(
+                    "Provide simulated read_only_mode=True for offline fixtures, or "
+                    "later establish AMIGENT_READ_ONLY on a real runtime"
+                ),
+            )
+        )
+
     claims.append(
         CapabilityClaim(
             kind=CapabilityKind.RESTRICTED_RUNTIME_PROFILE,
             identifier="restricted_read_only_testing_profile",
             tier=claim_tier,
             present=profile_ok,
-            detail="Restricted runtime configuration for testing-compatible discovery",
+            detail="Simulated restricted/testing profile assertion",
         )
     )
 
@@ -99,19 +201,27 @@ def assess_restricted_compatibility(
         )
     )
 
+    # Positive fixture expectation: combined restricted/testing surface is 7 tools.
+    if tool_names == set(COMBINED_RESTRICTED_TESTING_TOOLS):
+        surface_note = "matches pinned seven-tool combined restricted/testing surface"
+    else:
+        surface_note = (
+            "enumerated surface differs from pinned seven-tool combined "
+            f"restricted/testing set {list(COMBINED_RESTRICTED_TESTING_TOOLS)}"
+        )
+
     baseline_tool = next((t for t in tools if t.name == REQUIRED_TOOL), None)
     tools_ok = baseline_tool is not None
     schema_ok = True
     if baseline_tool is None:
         refusals.append(f"required tool {REQUIRED_TOOL!r} missing")
-        # Older runtime without Area A/B
         if not tool_names.intersection(ADMITTED_PROVIDER_TOOLS):
             refusals.append(
                 "runtime appears to lack Area B baseline capability "
                 "(amiga_baseline not exposed)"
             )
     else:
-        schema_ok, schema_reason = _schema_compatible(baseline_tool)
+        schema_ok, schema_reason = _schema_compatible(baseline_tool, profile_ok)
         if not schema_ok:
             refusals.append(schema_reason)
             tools_ok = False
@@ -123,20 +233,15 @@ def assess_restricted_compatibility(
             tier=claim_tier,
             present=tools_ok and schema_ok,
             detail=(
-                baseline_tool.description
-                if baseline_tool is not None
-                else "amiga_baseline not enumerated"
+                (baseline_tool.description if baseline_tool is not None else "missing")
+                + f"; {surface_note}"
             ),
-            metadata=(
-                baseline_tool.to_dict() if baseline_tool is not None else {}
-            ),
+            metadata=(baseline_tool.to_dict() if baseline_tool is not None else {}),
         )
     )
 
-    # Explicitly record that readOnlyHint is insufficient.
     hint_seen = bool(
-        baseline_tool
-        and baseline_tool.annotations.get("readOnlyHint") is True
+        baseline_tool and baseline_tool.annotations.get("readOnlyHint") is True
     )
     prerequisites.append(
         CompatibilityPrerequisite(
@@ -145,7 +250,7 @@ def assess_restricted_compatibility(
                 "MCP readOnlyHint annotation does not establish operational "
                 f"safety (hint_present={hint_seen})"
             ),
-            established=True,  # the *rule* is established; safety is not
+            established=True,
             how_to_establish=(
                 "Rely on restricted profile + testing communications contract, "
                 "not annotations alone"
@@ -153,24 +258,20 @@ def assess_restricted_compatibility(
         )
     )
 
+    runtime_prereqs = later_runtime_verification_prerequisites()
+
     if not testing_ok:
         refusals.append(
-            "testing-compatible communications behaviour not established from metadata"
+            "testing-compatible communications behaviour not established "
+            "(simulated assertion)"
         )
     if not profile_ok:
         refusals.append(
-            "restricted runtime profile not established from metadata"
+            "restricted runtime profile not established (simulated assertion)"
         )
 
-    compatible = (
-        tools_ok
-        and schema_ok
-        and testing_ok
-        and profile_ok
-        and not any(not p.established for p in prerequisites if p.identifier != "readOnlyHint_not_safety")
-    )
-    # Prerequisites that are *unmet requirements* block compatibility.
     unmet = [p for p in prerequisites if not p.established]
+    compatible = tools_ok and schema_ok and testing_ok and profile_ok and not unmet
     if unmet:
         compatible = False
         for p in unmet:
@@ -185,87 +286,65 @@ def assess_restricted_compatibility(
         testing_comms_behaviour_established=testing_ok,
         restricted_profile_established=profile_ok,
         required_tools_present=tools_ok and schema_ok,
+        mcp_metadata=mcp_metadata,
+        simulated_compatibility_assertions=simulated_assertions,
+        runtime_verification_prerequisites=runtime_prereqs,
     )
 
 
-def _assess_testing_mode(
-    init: McpInitializeResult, claim_tier: CapabilityTier
-) -> tuple[bool, CompatibilityPrerequisite | None]:
-    del claim_tier
-    if init.testing_mode is True:
-        return True, None
-    if init.testing_mode is False:
-        return False, CompatibilityPrerequisite(
-            identifier="AMIGENT_TESTING",
-            description="Server reported testing_mode=false",
-            established=False,
-            how_to_establish=(
-                "Run AmiGent with AMIGENT_TESTING enabled on a runtime that "
-                f"includes Area A ({'df51a3167c099ed63eb00e669c626e7b7d70fd5d'})"
-            ),
-        )
-    return False, CompatibilityPrerequisite(
-        identifier="AMIGENT_TESTING",
-        description=(
-            "testing_mode not reported in initialize metadata; cannot assume "
-            "Area A communications-loss behaviour"
-        ),
-        established=False,
-        how_to_establish=(
-            "Require initialize metadata (or equivalent isolated runtime "
-            "verification) confirming AMIGENT_TESTING before target-communicating ops"
-        ),
-    )
-
-
-def _assess_restricted_profile(
-    init: McpInitializeResult, claim_tier: CapabilityTier
-) -> tuple[bool, CompatibilityPrerequisite | None]:
-    del claim_tier
-    if init.read_only_mode is True:
-        return True, None
-    if init.read_only_mode is False:
-        return False, CompatibilityPrerequisite(
-            identifier="AMIGENT_READ_ONLY",
-            description="Server reported read_only_mode=false",
-            established=False,
-            how_to_establish=(
-                "Use a restricted/read-only AmiGent profile that exposes "
-                "amiga_baseline without general mutation tools"
-            ),
-        )
-    return False, CompatibilityPrerequisite(
-        identifier="AMIGENT_READ_ONLY",
-        description=(
-            "read_only_mode not reported in initialize metadata; cannot assume "
-            "restricted tool surface"
-        ),
-        established=False,
-        how_to_establish=(
-            "Require initialize metadata confirming AMIGENT_READ_ONLY (or an "
-            "equivalent assessed restricted profile) before baseline discovery"
-        ),
-    )
-
-
-def _schema_compatible(tool: McpToolDescriptor) -> tuple[bool, str]:
+def _schema_compatible(
+    tool: McpToolDescriptor, restricted_profile_asserted: bool
+) -> tuple[bool, str]:
     schema = tool.input_schema or {}
     if not isinstance(schema, dict):
         return False, f"{tool.name}: input schema is not an object"
     schema_type = schema.get("type")
-    if schema_type is not None and schema_type != _EXPECTED_SCHEMA_TYPE:
+    if schema_type is None:
+        return False, f"{tool.name}: input schema missing type"
+    if schema_type != _EXPECTED_SCHEMA_TYPE:
         return False, (
             f"{tool.name}: incompatible input schema type {schema_type!r} "
             f"(expected {_EXPECTED_SCHEMA_TYPE!r})"
         )
-    # Reject schemas that require unexpected mandatory target-mutating fields.
+    props = schema.get("properties")
+    if props is None:
+        props = {}
+    if not isinstance(props, dict):
+        return False, f"{tool.name}: input schema properties must be an object"
+    unexpected_props = sorted(set(props) - _ALLOWED_OPTIONAL_PROPS)
+    if unexpected_props:
+        return False, (
+            f"{tool.name}: unexpected schema properties {unexpected_props} "
+            "incompatible with restricted baseline inspection"
+        )
     required = schema.get("required")
-    if isinstance(required, list):
-        forbidden = {"command", "path", "data", "exec", "bytes"}
-        bad = sorted(forbidden.intersection(str(x) for x in required))
-        if bad:
+    if required is None:
+        required = []
+    if not isinstance(required, list):
+        return False, f"{tool.name}: schema required must be a list when present"
+    # machine may be optional; anything else required is incompatible.
+    bad_required = sorted(set(str(x) for x in required) - {"machine"})
+    if bad_required:
+        return False, (
+            f"{tool.name}: unexpected required fields {bad_required} incompatible "
+            "with restricted baseline inspection"
+        )
+    forbidden = {"command", "path", "data", "exec", "bytes"}
+    if forbidden.intersection(str(x) for x in required):
+        return False, (
+            f"{tool.name}: mutating required fields incompatible with restricted "
+            "baseline inspection"
+        )
+    if restricted_profile_asserted and bad_required:
+        return False, (
+            f"{tool.name}: contradictory restricted-profile claim with required "
+            f"fields {bad_required}"
+        )
+    # Contradictory: restricted profile asserted but schema advertises write ops.
+    for prop, spec in props.items():
+        if isinstance(spec, dict) and spec.get("writeOnly") is True:
             return False, (
-                f"{tool.name}: unexpected required fields {bad} incompatible "
-                "with restricted baseline inspection"
+                f"{tool.name}: contradictory restricted-profile claim "
+                f"(writeOnly property {prop!r})"
             )
     return True, ""

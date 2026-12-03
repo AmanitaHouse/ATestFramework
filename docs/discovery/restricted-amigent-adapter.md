@@ -62,14 +62,26 @@ Installed sibling runtime previously recorded as **1.4.0** is **not** assumed up
 
 Before any baseline `tools/call`, the adapter requires an explicit compatibility assessment:
 
-1. Runtime identity from initialize metadata.
-2. Testing-compatible communications behaviour (`testing_mode=True` in simulated metadata standing for `AMIGENT_TESTING`).
-3. Restricted runtime profile (`read_only_mode=True` standing for `AMIGENT_READ_ONLY` / assessed restricted surface).
-4. Required tool `amiga_baseline` present with a compatible (non-mutating) input schema.
+1. **Actual MCP metadata** from initialize (`protocol_version`, server name/version, instructions, capabilities).
+2. **Simulated compatibility assertions** (`testing_mode` / `read_only_mode`) — fictional offline fixture inputs, **not** verified fields of the pinned AmiGent initialise response.
+3. Required tool `amiga_baseline` present with a compatible (non-mutating) input schema against the pinned **seven-tool** combined restricted/testing surface (`amiga_status` is not in that surface).
+4. **Later runtime-verification prerequisites** (recorded, not established here): `AMIGENT_REQUIRE_TLS`, update-check behaviour.
 
-**`readOnlyHint` alone never establishes operational safety.** Where metadata cannot establish testing communications behaviour or restricted profile, prerequisites are recorded and discovery is refused — assurance is not invented.
+**`readOnlyHint` alone never establishes operational safety.** Where simulated assertions cannot establish testing communications behaviour or restricted profile, prerequisites are recorded and discovery is refused — assurance is not invented.
 
-Durable disposition (`DispositionStore`) must be admissible before discovery; process-local AmiGent holds are not substitutes for ATestFramework taint.
+### Durable discovery safety (R31)
+
+Discovery reuses `DispositionStore.begin_execution` / incomplete-run / taint mechanisms without the mutation lifecycle:
+
+- In-progress discovery is persisted **before** any target-communicating `tools/call`.
+- Discovery and ordinary test execution cannot overlap on the same target.
+- Process interruption leaves detectable incomplete state.
+- Failed durable taint or result persistence **retains** exclusion.
+- Disposition and hold are checked at every public entry point; compatibility reassessment after a hold is refused (not a post-loss probe).
+
+### Explicit target binding (R32)
+
+`TargetBinding` requires `machine_selector` and `expected_roster_id`. AmiGent default machine resolution is refused. Returned roster identity is verified against the binding; mismatches record uncertainty without another probe. Roster identity is not physical hardware identity.
 
 ---
 
@@ -117,6 +129,6 @@ Functional verdict stays `NOT_EXECUTED` — infrastructure classifications do no
 
 ## 9. Verification
 
-- Existing **74**-test Increment 1 regression retained.
+- Increment 1 **74**-test regression retained; Increment 2 offline suite includes R31–R36 corrections.
 - Focused offline unit suite: `tests/unit/test_restricted_amigent_adapter.py`.
 - Host CI matrix: Linux + Windows × Python 3.11 + 3.15 (`.github/workflows/host-ci.yml`).

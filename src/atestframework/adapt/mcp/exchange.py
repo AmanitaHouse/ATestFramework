@@ -7,11 +7,20 @@ live transports. This module never opens sockets or launches subprocesses.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any, Protocol, runtime_checkable
 
 
+class McpErrorKind(str, Enum):
+    """Source-grounded exchange failure envelope."""
+
+    TOOL_ERROR = "tool_error"
+    PROTOCOL_ERROR = "protocol_error"
+    INTERRUPTED = "interrupted"
+
+
 class McpError(Exception):
-    """Exchange-level failure (transport, protocol, or tool error text)."""
+    """Exchange-level failure with an explicit extraction contract."""
 
     def __init__(
         self,
@@ -20,11 +29,28 @@ class McpError(Exception):
         code: int | None = None,
         data: Any = None,
         interrupted: bool = False,
+        error_kind: McpErrorKind | str | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.data = data
-        self.interrupted = interrupted
+        self.interrupted = bool(interrupted)
+        if self.interrupted:
+            kind = McpErrorKind.INTERRUPTED
+        elif error_kind is None:
+            kind = McpErrorKind.TOOL_ERROR
+        else:
+            kind = McpErrorKind(error_kind)
+        self.error_kind = kind
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "message": str(self),
+            "code": self.code,
+            "data": self.data,
+            "interrupted": self.interrupted,
+            "error_kind": self.error_kind.value,
+        }
 
 
 @dataclass(frozen=True)
@@ -45,26 +71,37 @@ class McpToolDescriptor:
 
 @dataclass(frozen=True)
 class McpInitializeResult:
+    """Actual MCP initialize metadata fields.
+
+    ``testing_mode`` / ``read_only_mode`` are **not** verified fields of the
+    pinned AmiGent initialise response. When populated by
+    ``SimulatedMcpExchange`` they are fictional compatibility inputs and must
+    be recorded separately from actual MCP metadata.
+    """
+
     protocol_version: str
     server_name: str
     server_version: str
     instructions: str = ""
     capabilities: dict[str, Any] = field(default_factory=dict)
-    # Explicit runtime profile flags when the simulator/provider surfaces them.
-    # Absence must be recorded as a prerequisite, not assumed True.
     testing_mode: bool | None = None
     read_only_mode: bool | None = None
 
-    def to_dict(self) -> dict[str, Any]:
+    def actual_mcp_metadata(self) -> dict[str, Any]:
+        """Fields that correspond to ordinary MCP initialize content."""
         return {
             "protocol_version": self.protocol_version,
             "server_name": self.server_name,
             "server_version": self.server_version,
             "instructions": self.instructions,
             "capabilities": dict(self.capabilities),
-            "testing_mode": self.testing_mode,
-            "read_only_mode": self.read_only_mode,
         }
+
+    def to_dict(self) -> dict[str, Any]:
+        data = self.actual_mcp_metadata()
+        data["testing_mode"] = self.testing_mode
+        data["read_only_mode"] = self.read_only_mode
+        return data
 
 
 @dataclass(frozen=True)

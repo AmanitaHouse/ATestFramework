@@ -30,8 +30,8 @@ class CompatibilityPrerequisite:
 class CompatibilityAssessment:
     """Result of assessing a provider runtime for restricted discovery.
 
-    ``read_only_hint_sufficient`` is always False: MCP ``readOnlyHint`` alone
-    never establishes operational safety for ATestFramework admission.
+    Separates actual MCP metadata, simulated compatibility assertions, and
+    independently established runtime-configuration prerequisites.
     """
 
     compatible: bool
@@ -42,6 +42,11 @@ class CompatibilityAssessment:
     testing_comms_behaviour_established: bool = False
     restricted_profile_established: bool = False
     required_tools_present: bool = False
+    mcp_metadata: dict[str, Any] = field(default_factory=dict)
+    simulated_compatibility_assertions: dict[str, Any] = field(default_factory=dict)
+    runtime_verification_prerequisites: list[CompatibilityPrerequisite] = field(
+        default_factory=list
+    )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -55,6 +60,13 @@ class CompatibilityAssessment:
             ),
             "restricted_profile_established": self.restricted_profile_established,
             "required_tools_present": self.required_tools_present,
+            "mcp_metadata": dict(self.mcp_metadata),
+            "simulated_compatibility_assertions": dict(
+                self.simulated_compatibility_assertions
+            ),
+            "runtime_verification_prerequisites": [
+                p.to_dict() for p in self.runtime_verification_prerequisites
+            ],
         }
 
 
@@ -69,7 +81,5 @@ class RestrictedDiscoveryContract:
         CapabilityKind.TESTING_COMMS_MARKERS,
         CapabilityKind.RESTRICTED_RUNTIME_PROFILE,
     )
-    # Provider-independent operation id for the sole admitted target-communicating
-    # discovery operation in Increment 2. Provider tool names stay outside core.
     admitted_discovery_operation: str = "restricted_baseline_inspect"
     physical_contact_prohibited: bool = True
