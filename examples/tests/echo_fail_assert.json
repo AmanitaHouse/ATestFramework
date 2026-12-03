@@ -1,0 +1,24 @@
+{
+  "id": "example.sim.echo_fail_assert",
+  "description": "Simulated echo that fails the functional assertion only.",
+  "environment": "cli_without_workbench",
+  "required_capabilities": ["sim.echo"],
+  "resources": {
+    "min_free_bytes": 1024
+  },
+  "safety": {
+    "write_scope": "ram_volatile"
+  },
+  "prepare": [],
+  "execute": [
+    {"op": "echo", "text": "actual"}
+  ],
+  "assertions": [
+    {"kind": "output_equals", "value": "expected"}
+  ],
+  "evidence": [
+    {"kind": "stdout"}
+  ],
+  "cleanup": [],
+  "cleanup_verify": []
+}

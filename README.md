@@ -2,7 +2,7 @@
 
 **ATestFramework** is an AmanitaHouse project establishing a reproducible methodology and framework for functional, integration, compatibility, stability, and regression testing of Amiga-compatible operating systems and their applications.
 
-> **Project status:** Phase 1 — Foundational Design **Complete**. Phase 2 Stage 1 (passive discovery + installed-runtime metadata) **Complete** with established limitations; Stage 2 MCP target interrogation **not** started. AmiGent Areas A/B are recorded as upstream host-development deliveries (not Exposed on the Stage 1 sibling install; not Observed); Area C is parked. A host-only simulated-adapter implementation increment is proposed under `docs/discovery/`. Programming languages and formats remain **proposals** until operator ratification / ADRs.
+> **Project status:** Phase 1 **Complete**. Phase 2 Stage 1 **Complete** (with limitations). Stage 2 MCP target interrogation **not** started. AmiGent Areas A/B are upstream host-development deliveries (not Exposed on the Stage 1 sibling install; not Observed); Area C is parked. Host-only Increment 1 (`src/atestframework/`, simulated adapter) is in progress on a feature branch — technology choices are **provisional**. See [`docs/discovery/host-only-implementation-increment.md`](docs/discovery/host-only-implementation-increment.md).
 
 ## Overview
 
@@ -13,6 +13,16 @@ ATestFramework is designed to:
 - Support **human-operated**, **model-assisted**, and **model-independent automated** testing, alongside **exploratory testing** as a supplementary capability.
 - Keep test specifications independent of individual AI models and test harnesses.
 - Protect the target system by confining target-side test writes to `RAM:`, respecting target memory reserves, persisting evidence progressively on the host, executing tests sequentially per target with structured queue suspension and resumption, verifying capabilities through a four-stage discovery progression, and cleanly separating operating system failures from infrastructure and communications failures.
+
+## Host-only runner (provisional)
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest
+python -m atestframework.cli examples/tests/echo_pass.json
+```
+
+This exercises the simulated adapter only. It does not contact physical targets or AmiGent.
 
 ## Documentation Structure
 
