@@ -2,7 +2,7 @@
 
 This roadmap outlines the phased progression of ATestFramework from foundational design through capability discovery, specification design, initial ApolloOS validation, and subsequent multi-target expansion.
 
-> **Status note:** Phase 1 foundational design — including sequential test orchestration rules ([`ADR-0007`](adr/0007-sequential-test-execution-default.md)) and the agreed Phase 2 capability discovery methodology ([`CAPABILITY-DISCOVERY.md`](CAPABILITY-DISCOVERY.md), [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md)) — is **complete**. Actual Phase 2 capability interrogation has **not** yet commenced. The remaining Phase 2 specification deliverables, Phases 3 through 5, and the deferred backlog remain **proposed** and subject to review following Phase 2 capability discovery.
+> **Status note:** Phase 1 foundational design — including sequential test orchestration rules ([`ADR-0007`](adr/0007-sequential-test-execution-default.md)) and the agreed Phase 2 capability discovery methodology ([`CAPABILITY-DISCOVERY.md`](CAPABILITY-DISCOVERY.md), [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md)) — is **complete**. Phase 2 **Stage 1** (passive inspection + installed-runtime metadata verification) is **complete** with established limitations ([`discovery/README.md`](discovery/README.md)). Stage 2 MCP target interrogation has **not** commenced. AmiGent Areas A/B exist as **host-development deliveries** on AmiGent `main` but are **not** Exposed on the Stage 1 sibling install and are **not** Observed on the physical target; Area C is **parked** ([`discovery/amigent-capability-integration.md`](discovery/amigent-capability-integration.md)). A host-only simulated-adapter implementation increment is **proposed** ([`discovery/host-only-implementation-increment.md`](discovery/host-only-implementation-increment.md)). Remaining Phase 2 specification deliverables, Phases 3–5, and the deferred backlog remain **proposed**.
 
 ---
 
@@ -11,8 +11,8 @@ This roadmap outlines the phased progression of ATestFramework from foundational
 | Phase | Name | Status | Primary Focus |
 | --- | --- | --- | --- |
 | **Phase 1** | Foundational Design | **Complete** | Charter, design principles (`DP-01`–`DP-15`), conceptual architecture, terminology, roadmap, capability discovery methodology, and accepted ADRs (`ADR-0001`–`ADR-0009`) |
-| **Phase 2** | Discovery, Capability Audit & Specification Design | **Next (Methodology Agreed; Interrogation Not Yet Commenced)** | Execute four-stage capability discovery on ApolloOS and AmiGent/MCP; define capability contract, outcome taxonomy, safety budgets, orchestration details, and format-agnostic test model |
-| **Phase 3** | Technology Selection & Vertical-Slice Prototype | Proposed | Select implementation stack and test-definition format (via ADRs); build minimal host runner and validate full lifecycle on ApolloOS |
+| **Phase 2** | Discovery, Capability Audit & Specification Design | **In progress (Stage 1 complete; Stage 2 MCP not started)** | Stage 1 done; integrate AmiGent A/B delivery records; park Area C; operator-assisted Stage 2 prep; optional host-only simulated spike; later Stages 2–4 and specification design |
+| **Phase 3** | Technology Selection & Vertical-Slice Prototype | Proposed | Select implementation stack and test-definition format (via ADRs); build minimal host runner; physical ApolloOS validation remains gated on safety readiness |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | Proposed | Expand tests across CLI, Workbench, applications, and cross-cutting services; support human, model-assisted, automated, and exploratory modes |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | Add AmigaOS target profile and capability mapping; generalise platform assumptions; evaluate additional compatible environments |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred (Unscheduled) | Remote power control, independent video capture, unattended recovery, controlled persistent-storage testing, non-MCP adapters, concurrent/parallel orchestration |
@@ -36,24 +36,29 @@ This roadmap outlines the phased progression of ATestFramework from foundational
 
 ---
 
-## Phase 2: Discovery, Capability Audit, and Specification Design (Next — Methodology Agreed; Remaining Deliverables Proposed)
+## Phase 2: Discovery, Capability Audit, and Specification Design (In Progress)
 
-> **Entry boundary:** The capability discovery methodology governing this phase is **agreed** ([`CAPABILITY-DISCOVERY.md`](CAPABILITY-DISCOVERY.md), [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md)), but actual AmiGent/MCP capability interrogation and physical target interaction have **not** yet commenced. Progression into Stages 2, 3, and 4 requires prior stage review and explicit operator authorisation.
+> **Boundary:** Methodology is **agreed** ([`CAPABILITY-DISCOVERY.md`](CAPABILITY-DISCOVERY.md), [`ADR-0009`](adr/0009-capability-classification-and-staged-discovery.md)). **Stage 1 is complete** (documentation + isolated installed-runtime metadata). Progression into Stage 2 MCP target calls, Stages 3–4, and physical Observed claims requires explicit operator authorisation. AmiGent Area C must not gate host-only preparation.
 
-**Goals:**
-- **Staged AmiGent & MCP Capability Discovery:** Execute the agreed four-stage progression (Stage 1 Passive inspection, Stage 2 Read-only target interrogation, Stage 3 Controlled volatile operations in `RAM:`, Stage 4 Graphical and application interaction), recording capabilities independently as **documented**, **exposed**, and **observed** per target environment (*CLI without Workbench running*, *Workbench*, and installed applications) in the conceptual capability inventory without assuming undocumented features.
-- **ApolloOS Baseline Documentation:** Record the reference physical ApolloOS hardware, memory configuration, OS version, Workbench baseline, and clean-state verification checks.
-- **Implicit Persistent-Write Audit:** Catalogue candidate installed applications, Preferences programs, and system utilities, classifying each as volatile-safe, constrainable, or excluded for initial non-persistent testing (with unclassified items treated as excluded in every operating mode), and define how classification is checked before exploratory and one-off operations.
-- **Capability Abstraction Contract:** Define the host–target capability interface from verified discovery findings so AmiGent/MCP sits cleanly behind an adapter boundary.
-- **Safety & Resource Model:** Define memory measurement procedures, OS memory reserve thresholds, runtime resource protection mechanisms and breach responses, `RAM:` workspace conventions, cleanup safety criteria, and cleanup verification criteria.
-- **Orchestration & Queue Specification:** Resolve concrete queue persistence, concrete retry policies, optional fail-fast behaviour, and aggregate suite status semantics building on [`ADR-0007`](adr/0007-sequential-test-execution-default.md).
-- **Outcome Taxonomy & Evidence Model:** Formalise outcome classifications across the three independent result dimensions (separating OS vs infrastructure/communications failures), concrete capability and test status codes, suite aggregation policy, target taint semantics, evidence availability states, and progressive host-side evidence bundle structure.
-- **Test Specification Conceptual Model:** Define the model- and harness-independent fields and lifecycle hooks required in a test specification (prior to choosing a concrete serialisation format).
-- **Operator Workflows:** Document standard operating procedures for manual verification steps, exploratory sessions, queue suspension/resumption, and recovery verification after crashes or tainted states (including recovery with and without reboot).
+**Progress so far:**
+- Stage 1 passive inspection and sibling-runtime Exposed verification (`amigent==1.4.0` six-tool surface) — complete with limitations ([`discovery/README.md`](discovery/README.md)).
+- Testing-compatible capability requirements (Areas A–C) — recorded ([`discovery/amigent-capability-requirements.md`](discovery/amigent-capability-requirements.md)).
+- AmiGent Areas A/B host-development delivery + Area C parked — integration record ([`discovery/amigent-capability-integration.md`](discovery/amigent-capability-integration.md)).
+- Operator-assisted Stage 2 procedure — proposed ([`discovery/stage-2-operator-assisted-procedure.md`](discovery/stage-2-operator-assisted-procedure.md)).
+- First host-only simulated-adapter increment — proposed ([`discovery/host-only-implementation-increment.md`](discovery/host-only-implementation-increment.md)).
+
+**Goals (remaining):**
+- **Operator-assisted / Stage 2 readiness:** Complete operator-confirmed baseline (`T:`, daemon flags, environment) without implying runtime upgrade; only then consider authorised MCP Track A/B calls against a re-verified runtime that Exposes Areas A/B.
+- **Staged discovery Stages 2–4:** Continue the four-stage progression with independent Documented / Exposed / Observed classifications; Stage 3 remains blocked on Area C hard bounds and `T:` policy.
+- **ApolloOS Baseline Documentation:** Physical hardware, memory, OS version, Workbench baseline, clean-state checks (operator-assisted and/or Observed).
+- **Implicit Persistent-Write Audit:** Classify installed applications / Prefs / utilities for non-persistent testing.
+- **Capability Abstraction Contract:** Host–target interface behind an adapter boundary ([`ADR-0001`](adr/0001-amigent-independence-and-mcp-abstraction.md)).
+- **Safety & Resource Model / Orchestration / Outcome & Evidence / Test Spec Model / Operator Workflows:** As previously scoped; host-only spike may prototype several without physical contact.
 
 **Exit Criteria:**
-- Completed staged discovery reviews and verified conceptual capability inventory entries for AmiGent on ApolloOS across applicable environments.
+- Completed staged discovery reviews and verified conceptual capability inventory entries for AmiGent on ApolloOS across applicable environments (where Stage progression is authorised).
 - Approved ADRs for capability contract, outcome taxonomy, safety thresholds, queue/retry specification details, and exploratory-session alignment.
+- Honest admission posture: EXEC / Area C incomplete remains blocked until resolved; Areas A/B used only after Exposed re-verification of the chosen runtime.
 
 ---
 
