@@ -1,10 +1,11 @@
-"""ATestFramework host-side foundation (simulated Increment 1).
+"""ATestFramework host-side foundation.
 
-Initial implementation technologies are ratified in ADR-0010. Concrete result
-schemas, persistence formats and status codes remain provisional. The core has
-no mandatory AmiGent, MCP or AI provider SDK dependency.
+Increment 1: simulated mutation lifecycle (ADR-0010).
+Increment 2: optional restricted AmiGent discovery adapter via injectable
+offline MCP simulation. The core still has no mandatory AmiGent, MCP SDK, or
+AI provider dependency; import ``atestframework.adapt.amigent`` only when needed.
 """
 
 from __future__ import annotations
 
-__version__ = "0.1.0a1"
+__version__ = "0.1.0a2"

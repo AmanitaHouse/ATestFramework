@@ -52,7 +52,9 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`amigent-capability-requirements.md`](amigent-capability-requirements.md) | Stage 1 close-out: technology-neutral testing-compatible AmiGent capability requirements (communications-loss mode, restricted baseline inspection, controlled temporary storage), external capability request draft, and operator-assisted interim observations. |
 | [`amigent-capability-integration.md`](amigent-capability-integration.md) | AmiGent Areas A/B host-development delivery record, Area C parked/incomplete, evidence-tier distinctions, and ATestFramework admission posture (no implied runtime/daemon upgrade). |
 | [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md) | Proposed operator-assisted Stage 2 baseline recording procedure (no required MCP target calls; EXEC remains blocked). |
-| [`host-only-implementation-increment.md`](host-only-implementation-increment.md) | Proposed first host-only implementation increment: simulated adapter, lifecycle, admission, disposition, evidence, independent results, sequential orchestration. |
+| [`host-only-implementation-increment.md`](host-only-implementation-increment.md) | Host-only Increment 1 (accepted): simulated adapter, lifecycle, admission, disposition, evidence, independent results, sequential orchestration. |
+| [`restricted-amigent-adapter.md`](restricted-amigent-adapter.md) | Host-only Increment 2: optional restricted AmiGent adapter, capability contracts, offline simulated MCP, allowlist and failure mapping (no physical discovery). |
+| [`deferred-host-hardening.md`](deferred-host-hardening.md) | Residual host-hardening items retained as a gate discussion before physical execution. |
 
 ---
 

@@ -2,7 +2,7 @@
 
 This roadmap outlines the phased progression of ATestFramework from foundational design through capability discovery, specification design, initial ApolloOS validation, and subsequent multi-target expansion.
 
-> **Status note:** Phase 1 foundational design is **complete**. Phase 2 **Stage 1** is **complete** with limitations ([`discovery/README.md`](discovery/README.md)). Stage 2 MCP target interrogation has **not** commenced. Host-only Increment 1 is **accepted and merged**; initial implementation technologies are ratified in [`ADR-0010`](adr/0010-initial-implementation-technology-stack.md); automated host CI is introduced. AmiGent Areas A/B remain host-development deliveries (not Observed); Area C is **parked**. The next **proposed** increment is a restricted AmiGent adapter (not commenced). Physical capability verification still requires separate authorisation. Remaining Phase 2 specification deliverables, later Phase 3 physical validation, Phases 4–5, and the deferred backlog remain **proposed**.
+> **Status note:** Phase 1 foundational design is **complete**. Phase 2 **Stage 1** is **complete** with limitations ([`discovery/README.md`](discovery/README.md)). Stage 2 MCP target interrogation has **not** commenced. Host-only Increment 1 is **accepted and merged**; ADR-0010 and host CI are on `main`. Host-only Increment 2 (restricted AmiGent adapter with **offline simulated** MCP) is under review — it does **not** commence physical discovery or claim Exposed/Observed Area A/B. AmiGent Areas A/B remain host-development deliveries (not Observed on the recorded 1.4.0 install); Area C is **parked**. Physical capability verification still requires separate authorisation. Remaining Phase 2 specification deliverables, later Phase 3 physical validation, Phases 4–5, and the deferred backlog remain **proposed**.
 
 ---
 
@@ -11,7 +11,7 @@ This roadmap outlines the phased progression of ATestFramework from foundational
 | Phase | Name | Status | Primary Focus |
 | --- | --- | --- | --- |
 | **Phase 1** | Foundational Design | **Complete** | Charter, design principles (`DP-01`–`DP-15`), conceptual architecture, terminology, roadmap, capability discovery methodology, and accepted ADRs (`ADR-0001`–`ADR-0009`) |
-| **Phase 2** | Discovery, Capability Audit & Specification Design | **In progress (Stage 1 complete; Stage 2 MCP not started)** | Stage 1 done; AmiGent A/B recorded / Area C parked; host-only Increment 1 accepted; operator-assisted Stage 2 and restricted AmiGent adapter remain proposed; later Stages 2–4 |
+| **Phase 2** | Discovery, Capability Audit & Specification Design | **In progress (Stage 1 complete; Stage 2 MCP not started)** | Stage 1 done; AmiGent A/B recorded / Area C parked; host-only Increments 1–2 (simulated foundation + restricted offline adapter); operator-assisted Stage 2 and physical discovery remain separately authorised; later Stages 2–4 |
 | **Phase 3** | Technology Selection & Vertical-Slice Prototype | **Partially underway** | Initial stack ratified ([`ADR-0010`](adr/0010-initial-implementation-technology-stack.md)); simulated host runner accepted; physical ApolloOS validation remains gated on safety readiness and deferred hardening |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | Proposed | Expand tests across CLI, Workbench, applications, and cross-cutting services; support human, model-assisted, automated, and exploratory modes |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | Add AmigaOS target profile and capability mapping; generalise platform assumptions; evaluate additional compatible environments |
@@ -47,9 +47,9 @@ This roadmap outlines the phased progression of ATestFramework from foundational
 - Operator-assisted Stage 2 procedure — proposed ([`discovery/stage-2-operator-assisted-procedure.md`](discovery/stage-2-operator-assisted-procedure.md)).
 - First host-only simulated-adapter increment — **accepted and merged** (PR #7) ([`discovery/host-only-implementation-increment.md`](discovery/host-only-implementation-increment.md)).
 - Initial implementation technology stack — ratified ([`ADR-0010`](adr/0010-initial-implementation-technology-stack.md)); automated host CI introduced; deferred hardening recorded ([`discovery/deferred-host-hardening.md`](discovery/deferred-host-hardening.md)).
+- Restricted AmiGent adapter (host-only Increment 2) — optional offline simulated adapter; see [`discovery/restricted-amigent-adapter.md`](discovery/restricted-amigent-adapter.md). Does **not** imply physical discovery has commenced.
 
 **Goals (remaining):**
-- **Restricted AmiGent adapter (proposed next increment):** Optional adapter behind the existing contract; must not add mandatory AmiGent/MCP/AI SDKs to the framework core; not commenced until authorised.
 - **Operator-assisted / Stage 2 readiness:** Complete operator-confirmed baseline (`T:`, daemon flags, environment) without implying runtime upgrade; only then consider authorised MCP Track A/B calls against a re-verified runtime that Exposes Areas A/B. Physical capability verification remains separately authorised.
 - **Staged discovery Stages 2–4:** Continue the four-stage progression with independent Documented / Exposed / Observed classifications; Stage 3 remains blocked on Area C hard bounds and `T:` policy.
 - **ApolloOS Baseline Documentation:** Physical hardware, memory, OS version, Workbench baseline, clean-state checks (operator-assisted and/or Observed).

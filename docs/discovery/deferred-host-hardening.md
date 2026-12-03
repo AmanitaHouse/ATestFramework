@@ -1,8 +1,8 @@
 # Deferred Host Hardening (Post–Increment 1)
 
-> **Status:** Recorded. These residual limitations do **not** prevent acceptance of the simulated host foundation. They **must** be reconsidered before admitting physical target execution. This document is intentionally not another general foundation correction cycle.
+> **Status:** Recorded and **retained**. These residual limitations do **not** prevent acceptance of the simulated host foundation or of host-only Increment 2 (restricted AmiGent adapter with offline simulated MCP). They **must** be reconsidered before admitting physical target execution. This document is intentionally not another general foundation correction cycle.
 
-Related: [`ADR-0010`](../adr/0010-initial-implementation-technology-stack.md), [`host-only-implementation-increment.md`](host-only-implementation-increment.md).
+Related: [`ADR-0010`](../adr/0010-initial-implementation-technology-stack.md), [`host-only-implementation-increment.md`](host-only-implementation-increment.md), [`restricted-amigent-adapter.md`](restricted-amigent-adapter.md).
 
 ---
 
