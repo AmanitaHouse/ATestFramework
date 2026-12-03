@@ -2,7 +2,7 @@
 
 **ATestFramework** is an AmanitaHouse project establishing a reproducible methodology and framework for functional, integration, compatibility, stability, and regression testing of Amiga-compatible operating systems and their applications.
 
-> **Project status:** Phase 1 **Complete**. Phase 2 Stage 1 **Complete** (with limitations). Stage 2 MCP target interrogation **not** started. Host-only Increment 1 is **accepted and merged**. ADR-0010 and host CI are on `main`. Host-only Increment 2 (optional **restricted AmiGent adapter**, offline simulated MCP) is documented in [`docs/discovery/restricted-amigent-adapter.md`](docs/discovery/restricted-amigent-adapter.md) and does **not** commence physical discovery. AmiGent Areas A/B remain upstream host-development deliveries (not Observed on the recorded 1.4.0 install); Area C is **parked** and general physical EXEC remains blocked. Physical capability verification still requires separate operator authorisation.
+> **Project status:** Phase 1 **Complete**. Phase 2 Stage 1 **Complete** (with limitations). Stage 2 MCP target interrogation **not** started. Host-only Increments 1–2 are **accepted and merged**. ADR-0010 and host CI are on `main`. An isolated AmiGent `f3990b6` candidate runtime was verified host-side ([`docs/discovery/isolated-amigent-runtime-verification.md`](docs/discovery/isolated-amigent-runtime-verification.md)); the sibling `1.4.0` install is unchanged and physical Observed behaviour remains untested. Area C is **parked** and general physical EXEC remains blocked. Physical capability verification and any live framework MCP transport still require separate operator authorisation.
 
 ## Overview
 

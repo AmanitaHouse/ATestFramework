@@ -1,0 +1,14 @@
+{
+  "memory_chip_free": 1048576,
+  "ok": true,
+  "provenance_tier": "simulated_verification",
+  "target_id": "amiga-649c3a1200a9441aa0364bb53417f73d",
+  "target_name": "SimBox",
+  "unavailable_count": 18,
+  "unsupported_classification": {
+    "is_communications_loss": false,
+    "kind": "unsupported",
+    "refuse_further": false
+  },
+  "volume_count": 2
+}

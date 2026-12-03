@@ -1,0 +1,32 @@
+{
+    "candidate_python":  "\u003ccandidate-venv\u003e/python",
+    "has_amiga_baseline":  true,
+    "installation_method":  "pip install -e \u003cdetached-worktree\u003e",
+    "intersection_tools":  [
+                               "amiga_baseline",
+                               "amiga_installs",
+                               "amiga_list",
+                               "amiga_loaded",
+                               "amiga_notes",
+                               "amiga_screen_text",
+                               "amiga_tasks"
+                           ],
+    "mcp_version":  "1.30.0",
+    "package_file":  "\u003ccandidate-worktree\u003e/src/amigent/__init__.py",
+    "package_version":  "1.5.0",
+    "python":  "3.13.14 (tags/v3.13.14:fd17997, Jun 10 2026, 13:03:48) [MSC v.1944 64 bit (AMD64)]",
+    "read_only_tools":  [
+                            "amiga_baseline",
+                            "amiga_installs",
+                            "amiga_list",
+                            "amiga_loaded",
+                            "amiga_notes",
+                            "amiga_screen_text",
+                            "amiga_tasks"
+                        ],
+    "source_revision":  "f3990b6bcb1c08155da50701eea488d9ecf748ff",
+    "source_status":  "clean",
+    "testing_contains_baseline":  true,
+    "version_vs_areas":  "Package version 1.5.0 alone does not prove Areas A/B; revision f3990b6 and presence of amiga_baseline / AMIGENT_TESTING markers do.",
+    "working_amigent_untouched_note":  "Operator working AmiGent checkout must remain on its own branch; this harness uses only --amigent-src."
+}

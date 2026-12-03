@@ -1,0 +1,15 @@
+{
+  "candidate_revision": "f3990b6bcb1c08155da50701eea488d9ecf748ff",
+  "fixture_publish_dir": "D:\\Development\\per\\ATestFramework\\docs\\discovery\\fixtures\\isolated-runtime-f3990b6",
+  "isolation_method": "process-scoped FakeAmiga on 127.0.0.1 + dedicated XDG config",
+  "package_version": "1.5.0",
+  "physical_stage2_still_requires": [
+    "AMIGENT_REQUIRE_TLS verified effective",
+    "deferred host hardening",
+    "operator authorisation",
+    "no live ATestFramework transport yet"
+  ],
+  "require_tls_in_this_run": "unset/not verified",
+  "tool_surface_matches_seven": true
+}
+

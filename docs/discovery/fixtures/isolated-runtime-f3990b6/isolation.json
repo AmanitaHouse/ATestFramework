@@ -1,0 +1,10 @@
+{
+  "fakeamiga_bind": "127.0.0.1:57376",
+  "loopback_only_roster_host": true,
+  "method": "process-scoped FakeAmiga on 127.0.0.1 + dedicated XDG config",
+  "notes": "No WSL networkingMode change. Isolation relies on loopback FakeAmiga, Tripwire on the amigactld-style CTL port, and a temporary XDG tree.",
+  "production_roster_reused": false,
+  "production_tls_keys_reused": false,
+  "shared_networking_changed": false,
+  "verified_before_launch": true
+}

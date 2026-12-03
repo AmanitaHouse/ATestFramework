@@ -1,0 +1,13 @@
+{
+  "has_read_only_marker": true,
+  "has_unsupported_marker": false,
+  "result": {
+    "content": [
+      {
+        "text": "AMIGENT_READ_ONLY: amiga_exec is not offered by this server",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  }
+}

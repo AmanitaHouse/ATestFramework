@@ -1,0 +1,211 @@
+{
+  "names": [
+    "amiga_baseline",
+    "amiga_installs",
+    "amiga_list",
+    "amiga_loaded",
+    "amiga_notes",
+    "amiga_screen_text",
+    "amiga_tasks"
+  ],
+  "tools": [
+    {
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "description": "Restricted baseline telemetry: identity, memory and volumes without EXEC.\n\nUses only SYSINFO and VOLUMES on the command channel. Does not run AmigaDOS,\nscan for other agents, check for updates, or open arbitrary memory. Missing\nfields are l",
+      "inputSchema": {
+        "properties": {
+          "machine": {
+            "default": "",
+            "title": "Machine",
+            "type": "string"
+          }
+        },
+        "title": "amiga_baselineArguments",
+        "type": "object"
+      },
+      "name": "amiga_baseline"
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "description": "What is in memory now: libraries, devices, resources with version and open\ncount; running programs with their hunks; resident modules.\n\nkind: all, libraries, devices, resources, programs or residents; name filters.\nTells which driver really",
+      "inputSchema": {
+        "properties": {
+          "kind": {
+            "default": "all",
+            "title": "Kind",
+            "type": "string"
+          },
+          "machine": {
+            "default": "",
+            "title": "Machine",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "title": "amiga_loadedArguments",
+        "type": "object"
+      },
+      "name": "amiga_loaded"
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "description": "All tasks and processes: address, priority, ready or waiting, stack used of\nits size (with a warning near full), and the program. name filters.\nNeeds amigentd 1.4.0. With WarpOS running, the PowerPC tasks follow\nwith their CPU load, as Warp",
+      "inputSchema": {
+        "properties": {
+          "machine": {
+            "default": "",
+            "title": "Machine",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "title": "amiga_tasksArguments",
+        "type": "object"
+      },
+      "name": "amiga_tasks"
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "description": "List a directory, e.g. 'Work:Games'. Amiga paths use VOLUME:dir/file.\n\nmachine: saved Amiga name or ID from amiga_machines; defaults to AMIGENT_HOST, the saved default, or the sole registered machine.",
+      "inputSchema": {
+        "properties": {
+          "machine": {
+            "default": "",
+            "title": "Machine",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "recursive": {
+            "default": false,
+            "title": "Recursive",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "amiga_listArguments",
+        "type": "object"
+      },
+      "name": "amiga_list"
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "description": "The text on the front screen, window by window, with positions: cheap, no picture.\n\nUse it first when you need information: Shell output, a requester's\nmessage, a list, a status line, whether something finished. It costs a\nfew hundred bytes",
+      "inputSchema": {
+        "properties": {
+          "find": {
+            "default": "",
+            "title": "Find",
+            "type": "string"
+          },
+          "height": {
+            "default": 0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "hidden": {
+            "default": false,
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "machine": {
+            "default": "",
+            "title": "Machine",
+            "type": "string"
+          },
+          "width": {
+            "default": 0,
+            "title": "Width",
+            "type": "integer"
+          },
+          "window": {
+            "default": "",
+            "title": "Window",
+            "type": "string"
+          },
+          "x": {
+            "default": 0,
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "default": 0,
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "title": "amiga_screen_textArguments",
+        "type": "object"
+      },
+      "name": "amiga_screen_text"
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "description": "What was learned earlier about programs on this Amiga: read before using one again.\n\nWithout arguments the topics; with topic its notes; search looks through\nall of them. amiga_start shows the notes of the program it starts.\n\n\nmachine: save",
+      "inputSchema": {
+        "properties": {
+          "machine": {
+            "default": "",
+            "title": "Machine",
+            "type": "string"
+          },
+          "search": {
+            "default": "",
+            "title": "Search",
+            "type": "string"
+          },
+          "topic": {
+            "default": "",
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "title": "amiga_notesArguments",
+        "type": "object"
+      },
+      "name": "amiga_notes"
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "description": "Installations recorded on this Amiga and whether they can still be undone.\n\nmachine: saved Amiga name or ID from amiga_machines; defaults to AMIGENT_HOST, the saved default, or the sole registered machine.",
+      "inputSchema": {
+        "properties": {
+          "machine": {
+            "default": "",
+            "title": "Machine",
+            "type": "string"
+          }
+        },
+        "title": "amiga_installsArguments",
+        "type": "object"
+      },
+      "name": "amiga_installs"
+    }
+  ]
+}

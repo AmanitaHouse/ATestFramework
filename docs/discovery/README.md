@@ -54,7 +54,8 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md) | Proposed operator-assisted Stage 2 baseline recording procedure (no required MCP target calls; EXEC remains blocked). |
 | [`host-only-implementation-increment.md`](host-only-implementation-increment.md) | Host-only Increment 1 (accepted): simulated adapter, lifecycle, admission, disposition, evidence, independent results, sequential orchestration. |
 | [`restricted-amigent-adapter.md`](restricted-amigent-adapter.md) | Host-only Increment 2: optional restricted AmiGent adapter, capability contracts, offline simulated MCP, allowlist and failure mapping (no physical discovery). |
-| [`deferred-host-hardening.md`](deferred-host-hardening.md) | Residual host-hardening items retained as a gate discussion before physical execution. |
+| [`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md) | Isolated `f3990b6` candidate runtime: MCP metadata (Exposed for that candidate) + FakeAmiga baseline exchanges (Simulated verification); no physical contact. |
+| [`deferred-host-hardening.md`](deferred-host-hardening.md) | Residual host-hardening items retained as a gate discussion before physical execution (includes post–PR #9 live-admission residuals). |
 
 ---
 
