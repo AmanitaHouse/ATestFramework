@@ -4,7 +4,7 @@
 >
 > **Independence:** No runtime dependency on AmiGent, MCP, or AI provider SDKs ([`ADR-0001`](../adr/0001-amigent-independence-and-mcp-abstraction.md), [`ADR-0010`](../adr/0010-initial-implementation-technology-stack.md)). The simulated adapter is explicitly fictional and does **not** authorise equivalent physical operations. AmiGent Area C remains incomplete; general physical EXEC stays blocked.
 >
-> **Next proposed increment:** Restricted AmiGent adapter (not commenced). Physical capability verification still requires separate operator authorisation. Deferred host hardening before physical execution: [`deferred-host-hardening.md`](deferred-host-hardening.md).
+> **Next increment:** Restricted AmiGent adapter (Increment 2) — see [`restricted-amigent-adapter.md`](restricted-amigent-adapter.md). Physical capability verification still requires separate operator authorisation. Deferred host hardening before physical execution remains recorded: [`deferred-host-hardening.md`](deferred-host-hardening.md).
 
 ---
 
