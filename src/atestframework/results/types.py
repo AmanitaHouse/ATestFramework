@@ -59,6 +59,8 @@ class RunResult:
     messages: list[str] = field(default_factory=list)
     tainted: bool = False
     taint_reason: str = ""
+    # True when in-memory taint could not be durably recorded on the host.
+    disposition_persist_failed: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -67,3 +69,33 @@ class RunResult:
         data["cleanup"] = self.cleanup.value
         data["evidence_completeness"] = self.evidence_completeness.value
         return data
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "RunResult":
+        stages = [
+            StageRecord(
+                stage=int(s["stage"]),
+                name=str(s.get("name") or ""),
+                status=str(s.get("status") or ""),
+                detail=str(s.get("detail") or ""),
+            )
+            for s in (data.get("stages") or [])
+        ]
+        return cls(
+            run_id=str(data["run_id"]),
+            test_id=str(data["test_id"]),
+            target_id=str(data["target_id"]),
+            functional=FunctionalVerdict(data.get("functional", "NOT_EXECUTED")),
+            infrastructure=InfrastructureOutcome(
+                data.get("infrastructure", "NOT_ATTEMPTED")
+            ),
+            cleanup=CleanupDisposition(data.get("cleanup", "CLEANUP_NOT_REQUIRED")),
+            evidence_completeness=EvidenceCompleteness(
+                data.get("evidence_completeness", "NONE")
+            ),
+            stages=stages,
+            messages=list(data.get("messages") or []),
+            tainted=bool(data.get("tainted")),
+            taint_reason=str(data.get("taint_reason") or ""),
+            disposition_persist_failed=bool(data.get("disposition_persist_failed")),
+        )

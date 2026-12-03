@@ -511,15 +511,23 @@ class LifecycleRunner:
         result: RunResult,
         reason: str,
         disposition: TargetDisposition = TargetDisposition.TAINTED,
-    ) -> None:
+    ) -> bool:
+        """Record taint. Returns True if durable disposition persistence succeeded."""
         result.tainted = True
         result.taint_reason = reason
         try:
             self.store.mark_tainted(self.target_id, reason, disposition=disposition)
+            return True
         except OSError as e:
-            # Host persistence may already be failing; keep in-memory taint and
-            # leave incomplete-run markers for restart detection.
+            # Keep in-memory taint; exclusion must remain until durable disposition exists.
+            result.disposition_persist_failed = True
             result.messages.append(f"could not durably record taint: {e}")
+            if result.infrastructure in {
+                InfrastructureOutcome.NOT_ATTEMPTED,
+                InfrastructureOutcome.COMPLETED,
+            }:
+                result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+            return False
 
     def _stage(self, result: RunResult, stage: int, status: str, detail: str = "") -> None:
         result.stages.append(StageRecord(
@@ -537,9 +545,11 @@ class LifecycleRunner:
         # Build stage 9 into the result *before* durable write so persisted == returned.
         stage9_status = "completed"
         stage9_detail = ""
-        write_ok = True
+        can_write_result = True
+        can_complete = True
         if evidence.host_persist_blocked or not self.adapter.host_persist_ok():
-            write_ok = False
+            can_write_result = False
+            can_complete = False
             stage9_status = "failed"
             stage9_detail = "host persistence blocked"
             result.infrastructure = (
@@ -549,27 +559,55 @@ class LifecycleRunner:
             )
             result.evidence_completeness = EvidenceCompleteness.UNVERIFIED
             self._taint(result, "host persistence failed during record")
-        if write_ok and not self.adapter.result_write_ok():
-            write_ok = False
+        if can_write_result and not self.adapter.result_write_ok():
+            can_write_result = False
+            can_complete = False
             stage9_status = "failed"
             stage9_detail = "result write failed"
             result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
             self._taint(result, "result write failed")
 
+        # Durable taint failure: never release exclusion / never mark complete (R23).
+        # result.json may still be written for audit when the host allows it.
+        if result.disposition_persist_failed:
+            can_complete = False
+            stage9_status = "failed"
+            stage9_detail = "durable taint persistence failed; exclusion retained"
+            result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+
         self._stage(result, 9, stage9_status, stage9_detail)
 
-        if write_ok:
-            path = self.store.runs / run_id / "result.json"
+        path = self.store.runs / run_id / "result.json"
+        if can_write_result:
             try:
                 atomic_write_json(path, result.to_dict())
-                self.store.complete_execution(self.target_id, run_id)
             except OSError as e:
-                result.messages.append(f"stage 9 persist failed: {e}")
-                # Amend stage 9 in memory; leave in-progress marker.
+                result.messages.append(f"stage 9 result persist failed: {e}")
                 result.stages[-1].status = "failed"
                 result.stages[-1].detail = str(e)
                 result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
                 self._taint(result, "host persistence failed during record")
-                # Do NOT complete_execution — incomplete marker remains.
-        # else: leave in-progress marker for restart detection
+                return result
+
+        if not can_complete:
+            # Incomplete exclusion retained (taint and/or write failure).
+            return result
+
+        try:
+            self.store.complete_execution(self.target_id, run_id)
+        except OSError as e:
+            result.messages.append(f"completion-record persist failed: {e}")
+            result.stages[-1].status = "failed"
+            result.stages[-1].detail = str(e)
+            result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+            self._taint(result, "completion-record persistence failed")
+            # Rewrite result so inspection cannot treat this as a full success.
+            if can_write_result:
+                try:
+                    atomic_write_json(path, result.to_dict())
+                except OSError as e2:
+                    result.messages.append(
+                        f"could not amend result after completion failure: {e2}"
+                    )
+            # Exclusion and incomplete marker remain.
         return result

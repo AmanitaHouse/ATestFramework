@@ -105,7 +105,16 @@ class SequentialQueue:
                 self.suspend_reason = f"{reason}; queue persist failed: {e}"
             return list(self.results)
 
+        # Persist RUNNING before starting execution so interruption cannot
+        # reconstruct an apparently idle queue (R27).
         self.state = QueueState.RUNNING
+        try:
+            self._persist()
+        except OSError as e:
+            self.state = QueueState.INCOMPLETE
+            self.suspend_reason = f"failed to persist RUNNING transition: {e}"
+            return list(self.results)
+
         runner = LifecycleRunner(self.store, self.adapter, target_id=self.target_id)
         try:
             for entry in self.entries:
@@ -203,6 +212,12 @@ class SequentialQueue:
             )
         if not self.adapter.host_persist_ok() or not self.adapter.result_write_ok():
             raise PermissionError("resume refused: host persistence not restored")
+        if evidence.get("comms_clear") is not True:
+            raise PermissionError("resume refused: communications faults unresolved")
+        if evidence.get("reserve_ok") is not True:
+            raise PermissionError("resume refused: memory reserve insufficient")
+        if evidence.get("verification_complete") is not True:
+            raise PermissionError("resume refused: recovery verification incomplete")
         self.state = QueueState.IDLE
         self.suspend_reason = ""
         self._persist()
@@ -217,7 +232,15 @@ class SequentialQueue:
         evidence = self.adapter.perform_recovery_checks()
         if evidence.get("ok") is not True or evidence.get("infrastructure_restored") is not True:
             raise PermissionError("retry refused: recovery/infrastructure checks failed")
+        if evidence.get("comms_clear") is not True or evidence.get("reserve_ok") is not True:
+            raise PermissionError("retry refused: reserve/comms recovery checks failed")
         self.state = QueueState.RUNNING
+        try:
+            self._persist()
+        except OSError as e:
+            self.state = QueueState.INCOMPLETE
+            self.suspend_reason = f"failed to persist RUNNING transition: {e}"
+            raise
         runner = LifecycleRunner(self.store, self.adapter, target_id=self.target_id)
         result = runner.run(test)
         self.results.append(result)
@@ -285,10 +308,11 @@ class SequentialQueue:
                 status=str(raw_e.get("status") or "pending"),
                 run_id=raw_e.get("run_id"),
             ))
-        # Results are audit-only; reconstruct lightweight RunResult dicts omitted —
-        # pending preservation is the invariant for this increment.
+        # Preserve completed result history across reconstruction (R27).
+        for raw_r in data.get("results") or []:
+            q.results.append(RunResult.from_dict(raw_r))
         if q.state == QueueState.RUNNING:
-            # Interrupted mid-run → detectable incomplete/suspended.
+            # Interrupted mid-run → detectable incomplete (not idle).
             q.state = QueueState.INCOMPLETE
             if not q.suspend_reason:
                 q.suspend_reason = "reconstructed after interruption"

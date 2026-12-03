@@ -103,9 +103,9 @@ class DispositionStore:
     PID is gone are *abandoned* and may be recorded as incomplete / UNKNOWN.
     """
 
-    # Test hook: when True, complete_execution fails after result exists but
-    # before releasing the exclusion lock / finalising completion records.
+    # Test hooks (host harness only).
     fail_completion_record: bool = False
+    fail_taint_persist: bool = False
 
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
@@ -150,6 +150,8 @@ class DispositionStore:
 
     def mark_tainted(self, target_id: str, reason: str,
                      disposition: TargetDisposition = TargetDisposition.TAINTED) -> None:
+        if self.fail_taint_persist:
+            raise OSError("injected durable taint persistence failure")
         rec = self.load_target(target_id)
         rec.disposition = disposition
         rec.reason = reason
@@ -168,13 +170,31 @@ class DispositionStore:
             raise CorruptStateError(f"corrupt in-progress marker: {e}") from e
 
     def marker_holder_state(self, target_id: str) -> str | None:
-        """Return 'active', 'abandoned', or None if no marker."""
-        if not self._lock_path(target_id).exists() and not self._meta_path(target_id).exists():
+        """Return holder state or None if no exclusion present.
+
+        States:
+        - ``active``: lock/meta present and recorded PID still alive
+        - ``incomplete_metadata``: lock present without complete holder metadata
+          (treated conservatively — not abandoned, not removable by recovery)
+        - ``abandoned``: complete metadata present but holder PID is gone
+        """
+        lock_exists = self._lock_path(target_id).exists()
+        meta_exists = self._meta_path(target_id).exists()
+        if not lock_exists and not meta_exists:
             return None
-        data = self._read_marker(target_id) or {}
+        if lock_exists and not meta_exists:
+            return "incomplete_metadata"
+        data = self._read_marker(target_id)
+        if data is None:
+            return "incomplete_metadata" if lock_exists else None
+        if "run_id" not in data or "pid" not in data or "target_id" not in data:
+            return "incomplete_metadata"
         pid = int(data.get("pid") or 0)
         if pid and _pid_alive(pid):
             return "active"
+        if not lock_exists and meta_exists:
+            # Orphan meta without lock — treat as abandoned incomplete record.
+            return "abandoned"
         return "abandoned"
 
     def begin_execution(self, target_id: str, test_id: str) -> str:
@@ -276,6 +296,28 @@ class DispositionStore:
             # Only release if meta matches or meta already gone for this run.
             lock.unlink()
 
+    def is_execution_fully_complete(self, target_id: str, run_id: str) -> bool:
+        """True only when completion records and exclusion release both succeeded.
+
+        A present ``result.json`` alone is insufficient: an incomplete completion
+        record or retained exclusion means the run is not fully successful.
+        """
+        target_id = self._safe_id(target_id)
+        result_path = self.runs / run_id / "result.json"
+        marker_path = self.runs / run_id / "marker.json"
+        if not result_path.exists() or not marker_path.exists():
+            return False
+        try:
+            marker = json.loads(marker_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        if marker.get("status") != "completed":
+            return False
+        # Retained exclusion ⇒ incomplete.
+        if self._lock_path(target_id).exists() or self._meta_path(target_id).exists():
+            return False
+        return True
+
     def detect_incomplete(self) -> list[dict[str, Any]]:
         found: list[dict[str, Any]] = []
         for lock in sorted(self.in_progress.glob("*.lock")):
@@ -284,16 +326,27 @@ class DispositionStore:
                 validate_target_id(target_id)
             except ValueError:
                 raise CorruptStateError(f"invalid lock name {lock}")
+            state = self.marker_holder_state(target_id)
             data = self._read_marker(target_id) or {
                 "target_id": target_id,
                 "run_id": "unknown",
             }
-            state = self.marker_holder_state(target_id)
             data = dict(data)
             data["holder"] = state
             found.append(data)
-            if state == "active":
-                # Live runner — do not treat as abandoned / do not alter lock.
+            if state in {"active", "incomplete_metadata"}:
+                # Live runner or incomplete metadata — do not remove / do not
+                # treat as abandoned. Still fail-closed disposition when metadata
+                # is incomplete so admission refuses further ordinary runs.
+                if state == "incomplete_metadata":
+                    rec = self.load_target(target_id)
+                    rec.disposition = TargetDisposition.UNKNOWN
+                    rec.reason = (
+                        f"exclusion lock present without complete holder metadata"
+                    )
+                    rec.recovery_verified = False
+                    rec.operator_confirmed = False
+                    self.save_target(rec)
                 continue
             # Abandoned: record incomplete history and fail closed to UNKNOWN.
             if "run_id" not in data:
@@ -319,23 +372,50 @@ class DispositionStore:
     ) -> Path:
         target_id = self._safe_id(target_id)
         path = self.recovery / f"{target_id}-{uuid.uuid4().hex[:8]}.json"
+        required = {
+            "ok",
+            "operational_ok",
+            "infrastructure_restored",
+            "free_bytes",
+            "reserve_bytes",
+            "owned_remaining",
+            "scratch_used_bytes",
+            "foreign_intact",
+            "fictional",
+            "comms_clear",
+            "reserve_ok",
+            "verification_complete",
+        }
+        missing = sorted(required - set(evidence))
         payload = {
             "target_id": target_id,
             "verified": verified,
             "note": note,
             "evidence": evidence,
+            "missing_fields": missing,
             "recorded_at": _now(),
         }
         atomic_write_json(path, payload)
         rec = self.load_target(target_id)
-        operational = evidence.get("operational_ok", evidence.get("ok"))
-        infra = evidence.get("infrastructure_restored", True)
+        operational = evidence.get("operational_ok")
+        infra = evidence.get("infrastructure_restored")
+        complete = evidence.get("verification_complete") is True and not missing
         rec.recovery_verified = bool(
-            verified and operational is True and infra is True and evidence.get("ok") is True
+            verified
+            and complete
+            and operational is True
+            and infra is True
+            and evidence.get("ok") is True
+            and evidence.get("comms_clear") is True
+            and evidence.get("reserve_ok") is True
         )
         rec.recovery_evidence_path = str(path)
         if note:
             rec.reason = note
+        if missing:
+            rec.reason = (
+                f"recovery evidence missing required fields: {missing}"
+            )
         self.save_target(rec)
         return path
 
@@ -355,6 +435,11 @@ class DispositionStore:
             raise PermissionError(
                 "recovery must not remove an active runner's exclusion marker"
             )
+        if holder == "incomplete_metadata":
+            raise PermissionError(
+                "recovery must not remove an exclusion lock without complete "
+                "holder metadata"
+            )
         rec = self.load_target(target_id)
         if not rec.recovery_verified or not rec.operator_confirmed:
             raise PermissionError(
@@ -368,7 +453,7 @@ class DispositionStore:
         rec.reason = f"cleared; prior incomplete runs retained: {history}"
         rec.recovery_verified = False
         rec.operator_confirmed = False
-        # Remove abandoned exclusion only.
+        # Remove abandoned exclusion only (never incomplete_metadata / active).
         meta = self._meta_path(target_id)
         if meta.exists():
             meta.unlink()

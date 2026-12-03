@@ -1,6 +1,6 @@
 # Host-Only Implementation Increment 1
 
-> **Status:** Implemented on branch `feature/host-runner-foundation` (provisional), including review corrections R22–R30 and the bounded foundation safety close-out. Technology choices below are **approved for this increment** and are **not** permanent architectural commitments. A later Phase 3 ADR must ratify or replace them.
+> **Status:** Implemented on branch `feature/host-runner-foundation` (provisional), including review corrections R22–R30, the bounded foundation safety close-out, and the final R23/R27 durable-taint and queue-recovery close-out. Technology choices below are **approved for this increment** and are **not** permanent architectural commitments. A later Phase 3 ADR must ratify or replace them.
 >
 > **Independence:** No runtime dependency on AmiGent, MCP, or AI provider SDKs ([`ADR-0001`](../adr/0001-amigent-independence-and-mcp-abstraction.md)). The simulated adapter is explicitly fictional and does **not** authorise equivalent physical operations. AmiGent Area C remains incomplete; general physical EXEC stays blocked.
 

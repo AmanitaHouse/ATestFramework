@@ -774,9 +774,146 @@ def test_active_marker_not_cleared_by_recovery(store, adapter):
         "ok": True,
         "operational_ok": True,
         "infrastructure_restored": True,
+        "comms_clear": True,
+        "reserve_ok": True,
+        "verification_complete": True,
     }
     store.record_recovery_verification("sim-target", evidence, verified=True)
     store.record_operator_confirmation("sim-target", True)
     with pytest.raises(PermissionError, match="active"):
         store.clear_taint("sim-target")
     assert (store.in_progress / "sim-target.lock").exists()
+
+
+def test_taint_persist_fails_while_result_succeeds(runner, adapter, store):
+    """Durable taint failure must retain exclusion even if result.json is written."""
+    store.fail_taint_persist = True
+    adapter.inject(SimulatedFault.CLEANUP_UNSAFE)
+    result = runner.run(mutating())
+    assert result.tainted
+    assert result.disposition_persist_failed
+    assert result.infrastructure == InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+    assert (store.runs / result.run_id / "result.json").exists()
+    assert (store.in_progress / "sim-target.lock").exists()
+    assert not store.is_execution_fully_complete("sim-target", result.run_id)
+    # Target record was not durably tainted, but exclusion blocks further runs.
+    with pytest.raises(OverlappingExecutionError):
+        store.begin_execution("sim-target", "next")
+
+
+def test_completion_failure_not_mistaken_for_success(runner, adapter, store):
+    store.fail_completion_record = True
+    result = runner.run(make_test())
+    assert (store.runs / result.run_id / "result.json").exists()
+    data = json.loads((store.runs / result.run_id / "result.json").read_text())
+    assert data["infrastructure"] == InfrastructureOutcome.HOST_PERSISTENCE_FAILED.value
+    assert data["stages"][-1]["status"] == "failed"
+    assert not store.is_execution_fully_complete("sim-target", result.run_id)
+    marker = json.loads((store.runs / result.run_id / "marker.json").read_text())
+    assert marker.get("status") != "completed"
+
+
+def test_lock_without_metadata_refuses_recovery_removal(store, adapter):
+    lock = store.in_progress / "sim-target.lock"
+    fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    os.close(fd)
+    assert store.marker_holder_state("sim-target") == "incomplete_metadata"
+    store.detect_incomplete()
+    assert store.load_target("sim-target").disposition == TargetDisposition.UNKNOWN
+    evidence = adapter.perform_recovery_checks()
+    store.record_recovery_verification("sim-target", evidence, verified=True)
+    store.record_operator_confirmation("sim-target", True)
+    with pytest.raises(PermissionError, match="complete holder metadata"):
+        store.clear_taint("sim-target")
+    assert lock.exists()
+
+
+def test_queue_reload_preserves_completed_results(store, adapter):
+    q = SequentialQueue(store, adapter)
+    q.enqueue(make_test(id="first"), make_test(id="second"))
+    results = q.run()
+    assert len(results) == 2
+    q2 = SequentialQueue.load(store, adapter)
+    assert len(q2.results) == 2
+    assert q2.results[0].test_id == "first"
+    assert q2.results[1].test_id == "second"
+    assert q2.results[0].functional == FunctionalVerdict.PASS
+    # Subsequent save must not drop history.
+    q2._persist()
+    q3 = SequentialQueue.load(store, adapter)
+    assert len(q3.results) == 2
+
+
+def test_queue_interruption_during_first_entry(tmp_path):
+    state = tmp_path / "state"
+    script = tmp_path / "qcrash.py"
+    script.write_text(textwrap.dedent(f"""
+        import os, sys
+        sys.path.insert(0, {str(ROOT / "src")!r})
+        from pathlib import Path
+        from atestframework.adapt.simulated import SimulatedAdapter
+        from atestframework.disposition.store import DispositionStore
+        from atestframework.model.load import load_test_definition
+        from atestframework.orchestrate.queue import SequentialQueue
+
+        def defn(tid, text):
+            return load_test_definition({{
+                "id": tid,
+                "description": "c",
+                "environment": "cli_without_workbench",
+                "required_capabilities": ["sim.echo", "sim.baseline"],
+                "resources": {{"min_free_bytes": 1, "max_scratch_bytes": 0}},
+                "safety": {{"write_scope": "none"}},
+                "prepare": [],
+                "execute": [{{"op": "echo", "text": text}}],
+                "assertions": [{{"kind": "always_pass"}}],
+                "evidence": [],
+                "cleanup": [],
+                "cleanup_verify": [],
+            }})
+
+        class Boom(SimulatedAdapter):
+            def execute(self, ops, *, max_scratch_bytes):
+                os._exit(77)
+
+        store = DispositionStore(Path({str(state)!r}))
+        q = SequentialQueue(store, Boom())
+        q.enqueue(defn("q.first", "x"), defn("q.second", "y"))
+        q.run()
+    """), encoding="utf-8")
+    proc = subprocess.run([sys.executable, str(script)], check=False)
+    assert proc.returncode == 77
+    data = json.loads((state / "queue.json").read_text(encoding="utf-8"))
+    # RUNNING was persisted before execution; not idle.
+    assert data["state"] == "running"
+    q = SequentialQueue.load(DispositionStore(state), SimulatedAdapter())
+    assert q.state == QueueState.INCOMPLETE
+    assert q.entries[1].status == "pending"
+
+
+def test_recovery_refused_when_checks_fail(store, adapter):
+    q = SequentialQueue(store, adapter)
+    q.enqueue(make_test(id="pending"))
+    q.state = QueueState.SUSPENDED
+    q.suspend_reason = "test"
+    # Insufficient reserve.
+    adapter.free_bytes = adapter.reserve_bytes - 1
+    evidence = adapter.perform_recovery_checks()
+    assert evidence["reserve_ok"] is False
+    assert evidence["ok"] is False
+    with pytest.raises(PermissionError, match="reserve|recovery"):
+        q.authorised_resume()
+    # Unresolved communications fault.
+    adapter.free_bytes = 8 * 1024 * 1024
+    adapter.inject(SimulatedFault.COMMS_STAGE_5)
+    evidence2 = adapter.perform_recovery_checks()
+    assert evidence2["comms_clear"] is False
+    with pytest.raises(PermissionError, match="communications|recovery"):
+        q.authorised_resume()
+    # Missing required verification fields.
+    store.record_recovery_verification(
+        "sim-target",
+        {"ok": True, "operational_ok": True, "infrastructure_restored": True},
+        verified=True,
+    )
+    assert store.load_target("sim-target").recovery_verified is False

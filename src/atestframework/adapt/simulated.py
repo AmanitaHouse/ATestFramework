@@ -256,6 +256,10 @@ class SimulatedAdapter:
             for bp in self.baseline.paths:
                 if bp not in self.owned_paths and bp not in self.paths:
                     baseline_ok = False
+        reserve_ok = view.free_bytes >= self.reserve_bytes
+        comms_clear = not any(
+            f.value.startswith("comms_stage") for f in self.faults
+        )
         operational_ok = (
             not self.owned_paths
             and not self.allocations
@@ -263,17 +267,19 @@ class SimulatedAdapter:
             and foreign_ok
             and baseline_ok
             and free_restored
+            and reserve_ok
             and not self.allocation_stopped
             and SimulatedFault.CLEANUP_UNSAFE not in self.faults
+            and comms_clear
         )
         infra_ok = (
             SimulatedFault.HOST_PERSIST_FAIL not in self.faults
             and SimulatedFault.RESULT_WRITE_FAIL not in self.faults
             and SimulatedFault.EVIDENCE_TRANSFER_FAIL not in self.faults
+            and comms_clear
         )
-        ok = operational_ok and infra_ok
-        return {
-            "ok": ok,
+        evidence = {
+            "ok": False,  # filled below
             "operational_ok": operational_ok,
             "infrastructure_restored": infra_ok,
             "free_bytes": view.free_bytes,
@@ -285,9 +291,14 @@ class SimulatedAdapter:
             "baseline_paths_intact": baseline_ok,
             "allocation_stopped": self.allocation_stopped,
             "reserve_bytes": self.reserve_bytes,
+            "reserve_ok": reserve_ok,
+            "comms_clear": comms_clear,
             "environment": self.environment,
             "fictional": True,
+            "verification_complete": True,
         }
+        evidence["ok"] = bool(operational_ok and infra_ok and reserve_ok and comms_clear)
+        return evidence
 
     def _is_foreign(self, path: str) -> bool:
         candidates = {path, _norm_dir(path), path.rstrip("/")}
