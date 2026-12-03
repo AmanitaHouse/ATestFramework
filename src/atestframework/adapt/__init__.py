@@ -1,3 +1,4 @@
+from .discovery import TargetDiscovery
 from .errors import AdapterError, BaselineError, CleanupError, CommunicationsError, ResourceBreach
 from .paths import WORKSPACE_PREFIX, path_in_workspace, validate_sim_path, validate_target_id
 from .protocol import (
@@ -22,6 +23,7 @@ __all__ = [
     "SimulatedAdapter",
     "SimulatedFault",
     "TargetAdapter",
+    "TargetDiscovery",
     "WORKSPACE_PREFIX",
     "path_in_workspace",
     "validate_sim_path",
