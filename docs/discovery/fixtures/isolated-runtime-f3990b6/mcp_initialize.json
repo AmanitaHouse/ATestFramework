@@ -1,0 +1,25 @@
+{
+  "id": 1,
+  "jsonrpc": "2.0",
+  "result": {
+    "capabilities": {
+      "experimental": {},
+      "prompts": {
+        "listChanged": false
+      },
+      "resources": {
+        "listChanged": false,
+        "subscribe": false
+      },
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "instructions": "Amigent looks at registered Amigas, read-only (AMIGENT_READ_ONLY).\n- The server enforces it: only amiga_list, amiga_screen_text, amiga_loaded,\n  amiga_tasks, amiga_notes, amiga_installs and amiga_baseline exist, and the\n  line to the Amiga takes only the read commands they use. Nothing is run,\n  changed or written on the Amiga; when a request needs that, tell the user it\n  needs the server without AMIGENT_READ_ONLY.\n- An omitted machine uses AMIGENT_HOST, the saved default, or the sole Amiga;\n  otherwise pass machine, a saved name or ID, and keep each machine's results apart.\n- amiga_list shows one directory; list the ones below one at a time, recursive\n  listing is not offered here.\n- amiga_screen_text for what is on the screen, window by window.\n- amiga_loaded for what really runs (a driver, a library version); amiga_tasks\n  for the tasks, their state and stack.\n- amiga_baseline for SYSINFO/VOLUMES identity, free RAM and volumes (no AmigaDOS).\n- amiga_notes(topic) for what was learned earlier about a program; amiga_installs\n  for the installations recorded on this Amiga.",
+    "protocolVersion": "2025-06-18",
+    "serverInfo": {
+      "name": "amigent",
+      "version": "1.30.0"
+    }
+  }
+}

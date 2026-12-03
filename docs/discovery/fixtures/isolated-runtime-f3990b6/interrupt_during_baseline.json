@@ -1,0 +1,28 @@
+{
+  "first_has_uncertain": true,
+  "first_is_error": true,
+  "held": {
+    "content": [
+      {
+        "text": "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=held AMIGENT_TESTING: this Amiga is held after a communications loss; call amigent.safety.resume(...) only after recovery is authorised",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  },
+  "interrupted": {
+    "content": [
+      {
+        "text": "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=uncertain_completion AMIGENT_TESTING: uncertain completion (during command): connection closed by amigentd. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.",
+        "type": "text"
+      }
+    ],
+    "isError": true
+  },
+  "opcode_counts_at_end": {
+    "20": 1,
+    "30": 1
+  },
+  "second_has_held": true,
+  "worker_finished": true
+}

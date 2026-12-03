@@ -1,0 +1,20 @@
+{
+  "AMIGENT_NO_UPDATE_CHECK": {
+    "configured": "1",
+    "effective_verified_by": "configuration only (no outbound check asserted)",
+    "supported_by_pin": true
+  },
+  "AMIGENT_READ_ONLY": {
+    "configured": "1",
+    "effective_verified_by": "tools/list seven-tool surface"
+  },
+  "AMIGENT_REQUIRE_TLS": {
+    "configured": "unset",
+    "effective_in_this_run": "not verified (plain FakeAmiga)",
+    "intent_for_physical_stage2": "must be established separately"
+  },
+  "AMIGENT_TESTING": {
+    "configured": "1",
+    "effective_verified_by": "behavioural exchanges"
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "assignments": {
+    "note": "Live assignment resolution (including T:) is not part of this increment; use operator-assisted Assign inspection.",
+    "status": "not_provided"
+  },
+  "daemon": {
+    "protocol": 6,
+    "revision": {
+      "note": "Neither SYSINFO self= (install path) nor the handshake protocol number identifies the daemon binary revision.",
+      "status": "unavailable"
+    },
+    "sysinfo": {
+      "daemon_uptime_seconds": 60,
+      "deflate_fast": "200",
+      "loaded": "1",
+      "note": "1",
+      "screen_paused": "0",
+      "self": "SYS:WBStartup/amigentd"
+    }
+  },
+  "memory": {
+    "chip_free": 1048576,
+    "chip_total": 2097152,
+    "fast_free": 8388608,
+    "fast_total": 16777216,
+    "total_free": 9437184,
+    "unit": "bytes"
+  },
+  "os": {
+    "cpu": "68080",
+    "exec_version": "47.30",
+    "kickstart": "47.115",
+    "os": "ApolloOS"
+  },
+  "side_effects": [
+    "Wire scope for this tool: command-channel open (hello/auth/CMD_CHANNEL), optional connect-time SYSINFO for packing-rate learning (policy.learn), SYSINFO and VOLUMES for the report, and COMPRESS when the host packing level changes (_sync_packing). No EXEC, NOTE, DIR, screen client, agent scans or update checks.",
+    "On protocol 5+ the daemon may measure deflate/inflate rates once per boot on the first SYSINFO (documented residual effect).",
+    "SYSINFO included packing rate fields (deflate_fast); units are KB/s as reported by amigentd."
+  ],
+  "target": {
+    "address": "127.0.0.1",
+    "id": "amiga-649c3a1200a9441aa0364bb53417f73d",
+    "name": "SimBox",
+    "note": "Roster id/name/address are host-side; they are not OS or daemon identity.",
+    "runtime": {
+      "uptime_seconds": 120
+    }
+  },
+  "unavailable": [
+    "os.bsdsocket",
+    "os.graphics",
+    "os.attn_flags",
+    "memory.chip_largest",
+    "memory.fast_largest",
+    "daemon.sysinfo.text",
+    "daemon.sysinfo.debug",
+    "daemon.sysinfo.readfrom",
+    "daemon.sysinfo.poke",
+    "daemon.sysinfo.probe",
+    "daemon.sysinfo.emu68",
+    "daemon.sysinfo.zz9000",
+    "daemon.sysinfo.last_alert",
+    "daemon.sysinfo.last_alert_where",
+    "daemon.sysinfo.execbase",
+    "daemon.sysinfo.deflate_best",
+    "daemon.sysinfo.inflate",
+    "daemon.revision"
+  ],
+  "volumes": [
+    {
+      "blocksize_bytes": 512,
+      "capacity_bytes": 3072,
+      "free_bytes": 2048,
+      "name": "RAM Disk:",
+      "used_bytes": 1024
+    },
+    {
+      "blocksize_bytes": 512,
+      "capacity_bytes": 1000,
+      "free_bytes": 900,
+      "name": "DH0:",
+      "used_bytes": 100
+    }
+  ]
+}
