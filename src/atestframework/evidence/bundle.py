@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -46,6 +45,7 @@ class EvidenceBundle:
     run_dir: Path
     items: list[EvidenceItem] = field(default_factory=list)
     host_persist_blocked: bool = False
+    required_kinds: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         self.run_dir = Path(self.run_dir)
@@ -83,6 +83,7 @@ class EvidenceBundle:
             self._rewrite_index()
             return True
         except OSError:
+            # Leave as transferred-not-persisted; caller classifies as host failure.
             return False
 
     def transfer_and_persist(self, item: EvidenceItem, *,
@@ -90,13 +91,20 @@ class EvidenceBundle:
         if not transfer_ok:
             item.status = EvidenceStatus.COLLECTED_NOT_TRANSFERRED
             item.note = (item.note + " transfer failed").strip()
-            self._rewrite_index()
+            try:
+                self._rewrite_index()
+            except OSError:
+                # Index failure is a host persistence failure — propagate.
+                raise
             return item.status
         self.mark_transferred(item)
         if not self.persist(item):
             item.status = EvidenceStatus.TRANSFERRED_NOT_PERSISTED
             item.note = (item.note + " host persist failed").strip()
-            self._rewrite_index()
+            try:
+                self._rewrite_index()
+            except OSError:
+                raise
         return item.status
 
     def mark_inaccessible(self, name: str, stage: int, note: str = "") -> None:
@@ -122,16 +130,50 @@ class EvidenceBundle:
             for i in self.items
         )
 
+    def _satisfied_kinds(self) -> set[str]:
+        satisfied: set[str] = set()
+        for item in self.items:
+            if item.status != EvidenceStatus.DURABLY_PERSISTED:
+                continue
+            if item.name == "baseline":
+                satisfied.add("baseline")
+            if item.name == "retrieved" and isinstance(item.payload, dict):
+                satisfied.update(str(k) for k in item.payload.keys())
+            if item.name in self.required_kinds:
+                satisfied.add(item.name)
+        return satisfied
+
     def completeness(self) -> EvidenceCompleteness:
-        if not self.items:
+        if self.required_kinds:
+            missing = set(self.required_kinds) - self._satisfied_kinds()
+        else:
+            missing = set()
+
+        if not self.items and not self.required_kinds:
             return EvidenceCompleteness.NONE
+        if not self.items and self.required_kinds:
+            return EvidenceCompleteness.NONE
+
         statuses = {i.status for i in self.items}
-        if EvidenceStatus.INACCESSIBLE in statuses or EvidenceStatus.LOST in statuses:
+        if EvidenceStatus.LOST in statuses:
+            return EvidenceCompleteness.PARTIAL
+        if EvidenceStatus.INACCESSIBLE in statuses:
+            return EvidenceCompleteness.PARTIAL
+        if missing:
             if EvidenceStatus.DURABLY_PERSISTED in statuses:
                 return EvidenceCompleteness.PARTIAL
+            if self.host_persist_blocked:
+                return EvidenceCompleteness.UNVERIFIED
             return EvidenceCompleteness.PARTIAL
-        if statuses == {EvidenceStatus.DURABLY_PERSISTED}:
-            return EvidenceCompleteness.COMPLETE
+        if statuses == {EvidenceStatus.DURABLY_PERSISTED} or (
+            statuses <= {EvidenceStatus.DURABLY_PERSISTED} and not missing
+        ):
+            if statuses and statuses == {EvidenceStatus.DURABLY_PERSISTED}:
+                return EvidenceCompleteness.COMPLETE
+        if EvidenceStatus.DURABLY_PERSISTED in statuses and not missing:
+            # Only durable items, possibly empty statuses edge
+            if statuses == {EvidenceStatus.DURABLY_PERSISTED}:
+                return EvidenceCompleteness.COMPLETE
         if EvidenceStatus.DURABLY_PERSISTED in statuses:
             return EvidenceCompleteness.PARTIAL
         if self.host_persist_blocked:

@@ -6,12 +6,13 @@ from enum import Enum
 from typing import Any
 
 from atestframework.adapt.errors import (
+    AdapterError,
     BaselineError,
     CleanupError,
     CommunicationsError,
     ResourceBreach,
 )
-from atestframework.adapt.paths import WORKSPACE_PREFIX, path_in_workspace
+from atestframework.adapt.paths import WORKSPACE_PREFIX, is_path_under, path_in_workspace
 from atestframework.model.types import Operation
 
 from .protocol import (
@@ -69,8 +70,12 @@ class SimulatedAdapter:
     faults: set[SimulatedFault] = field(default_factory=set)
     # Pre-existing foreign artefacts (never owned by the test).
     foreign_paths: set[str] = field(default_factory=set)
+    # Optional sizes for foreign/pre-existing objects (not owned scratch).
+    foreign_sizes: dict[str, int] = field(default_factory=dict)
     paths: set[str] = field(default_factory=set)
     owned_paths: set[str] = field(default_factory=set)
+    # Exact allocation size for every owned object.
+    allocations: dict[str, int] = field(default_factory=dict)
     last_output: str = ""
     baseline: BaselineSnapshot | None = None
     contact_count: int = 0
@@ -79,9 +84,9 @@ class SimulatedAdapter:
     _sockets_opened: int = 0
 
     def __post_init__(self) -> None:
-        # Seed foreign paths into the visible path set without ownership.
         for p in list(self.foreign_paths):
             self.paths.add(p)
+            self.foreign_sizes.setdefault(p, 0)
 
     def inject(self, *faults: SimulatedFault) -> None:
         self.faults.update(faults)
@@ -90,8 +95,6 @@ class SimulatedAdapter:
         self.faults.clear()
 
     def open_network_would_be_detected(self) -> None:
-        """Test guard helper: any real socket use increments the counter."""
-        # Deliberately unused by normal operation; tests may monkeypatch socket.
         self._sockets_opened += 1
 
     def signal_stage(self, stage: int) -> None:
@@ -162,7 +165,7 @@ class SimulatedAdapter:
     def fetch_evidence(self, kinds: tuple[str, ...]) -> dict[str, Any]:
         self._contact(7)
         if SimulatedFault.LOSE_EVIDENCE_ON_REBOOT in self.faults:
-            raise CommunicationsError("simulated reboot; evidence inaccessible")
+            raise CommunicationsError("simulated reboot; evidence lost")
         out: dict[str, Any] = {}
         for kind in kinds:
             if kind == "stdout":
@@ -186,26 +189,16 @@ class SimulatedAdapter:
         self._contact(8)
         if SimulatedFault.CLEANUP_FAIL in self.faults:
             raise CleanupError("simulated cleanup failure")
-        # Only owned artefacts may be removed.
         for op in ops:
-            if op.op.lower() == "rmdir":
+            name = op.op.lower()
+            if name in {"mkdir", "write", "consume_memory"}:
+                raise CleanupError("cleanup cannot perform new allocations")
+            if name == "rmdir":
                 path = _norm_dir(str(op.args.get("path", "")))
-                if path in self.foreign_paths or (
-                    path in self.paths and path not in self.owned_paths
-                    and not any(path.startswith(_norm_dir(o)) or _norm_dir(o).startswith(path)
-                                for o in self.owned_paths)
-                ):
-                    # Refuse foreign deletion.
-                    if path in self.foreign_paths or (
-                        path.rstrip("/") in {p.rstrip("/") for p in self.foreign_paths}
-                    ):
-                        raise CleanupError(f"refusing to delete foreign artefact {path}")
-                    # Also refuse paths not owned.
-                    owned_hit = any(
-                        path.startswith(_norm_dir(o)) or o.startswith(path.rstrip("/"))
-                        for o in self.owned_paths
-                    )
-                    if not owned_hit and path not in self.owned_paths:
+                if self._is_foreign(path):
+                    raise CleanupError(f"refusing to delete foreign artefact {path}")
+                if path in self.paths and path not in self.owned_paths:
+                    if not any(is_path_under(o, path) for o in self.owned_paths):
                         raise CleanupError(f"refusing to delete non-owned artefact {path}")
         return self._run_ops(ops, phase="cleanup", max_scratch_bytes=0, cleanup_mode=True)
 
@@ -220,18 +213,23 @@ class SimulatedAdapter:
 
     def verify_cleanup(self, baseline: BaselineSnapshot) -> tuple[bool, list[str]]:
         details: list[str] = []
-        if self.owned_paths:
-            details.append(f"owned artefacts remain: {sorted(self.owned_paths)}")
-        if self.free_bytes < baseline.free_bytes:
+        if self.owned_paths or self.allocations:
             details.append(
-                f"free_bytes {self.free_bytes} below baseline {baseline.free_bytes}"
+                f"owned artefacts remain: {sorted(self.owned_paths)}; "
+                f"allocations={dict(self.allocations)}"
             )
-        if self.scratch_used_bytes > 0:
+        if self.scratch_used_bytes != 0:
             details.append(f"scratch_used_bytes still {self.scratch_used_bytes}")
-        # Foreign paths must still exist if they did at baseline.
+        if self.free_bytes != baseline.free_bytes:
+            details.append(
+                f"free_bytes {self.free_bytes} != baseline {baseline.free_bytes}"
+            )
         for fp in self.foreign_paths:
             if fp not in self.paths:
                 details.append(f"foreign artefact missing after cleanup: {fp}")
+        for bp in baseline.paths:
+            if bp not in self.owned_paths and bp not in self.paths:
+                details.append(f"pre-existing path missing: {bp}")
         return (not details), details
 
     def transfer_ok(self) -> bool:
@@ -247,27 +245,80 @@ class SimulatedAdapter:
         return SimulatedFault.RESULT_WRITE_FAIL not in self.faults
 
     def perform_recovery_checks(self) -> dict[str, Any]:
-        """Independent simulated recovery checks with recorded outcomes."""
+        """Independent simulated recovery checks against operational state."""
         self.contact_count += 1
         view = self.state_view()
-        ok = (
+        foreign_ok = all(fp in self.paths for fp in self.foreign_paths)
+        baseline_ok = True
+        free_restored = True
+        if self.baseline is not None:
+            free_restored = view.free_bytes == self.baseline.free_bytes
+            for bp in self.baseline.paths:
+                if bp not in self.owned_paths and bp not in self.paths:
+                    baseline_ok = False
+        operational_ok = (
             not self.owned_paths
-            and view.free_bytes >= self.reserve_bytes
+            and not self.allocations
+            and view.scratch_used_bytes == 0
+            and foreign_ok
+            and baseline_ok
+            and free_restored
+            and not self.allocation_stopped
             and SimulatedFault.CLEANUP_UNSAFE not in self.faults
         )
+        infra_ok = (
+            SimulatedFault.HOST_PERSIST_FAIL not in self.faults
+            and SimulatedFault.RESULT_WRITE_FAIL not in self.faults
+            and SimulatedFault.EVIDENCE_TRANSFER_FAIL not in self.faults
+        )
+        ok = operational_ok and infra_ok
         return {
             "ok": ok,
+            "operational_ok": operational_ok,
+            "infrastructure_restored": infra_ok,
             "free_bytes": view.free_bytes,
+            "baseline_free_bytes": self.baseline.free_bytes if self.baseline else None,
             "owned_remaining": sorted(self.owned_paths),
+            "allocations_remaining": dict(self.allocations),
+            "scratch_used_bytes": view.scratch_used_bytes,
+            "foreign_intact": foreign_ok,
+            "baseline_paths_intact": baseline_ok,
+            "allocation_stopped": self.allocation_stopped,
             "reserve_bytes": self.reserve_bytes,
+            "environment": self.environment,
             "fictional": True,
         }
+
+    def _is_foreign(self, path: str) -> bool:
+        candidates = {path, _norm_dir(path), path.rstrip("/")}
+        foreign_norm = set()
+        for fp in self.foreign_paths:
+            foreign_norm.add(fp)
+            foreign_norm.add(_norm_dir(fp))
+            foreign_norm.add(fp.rstrip("/"))
+        return bool(candidates & foreign_norm)
+
+    def _is_preexisting_unowned(self, path: str) -> bool:
+        if self._is_foreign(path):
+            return True
+        if path in self.paths and path not in self.owned_paths:
+            return True
+        if _norm_dir(path) in self.paths and _norm_dir(path) not in self.owned_paths:
+            return True
+        return False
 
     def _budget_ok(self, add: int, max_scratch_bytes: int) -> None:
         if self.allocation_stopped:
             raise ResourceBreach("allocation stopped after prior resource breach")
         if add < 0:
             raise ValueError("negative allocation refused")
+        # Zero scratch allowance means no allocation — not unlimited (R26).
+        if self.scratch_used_bytes + add > max_scratch_bytes:
+            self.allocation_stopped = True
+            raise ResourceBreach(
+                f"scratch budget exceeded: used {self.scratch_used_bytes}+{add} "
+                f"> max {max_scratch_bytes}"
+            )
         usable = self.free_bytes - self.reserve_bytes
         if add > usable:
             self.allocation_stopped = True
@@ -275,12 +326,36 @@ class SimulatedAdapter:
                 f"allocation {add} would breach memory reserve "
                 f"(free={self.free_bytes}, reserve={self.reserve_bytes})"
             )
-        if max_scratch_bytes > 0 and self.scratch_used_bytes + add > max_scratch_bytes:
-            self.allocation_stopped = True
-            raise ResourceBreach(
-                f"scratch budget exceeded: used {self.scratch_used_bytes}+{add} "
-                f"> max {max_scratch_bytes}"
+
+    def _allocate(self, path: str, size: int, max_scratch_bytes: int) -> None:
+        if self._is_preexisting_unowned(path):
+            raise AdapterError(
+                f"refusing to create or claim foreign/pre-existing object {path}"
             )
+        self._budget_ok(size, max_scratch_bytes)
+        self.free_bytes -= size
+        self.scratch_used_bytes += size
+        self.paths.add(path)
+        self.owned_paths.add(path)
+        self.allocations[path] = self.allocations.get(path, 0) + size
+
+    def _reclaim_owned_under(self, root: str) -> int:
+        root = _norm_dir(root)
+        removed = {p for p in self.owned_paths if is_path_under(p, root)}
+        reclaimed = 0
+        for p in removed:
+            size = self.allocations.pop(p, 0)
+            reclaimed += size
+            self.owned_paths.discard(p)
+            self.paths.discard(p)
+        self.paths.discard(root)
+        self.owned_paths.discard(root)
+        if root in self.allocations:
+            reclaimed += self.allocations.pop(root)
+        if reclaimed:
+            self.free_bytes += reclaimed
+            self.scratch_used_bytes = max(0, self.scratch_used_bytes - reclaimed)
+        return reclaimed
 
     def _run_ops(
         self,
@@ -296,49 +371,54 @@ class SimulatedAdapter:
             if name == "noop":
                 continue
             if name == "echo":
-                text = str(op.args.get("text", ""))
+                text = op.args.get("text", "")
+                if not isinstance(text, str):
+                    raise TypeError("echo text must be str")
                 self.last_output = text
                 outputs.append(text)
             elif name == "mkdir":
-                path = _norm_dir(str(op.args.get("path", "")))
-                size = int(op.args.get("bytes", 64))
-                if not cleanup_mode:
-                    self._budget_ok(size, max_scratch_bytes)
-                    self.free_bytes -= size
-                    self.scratch_used_bytes += size
-                self.paths.add(path)
-                self.owned_paths.add(path)
+                if cleanup_mode:
+                    raise CleanupError("cleanup cannot perform new allocations")
+                path = _norm_dir(str(op.args["path"]))
+                size = op.args.get("bytes", 64)
+                if not isinstance(size, int) or isinstance(size, bool):
+                    raise TypeError("mkdir bytes must be int")
+                self._allocate(path, size, max_scratch_bytes)
             elif name == "write":
-                path = str(op.args.get("path", ""))
-                data = str(op.args.get("data", ""))
-                size = int(op.args.get("bytes", max(len(data), 1)))
-                if not cleanup_mode:
-                    self._budget_ok(size, max_scratch_bytes)
-                    self.free_bytes -= size
-                    self.scratch_used_bytes += size
-                self.paths.add(path)
-                self.owned_paths.add(path)
+                if cleanup_mode:
+                    raise CleanupError("cleanup cannot perform new allocations")
+                path = str(op.args["path"])
+                data = op.args.get("data", "")
+                if not isinstance(data, str):
+                    raise TypeError("write data must be str")
+                size = op.args.get("bytes", max(len(data), 1))
+                if not isinstance(size, int) or isinstance(size, bool):
+                    raise TypeError("write bytes must be int")
+                self._allocate(path, size, max_scratch_bytes)
                 self.last_output = data
             elif name == "rmdir":
-                path = _norm_dir(str(op.args.get("path", "")))
-                removed = {p for p in self.owned_paths if p.startswith(path.rstrip("/"))}
-                # Reclaim simulated scratch for removed owned paths.
-                reclaimed = 64 * len(removed) if removed else 0
-                self.owned_paths -= removed
-                self.paths -= removed
-                self.paths.discard(path)
-                self.owned_paths.discard(path)
-                if reclaimed:
-                    self.free_bytes += reclaimed
-                    self.scratch_used_bytes = max(0, self.scratch_used_bytes - reclaimed)
+                path = _norm_dir(str(op.args["path"]))
+                if self._is_foreign(path):
+                    raise CleanupError(f"refusing to delete foreign artefact {path}")
+                if cleanup_mode or phase == "cleanup":
+                    if path not in self.owned_paths and not any(
+                        is_path_under(o, path) for o in self.owned_paths
+                    ):
+                        raise CleanupError(f"refusing to delete non-owned artefact {path}")
+                elif self._is_preexisting_unowned(path):
+                    raise AdapterError(f"refusing to delete foreign/pre-existing {path}")
+                self._reclaim_owned_under(path)
             elif name == "consume_memory":
-                amount = int(op.args.get("bytes", 0))
+                if cleanup_mode:
+                    raise CleanupError("cleanup cannot perform new allocations")
+                amount = op.args["bytes"]
+                if not isinstance(amount, int) or isinstance(amount, bool):
+                    raise TypeError("consume_memory bytes must be int")
                 if amount < 0:
                     raise ValueError("negative consume_memory refused")
-                if not cleanup_mode:
-                    self._budget_ok(amount, max_scratch_bytes)
-                    self.free_bytes -= amount
-                    self.scratch_used_bytes += amount
+                # Track as anonymous owned allocation key.
+                key = f"__scratch__/{phase}/{len(self.allocations)}"
+                self._allocate(key, amount, max_scratch_bytes)
             else:
                 raise ValueError(f"unsupported simulated op {op.op!r}")
         if outputs:
@@ -348,10 +428,10 @@ class SimulatedAdapter:
             "output": self.last_output,
             "paths": sorted(self.paths),
             "owned_paths": sorted(self.owned_paths),
+            "allocations": dict(self.allocations),
             "scratch_used_bytes": self.scratch_used_bytes,
             "free_bytes": self.free_bytes,
         }
 
 
-# Ensure socket module is importable for monkeypatch network guards in tests.
 _ = socket

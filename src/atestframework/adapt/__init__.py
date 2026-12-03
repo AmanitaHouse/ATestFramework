@@ -1,5 +1,5 @@
 from .errors import AdapterError, BaselineError, CleanupError, CommunicationsError, ResourceBreach
-from .paths import WORKSPACE_PREFIX, path_in_workspace
+from .paths import WORKSPACE_PREFIX, path_in_workspace, validate_sim_path, validate_target_id
 from .protocol import (
     AdapterStateView,
     BaselineSnapshot,
@@ -24,4 +24,6 @@ __all__ = [
     "TargetAdapter",
     "WORKSPACE_PREFIX",
     "path_in_workspace",
+    "validate_sim_path",
+    "validate_target_id",
 ]

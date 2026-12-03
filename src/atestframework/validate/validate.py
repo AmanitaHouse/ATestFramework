@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from atestframework.adapt.paths import WORKSPACE_PREFIX, path_in_workspace
+from typing import Any
+
+from atestframework.adapt.paths import WORKSPACE_PREFIX, validate_sim_path
 from atestframework.model.types import (
     ALLOWED_ENVIRONMENTS,
     ALLOWED_WRITE_SCOPES,
@@ -9,7 +11,12 @@ from atestframework.model.types import (
     KNOWN_CLEANUP_VERIFY,
     KNOWN_EVIDENCE,
     KNOWN_OPS,
+    AssertionSpec,
+    CleanupVerifySpec,
+    EvidenceReq,
     Operation,
+    ResourceRequirements,
+    SafetyConstraints,
     TestDefinition,
 )
 
@@ -23,6 +30,14 @@ OP_CAPABILITIES = {
 }
 
 MUTATING_OPS = frozenset({"mkdir", "write", "rmdir", "consume_memory"})
+
+ALLOWED_SAFETY_FIELDS = frozenset({"write_scope", "allow_unclassified_writes"})
+ALLOWED_RESOURCE_FIELDS = frozenset({"min_free_bytes", "max_scratch_bytes"})
+ALLOWED_TOP_FIELDS = frozenset({
+    "id", "description", "environment", "required_capabilities",
+    "resources", "safety", "prepare", "execute", "assertions",
+    "evidence", "cleanup", "cleanup_verify",
+})
 
 
 class ValidationError(ValueError):
@@ -46,14 +61,23 @@ def _require_arg(op: Operation, field: str, name: str) -> None:
         raise ValidationError(f"{field}: operation {op.op!r} requires {name!r}")
 
 
-def _check_path(field: str, path: str) -> None:
+def _require_type(value: Any, expected: type, field: str, name: str) -> None:
+    if expected is int:
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise ValidationError(f"{field}: {name} must be int, got {type(value).__name__}")
+    elif not isinstance(value, expected):
+        raise ValidationError(
+            f"{field}: {name} must be {expected.__name__}, got {type(value).__name__}"
+        )
+
+
+def _check_path(field: str, path: Any) -> None:
     if not isinstance(path, str):
         raise ValidationError(f"{field}: path must be a string")
-    if not path_in_workspace(path):
-        raise ValidationError(
-            f"{field}: path {path!r} outside simulated workspace "
-            f"{WORKSPACE_PREFIX!r} (SYS:/persistent destinations refused)"
-        )
+    try:
+        validate_sim_path(path, field=field)
+    except ValueError as e:
+        raise ValidationError(str(e)) from e
 
 
 def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None:
@@ -72,46 +96,70 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
             )
         if name == "echo":
             _require_arg(op, field, "text")
+            _require_type(op.args["text"], str, field, "text")
         elif name == "mkdir":
             _require_arg(op, field, "path")
-            _check_path(field, str(op.args["path"]))
-            if "bytes" in op.args and int(op.args["bytes"]) < 0:
-                raise ValidationError(f"{field}: mkdir bytes must be non-negative")
+            _check_path(field, op.args["path"])
+            if "bytes" in op.args:
+                _require_type(op.args["bytes"], int, field, "bytes")
+                if op.args["bytes"] < 0:
+                    raise ValidationError(f"{field}: mkdir bytes must be non-negative")
         elif name == "write":
             _require_arg(op, field, "path")
             _require_arg(op, field, "data")
-            _check_path(field, str(op.args["path"]))
-            if "bytes" in op.args and int(op.args["bytes"]) < 0:
-                raise ValidationError(f"{field}: write bytes must be non-negative")
+            _check_path(field, op.args["path"])
+            _require_type(op.args["data"], str, field, "data")
+            if "bytes" in op.args:
+                _require_type(op.args["bytes"], int, field, "bytes")
+                if op.args["bytes"] < 0:
+                    raise ValidationError(f"{field}: write bytes must be non-negative")
         elif name == "rmdir":
             _require_arg(op, field, "path")
-            _check_path(field, str(op.args["path"]))
+            _check_path(field, op.args["path"])
         elif name == "consume_memory":
             _require_arg(op, field, "bytes")
-            if int(op.args["bytes"]) < 0:
+            _require_type(op.args["bytes"], int, field, "bytes")
+            if op.args["bytes"] < 0:
                 raise ValidationError(f"{field}: consume_memory bytes must be >= 0")
+
+
+def reject_unknown_fields(raw: dict[str, Any]) -> None:
+    """Reject unknown safety/resource/top-level fields before model construction."""
+    if not isinstance(raw, dict):
+        raise ValidationError("test definition must be a JSON object")
+    unknown_top = set(raw) - ALLOWED_TOP_FIELDS
+    if unknown_top:
+        raise ValidationError(f"unknown top-level fields refused: {sorted(unknown_top)}")
+    safety = raw.get("safety") or {}
+    if safety is None:
+        safety = {}
+    if not isinstance(safety, dict):
+        raise ValidationError("safety must be an object")
+    unknown = set(safety) - ALLOWED_SAFETY_FIELDS
+    if unknown:
+        raise ValidationError(f"unknown safety fields refused: {sorted(unknown)}")
+    resources = raw.get("resources") or {}
+    if resources is None:
+        resources = {}
+    if not isinstance(resources, dict):
+        raise ValidationError("resources must be an object")
+    unknown_r = set(resources) - ALLOWED_RESOURCE_FIELDS
+    if unknown_r:
+        raise ValidationError(f"unknown resource fields refused: {sorted(unknown_r)}")
+    for key in ("min_free_bytes", "max_scratch_bytes"):
+        if key in resources:
+            val = resources[key]
+            if not isinstance(val, int) or isinstance(val, bool):
+                raise ValidationError(f"resources.{key} must be int")
 
 
 def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -> None:
     if raw is not None:
-        safety = raw.get("safety") or {}
-        if isinstance(safety, dict):
-            unknown = set(safety) - {"write_scope", "allow_unclassified_writes"}
-            if unknown:
-                raise ValidationError(
-                    f"unknown safety fields refused: {sorted(unknown)}"
-                )
-        resources = raw.get("resources") or {}
-        if isinstance(resources, dict):
-            unknown_r = set(resources) - {"min_free_bytes", "max_scratch_bytes"}
-            if unknown_r:
-                raise ValidationError(
-                    f"unknown resource fields refused: {sorted(unknown_r)}"
-                )
+        reject_unknown_fields(raw)
 
-    if not defn.id.strip():
+    if not isinstance(defn.id, str) or not defn.id.strip():
         raise ValidationError("id is required")
-    if not defn.description.strip():
+    if not isinstance(defn.description, str) or not defn.description.strip():
         raise ValidationError("description is required")
     if defn.environment not in ALLOWED_ENVIRONMENTS:
         raise ValidationError(f"unsupported environment {defn.environment!r}")
@@ -124,8 +172,8 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
     if defn.resources.min_free_bytes < 0 or defn.resources.max_scratch_bytes < 0:
         raise ValidationError("resource requirements must be non-negative")
     for cap in defn.required_capabilities:
-        if not str(cap).strip():
-            raise ValidationError("required_capabilities entries must be non-empty")
+        if not isinstance(cap, str) or not cap.strip():
+            raise ValidationError("required_capabilities entries must be non-empty strings")
 
     _check_ops(defn.prepare, "prepare", defn.safety.write_scope)
     _check_ops(defn.execute, "execute", defn.safety.write_scope)
@@ -141,32 +189,25 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
             raise ValidationError("mutating tests require cleanup_verify entries")
 
     needed = required_capabilities_for(defn)
-    missing = needed - set(defn.required_capabilities) - {
-        # baseline/cleanup may be implicit for runner; still require filesystem/echo
-        "sim.baseline", "sim.cleanup",
-    }
-    # Require declared caps cover operation-derived caps (except baseline/cleanup auto).
-    op_caps = {
-        OP_CAPABILITIES[op.op.lower()]
-        for op in (*defn.prepare, *defn.execute, *defn.cleanup)
-        if op.op.lower() in OP_CAPABILITIES
-    }
-    undeclared = op_caps - set(defn.required_capabilities)
+    undeclared = needed - set(defn.required_capabilities)
     if undeclared:
         raise ValidationError(
-            f"required_capabilities must declare operation capabilities: "
+            f"required_capabilities must declare all applicable capabilities: "
             f"{sorted(undeclared)}"
         )
 
     for a in defn.assertions:
         if a.kind not in KNOWN_ASSERTIONS:
             raise ValidationError(f"unknown assertion kind {a.kind!r}")
-        if a.kind in {"output_equals", "output_contains"} and "value" not in a.args:
-            raise ValidationError(f"assertion {a.kind} requires value")
+        if a.kind in {"output_equals", "output_contains"}:
+            if "value" not in a.args:
+                raise ValidationError(f"assertion {a.kind} requires value")
+            if not isinstance(a.args["value"], str):
+                raise ValidationError(f"assertion {a.kind} value must be str")
         if a.kind in {"path_absent", "path_present"}:
             if "path" not in a.args:
                 raise ValidationError(f"assertion {a.kind} requires path")
-            _check_path("assertions", str(a.args["path"]))
+            _check_path("assertions", a.args["path"])
     for e in defn.evidence:
         if e.kind not in KNOWN_EVIDENCE:
             raise ValidationError(f"unknown evidence kind {e.kind!r}")
@@ -176,6 +217,139 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
         if c.kind == "path_absent":
             if "path" not in c.args:
                 raise ValidationError("cleanup_verify path_absent requires path")
-            _check_path("cleanup_verify", str(c.args["path"]))
+            _check_path("cleanup_verify", c.args["path"])
     if not defn.execute and not defn.assertions:
         raise ValidationError("execute or assertions required")
+
+
+def _ops(items: Any, field: str) -> tuple[Operation, ...]:
+    if items is None:
+        return ()
+    if not isinstance(items, list):
+        raise ValidationError(f"{field} must be a list")
+    out: list[Operation] = []
+    for i, raw in enumerate(items):
+        if not isinstance(raw, dict) or "op" not in raw:
+            raise ValidationError(f"{field}[{i}] must be an object with op")
+        if not isinstance(raw["op"], str):
+            raise ValidationError(f"{field}[{i}].op must be a string")
+        args = {k: v for k, v in raw.items() if k != "op"}
+        out.append(Operation(op=raw["op"], args=args))
+    return tuple(out)
+
+
+def _assertions(items: Any) -> tuple[AssertionSpec, ...]:
+    if items is None:
+        return ()
+    if not isinstance(items, list):
+        raise ValidationError("assertions must be a list")
+    out: list[AssertionSpec] = []
+    for i, raw in enumerate(items):
+        if not isinstance(raw, dict) or "kind" not in raw:
+            raise ValidationError(f"assertions[{i}] must be an object with kind")
+        if not isinstance(raw["kind"], str):
+            raise ValidationError(f"assertions[{i}].kind must be a string")
+        args = {k: v for k, v in raw.items() if k != "kind"}
+        out.append(AssertionSpec(kind=raw["kind"], args=args))
+    return tuple(out)
+
+
+def _evidence(items: Any) -> tuple[EvidenceReq, ...]:
+    if items is None:
+        return ()
+    if not isinstance(items, list):
+        raise ValidationError("evidence must be a list")
+    out: list[EvidenceReq] = []
+    for i, raw in enumerate(items):
+        if not isinstance(raw, dict) or "kind" not in raw:
+            raise ValidationError(f"evidence[{i}] must be an object with kind")
+        if not isinstance(raw["kind"], str):
+            raise ValidationError(f"evidence[{i}].kind must be a string")
+        args = {k: v for k, v in raw.items() if k != "kind"}
+        out.append(EvidenceReq(kind=raw["kind"], args=args))
+    return tuple(out)
+
+
+def _cleanup_verify(items: Any) -> tuple[CleanupVerifySpec, ...]:
+    if items is None:
+        return ()
+    if not isinstance(items, list):
+        raise ValidationError("cleanup_verify must be a list")
+    out: list[CleanupVerifySpec] = []
+    for i, raw in enumerate(items):
+        if not isinstance(raw, dict) or "kind" not in raw:
+            raise ValidationError(f"cleanup_verify[{i}] must be an object with kind")
+        if not isinstance(raw["kind"], str):
+            raise ValidationError(f"cleanup_verify[{i}].kind must be a string")
+        args = {k: v for k, v in raw.items() if k != "kind"}
+        out.append(CleanupVerifySpec(kind=raw["kind"], args=args))
+    return tuple(out)
+
+
+def build_test_definition(data: dict[str, Any]) -> TestDefinition:
+    """Construct a TestDefinition after rejecting unknown fields (no coercion)."""
+    reject_unknown_fields(data)
+    resources = data.get("resources") or {}
+    safety = data.get("safety") or {}
+    caps = data.get("required_capabilities") or []
+    if not isinstance(caps, list):
+        raise ValidationError("required_capabilities must be a list")
+    for c in caps:
+        if not isinstance(c, str):
+            raise ValidationError("required_capabilities entries must be strings")
+    id_v = data.get("id", "")
+    desc_v = data.get("description", "")
+    env_v = data.get("environment", "")
+    if id_v is None:
+        id_v = ""
+    if desc_v is None:
+        desc_v = ""
+    if env_v is None:
+        env_v = ""
+    if not isinstance(id_v, str) or not isinstance(desc_v, str) or not isinstance(env_v, str):
+        raise ValidationError("id, description and environment must be strings")
+    min_free = resources.get("min_free_bytes", 0)
+    max_scratch = resources.get("max_scratch_bytes", 0)
+    if min_free is None:
+        min_free = 0
+    if max_scratch is None:
+        max_scratch = 0
+    if not isinstance(min_free, int) or isinstance(min_free, bool):
+        raise ValidationError("resources.min_free_bytes must be int")
+    if not isinstance(max_scratch, int) or isinstance(max_scratch, bool):
+        raise ValidationError("resources.max_scratch_bytes must be int")
+    write_scope = safety.get("write_scope", "none")
+    if write_scope is None:
+        write_scope = "none"
+    if not isinstance(write_scope, str):
+        raise ValidationError("safety.write_scope must be a string")
+    allow = safety.get("allow_unclassified_writes", False)
+    if not isinstance(allow, bool):
+        raise ValidationError("safety.allow_unclassified_writes must be bool")
+    return TestDefinition(
+        id=id_v,
+        description=desc_v,
+        environment=env_v,
+        required_capabilities=tuple(caps),
+        resources=ResourceRequirements(
+            min_free_bytes=min_free,
+            max_scratch_bytes=max_scratch,
+        ),
+        safety=SafetyConstraints(
+            write_scope=write_scope,
+            allow_unclassified_writes=allow,
+        ),
+        prepare=_ops(data.get("prepare"), "prepare"),
+        execute=_ops(data.get("execute"), "execute"),
+        assertions=_assertions(data.get("assertions")),
+        evidence=_evidence(data.get("evidence")),
+        cleanup=_ops(data.get("cleanup"), "cleanup"),
+        cleanup_verify=_cleanup_verify(data.get("cleanup_verify")),
+    )
+
+
+def load_and_validate(data: dict[str, Any]) -> TestDefinition:
+    """Single validation path for CLI and programmatic loading."""
+    defn = build_test_definition(data)
+    validate_test_definition(defn, raw=data)
+    return defn

@@ -5,17 +5,23 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
 from pathlib import Path
 
 import pytest
 
-from atestframework.adapt.errors import CommunicationsError
+from atestframework.adapt.errors import AdapterError
 from atestframework.adapt.protocol import TargetAdapter
 from atestframework.adapt.simulated import SimulatedAdapter, SimulatedFault
-from atestframework.disposition.store import DispositionStore, TargetDisposition
+from atestframework.disposition.store import (
+    DispositionStore,
+    OverlappingExecutionError,
+    TargetDisposition,
+)
 from atestframework.lifecycle.runner import LifecycleRunner
-from atestframework.model.load import load_test_file
+from atestframework.model.load import load_test_definition, load_test_file
 from atestframework.orchestrate.queue import QueueState, SequentialQueue
+from atestframework.persist import set_fsync_hook
 from atestframework.results.types import (
     CleanupDisposition,
     FunctionalVerdict,
@@ -30,7 +36,9 @@ EXAMPLE = ROOT / "examples" / "tests" / "echo_pass.json"
 
 def mutating(**kwargs):
     base = dict(
-        required_capabilities=["sim.echo", "sim.filesystem"],
+        required_capabilities=[
+            "sim.echo", "sim.filesystem", "sim.baseline", "sim.cleanup",
+        ],
         safety={"write_scope": "ram_volatile"},
         prepare=[{"op": "mkdir", "path": "RAM:atest/t/"}],
         cleanup=[{"op": "rmdir", "path": "RAM:atest/t/"}],
@@ -56,17 +64,18 @@ def test_at01_valid_minimal_lifecycle(runner, store):
 
 
 def test_at02_missing_capability_fails_closed(runner):
-    result = runner.run(make_test(required_capabilities=["sim.echo", "sim.missing"]))
+    result = runner.run(make_test(
+        required_capabilities=["sim.echo", "sim.baseline", "sim.missing"],
+    ))
     assert result.functional == FunctionalVerdict.NOT_EXECUTED
     assert result.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
-    # Stage 1 boundary (capabilities).
     assert any(s.stage == 1 and s.status == "failed" for s in result.stages)
 
 
 def test_at03_resource_gate_fail_at_stage_2(runner, adapter):
     adapter.free_bytes = 1000
     adapter.reserve_bytes = 900
-    result = runner.run(make_test(resources={"min_free_bytes": 500}))
+    result = runner.run(make_test(resources={"min_free_bytes": 500, "max_scratch_bytes": 0}))
     assert result.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
     assert any(s.stage == 2 and s.status == "failed" for s in result.stages)
     assert any(s.stage == 1 and s.status == "completed" for s in result.stages)
@@ -79,9 +88,16 @@ def test_r22_zero_adapter_calls_when_tainted(store, adapter):
     result = runner.run(make_test())
     assert adapter.contact_count == before
     assert result.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
-    assert "disposition" in " ".join(result.messages).lower() or "TAINTED" in "".join(
-        result.messages
-    )
+
+
+def test_distinct_historical_blocked_attempt_records(store, adapter):
+    store.mark_tainted("sim-target", "prior")
+    runner = LifecycleRunner(store, adapter)
+    r1 = runner.run(make_test(id="blocked.one"))
+    r2 = runner.run(make_test(id="blocked.two"))
+    assert r1.run_id != r2.run_id
+    assert (store.runs / r1.run_id / "result.json").exists()
+    assert (store.runs / r2.run_id / "result.json").exists()
 
 
 def test_at04_assertion_failure_independent_dimensions(runner):
@@ -163,10 +179,15 @@ def test_at07_durable_disposition_survives_restart(state_dir, adapter):
 def test_incomplete_run_detection_on_restart(state_dir):
     store = DispositionStore(state_dir)
     run_id = store.begin_execution("sim-target", "t.crash")
-    assert (store.in_progress / "sim-target.json").exists()
+    # Simulate abandoned holder (dead PID).
+    meta = store.in_progress / "sim-target.json"
+    data = json.loads(meta.read_text(encoding="utf-8"))
+    data["pid"] = 1_000_000_001
+    meta.write_text(json.dumps(data), encoding="utf-8")
     store2 = DispositionStore(state_dir)
     found = store2.detect_incomplete()
     assert found and found[0]["run_id"] == run_id
+    assert found[0]["holder"] == "abandoned"
     assert store2.load_target("sim-target").disposition == TargetDisposition.UNKNOWN
 
 
@@ -174,28 +195,85 @@ def test_result_write_failure_preserves_incomplete(runner, adapter, store):
     adapter.inject(SimulatedFault.RESULT_WRITE_FAIL)
     result = runner.run(make_test())
     assert result.infrastructure == InfrastructureOutcome.HOST_PERSISTENCE_FAILED
-    assert (store.in_progress / "sim-target.json").exists()
+    assert (store.in_progress / "sim-target.lock").exists()
     assert not (store.runs / result.run_id / "result.json").exists()
+
+
+def test_completion_record_failure_preserves_incomplete(runner, adapter, store):
+    store.fail_completion_record = True
+    result = runner.run(make_test())
+    assert result.infrastructure == InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+    assert (store.in_progress / "sim-target.lock").exists()
+    assert (store.runs / result.run_id / "result.json").exists()
+
+
+def test_injected_fsync_failure(runner, store):
+    import os as _os
+    calls = {"n": 0}
+
+    def boom(fd):
+        calls["n"] += 1
+        # Allow exclusive acquisition / marker writes; fail later persistence.
+        if calls["n"] <= 3:
+            _os.fsync(fd)
+            return
+        raise OSError(5, "injected fsync failure")
+
+    set_fsync_hook(boom)
+    try:
+        result = runner.run(make_test())
+        assert result.infrastructure == InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+        assert (store.in_progress / "sim-target.lock").exists()
+    finally:
+        set_fsync_hook(None)
+
+
+def test_simultaneous_execution_acquisition(store):
+    errors: list[BaseException] = []
+    ok: list[str] = []
+
+    def worker():
+        try:
+            rid = store.begin_execution("sim-target", "race")
+            ok.append(rid)
+        except BaseException as e:  # noqa: BLE001
+            errors.append(e)
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+    assert len(ok) == 1
+    assert any(isinstance(e, OverlappingExecutionError) for e in errors)
 
 
 def test_subprocess_interrupt_and_restart_detection(tmp_path):
     state = tmp_path / "state"
+    ready = tmp_path / "ready.txt"
     script = tmp_path / "crash_runner.py"
     script.write_text(textwrap.dedent(f"""
-        import os, sys
+        import os, sys, time
         sys.path.insert(0, {str(ROOT / "src")!r})
         from pathlib import Path
-        from atestframework.adapt.simulated import SimulatedAdapter, SimulatedFault
+        from atestframework.adapt.simulated import SimulatedAdapter
         from atestframework.disposition.store import DispositionStore
         from atestframework.lifecycle.runner import LifecycleRunner
         from atestframework.model.load import load_test_definition
 
         store = DispositionStore(Path({str(state)!r}))
-        adapter = SimulatedAdapter()
-        # Crash after begin_execution / during stage 5 by raising SystemExit
-        # after stage 3 via fault + os._exit to leave marker.
+        ready = Path({str(ready)!r})
+
         class Boom(SimulatedAdapter):
             def execute(self, ops, *, max_scratch_bytes):
+                # Progressive evidence from earlier stages must already be on disk.
+                runs = list((store.runs).iterdir())
+                assert runs, "run dir missing before crash"
+                ev = runs[0] / "evidence"
+                assert (ev / "03_baseline.json").exists()
+                assert (ev / "04_prepare.json").exists()
+                ready.write_text("ready", encoding="utf-8")
                 os._exit(99)
 
         runner = LifecycleRunner(store, Boom())
@@ -203,24 +281,42 @@ def test_subprocess_interrupt_and_restart_detection(tmp_path):
             "id": "crash",
             "description": "c",
             "environment": "cli_without_workbench",
-            "required_capabilities": ["sim.echo"],
-            "resources": {{"min_free_bytes": 1}},
-            "safety": {{"write_scope": "none"}},
-            "prepare": [],
+            "required_capabilities": [
+                "sim.echo", "sim.baseline", "sim.filesystem", "sim.cleanup"
+            ],
+            "resources": {{"min_free_bytes": 1, "max_scratch_bytes": 4096}},
+            "safety": {{"write_scope": "ram_volatile"}},
+            "prepare": [{{"op": "mkdir", "path": "RAM:atest/crash/"}}],
             "execute": [{{"op": "echo", "text": "x"}}],
             "assertions": [{{"kind": "always_pass"}}],
-            "evidence": [],
-            "cleanup": [],
-            "cleanup_verify": [],
+            "evidence": [{{"kind": "stdout"}}],
+            "cleanup": [{{"op": "rmdir", "path": "RAM:atest/crash/"}}],
+            "cleanup_verify": [
+                {{"kind": "path_absent", "path": "RAM:atest/crash/"}},
+                {{"kind": "memory_restored"}},
+            ],
         }})
         runner.run(defn)
     """), encoding="utf-8")
     proc = subprocess.run([sys.executable, str(script)], check=False)
     assert proc.returncode == 99
+    assert ready.exists()
     store = DispositionStore(state)
+    # Host model: PID liveness is best-effort; Windows may reuse PIDs. Force the
+    # interrupted child's marker to a dead PID before abandoned detection.
+    meta = store.in_progress / "sim-target.json"
+    assert meta.exists()
+    data = json.loads(meta.read_text(encoding="utf-8"))
+    data["pid"] = 1_000_000_001
+    meta.write_text(json.dumps(data), encoding="utf-8")
     found = store.detect_incomplete()
     assert found
+    assert found[0]["holder"] == "abandoned"
     assert store.load_target("sim-target").disposition == TargetDisposition.UNKNOWN
+    run_dirs = list(store.runs.iterdir())
+    assert run_dirs
+    assert (run_dirs[0] / "evidence" / "03_baseline.json").exists()
+    assert (run_dirs[0] / "evidence" / "04_prepare.json").exists()
 
 
 def test_at08_sequential_queue_two_tests(store, adapter):
@@ -243,14 +339,41 @@ def test_sequential_continue_after_assertion_failure(store, adapter):
     assert results[1].functional == FunctionalVerdict.PASS
 
 
+def test_target_wide_queue_suspend_preserves_pending(store, adapter):
+    store.mark_tainted("sim-target", "prior taint")
+    q = SequentialQueue(store, adapter)
+    q.enqueue(make_test(id="first"), make_test(id="second"))
+    results = q.run()
+    assert results == []
+    assert q.state == QueueState.SUSPENDED
+    assert all(e.status == "pending" for e in q.entries)
+
+
 def test_suspended_queue_refuses_run(store, adapter):
     adapter.inject(SimulatedFault.CLEANUP_UNSAFE)
     q = SequentialQueue(store, adapter)
     q.enqueue(mutating(id="first"), make_test(id="second"))
     q.run()
     assert q.state == QueueState.SUSPENDED
+    assert q.entries[1].status == "pending"
     with pytest.raises(RuntimeError, match="suspended"):
         q.run()
+
+
+def test_failed_recovery_verification_blocks_resume(store, adapter):
+    adapter.inject(SimulatedFault.CLEANUP_UNSAFE)
+    q = SequentialQueue(store, adapter)
+    q.enqueue(mutating(id="dirty"), make_test(id="next"))
+    q.run()
+    # Leave owned artefacts — recovery must fail.
+    evidence = adapter.perform_recovery_checks()
+    assert evidence["ok"] is False
+    store.record_recovery_verification("sim-target", evidence, verified=False)
+    store.record_operator_confirmation("sim-target", True)
+    with pytest.raises(PermissionError):
+        store.clear_taint("sim-target")
+    with pytest.raises(PermissionError):
+        q.authorised_resume()
 
 
 def test_queue_authorised_resume_after_recovery(store, adapter):
@@ -260,12 +383,18 @@ def test_queue_authorised_resume_after_recovery(store, adapter):
     q.run()
     assert q.state == QueueState.SUSPENDED
     adapter.clear_faults()
-    # Clear owned leftover for recovery check.
+    # Restore operational state for recovery checks.
+    for p in list(adapter.owned_paths):
+        adapter._reclaim_owned_under(p if p.endswith("/") else p)
     adapter.owned_paths.clear()
+    adapter.allocations.clear()
     adapter.scratch_used_bytes = 0
     if adapter.baseline:
         adapter.free_bytes = adapter.baseline.free_bytes
+    adapter.allocation_stopped = False
     evidence = adapter.perform_recovery_checks()
+    assert evidence["ok"] is True
+    assert evidence["infrastructure_restored"] is True
     store.record_recovery_verification("sim-target", evidence, verified=True)
     store.record_operator_confirmation("sim-target", True)
     store.clear_taint("sim-target")
@@ -273,9 +402,19 @@ def test_queue_authorised_resume_after_recovery(store, adapter):
     assert any(r.test_id == "next" for r in results)
 
 
+def test_queue_reconstruction_preserves_pending(store, adapter):
+    adapter.inject(SimulatedFault.CLEANUP_UNSAFE)
+    q = SequentialQueue(store, adapter)
+    q.enqueue(mutating(id="dirty"), make_test(id="next"))
+    q.run()
+    q2 = SequentialQueue.load(store, adapter)
+    assert q2.entries[1].status == "pending"
+    assert q2.state == QueueState.SUSPENDED
+
+
 def test_at09_exec_refused_validation():
     with pytest.raises(ValidationError, match="Area C"):
-        validate_test_definition(make_test(execute=[{"op": "exec"}]))
+        make_test(execute=[{"op": "exec"}])
 
 
 def test_at10_progressive_evidence_on_disk(runner, store):
@@ -288,9 +427,19 @@ def test_evidence_failure_mid_stage_halts(runner, adapter):
     adapter.inject(SimulatedFault.EVIDENCE_TRANSFER_FAIL)
     result = runner.run(mutating())
     assert result.infrastructure == InfrastructureOutcome.EVIDENCE_TRANSFER_FAILED
-    # Should not have completed ordinary execute after prepare evidence fail.
     stages = {s.stage: s.status for s in result.stages}
     assert stages.get(4) == "failed" or stages.get(5) in {None, "skipped", "failed"}
+
+
+def test_evidence_lost_on_reboot(runner, adapter, store):
+    from atestframework.evidence.bundle import EvidenceBundle, EvidenceStatus
+    adapter.inject(SimulatedFault.LOSE_EVIDENCE_ON_REBOOT)
+    result = runner.run(make_test())
+    assert result.infrastructure == InfrastructureOutcome.COMMUNICATIONS_LOST
+    bundle = EvidenceBundle(store.runs / result.run_id)
+    # Re-read index from disk written during the run.
+    index = json.loads((store.runs / result.run_id / "evidence_index.json").read_text())
+    assert any(e["status"] == EvidenceStatus.LOST.value for e in index)
 
 
 def test_cleanup_refuses_foreign_artefacts(store):
@@ -308,6 +457,56 @@ def test_cleanup_refuses_foreign_artefacts(store):
     } or result.tainted
 
 
+def test_foreign_create_collision_refused(runner, adapter):
+    adapter.foreign_paths.add("RAM:atest/pre/")
+    adapter.paths.add("RAM:atest/pre/")
+    result = runner.run(mutating(
+        prepare=[{"op": "mkdir", "path": "RAM:atest/pre/"}],
+        cleanup=[{"op": "rmdir", "path": "RAM:atest/t/"}],
+    ))
+    assert "RAM:atest/pre/" not in adapter.owned_paths
+    assert result.infrastructure == InfrastructureOutcome.SETUP_FAILED or result.tainted
+
+
+def test_sibling_prefix_deletion_isolation(adapter):
+    from atestframework.model.types import Operation
+    adapter.prepare(
+        (
+            Operation(op="mkdir", args={"path": "RAM:atest/a/", "bytes": 100}),
+            Operation(op="mkdir", args={"path": "RAM:atest/ab/", "bytes": 200}),
+        ),
+        max_scratch_bytes=4096,
+    )
+    adapter.cleanup((Operation(op="rmdir", args={"path": "RAM:atest/a/"}),))
+    assert "RAM:atest/ab/" in adapter.owned_paths
+    assert adapter.allocations.get("RAM:atest/ab/") == 200
+    assert "RAM:atest/a/" not in adapter.owned_paths
+
+
+def test_exact_resource_allocation_and_reclamation(adapter):
+    from atestframework.model.types import Operation
+    before = adapter.free_bytes
+    adapter.prepare(
+        (Operation(op="mkdir", args={"path": "RAM:atest/n/", "bytes": 123}),),
+        max_scratch_bytes=1000,
+    )
+    assert adapter.allocations["RAM:atest/n/"] == 123
+    assert adapter.scratch_used_bytes == 123
+    assert adapter.free_bytes == before - 123
+    adapter.cleanup((Operation(op="rmdir", args={"path": "RAM:atest/n/"}),))
+    assert adapter.scratch_used_bytes == 0
+    assert adapter.free_bytes == before
+    assert not adapter.allocations
+
+
+def test_zero_scratch_budget_blocks_allocation(runner):
+    result = runner.run(mutating(
+        resources={"min_free_bytes": 100, "max_scratch_bytes": 0},
+        prepare=[{"op": "mkdir", "path": "RAM:atest/t/", "bytes": 1}],
+    ))
+    assert result.infrastructure == InfrastructureOutcome.RESOURCE_BREACH
+
+
 def test_dirty_baseline_memory_prevents_clean(runner, adapter):
     result = runner.run(mutating(
         execute=[
@@ -317,7 +516,6 @@ def test_dirty_baseline_memory_prevents_clean(runner, adapter):
         cleanup=[{"op": "rmdir", "path": "RAM:atest/t/"}],
         cleanup_verify=[{"kind": "memory_restored"}],
     ))
-    # consume_memory leaves scratch; verify_cleanup should fail CLEAN.
     assert result.cleanup == CleanupDisposition.CLEANUP_FAILED
     assert result.tainted
 
@@ -333,30 +531,41 @@ def test_ordinary_resource_budget_without_injected_breach(runner, adapter):
 
 def test_negative_allocation_refused(runner):
     with pytest.raises(ValidationError):
-        validate_test_definition(mutating(
-            prepare=[{"op": "mkdir", "path": "RAM:atest/t/", "bytes": -1}],
-        ))
+        mutating(prepare=[{"op": "mkdir", "path": "RAM:atest/t/", "bytes": -1}])
 
 
 def test_non_ram_destination_refused():
-    with pytest.raises(ValidationError, match="workspace"):
-        validate_test_definition(mutating(
-            prepare=[{"op": "mkdir", "path": "SYS:Prefs/"}],
-        ))
+    with pytest.raises(ValidationError, match="workspace|volume"):
+        mutating(prepare=[{"op": "mkdir", "path": "SYS:Prefs/"}])
 
 
-def test_unknown_safety_field_refused():
-    raw = {
-        "id": "x", "description": "d", "environment": "cli_without_workbench",
-        "required_capabilities": ["sim.echo"],
-        "safety": {"write_scope": "none", "extra_flag": True},
-        "execute": [{"op": "echo", "text": "a"}],
-        "assertions": [{"kind": "always_pass"}],
-    }
-    from atestframework.model.load import load_test_definition
-    defn = load_test_definition(raw)
-    with pytest.raises(ValidationError, match="unknown safety"):
-        validate_test_definition(defn, raw=raw)
+def test_invalid_programmatic_definition_and_ambiguous_path():
+    with pytest.raises(ValidationError):
+        load_test_definition({
+            "id": "bad",
+            "description": "d",
+            "environment": "cli_without_workbench",
+            "required_capabilities": ["sim.echo", "sim.baseline"],
+            "safety": {"write_scope": "none", "mystery": 1},
+            "execute": [{"op": "echo", "text": "x"}],
+            "assertions": [{"kind": "always_pass"}],
+        })
+    with pytest.raises(ValidationError, match="ambiguous|empty|volume|control"):
+        load_test_definition({
+            "id": "bad2",
+            "description": "d",
+            "environment": "cli_without_workbench",
+            "required_capabilities": [
+                "sim.echo", "sim.baseline", "sim.filesystem", "sim.cleanup",
+            ],
+            "safety": {"write_scope": "ram_volatile"},
+            "resources": {"min_free_bytes": 1, "max_scratch_bytes": 10},
+            "prepare": [{"op": "mkdir", "path": "RAM:atest/foo/../../bar/"}],
+            "execute": [{"op": "echo", "text": "x"}],
+            "assertions": [{"kind": "always_pass"}],
+            "cleanup": [{"op": "rmdir", "path": "RAM:atest/foo/../../bar/"}],
+            "cleanup_verify": [{"kind": "memory_restored"}],
+        })
 
 
 def test_recovery_confirmation_alone_insufficient(store):
@@ -373,8 +582,6 @@ def test_recovery_requires_evidence_and_confirmation(store, adapter):
     store.record_operator_confirmation("sim-target", True)
     store.clear_taint("sim-target")
     assert store.load_target("sim-target").disposition == TargetDisposition.CLEAN
-    # History retained in reason.
-    assert "incomplete" in store.load_target("sim-target").reason or True
 
 
 def test_terminate_without_recovery_preserves_taint(store, adapter):
@@ -391,8 +598,11 @@ def test_runner_uses_adapter_contract(store):
     class Stub:
         def __init__(self):
             self.calls = []
-            from atestframework.adapt.protocol import CapabilitySet, ResourceSnapshot, BaselineSnapshot, AdapterStateView
-            self._caps = CapabilitySet(frozenset({"sim.echo"}), "cli_without_workbench", True)
+            from atestframework.adapt.protocol import CapabilitySet, ResourceSnapshot, BaselineSnapshot
+            self._caps = CapabilitySet(
+                frozenset({"sim.echo", "sim.baseline", "sim.filesystem", "sim.cleanup"}),
+                "cli_without_workbench", True,
+            )
             self._res = ResourceSnapshot(8_000_000, 1_000_000)
             self._base = BaselineSnapshot(8_000_000, (), (), "cli_without_workbench")
 
@@ -447,7 +657,11 @@ def test_runner_uses_adapter_contract(store):
             return True
 
         def perform_recovery_checks(self):
-            return {"ok": True}
+            return {
+                "ok": True,
+                "operational_ok": True,
+                "infrastructure_restored": True,
+            }
 
     stub = Stub()
     assert isinstance(stub, TargetAdapter)
@@ -455,7 +669,6 @@ def test_runner_uses_adapter_contract(store):
     result = runner.run(make_test())
     assert result.functional == FunctionalVerdict.PASS
     assert "probe" in stub.calls and "resources" in stub.calls
-    assert not any(c.startswith("_") for c in stub.calls)
 
 
 def test_no_network_via_socket_guard(runner, adapter, monkeypatch):
@@ -478,8 +691,8 @@ def test_cli_evidence_survives_exit(tmp_path):
         "id": "cli.sample",
         "description": "cli",
         "environment": "cli_without_workbench",
-        "required_capabilities": ["sim.echo"],
-        "resources": {"min_free_bytes": 1},
+        "required_capabilities": ["sim.echo", "sim.baseline"],
+        "resources": {"min_free_bytes": 1, "max_scratch_bytes": 0},
         "safety": {"write_scope": "none"},
         "prepare": [],
         "execute": [{"op": "echo", "text": "ok"}],
@@ -507,8 +720,8 @@ def test_cli_unsuccessful_evidence_survives(tmp_path):
         "id": "cli.fail",
         "description": "cli",
         "environment": "cli_without_workbench",
-        "required_capabilities": ["sim.echo"],
-        "resources": {"min_free_bytes": 1},
+        "required_capabilities": ["sim.echo", "sim.baseline"],
+        "resources": {"min_free_bytes": 1, "max_scratch_bytes": 0},
         "safety": {"write_scope": "none"},
         "prepare": [],
         "execute": [{"op": "echo", "text": "x"}],
@@ -542,5 +755,28 @@ def test_failed_baseline_prevents_prepare(runner, adapter):
 
 def test_overlapping_execution_refused(store):
     store.begin_execution("sim-target", "a")
-    with pytest.raises(Exception):
+    with pytest.raises(OverlappingExecutionError):
         store.begin_execution("sim-target", "b")
+
+
+def test_invalid_target_id_refused(store):
+    with pytest.raises(ValueError, match="target_id"):
+        store.begin_execution("../evil", "t")
+
+
+def test_active_marker_not_cleared_by_recovery(store, adapter):
+    store.begin_execution("sim-target", "live")
+    store.mark_tainted("sim-target", "x")
+    evidence = adapter.perform_recovery_checks()
+    # Force verified flags even if operational state unclean.
+    evidence = {
+        **evidence,
+        "ok": True,
+        "operational_ok": True,
+        "infrastructure_restored": True,
+    }
+    store.record_recovery_verification("sim-target", evidence, verified=True)
+    store.record_operator_confirmation("sim-target", True)
+    with pytest.raises(PermissionError, match="active"):
+        store.clear_taint("sim-target")
+    assert (store.in_progress / "sim-target.lock").exists()

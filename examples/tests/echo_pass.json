@@ -2,7 +2,12 @@
   "id": "example.sim.echo_pass",
   "description": "Simulated echo with matching assertion (fictional only).",
   "environment": "cli_without_workbench",
-  "required_capabilities": ["sim.echo", "sim.filesystem"],
+  "required_capabilities": [
+    "sim.echo",
+    "sim.filesystem",
+    "sim.baseline",
+    "sim.cleanup"
+  ],
   "resources": {
     "min_free_bytes": 1024,
     "max_scratch_bytes": 4096

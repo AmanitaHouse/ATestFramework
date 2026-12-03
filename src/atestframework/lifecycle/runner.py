@@ -9,6 +9,7 @@ from atestframework.adapt.errors import (
     CommunicationsError,
     ResourceBreach,
 )
+from atestframework.adapt.paths import is_path_under, validate_target_id
 from atestframework.adapt.protocol import BaselineSnapshot, TargetAdapter
 from atestframework.admit.gates import (
     AdmissionError,
@@ -61,7 +62,7 @@ class LifecycleRunner:
     ) -> None:
         self.store = store
         self.adapter = adapter
-        self.target_id = target_id
+        self.target_id = validate_target_id(target_id)
 
     def run(self, defn: TestDefinition, *, raw: dict | None = None) -> RunResult:
         validate_test_definition(defn, raw=raw)
@@ -75,7 +76,10 @@ class LifecycleRunner:
 
         run_id = self.store.begin_execution(self.target_id, defn.id)
         result = RunResult(run_id=run_id, test_id=defn.id, target_id=self.target_id)
-        evidence = EvidenceBundle(self.store.runs / run_id)
+        evidence = EvidenceBundle(
+            self.store.runs / run_id,
+            required_kinds=tuple(e.kind for e in defn.evidence),
+        )
         if not self.adapter.host_persist_ok():
             evidence.host_persist_blocked = True
 
@@ -255,7 +259,10 @@ class LifecycleRunner:
                     return self._finish(result, evidence, run_id, durable_complete)
                 self._stage(result, 7, "completed")
             except CommunicationsError as e:
-                evidence.mark_inaccessible("retrieved", 7, str(e))
+                if "lost" in str(e).lower() or "reboot" in str(e).lower():
+                    evidence.mark_lost("retrieved", 7, str(e))
+                else:
+                    evidence.mark_inaccessible("retrieved", 7, str(e))
                 self._comms_mid(result, evidence, 7, str(e), mutated=mutated)
                 return self._finish(result, evidence, run_id, durable_complete)
 
@@ -271,6 +278,11 @@ class LifecycleRunner:
 
         except OverlappingExecutionError:
             raise
+        except OSError as e:
+            result.messages.append(f"host persistence error: {e}")
+            result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+            self._taint(result, f"host persistence error: {e}")
+            return self._finish(result, evidence, run_id, durable_complete)
         except Exception as e:  # noqa: BLE001
             result.messages.append(f"runner error: {e}")
             result.infrastructure = InfrastructureOutcome.INTERRUPTED
@@ -280,8 +292,8 @@ class LifecycleRunner:
     def _blocked_without_adapter(
         self, defn: TestDefinition, message: str, *, test_specific: bool,
     ) -> RunResult:
-        """Zero adapter calls: host-only blocked result."""
-        run_id = f"blocked-{defn.id}"
+        """Zero adapter calls: host-only blocked result with unique run id."""
+        run_id = self.store.allocate_blocked_run_id(self.target_id, defn.id)
         result = RunResult(run_id=run_id, test_id=defn.id, target_id=self.target_id)
         result.infrastructure = InfrastructureOutcome.PREREQUISITE_BLOCKED
         result.messages.append(message)
@@ -289,9 +301,7 @@ class LifecycleRunner:
         self._stage(result, 1, "failed", message)
         for s in range(2, 10):
             self._stage(result, s, "skipped", "blocked before adapter contact")
-        # Persist blocked result under runs/ for audit without in-progress marker.
         out = self.store.runs / run_id
-        out.mkdir(parents=True, exist_ok=True)
         result.evidence_completeness = EvidenceCompleteness.NONE
         atomic_write_json(out / "result.json", result.to_dict())
         return result
@@ -310,11 +320,10 @@ class LifecycleRunner:
             self._taint(result, "evidence persistence failed")
             return False
         if status != EvidenceStatus.DURABLY_PERSISTED:
-            result.infrastructure = (
-                InfrastructureOutcome.HOST_PERSISTENCE_FAILED
-                if evidence.host_persist_blocked
-                else InfrastructureOutcome.EVIDENCE_TRANSFER_FAILED
-            )
+            if status == EvidenceStatus.TRANSFERRED_NOT_PERSISTED or evidence.host_persist_blocked:
+                result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+            else:
+                result.infrastructure = InfrastructureOutcome.EVIDENCE_TRANSFER_FAILED
             result.messages.append(f"evidence not durably persisted at stage {stage}")
             self._stage(result, stage, "failed", status.value)
             self._taint(result, "unpersisted evidence")
@@ -352,7 +361,7 @@ class LifecycleRunner:
                     return False, f"output_contains: missing {needle!r}"
             elif a.kind == "path_absent":
                 path = str(a.args.get("path", ""))
-                if any(p.startswith(path.rstrip("/")) for p in view.paths):
+                if any(is_path_under(p, path) for p in view.paths):
                     return False, f"path_absent: {path} still present"
             elif a.kind == "path_present":
                 path = str(a.args.get("path", ""))
@@ -412,18 +421,14 @@ class LifecycleRunner:
                 if v.kind == "path_absent":
                     path = str(v.args.get("path", ""))
                     view = self.adapter.state_view()
-                    still = any(p.startswith(path.rstrip("/")) for p in view.paths)
-                    # Owned-only expectation: path may remain if foreign.
-                    if still and any(
-                        p.startswith(path.rstrip("/")) for p in view.owned_paths
-                    ):
+                    if any(is_path_under(p, path) for p in view.owned_paths):
                         verify_ok = False
                         details.append(f"owned path still present: {path}")
                 elif v.kind == "memory_restored" and baseline is not None:
                     view = self.adapter.state_view()
-                    if view.free_bytes < baseline.free_bytes:
+                    if view.free_bytes != baseline.free_bytes:
                         verify_ok = False
-                        details.append("free_bytes below baseline")
+                        details.append("free_bytes not restored to baseline")
             item = evidence.add_collected(
                 "cleanup", 8, {"result": payload, "verify": details},
             )
@@ -435,9 +440,14 @@ class LifecycleRunner:
                     verify_ok = False
                     details.append("cleanup evidence not durably persisted")
                     if result.infrastructure == InfrastructureOutcome.NOT_ATTEMPTED:
-                        result.infrastructure = (
-                            InfrastructureOutcome.EVIDENCE_TRANSFER_FAILED
-                        )
+                        if status == EvidenceStatus.TRANSFERRED_NOT_PERSISTED:
+                            result.infrastructure = (
+                                InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+                            )
+                        else:
+                            result.infrastructure = (
+                                InfrastructureOutcome.EVIDENCE_TRANSFER_FAILED
+                            )
             except OSError as e:
                 verify_ok = False
                 details.append(str(e))
@@ -504,7 +514,12 @@ class LifecycleRunner:
     ) -> None:
         result.tainted = True
         result.taint_reason = reason
-        self.store.mark_tainted(self.target_id, reason, disposition=disposition)
+        try:
+            self.store.mark_tainted(self.target_id, reason, disposition=disposition)
+        except OSError as e:
+            # Host persistence may already be failing; keep in-memory taint and
+            # leave incomplete-run markers for restart detection.
+            result.messages.append(f"could not durably record taint: {e}")
 
     def _stage(self, result: RunResult, stage: int, status: str, detail: str = "") -> None:
         result.stages.append(StageRecord(

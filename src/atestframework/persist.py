@@ -1,11 +1,31 @@
-"""Crash-safer host persistence helpers (atomic replace + flush where supported)."""
+"""Crash-safer host persistence helpers (atomic replace + flush).
+
+Durability limits (documented):
+- Persistence uses write-to-temp, flush, fsync (where the platform supports it on
+  the file descriptor), then ``os.replace``.
+- Genuine ``fsync`` failures are **not** swallowed; they propagate as ``OSError``.
+- Durability is only as strong as the host filesystem's fsync semantics. Some
+  network or fused filesystems may report success without stable media commit;
+  this host model does not claim distributed or battery-backed durability.
+- Directory-entry durability after ``os.replace`` is best-effort; parent-directory
+  fsync is not performed on all platforms.
+"""
 
 from __future__ import annotations
 
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+
+# Test hook: when set, called instead of os.fsync (may raise OSError).
+_fsync_hook: Callable[[int], None] | None = None
+
+
+def set_fsync_hook(hook: Callable[[int], None] | None) -> None:
+    """Install or clear a test-only fsync replacement."""
+    global _fsync_hook
+    _fsync_hook = hook
 
 
 def atomic_write_text(path: Path, text: str) -> None:
@@ -15,11 +35,11 @@ def atomic_write_text(path: Path, text: str) -> None:
     with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
         fh.flush()
-        try:
+        if _fsync_hook is not None:
+            _fsync_hook(fh.fileno())
+        else:
+            # Propagate genuine fsync failures (R23).
             os.fsync(fh.fileno())
-        except OSError:
-            # Some platforms/filesystems do not support fsync on this fd.
-            pass
     os.replace(tmp, path)
 
 

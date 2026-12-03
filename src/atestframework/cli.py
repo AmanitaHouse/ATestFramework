@@ -8,13 +8,12 @@ from pathlib import Path
 from atestframework.adapt.simulated import SimulatedAdapter
 from atestframework.disposition.store import DispositionStore
 from atestframework.lifecycle.runner import LifecycleRunner
-from atestframework.model.load import load_test_file_with_raw
+from atestframework.model.load import load_test_file
 from atestframework.results.types import (
     CleanupDisposition,
     FunctionalVerdict,
     InfrastructureOutcome,
 )
-from atestframework.validate.validate import validate_test_definition
 
 
 def default_state_dir() -> Path:
@@ -79,9 +78,9 @@ def main(argv: list[str] | None = None) -> int:
     store = DispositionStore(state_dir)
     adapter = SimulatedAdapter()
     runner = LifecycleRunner(store, adapter, target_id=args.target_id)
-    defn, raw = load_test_file_with_raw(args.test)
-    validate_test_definition(defn, raw=raw)
-    result = runner.run(defn, raw=raw)
+    # load_test_file uses the single validate-on-load path (R28).
+    defn = load_test_file(args.test)
+    result = runner.run(defn)
 
     evidence_dir = state_dir / "runs" / result.run_id
     print(f"run_id={result.run_id}", file=sys.stderr)

@@ -1,6 +1,6 @@
 # Host-Only Implementation Increment 1
 
-> **Status:** Implemented on branch `feature/host-runner-foundation` (provisional), including review corrections R22–R30. Technology choices below are **approved for this increment** and are **not** permanent architectural commitments. A later Phase 3 ADR must ratify or replace them.
+> **Status:** Implemented on branch `feature/host-runner-foundation` (provisional), including review corrections R22–R30 and the bounded foundation safety close-out. Technology choices below are **approved for this increment** and are **not** permanent architectural commitments. A later Phase 3 ADR must ratify or replace them.
 >
 > **Independence:** No runtime dependency on AmiGent, MCP, or AI provider SDKs ([`ADR-0001`](../adr/0001-amigent-independence-and-mcp-abstraction.md)). The simulated adapter is explicitly fictional and does **not** authorise equivalent physical operations. AmiGent Area C remains incomplete; general physical EXEC stays blocked.
 
@@ -74,25 +74,25 @@ python -m atestframework.cli examples/tests/echo_pass.json
 
 ---
 
-## 5. Behaviour summary (post R22–R30)
+## 5. Behaviour summary (post R22–R30 + safety close-out)
 
 | Area | Behaviour |
 | --- | --- |
-| Definitions | Validate op args/types, resource quantities, capabilities, allowed `RAM:atest/` paths; reject unknown safety/resource fields. `ram_volatile` alone does not authorise `SYS:` or paths outside the workspace. Op-derived capabilities must be declared. Mutating defs require cleanup + cleanup_verify. Physical EXEC refused (Area C). |
-| Simulator | Deterministic paths/memory/output under `RAM:atest/`; enforces `max_scratch_bytes` and memory reserve on ordinary ops; refuses foreign/non-owned deletion; faults via `SimulatedFault` only. Never opens sockets. |
-| Admission | **R22:** durable disposition checked before any adapter contact (incl. probes). Stage 1 = prerequisites/capabilities; stage 2 = resources/safety. Test-specific vs unresolved target/infra blocks preserved. |
-| Lifecycle | Stages 1–9 via `TargetAdapter` only (**R29**). Evidence transfer/persist checked at stages 3–8; failure halts ordinary execution; cleanup withheld when unpersisted target-side evidence remains (**R24**). Stage 9 written into the result before durable write; `complete_execution` only if `result.json` exists (**R23**). |
-| Disposition | Exclusive in-progress marker per target in the shared host state dir (not distributed locking). Incomplete markers → UNKNOWN on restart; history retained. Clear taint needs recovery **evidence** (`perform_recovery_checks`) **and** operator confirmation. |
-| Cleanup | CLEAN only after baseline/owned-artefact/memory verification succeeds (**R25**). Cleanup disposition independent of target disposition. |
-| Resources | Practical simulated accounting; negative allocations refused; further allocation stopped after breach. Policy is provisional — not physical enforcement (**R26**). |
-| Queue | Suspended `run()` raises; resume only via `authorised_resume()` after admissible disposition (**R27**). Host persist failure / interruption suspend. Terminate-without-recovery preserves taint and marks pending `skipped_terminated`. |
-| Results / CLI | Independent dimensions preserved. Default persistent evidence dir; report `run_id` + `evidence_dir`; do not auto-delete (**R30**). |
+| Definitions | Single `load_and_validate` path; strict arg types; unknown fields rejected before construction; ambiguous paths refused; full derived capabilities (incl. baseline/cleanup) must be declared. Physical EXEC refused (Area C). |
+| Simulator | Exact per-object allocations; component-boundary paths; foreign create/write cannot confer ownership; cleanup cannot allocate; `max_scratch_bytes=0` means zero allowance. Never opens sockets. |
+| Admission | Durable disposition before any adapter contact. Stage 1 vs 2 separated. Capability admission uses the full derived set. |
+| Lifecycle | `TargetAdapter` only. Evidence halt retained; host vs transfer failure classified by status; required evidence kinds affect completeness; lost-on-reboot recorded. |
+| Disposition | `O_CREAT\|O_EXCL` lock; active vs abandoned via PID; completion records before lock release; unique blocked-run ids; validated target ids. |
+| Cleanup | CLEAN only after exact baseline restoration (foreign intact, allocations cleared). |
+| Resources | Exact reclaim; reserve + scratch enforced on ordinary ops (provisional — not physical). |
+| Queue | Target-wide disposition suspends without consuming pending; `SequentialQueue.load` reconstructs; resume requires operational + infrastructure recovery. |
+| Results / CLI | Default `.atestframework/host-state`; exit 0/2/1. |
 
 ---
 
 ## 6. Acceptance coverage
 
-`tests/acceptance/test_host_runner.py` and unit validation tests cover AT-01–AT-10 plus R22–R30 regressions: zero adapter calls when tainted; stage 1 vs 2 boundaries; subprocess interrupt + restart detection; result-write failure preserving incomplete state; mid-stage evidence halt; foreign artefact refusal; dirty baseline/memory blocking CLEAN; ordinary scratch-budget breach; suspended queue refusing `run()`; invalid args / non-RAM paths; CLI evidence surviving exit; runner via adapter contract; socket monkeypatch network guard.
+`tests/acceptance/test_host_runner.py` and unit validation tests cover AT-01–AT-10 plus R22–R30 and safety close-out regressions: foreign create collision; sibling-prefix deletion isolation; exact alloc/reclaim; zero scratch budget; exclusive simultaneous acquisition; injected fsync and completion-record failures; subprocess interrupt with progressive evidence inspection; target-wide queue suspend preserving pending; failed recovery/infrastructure restore; invalid programmatic definitions and ambiguous paths; distinct historical blocked-attempt records; network socket guard.
 
 ---
 
@@ -100,7 +100,9 @@ python -m atestframework.cli examples/tests/echo_pass.json
 
 - Concrete status names / JSON schemas remain provisional.
 - Simulated resource enforcement is not physical protection.
-- Host overlapping-execution guard is single-host / shared state-dir only — not distributed locking.
+- Host overlapping-execution guard uses `O_CREAT|O_EXCL` under a single shared state directory — not distributed locking.
+- Active vs abandoned holders use best-effort host PID liveness; PID reuse on some platforms is a documented limit of this model.
+- Persistence durability depends on host `fsync` semantics; genuine fsync failures propagate. Network/fused filesystems may acknowledge without media commit.
 - No live adapter; no Observed claims; no general plugin framework.
 - Exploratory-session mapping to the lifecycle remains unresolved (ADR-0006).
 - Phase 3 ADR still required before treating the stack as permanent.

@@ -3,7 +3,7 @@ from __future__ import annotations
 from atestframework.adapt.protocol import CapabilitySet, ResourceSnapshot
 from atestframework.disposition.store import DispositionStore
 from atestframework.model.types import BLOCKED_PHYSICAL_OPS, Operation, TestDefinition
-from atestframework.validate.validate import MUTATING_OPS
+from atestframework.validate.validate import MUTATING_OPS, required_capabilities_for
 
 
 class AdmissionError(Exception):
@@ -20,7 +20,7 @@ def check_disposition(store: DispositionStore, target_id: str) -> None:
 
 
 def admit_capabilities(defn: TestDefinition, caps: CapabilitySet) -> None:
-    """Stage-1 prerequisite: environment and capabilities (after probe)."""
+    """Stage-1 prerequisite: environment and full derived capabilities."""
     if not caps.fictional:
         raise AdmissionError(
             "non-fictional adapter refused in host-only increment",
@@ -32,7 +32,8 @@ def admit_capabilities(defn: TestDefinition, caps: CapabilitySet) -> None:
             f"adapter reports {caps.environment!r}",
             test_specific=True,
         )
-    missing = [c for c in defn.required_capabilities if c not in caps.capabilities]
+    needed = required_capabilities_for(defn)
+    missing = sorted(c for c in needed if c not in caps.capabilities)
     if missing:
         raise AdmissionError(
             f"missing capabilities: {', '.join(missing)}",
@@ -71,7 +72,6 @@ def _assess_op(op: Operation, write_scope: str) -> None:
         )
 
 
-# Back-compat name used by older tests — disposition must already be checked.
 def admit_test(
     defn: TestDefinition,
     *,
