@@ -103,3 +103,4 @@ Open questions, uncertainties, or follow-up decisions intentionally deferred.
 | [ADR-0007](0007-sequential-test-execution-default.md) | Sequential Test Execution as Initial Default | Accepted | Agreed Requirement | 2026-11-28 |
 | [ADR-0008](0008-failure-classification-separation.md) | Separation of Operating System Failures from Infrastructure and Communications Failures | Accepted | Agreed Requirement | 2026-11-28 |
 | [ADR-0009](0009-capability-classification-and-staged-discovery.md) | Capability Classification and Staged Discovery Methodology | Accepted | Agreed Requirement | 2026-11-28 |
+| [ADR-0010](0010-initial-implementation-technology-stack.md) | Initial Implementation Technology Stack | Accepted | Agreed Requirement | 2026-12-04 |

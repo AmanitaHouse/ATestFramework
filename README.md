@@ -2,7 +2,7 @@
 
 **ATestFramework** is an AmanitaHouse project establishing a reproducible methodology and framework for functional, integration, compatibility, stability, and regression testing of Amiga-compatible operating systems and their applications.
 
-> **Project status:** Phase 1 **Complete**. Phase 2 Stage 1 **Complete** (with limitations). Stage 2 MCP target interrogation **not** started. AmiGent Areas A/B are upstream host-development deliveries (not Exposed on the Stage 1 sibling install; not Observed); Area C is parked. Host-only Increment 1 (`src/atestframework/`, simulated adapter) is in progress on a feature branch — technology choices are **provisional**. See [`docs/discovery/host-only-implementation-increment.md`](docs/discovery/host-only-implementation-increment.md).
+> **Project status:** Phase 1 **Complete**. Phase 2 Stage 1 **Complete** (with limitations). Stage 2 MCP target interrogation **not** started. Host-only Increment 1 is **accepted and merged**. Initial implementation technologies are ratified in [`ADR-0010`](docs/adr/0010-initial-implementation-technology-stack.md). Automated host CI is **installed** ([`.github/workflows/host-ci.yml`](.github/workflows/host-ci.yml)); see Actions for executed run outcomes. AmiGent Areas A/B remain upstream host-development deliveries (not Observed); Area C is **parked** and general physical EXEC remains blocked. The next proposed increment is a **restricted AmiGent adapter** (not commenced). Physical capability verification still requires separate operator authorisation.
 
 ## Overview
 
@@ -14,7 +14,9 @@ ATestFramework is designed to:
 - Keep test specifications independent of individual AI models and test harnesses.
 - Protect the target system by confining target-side test writes to `RAM:`, respecting target memory reserves, persisting evidence progressively on the host, executing tests sequentially per target with structured queue suspension and resumption, verifying capabilities through a four-stage discovery progression, and cleanly separating operating system failures from infrastructure and communications failures.
 
-## Host-only runner (provisional)
+## Host runner (simulated foundation)
+
+Initial stack: Python 3.11+, stdlib-first core, `pyproject.toml`, JSON definitions, format-independent model, pytest, GitHub Actions, replaceable adapters ([`ADR-0010`](docs/adr/0010-initial-implementation-technology-stack.md)).
 
 ```bash
 python -m pip install -e ".[dev]"
@@ -23,7 +25,9 @@ python -m atestframework.cli examples/tests/echo_pass.json
 # evidence defaults to .atestframework/host-state/runs/<run_id>/
 ```
 
-This exercises the simulated adapter only. It does not contact physical targets or AmiGent. Provisional CLI exits: `0` entirely successful; `2` assertion FAIL with clean infra/cleanup; `1` infrastructure, taint, cleanup failure, or blocked.
+This exercises the **simulated** adapter only. It does not contact physical targets or AmiGent. Provisional CLI exits: `0` entirely successful; `2` assertion FAIL with clean infra/cleanup; `1` infrastructure, taint, cleanup failure, or blocked.
+
+Deferred host-hardening items that must be reconsidered before physical execution are listed in [`docs/discovery/deferred-host-hardening.md`](docs/discovery/deferred-host-hardening.md).
 
 ## Documentation Structure
 
@@ -43,4 +47,4 @@ Each document has a distinct role to minimise duplication across the repository:
 
 - **Language:** Documentation uses Australian English throughout.
 - **Epistemic clarity:** Documents explicitly distinguish between **agreed requirements**, **proposals**, **assumptions**, and **unresolved design matters** (defined in [`docs/TERMINOLOGY.md`](docs/TERMINOLOGY.md)).
-- **No speculative commitments:** Undocumented ApolloOS or AmiGent capabilities are not assumed, and implementation technologies are intentionally deferred until discovery and specification design are complete.
+- **No speculative commitments:** Undocumented ApolloOS or AmiGent capabilities are not assumed. Initial host technologies are ratified in ADR-0010; physical Observed claims and live adapters remain separately authorised.
