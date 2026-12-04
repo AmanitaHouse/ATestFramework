@@ -24,7 +24,7 @@ from atestframework.adapt.amigent import (
 )
 from atestframework.adapt.amigent.baseline_map import BaselineMappingError, map_amiga_baseline
 from atestframework.adapt.amigent.failures import FrameworkFailureKind
-from atestframework.adapt.mcp.exchange import McpError, McpErrorKind, McpToolDescripto
+from atestframework.adapt.mcp.exchange import McpError, McpErrorKind, McpToolDescriptor
 from atestframework.adapt.mcp.simulated import (
     COMBINED_RESTRICTED_TESTING_TOOLS,
     ERR_HELD,
@@ -36,10 +36,10 @@ from atestframework.adapt.mcp.simulated import (
     compatible_restricted_tools,
     default_baseline_payload,
 )
-from atestframework.capability.classification import CapabilityTie
+from atestframework.capability.classification import CapabilityTier
 from atestframework.disposition.store import DispositionStore, TargetDisposition
-from atestframework.lifecycle.runner import LifecycleRunne
-from atestframework.adapt.simulated import SimulatedAdapte
+from atestframework.lifecycle.runner import LifecycleRunner
+from atestframework.adapt.simulated import SimulatedAdapter
 from atestframework.results.types import EvidenceCompleteness, FunctionalVerdict, InfrastructureOutcome
 from tests.conftest import make_test
 
@@ -681,7 +681,7 @@ def test_contradictory_restricted_tool_surface(store: DispositionStore) -> None:
     adapter, _ = _adapter(store, scenario)
     assessment = adapter.assess_compatibility()
     assert not assessment.compatible
-    assert any("contradictory restricted/testing tool surface" in 
+    assert any("contradictory restricted/testing tool surface" in r
                for r in assessment.refusal_reasons)
 
 

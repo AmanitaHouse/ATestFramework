@@ -58,7 +58,8 @@ def main() -> int:
 
     report: dict = {
         "physical_contact": False,
-        "contact_mode": "host_simulated_tls",
+        "contact_mode": "physical",
+        "path_verification": True,
         "operation": "amiga_list",
         "permitted_arguments": {"path": "RAM:", "recursive": False},
         "cases": [],
@@ -118,7 +119,7 @@ def main() -> int:
             open_restricted_physical_admission_session,
         )
         from atestframework.adapt.amigent.physical_authorisation import (  # noqa: E402
-            mint_fictional_host_authorisation,
+            mint_simulated_physical_path_authorisation,
         )
         from atestframework.adapt.amigent.physical_binding import (  # noqa: E402
             PhysicalTargetBinding,
@@ -131,6 +132,9 @@ def main() -> int:
         )
         from atestframework.adapt.mcp.isolated_amigent import (  # noqa: E402
             validate_candidate_identity,
+        )
+        from atestframework.adapt.mcp.physical_launch import (  # noqa: E402
+            is_authorised_restricted_physical_exchange,
         )
         from atestframework.persist import atomic_write_json  # noqa: E402
 
@@ -195,7 +199,7 @@ def main() -> int:
                 tls_peer_identity=fp,
                 operator_hardware_identity="operator-label:fictional-list",
                 status="host_verified",
-                notes=("host_simulated_tls list rehearsal only",),
+                notes=("path_verification FakeAmiga list rehearsal only",),
             )
             atomic_write_json(
                 auth_root / "registration" / f"{binding.framework_target_id}.json",
@@ -204,7 +208,7 @@ def main() -> int:
             preflight = fictional_complete_preflight(
                 framework_target_id=binding.framework_target_id
             )
-            auth = mint_fictional_host_authorisation(
+            auth = mint_simulated_physical_path_authorisation(
                 binding=binding,
                 preflight=preflight,
                 runtime_identity=identity,
@@ -227,7 +231,7 @@ def main() -> int:
                 key=KEY,
                 ctl_port=world["ctl"].port,
             )
-            return session, world, binding
+            return session, world, binding, auth
 
         def _close_outcome(session, world, *, error=None, label=None) -> dict:
             term = {}
@@ -302,7 +306,7 @@ def main() -> int:
                 world["fake"].volume_lines = ["RAM Disk:\t1024\t2048\t3072\t512"]
                 # Ensure RAM: exists as a volume root; leave dirs empty → empty listing.
                 _prepare_xdg(world["certificate"], roster_id)
-                session, world, _binding = _open_list_session(
+                session, world, _binding, auth_e = _open_list_session(
                     auth_root=root / "authoritative-empty",
                     world=world,
                     identity=identity,
@@ -310,10 +314,15 @@ def main() -> int:
                     authorisation_id="auth-list-empty",
                     cert=world["certificate"],
                 )
+                is_phys = is_authorised_restricted_physical_exchange(
+                    session._exchange  # noqa: SLF001 — verify launch class
+                )
                 listing = session.discover_ram_list_once()
                 outcome = _close_outcome(session, world, label="empty_success")
                 outcome["empty_directory"] = bool(getattr(listing, "empty_directory", None))
                 outcome["provenance_tier"] = getattr(listing, "provenance_tier", None)
+                outcome["path_verification"] = bool(auth_e.path_verification)
+                outcome["restricted_physical_exchange"] = bool(is_phys)
                 add(
                     "empty_ram_list_success",
                     bool(
@@ -328,6 +337,8 @@ def main() -> int:
                         is False
                         and outcome["further_request_refused"] is True
                         and outcome["provenance_tier"] == "simulated_verification"
+                        and outcome["path_verification"] is True
+                        and outcome["restricted_physical_exchange"] is True
                     ),
                     outcome,
                 )
@@ -350,13 +361,16 @@ def main() -> int:
                 world_p["fake"].volume_lines = ["RAM Disk:\t1024\t2048\t3072\t512"]
                 world_p["fake"].dirs.add("RAM:T")
                 _prepare_xdg(world_p["certificate"], roster_id)
-                session_p, world_p, _ = _open_list_session(
+                session_p, world_p, _, auth_p = _open_list_session(
                     auth_root=root / "authoritative-pop",
                     world=world_p,
                     identity=identity,
                     session_id="sess-list-pop",
                     authorisation_id="auth-list-pop",
                     cert=world_p["certificate"],
+                )
+                is_phys_p = is_authorised_restricted_physical_exchange(
+                    session_p._exchange  # noqa: SLF001 — verify launch class
                 )
                 listing_p = session_p.discover_ram_list_once()
                 outcome = _close_outcome(session_p, world_p, label="populated")
@@ -365,6 +379,8 @@ def main() -> int:
                 outcome["empty_directory"] = bool(
                     getattr(listing_p, "empty_directory", None)
                 )
+                outcome["path_verification"] = bool(auth_p.path_verification)
+                outcome["restricted_physical_exchange"] = bool(is_phys_p)
                 add(
                     "populated_ram_list_success",
                     bool(
@@ -375,6 +391,8 @@ def main() -> int:
                         and outcome["provider_termination"]["verified_exited"] is True
                         and outcome["disposition"]["fully_complete"] is True
                         and outcome["further_request_refused"] is True
+                        and outcome["path_verification"] is True
+                        and outcome["restricted_physical_exchange"] is True
                     ),
                     {
                         **outcome,
@@ -412,7 +430,7 @@ def main() -> int:
                 }
                 sess_c = None
                 try:
-                    sess_c, _, _ = _open_list_session(
+                    sess_c, _, _, _auth_c = _open_list_session(
                         auth_root=root / "authoritative-connfail",
                         world=fake_world,
                         identity=identity,

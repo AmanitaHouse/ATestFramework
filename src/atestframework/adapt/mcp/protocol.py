@@ -31,7 +31,7 @@ from .jsonrpc import (
     parse_json_line,
     parse_response,
 )
-from .list_extract import ListExtraction, ListExtractionError, extract_list_or_erro
+from .list_extract import ListExtraction, ListExtractionError, extract_list_or_error
 from .tool_hold import tool_error_requires_terminal_hold
 
 # Captured AmiGent negotiation reference (PR #10).

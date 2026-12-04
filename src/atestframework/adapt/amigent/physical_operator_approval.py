@@ -43,30 +43,30 @@ def _require_strict_true(value: Any, *, field_name: str) -> None:
 class SessionApprovalProposal:
     """Exact complete contract presented to the operator before approval."""
 
-    proposal_id: st
-    authorisation_id: st
-    session_id: st
-    contract_digest: st
-    framework_target_id: st
-    network_endpoint: st
-    tls_certificate_fingerprint: st
-    runtime_interpreter: st
-    dedicated_xdg_config_home: st
-    runtime_identity_digest: st
-    runtime_package_file: st
-    runtime_package_version: st
-    runtime_mcp_version: st
-    preflight_contract_digest: st
-    registration_contract_digest: st
-    volatile_session_refresh_digest: st
-    permitted_operation: st
+    proposal_id: str
+    authorisation_id: str
+    session_id: str
+    contract_digest: str
+    framework_target_id: str
+    network_endpoint: str
+    tls_certificate_fingerprint: str
+    runtime_interpreter: str
+    dedicated_xdg_config_home: str
+    runtime_identity_digest: str
+    runtime_package_file: str
+    runtime_package_version: str
+    runtime_mcp_version: str
+    preflight_contract_digest: str
+    registration_contract_digest: str
+    volatile_session_refresh_digest: str
+    permitted_operation: str
     process_wall_s: float
     baseline_operation_s: float
     operator_supervision_confirmed: bool
     residual_host_egress_acknowledged: bool
     o5_daemon_tls_uncertainty_accepted: bool
-    presented_at: st
-    proposal_digest: st
+    presented_at: str
+    proposal_digest: str
     operation_class: str = "supervised_session"
     permitted_arguments: dict[str, Any] | None = None
 

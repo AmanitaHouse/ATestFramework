@@ -20,7 +20,7 @@ class ListExtractionError(ValueError):
 
 @dataclass(frozen=True)
 class ListExtraction:
-    formatted_listing: st
+    formatted_listing: str
     raw_preserved: BoundedPayload
     sources_used: tuple[str, ...]
     is_error: bool

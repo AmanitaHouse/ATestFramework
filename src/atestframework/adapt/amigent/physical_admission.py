@@ -62,7 +62,7 @@ from atestframework.adapt.mcp.isolated_amigent import (
 from atestframework.adapt.mcp.physical_launch import (
     open_restricted_physical_stdio_exchange,
 )
-from atestframework.capability.classification import CapabilityTie
+from atestframework.capability.classification import CapabilityTier
 from atestframework.disposition.store import DispositionStore
 from atestframework.persist import atomic_write_json
 from atestframework.results.types import InfrastructureOutcome
@@ -85,7 +85,7 @@ class PhysicalAdmissionSession:
     evidence_dir: Path
     network: NetworkAdmissionContract
     deadline: SessionDeadline
-    run_id: st
+    run_id: str
     pin_selection: dict[str, Any]
     runtime_identity: dict[str, Any]
     _exchange: Any = field(repr=False)
@@ -110,7 +110,7 @@ class PhysicalAdmissionSession:
         # Backward-compatible alias used by existing tests/fixtures.
         return self._operation_used
 
-    @_baseline_used.sette
+    @_baseline_used.setter
     def _baseline_used(self, value: bool) -> None:
         self._operation_used = bool(value)
 
@@ -216,6 +216,23 @@ class PhysicalAdmissionSession:
     def discover_ram_list_once(self) -> Any:
         """One admitted non-recursive ``amiga_list`` on ``RAM:``."""
         self._require_single_op(ADMITTED_LIST_TOOL)
+        # Exact contract arguments + registered machine selector (no substitution).
+        expected_args = dict(self.authorisation.permitted_arguments or {})
+        if expected_args != {"path": "RAM:", "recursive": False}:
+            raise PermissionError(
+                "list session contract arguments mismatch: "
+                f"expected path=RAM: recursive=False, got {expected_args!r}"
+            )
+        if self.binding.machine_selector != self.authorisation.machine_selector:
+            raise PermissionError(
+                "list session machine selector mismatch vs authorisation: "
+                f"{self.binding.machine_selector!r} != "
+                f"{self.authorisation.machine_selector!r}"
+            )
+        if self._adapter.binding.machine_selector != self.authorisation.machine_selector:
+            raise PermissionError(
+                "adapter machine selector mismatch vs authorisation"
+            )
         listing, _budget, _applied, _started = self._run_timed_operation(
             self._adapter.discover_ram_list
         )
@@ -272,7 +289,7 @@ class PhysicalAdmissionSession:
         term: dict[str, Any] = {"verified_exited": False}
         lifetime_fired = bool(self._lifetime.fired)
         try:
-            # On lifetime expiry, force-terminate promptly — do not wait fo
+            # On lifetime expiry, force-terminate promptly — do not wait for
             # normal close first.
             if lifetime_fired and transport is not None and hasattr(
                 transport, "force_terminate"
@@ -319,7 +336,7 @@ class PhysicalAdmissionSession:
         return term
 
     def _validate_outcome_file(
-        self, path: Path, *, payload_key: str, label: st
+        self, path: Path, *, payload_key: str, label: str
     ) -> dict[str, Any]:
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
@@ -511,7 +528,7 @@ class PhysicalAdmissionSession:
         # Operator post-session operational baseline is never established here.
         operator_operational_baseline_confirmed = False
         # Autonomous discovery (bootstrap / readonly) may complete disposition
-        # without continuous supervision. Verified operational baseline is neve
+        # without continuous supervision. Verified operational baseline is never
         # implied by collection alone.
         autonomous = bool(
             getattr(self.authorisation, "is_autonomous_discovery", lambda: False)()
@@ -629,7 +646,7 @@ class PhysicalAdmissionSession:
             self._final_disposition["fully_complete"] = False
             self._final_disposition["exclusion_retained"] = True
             self._final_disposition["awaiting_physical_confirmation"] = False
-            self._final_disposition["finalisation_error"] = finalisation_erro
+            self._final_disposition["finalisation_error"] = finalisation_error
 
         if success_eligible and finalisation_error is None:
             try:
@@ -666,12 +683,12 @@ class PhysicalAdmissionSession:
                 self._final_disposition["fully_complete"] = False
                 self._final_disposition["exclusion_retained"] = True
                 self._final_disposition["awaiting_physical_confirmation"] = False
-                self._final_disposition["finalisation_error"] = finalisation_erro
+                self._final_disposition["finalisation_error"] = finalisation_error
         else:
             retain = True
             fully_complete = False
 
-        self._final_disposition["finalisation_error"] = finalisation_erro
+        self._final_disposition["finalisation_error"] = finalisation_error
         self._final_disposition["exclusion_holder_after"] = self.store.marker_holder_state(
             self.authorisation.framework_target_id
         )
@@ -885,7 +902,7 @@ def open_restricted_physical_admission_session(
                 )
         if issued_approval is not None:
             if Path(issued_approval.runtime_interpreter).expanduser().absolute() != Path(
-                runtime_interprete
+                runtime_interpreter
             ):
                 raise PermissionError(
                     "issued approval runtime_interpreter mismatch vs identity"

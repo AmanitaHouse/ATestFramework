@@ -24,7 +24,7 @@ ADMITTED_LIST_PATH_ARGUMENTS: dict[str, Any] = {
 @dataclass(frozen=True)
 class ListAdmissionDecision:
     admitted: bool
-    reason: st
+    reason: str
     normalised_arguments: dict[str, Any] | None = None
 
     def to_dict(self) -> dict:

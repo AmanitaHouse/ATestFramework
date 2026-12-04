@@ -194,7 +194,7 @@ def compatible_restricted_tools() -> tuple[McpToolDescriptor, ...]:
 class SimulatedScenario:
     """Configurable offline MCP behaviour.
 
-    ``testing_mode`` / ``read_only_mode`` are fictional compatibility inputs fo
+    ``testing_mode`` / ``read_only_mode`` are fictional compatibility inputs for
     the offline simulator — not verified AmiGent initialize fields.
     """
 

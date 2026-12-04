@@ -62,8 +62,8 @@ REFUSED_CATEGORIES = frozenset({
 @dataclass(frozen=True)
 class AdmissionDecision:
     admitted: bool
-    operation: st
-    reason: st
+    operation: str
+    reason: str
     future_candidate: bool = False
     normalised_arguments: dict[str, Any] | None = None
 

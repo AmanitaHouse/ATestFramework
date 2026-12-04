@@ -5,9 +5,13 @@ AmiGent line format is unambiguous:
 
     ``{type:4} {size:>10} {date} {name}``
 
-Successful empty listings are first-class. Ambiguous lines are recorded as
-unparsed without inventing structure. Does **not** infer RAM: write usability,
-``T:`` assignment, cleanup safety, operational baseline, or EXEC readiness.
+Date stamps are matched with explicit patterns (FakeAmiga / AmiGent wire stamp
+``YYYY-MM-DD HH:MM:SS``, date-only ``YYYY-MM-DD``, classic ``DD-MMM-YY``). A
+greedy date token must not consume filename components. Filenames may contain
+spaces. Ambiguous lines are recorded as unparsed without inventing structure.
+
+Does **not** infer RAM: write usability, ``T:`` assignment, cleanup safety,
+operational baseline, or EXEC readiness.
 """
 
 from __future__ import annotations
@@ -16,12 +20,25 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from atestframework.capability.classification import CapabilityTie
+from atestframework.capability.classification import CapabilityTier
 
-# AmiGent server.py join format: f"{e['type']:4} {e['size']:>10} {e['date']} {e['name']}"
-_ENTRY_RE = re.compile(
-    r"^(?P<type>\S+)\s+(?P<size>-?\d+)\s+(?P<date>\S+(?:\s+\S+)?)\s+(?P<name>.+)$"
+# AmiGent server.py: f"{e['type']:4} {e['size']:>10} {e['date']} {e['name']}"
+_PREFIX_RE = re.compile(
+    r"^(?P<type>\S+)\s+(?P<size>-?\d+)\s+(?P<rest>.+)$"
 )
+
+# Longer / more specific date forms first so time is not stolen from the name.
+_DATE_NAME_PATTERNS = (
+    re.compile(
+        r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+(?P<name>.+)$"
+    ),
+    re.compile(r"^(?P<date>\d{4}-\d{2}-\d{2})\s+(?P<name>.+)$"),
+    re.compile(
+        r"^(?P<date>\d{1,2}-[A-Za-z]{3}-\d{2}(?: \d{2}:\d{2}:\d{2})?)\s+(?P<name>.+)$"
+    ),
+)
+
+_KNOWN_TYPES = frozenset({"DIR", "FILE", "LINK", "SOFT"})
 
 ProvenanceSource = Literal[
     "physical_observation",
@@ -32,11 +49,11 @@ ProvenanceSource = Literal[
 
 @dataclass(frozen=True)
 class DirectoryEntry:
-    entry_type: st
-    name: st
+    entry_type: str
+    name: str
     size: int | None
     date: str | None
-    raw_line: st
+    raw_line: str
     normalised: bool
 
     def to_dict(self) -> dict[str, Any]:
@@ -52,14 +69,14 @@ class DirectoryEntry:
 
 @dataclass(frozen=True)
 class ProviderIndependentListing:
-    path: st
+    path: str
     recursive: bool
-    formatted_listing: st
+    formatted_listing: str
     empty_directory: bool
     entries: tuple[DirectoryEntry, ...]
     unparsed_lines: tuple[str, ...]
-    provenance_tier: st
-    provenance_source: st
+    provenance_tier: str
+    provenance_source: str
     interpretation_limits: tuple[str, ...] = field(
         default=(
             "successful_listing_only",
@@ -68,6 +85,7 @@ class ProviderIndependentListing:
             "no_cleanup_safety_inference",
             "not_verified_operational_baseline",
             "not_exec_or_area_c_readiness",
+            "ambiguous_lines_left_unparsed",
         )
     )
 
@@ -82,7 +100,6 @@ class ProviderIndependentListing:
             "provenance_tier": self.provenance_tier,
             "provenance_source": self.provenance_source,
             "interpretation_limits": list(self.interpretation_limits),
-            # Directory name contents are operational; callers persist locally.
             "contents_sensitivity": "operational_local",
         }
 
@@ -92,25 +109,36 @@ class ListMappingError(ValueError):
 
 
 def _parse_line(line: str) -> DirectoryEntry | None:
-    match = _ENTRY_RE.match(line)
-    if not match:
+    """Return a normalised entry only when type/size/date/name are unambiguous."""
+    prefix = _PREFIX_RE.match(line)
+    if not prefix:
         return None
-    entry_type = match.group("type")
-    if entry_type not in {"DIR", "FILE", "LINK", "SOFT"}:
-        # Type token present but not one of the known AmiGent types — leave unparsed.
+    entry_type = prefix.group("type")
+    if entry_type not in _KNOWN_TYPES:
         return None
     try:
-        size = int(match.group("size"))
+        size = int(prefix.group("size"))
     except ValueError:
         return None
-    name = match.group("name")
-    if not name:
+    rest = prefix.group("rest")
+    date = None
+    name = None
+    for pat in _DATE_NAME_PATTERNS:
+        matched = pat.match(rest)
+        if matched is not None:
+            date = matched.group("date")
+            name = matched.group("name")
+            break
+    if date is None or name is None or name == "":
+        # Ambiguous stamp / name split — do not invent structure.
+        return None
+    if name != name.strip() or name.strip() == "":
         return None
     return DirectoryEntry(
         entry_type=entry_type,
         name=name,
         size=size,
-        date=match.group("date"),
+        date=date,
         raw_line=line,
         normalised=True,
     )
@@ -160,7 +188,6 @@ def map_amiga_list(
     unparsed: list[str] = []
     for raw_line in formatted_listing.splitlines():
         if raw_line == "":
-            # Blank line inside a non-empty listing is ambiguous — keep unparsed.
             unparsed.append(raw_line)
             continue
         parsed = _parse_line(raw_line)
@@ -170,7 +197,6 @@ def map_amiga_list(
             entries.append(parsed)
 
     if not entries and unparsed:
-        # Non-empty text that yielded no unambiguous entries → incomplete/malformed.
         raise ListMappingError(
             "listing text present but no unambiguous DIR/FILE entries could be parsed"
         )

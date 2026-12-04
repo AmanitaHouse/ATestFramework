@@ -2,7 +2,7 @@
 
 A caller-constructed ``SessionAuthorisation`` (and its self-generated digest)
 does **not** establish that the operator issued the authorisation. Non-fictional
-physical admission requires a previously written durable approval record unde
+physical admission requires a previously written durable approval record under
 the authoritative root, matching the complete session contract. That issuance is
 distinct from the subsequent single-use durable execution claim.
 
@@ -101,22 +101,22 @@ def _tls_fingerprint(material: bytes | str) -> str:
 class SessionAuthorisation:
     """Immutable one-shot authorisation bound to the full contract digests."""
 
-    authorisation_id: st
+    authorisation_id: str
     contact_mode: ContactMode
-    framework_target_id: st
-    amigent_roster_id: st
-    machine_selector: st
+    framework_target_id: str
+    amigent_roster_id: str
+    machine_selector: str
     network_endpoint: str  # host:base_port (configured amigentd base)
     tls_certificate_fingerprint: str  # sha256:... of pin material
-    operator_hardware_identity: st
-    runtime_identity_digest: st
-    runtime_package_file: st
-    runtime_package_version: st
-    runtime_mcp_version: st
-    authoritative_root: st
-    preflight_contract_digest: st
-    registration_contract_digest: st
-    session_id: st
+    operator_hardware_identity: str
+    runtime_identity_digest: str
+    runtime_package_file: str
+    runtime_package_version: str
+    runtime_mcp_version: str
+    authoritative_root: str
+    preflight_contract_digest: str
+    registration_contract_digest: str
+    session_id: str
     permitted_operation: str = PERMITTED_OPERATION
     # Exact tool arguments bound into the contract (excluding machine selector).
     # For amiga_baseline: empty. For amiga_list: path=RAM:, recursive=False.
@@ -364,18 +364,18 @@ class SessionAuthorisation:
 class IssuedSessionApproval:
     """Durable operator (or simulated) issuance matching a session contract."""
 
-    authorisation_id: st
-    session_id: st
-    contract_digest: st
-    framework_target_id: st
+    authorisation_id: str
+    session_id: str
+    contract_digest: str
+    framework_target_id: str
     contact_mode: ContactMode
     fictional: bool
     path_verification: bool
-    runtime_interpreter: st
-    dedicated_xdg_config_home: st
-    runtime_identity_digest: st
+    runtime_interpreter: str
+    dedicated_xdg_config_home: str
+    runtime_identity_digest: str
     simulated_issuance: bool
-    issued_at: st
+    issued_at: str
     status: str = "issued"
     # Persisted marker for tests-only planted records — production always refuses.
     unit_test_nominal_only: bool = False
@@ -428,16 +428,16 @@ class AdmittedExecutionOwnership:
     refused — only ``seal_admitted_execution_ownership`` may create instances.
     """
 
-    authorisation_id: st
-    session_id: st
-    run_id: st
-    contract_digest: st
-    claim_path: st
-    authoritative_root: st
-    framework_target_id: st
-    runtime_interpreter: st
-    dedicated_xdg_config_home: st
-    approval_path: st
+    authorisation_id: str
+    session_id: str
+    run_id: str
+    contract_digest: str
+    claim_path: str
+    authoritative_root: str
+    framework_target_id: str
+    runtime_interpreter: str
+    dedicated_xdg_config_home: str
+    approval_path: str
     _seal: object = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -732,7 +732,7 @@ def revalidate_issued_approval_associations(
             raise PermissionError(
                 "issued approval missing operator_approval_attestation for revalidation"
             )
-        interpreter = runtime_interpreter or record.runtime_interprete
+        interpreter = runtime_interpreter or record.runtime_interpreter
         xdg = dedicated_xdg_config_home or record.dedicated_xdg_config_home
         from atestframework.adapt.amigent.physical_operator_approval import (
             validate_complete_approved_contract,
@@ -762,7 +762,7 @@ def revalidate_issued_approval_associations(
             )
     if runtime_interpreter is not None:
         if Path(record.runtime_interpreter).expanduser().absolute() != Path(
-            runtime_interprete
+            runtime_interpreter
         ).expanduser().absolute():
             raise PermissionError(
                 "issued approval runtime_interpreter mismatch at revalidation"
@@ -888,7 +888,7 @@ def seal_admitted_execution_ownership(
     xdg = str(Path(dedicated_xdg_config_home).resolve())
     if approval is not None:
         if Path(approval.runtime_interpreter).expanduser().absolute() != Path(
-            interprete
+            interpreter
         ):
             raise PermissionError(
                 "admission ownership runtime_interpreter must match issued approval"
@@ -1307,7 +1307,7 @@ def mark_provider_launch_consumed(
                     "provider launch consume refused: approval framework_target_id mismatch"
                 )
             if Path(approval.runtime_interpreter).expanduser().absolute() != Path(
-                revalidated.runtime_interprete
+                revalidated.runtime_interpreter
             ).expanduser().absolute():
                 raise PermissionError(
                     "provider launch consume refused: approved interpreter mismatch"
@@ -1523,7 +1523,7 @@ def build_operator_approval_attestation(
 ) -> dict[str, Any]:
     """Deprecated helper — does **not** constitute independently obtained approval.
 
-    Real issuance requires ``record_operator_approval_response`` after Curso
+    Real issuance requires ``record_operator_approval_response`` after Cursor
     presents ``build_session_approval_proposal``.
     """
     raise PermissionError(

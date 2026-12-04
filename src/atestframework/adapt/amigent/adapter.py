@@ -1,6 +1,6 @@
 """Restricted AmiGent discovery adapter (host-only Increment 2/3).
 
-Implements ``TargetDiscovery`` with durable DispositionStore exclusion fo
+Implements ``TargetDiscovery`` with durable DispositionStore exclusion for
 discovery runs. Supports simulated, captured-fixture and optional stdio
 exchanges. Does not perform automatic retries, reconnects, fallback transports,
 or post-loss probes. Physical contact remains prohibited.
@@ -57,7 +57,7 @@ from atestframework.adapt.mcp.isolated_amigent import (
 )
 from atestframework.adapt.mcp.stdio import is_authorised_fixture_exchange
 from atestframework.capability.baseline import ProviderIndependentBaseline
-from atestframework.capability.classification import CapabilityTie
+from atestframework.capability.classification import CapabilityTier
 from atestframework.capability.contracts import CompatibilityAssessment
 from atestframework.disposition.store import DispositionStore
 from atestframework.persist import atomic_write_json
@@ -100,7 +100,7 @@ class RestrictedAmiGentDiscovery:
     binding: TargetBinding
     # Independently established assertions for non-simulated exchanges.
     runtime_assertions: RuntimeCompatibilityAssertions | None = None
-    # Optional mirror root; mirrors are nested under <mirror>/<run_id>/ and neve
+    # Optional mirror root; mirrors are nested under <mirror>/<run_id>/ and never
     # overwrite another run's files.
     evidence_dir: Path | None = None
     # Test hooks (host harness only).
@@ -170,10 +170,10 @@ class RestrictedAmiGentDiscovery:
             if getattr(exch, "path_verification", False):
                 return CapabilityTier.SIMULATED_VERIFICATION
             if self.runtime_assertions is not None:
-                return self.runtime_assertions.claim_tie
+                return self.runtime_assertions.claim_tier
             return CapabilityTier.SIMULATED_VERIFICATION
         if self.runtime_assertions is not None:
-            return self.runtime_assertions.claim_tie
+            return self.runtime_assertions.claim_tier
         return CapabilityTier.SIMULATED_VERIFICATION
 
     def _baseline_provenance_source(self) -> str:
@@ -388,7 +388,7 @@ class RestrictedAmiGentDiscovery:
                         },
                     )
                 except OSError as persist_err:
-                    raise self._host_persist_error(run_id, persist_err) from persist_er
+                    raise self._host_persist_error(run_id, persist_err) from persist_err
                 raise self._apply_classification(
                     run_id,
                     evidence_root,
@@ -454,7 +454,7 @@ class RestrictedAmiGentDiscovery:
 
             if (
                 provenance is CapabilityTier.SIMULATED_VERIFICATION
-                and baseline.provenance_tie
+                and baseline.provenance_tier
                 != CapabilityTier.SIMULATED_VERIFICATION.value
             ):
                 raise RestrictedAdapterError(
@@ -608,7 +608,7 @@ class RestrictedAmiGentDiscovery:
 
             # Pre-transmission argument gate (refuse alternatives before wire).
             gate = assess_amiga_list_arguments(
-                list_args, require_machine=self.binding.machine_selecto
+                list_args, require_machine=self.binding.machine_selector
             )
             if not gate.admitted or gate.normalised_arguments is None:
                 result = self._finish_blocked(
@@ -654,7 +654,7 @@ class RestrictedAmiGentDiscovery:
                         },
                     )
                 except OSError as persist_err:
-                    raise self._host_persist_error(run_id, persist_err) from persist_er
+                    raise self._host_persist_error(run_id, persist_err) from persist_err
                 raise self._apply_classification(
                     run_id,
                     evidence_root,
@@ -711,7 +711,7 @@ class RestrictedAmiGentDiscovery:
 
             if (
                 provenance is CapabilityTier.SIMULATED_VERIFICATION
-                and listing.provenance_tie
+                and listing.provenance_tier
                 != CapabilityTier.SIMULATED_VERIFICATION.value
             ):
                 raise RestrictedAdapterError(
@@ -1278,7 +1278,7 @@ class RestrictedAmiGentDiscovery:
 @dataclass(frozen=True)
 class AdmissionDecisionProxy:
     admitted: bool
-    reason: st
+    reason: str
 
 
 def _safe_raw(raw: Any) -> Any:
