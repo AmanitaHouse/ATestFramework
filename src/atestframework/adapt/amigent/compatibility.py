@@ -18,7 +18,7 @@ from atestframework.adapt.mcp.simulated import (
     COMBINED_RESTRICTED_TESTING_TOOLS,
     SimulatedMcpExchange,
 )
-from atestframework.adapt.mcp.stdio import StdioMcpExchange
+from atestframework.adapt.mcp.stdio import is_authorised_fixture_exchange
 from atestframework.capability.classification import (
     CapabilityClaim,
     CapabilityKind,
@@ -34,6 +34,14 @@ from .admission import ADMITTED_PROVIDER_TOOLS
 REQUIRED_TOOL = "amiga_baseline"
 _EXPECTED_SCHEMA_TYPE = "object"
 _ALLOWED_OPTIONAL_PROPS = frozenset({"machine"})
+
+
+def _is_supported_exchange(exchange: McpExchange) -> bool:
+    if isinstance(exchange, SimulatedMcpExchange):
+        return True
+    if isinstance(exchange, CapturedFixtureExchange):
+        return True
+    return is_authorised_fixture_exchange(exchange)
 
 
 @dataclass(frozen=True)
@@ -101,10 +109,16 @@ def assess_restricted_compatibility(
     initialise result. Non-simulated exchanges require independently established
     ``runtime_assertions`` — those properties are never invented into MCP metadata.
     """
+    if not _is_supported_exchange(exchange):
+        raise TypeError(
+            "compatibility assessment refuses exchange outside the Increment 3 "
+            "supported path (simulated, captured fixture, or "
+            "open_fixture_stdio_exchange); forged fixture authorisation or "
+            "arbitrary subprocess exchanges are not admitted"
+        )
     is_simulated = isinstance(exchange, SimulatedMcpExchange)
     is_fixture = isinstance(exchange, CapturedFixtureExchange) or (
-        isinstance(exchange, StdioMcpExchange)
-        and getattr(exchange, "authorised_fixture", False)
+        is_authorised_fixture_exchange(exchange)
     )
     if not is_simulated and not is_fixture and runtime_assertions is None:
         raise TypeError(

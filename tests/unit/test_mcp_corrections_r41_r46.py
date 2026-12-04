@@ -66,14 +66,15 @@ def test_r41_non_fixture_stdio_refused(store: DispositionStore) -> None:
         command=[sys.executable, "-c", "import time; time.sleep(30)"],
         env={"PATH": os.environ.get("PATH", "")},
     )
-    exchange = StdioMcpExchange(transport=transport, authorised_fixture=False)
+    exchange = StdioMcpExchange(transport=transport)
+    assert exchange.authorised_fixture is False
     adapter = RestrictedAmiGentDiscovery(
         exchange=exchange,
         store=store,
         binding=_binding(),
         runtime_assertions=_assertions(tier=CapabilityTier.EXPOSED),
     )
-    with pytest.raises(RestrictedAdapterError, match="authorised Increment 3"):
+    with pytest.raises(RestrictedAdapterError, match="not admitted|forged"):
         adapter.assess_compatibility()
 
 

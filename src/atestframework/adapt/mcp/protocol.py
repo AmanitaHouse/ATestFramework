@@ -30,6 +30,7 @@ from .jsonrpc import (
     parse_json_line,
     parse_response,
 )
+from .tool_hold import tool_error_requires_terminal_hold
 
 # Captured AmiGent negotiation reference (PR #10).
 VERIFIED_PROTOCOL_VERSION = "2025-06-18"
@@ -127,18 +128,12 @@ class RestrictedMcpSession:
         return bound_raw_text(fragment)
 
     def _guard_session(self, *, method: str) -> None:
-        if self._terminal:
+        # Terminal / auto-hold refuses metadata reassessment as well as tools/call.
+        if self._terminal or self._held:
             self._ordinary_after_hold += 1
             raise McpError(
                 "AMIGENT_TESTING_ERR=held session terminal/unusable after "
                 f"uncertainty; {method} refused (safe shutdown is not recovery)",
-                error_kind=McpErrorKind.TOOL_ERROR,
-            )
-        if self._held and method == "tools/call":
-            self._ordinary_after_hold += 1
-            raise McpError(
-                "AMIGENT_TESTING_ERR=held session held after uncertainty; "
-                "ordinary tools/call refused",
                 error_kind=McpErrorKind.TOOL_ERROR,
             )
 
@@ -186,20 +181,35 @@ class RestrictedMcpSession:
             raise TransportBroken(f"recv failed for {method}: {e}") from e
         try:
             obj = parse_json_line(line, max_bytes=self.max_message_bytes)
-            response = parse_response(obj, expected_id=request_id)
         except JsonRpcError as e:
             self._enter_terminal(reason=str(e))
-            self._last_raw_fragment = e.raw_fragment
+            self._last_raw_fragment = e.raw_fragment or line
             raise McpError(
                 str(e),
                 code=e.code,
                 data=e.data,
                 error_kind=McpErrorKind.PROTOCOL_ERROR,
-                raw_evidence=self._raw_from_fragment(e.raw_fragment),
+                raw_evidence=self._raw_from_fragment(e.raw_fragment or line),
                 stderr_diagnostics=self._stderr_bound(),
                 unavailable_material=(
-                    ("complete_response",) if e.raw_fragment is None else ()
+                    ("complete_response",)
+                    if e.raw_fragment is None and not line
+                    else ("complete_valid_response",)
                 ),
+            ) from e
+        try:
+            response = parse_response(obj, expected_id=request_id)
+        except JsonRpcError as e:
+            # Correlation / validation failure — preserve the parsed object.
+            self._enter_terminal(reason=str(e))
+            raise McpError(
+                str(e),
+                code=e.code,
+                data=e.data,
+                error_kind=McpErrorKind.PROTOCOL_ERROR,
+                raw_evidence=bound_jsonable(obj),
+                stderr_diagnostics=self._stderr_bound(),
+                unavailable_material=("correlated_response",),
             ) from e
         if response.error is not None:
             # JSON-RPC error — not a tool_error envelope; treat as terminal.
@@ -438,8 +448,13 @@ class RestrictedMcpSession:
                     )
                 if result.get("isError") is True:
                     extraction = extract_baseline_or_error(result)
+                    err_text = extraction.error_text or "tool error without text"
+                    # Auto-hold on communications-loss / ambiguous tool errors —
+                    # do not depend on the caller invoking mark_held.
+                    if tool_error_requires_terminal_hold(err_text):
+                        self._enter_terminal(reason="tool_error_hold")
                     raise McpError(
-                        extraction.error_text or "tool error without text",
+                        err_text,
                         error_kind=McpErrorKind.TOOL_ERROR,
                         raw_evidence=extraction.raw_preserved,
                         stderr_diagnostics=self._stderr_bound(),

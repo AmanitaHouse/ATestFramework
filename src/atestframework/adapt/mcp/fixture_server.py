@@ -144,7 +144,34 @@ def main() -> int:
             )
             continue
 
+        if mode == "oversized_unterminated" and method == "tools/call":
+            # Emit an oversize stream with no terminating newline. Keep the
+            # process alive without a long sleep so clients that wait for the
+            # newline would stall; exit promptly when stdin closes.
+            sys.stdout.buffer.write(b'{"jsonrpc":"2.0","id":')
+            sys.stdout.buffer.write(json.dumps(msg_id).encode("utf-8"))
+            sys.stdout.buffer.write(b',"result":{"content":[{"type":"text","text":"')
+            sys.stdout.buffer.write(b"x" * 300_000)
+            sys.stdout.buffer.flush()
+            while True:
+                if not sys.stdin.buffer.readline():
+                    return 0
+                time.sleep(0.05)
+
         if method == "initialize":
+            if mode == "bad_protocol":
+                _write(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": msg_id,
+                        "result": {
+                            "protocolVersion": "not-a-verified-protocol",
+                            "capabilities": {"tools": {}},
+                            "serverInfo": {"name": "fixture-amigent", "version": "fixture"},
+                        },
+                    }
+                )
+                continue
             _write(
                 {
                     "jsonrpc": "2.0",

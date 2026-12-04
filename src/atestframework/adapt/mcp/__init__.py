@@ -20,9 +20,12 @@ from .simulated import (
     SimulatedScenario,
 )
 from .stdio import (
+    AuthorisedFixtureStdioExchange,
     StdioMcpExchange,
     StdioProcessTransport,
+    is_authorised_fixture_exchange,
     open_fixture_stdio_exchange,
+    validate_fixture_launch,
 )
 
 __all__ = [
@@ -44,11 +47,14 @@ __all__ = [
     "RestrictedMcpSession",
     "SimulatedMcpExchange",
     "SimulatedScenario",
+    "AuthorisedFixtureStdioExchange",
     "StdioMcpExchange",
     "StdioProcessTransport",
     "VERIFIED_PROTOCOL_VERSION",
     "bound_jsonable",
     "bound_raw_text",
     "extract_baseline_or_error",
+    "is_authorised_fixture_exchange",
     "open_fixture_stdio_exchange",
+    "validate_fixture_launch",
 ]

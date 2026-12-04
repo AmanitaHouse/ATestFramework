@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import pytest
 
@@ -207,9 +208,10 @@ def test_stdio_response_timeout(store: DispositionStore) -> None:
     exchange = _open_exchange(mode="success", delay="2.5")
     try:
         session = exchange._require()
-        session.default_timeout = 0.3
         exchange.initialize()
         exchange.list_tools()
+        # Shorten only after handshake so cold start cannot false-timeout.
+        session.default_timeout = 0.3
         with pytest.raises(McpError) as exc:
             exchange.call_tool("amiga_baseline", {"machine": "Box"})
         assert exc.value.error_kind is McpErrorKind.INTERRUPTED

@@ -1,6 +1,6 @@
 # Restricted MCP / Stdio Integration — Host-Only Increment 3
 
-> **Status:** Implemented on `feature/restricted-stdio-integration` (PR #11; awaiting operator approval to merge). Gate 1 (offline fixtures) and Gate 2 (deterministic subprocess) are delivered. R41–R46 review corrections are included. Conditional actual AmiGent/FakeAmiga launch was **not attempted** — isolation blocker recorded below.
+> **Status:** Implemented on `feature/restricted-stdio-integration` (PR #11; awaiting operator approval to merge). Gate 1/2 delivered; R41–R46 corrections plus bounded close-out (sealed fixture admission, auto session hold, prompt transport failure/evidence) included. Conditional actual AmiGent/FakeAmiga launch was **not attempted** — isolation blocker recorded below.
 >
 > **Does not claim:** Physical Stage 2, production AmiGent upgrade, enforced non-loopback isolation, Observed ApolloOS behaviour, or a general MCP client / security sandbox.
 >
@@ -33,11 +33,11 @@ These are enforced in code and covered by automated tests:
 
 | ID | Guarantee |
 | --- | --- |
-| **R41** | Supported adapter path admits only `SimulatedMcpExchange`, `CapturedFixtureExchange`, and `open_fixture_stdio_exchange` (`authorised_fixture=True`). Arbitrary stdio commands and alien exchanges are refused before use. Caller-supplied `RuntimeCompatibilityAssertions` / claim tiers **do not** authorise AmiGent launch or physical contact. Session transmits only `amiga_baseline` with a non-empty machine selector. Fixture-derived claims remain `simulated_verification`. |
-| **R42** | Message size enforced **during** stdout accumulation (not after unlimited `readline`). Pending stdout queue, stderr retention, send time, response wait, and shutdown are bounded. `env=None` inherits; `env={}` is a controlled empty environment (does not silently become production `os.environ`). `startup_timeout` bounds time to first send after spawn. |
-| **R43** | JSON-RPC ids must be string or true integer (not bool/float); correlation is type-exact. Initialise requires `protocolVersion` / `serverInfo.name` and verified protocol `2025-06-18` before `initialized`. Duplicate JSON keys, malformed tools, non-Boolean `isError`, extra `content` items, and contradictory error `structuredContent` are refused. |
-| **R44** | Transport interruption, protocol corruption, JSON-RPC errors, and ambiguous envelopes auto-enter a **terminal** session state (no manual `mark_held`). Further protocol requests including metadata reassessment are refused. Adapter records infrastructure outcomes and durable exclusion where applicable. |
-| **R45** | Bounded raw material for success, tool-error, JSON-RPC error, and partial/malformed fragments (when available) plus stderr diagnostics is carried on `McpError` and persisted; truncation / unavailable material is recorded; completeness is not overclaimed. |
+| **R41 + close-out** | Admission only via `SimulatedMcpExchange`, `CapturedFixtureExchange`, or factory-built `AuthorisedFixtureStdioExchange` (`open_fixture_stdio_exchange`). A forged `authorised_fixture` flag / arbitrary command is refused **before launch**; launch command and `PYTHONPATH` are validated; `env_extra` cannot override protected import-path keys. The same restriction applies to public `assess_restricted_compatibility`. Session transmits only `amiga_baseline` with a machine selector. Fixture claims remain `simulated_verification`. |
+| **R42 + close-out** | Message size enforced during accumulation; oversize is reported as soon as the limit is exceeded (does not wait for a terminating newline). Pending stdout, stderr, send, response wait, and shutdown are bounded. Send timeout cancels the writer and requests child shutdown (not recovery). Short writes are handled. `env=None` inherits; `env={}` is controlled empty. |
+| **R43** | Typed exact JSON-RPC id correlation; initialise requires verified protocol before `initialized`; duplicate keys / malformed tools / non-Boolean `isError` / extra content / contradictory error structured content refused. Wrong-id and validation failures preserve available raw evidence. |
+| **R44 + close-out** | Transport interruption, protocol corruption, JSON-RPC errors, ambiguous envelopes, and **provider communications-loss / ambiguous tool-errors** auto-enter a **terminal** session hold without caller `mark_held`. Metadata and `tools/call` are refused afterwards. Initialise/enumeration failures inside discovery produce structured infrastructure results (`SETUP_FAILED` when pre-operation) with durable exclusion as required. `close()` is shutdown, not recovery. |
+| **R45 + close-out** | Bounded raw material (success, tool-error, JSON-RPC error, partial/malformed fragments, stderr) on `McpError` and persistence; truncation / unavailable material recorded; disposition reasons and result messages use brief text (no unrestricted raw dumps). |
 | **R46** | Blocked-result evidence persistence failures (including transient once-failures) retain exclusion and classify host persistence failure after a successful prior compatibility evidence write. |
 
 ---
@@ -59,7 +59,7 @@ Supported methods only:
 | MCP tool error | `result.isError === true` envelope | `TOOL_ERROR` → Area A marker classification |
 | Transport interruption | EOF, timeout, process exit, oversized/unterminated line | `INTERRUPTED` → terminal |
 
-Authorised launcher: `open_fixture_stdio_exchange(...)`. Low-level `StdioProcessTransport` remains reusable internally but is **not** an admission path for AmiGent or physical targets.
+Authorised launcher: `open_fixture_stdio_exchange(...)` → `AuthorisedFixtureStdioExchange` (private seal + validated launch config). Low-level `StdioProcessTransport` / `StdioMcpExchange` remain reusable primitives but are **not** authorised discovery paths.
 
 ---
 
@@ -122,7 +122,7 @@ No false isolation assurance. Shared networking was not modified.
 
 ## 8. Verification
 
-- Prior **150**-test Increment 3 baseline retained; R41–R46 adds focused corrections (suite total **165** collected tests at this close-out).
+- Prior **165**-test R41–R46 baseline retained; bounded close-out adds focused regressions (**173** collected tests at this close-out).
 - Ordinary CI must not require AmiGent install, physical targets, credentials, or external connectivity.
-- Tests: `test_mcp_protocol_gate1.py`, `test_mcp_stdio_gate2.py`, `test_mcp_corrections_r41_r46.py`, plus restricted-adapter suite.
+- Tests: `test_mcp_protocol_gate1.py`, `test_mcp_stdio_gate2.py`, `test_mcp_corrections_r41_r46.py`, `test_mcp_closeout.py`, plus restricted-adapter suite.
 - Host CI: Linux + Windows × Python 3.11 + 3.15.

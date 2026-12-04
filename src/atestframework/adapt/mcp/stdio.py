@@ -5,8 +5,9 @@ No automatic retries, reconnects, subprocess restarts, fallbacks or post-loss pr
 Timeouts are interruptions, not proof of non-execution. Process exit is not recovery.
 
 The supported Increment 3 execution path is ``open_fixture_stdio_exchange`` only.
-``StdioProcessTransport`` remains a reusable internal primitive; arbitrary commands
-are not an authorised AmiGent/physical admission path.
+``StdioProcessTransport`` remains a reusable low-level primitive and is not an
+authorised AmiGent/physical discovery path. Fixture admission requires the
+factory seal and validated launch configuration — a forged flag is insufficient.
 """
 
 from __future__ import annotations
@@ -34,13 +35,108 @@ from .exchange import (
 )
 from .protocol import RestrictedMcpSession, TransportBroken, VERIFIED_PROTOCOL_VERSION
 
-# Sentinel: env=None means inherit; env={} means controlled empty environment.
-_ENV_INHERIT = object()
+# Private seal: only open_fixture_stdio_exchange may construct authorised exchanges.
+_FIXTURE_SEAL = object()
+
+# Environment keys that callers must not override via env_extra.
+_PROTECTED_FIXTURE_ENV = frozenset({
+    "PYTHONPATH",
+    "PYTHONHOME",
+    "PYTHONEXECUTABLE",
+    "PYTHONSAFEPATH",
+    "PYTHONNOUSERSITE",
+})
+
+
+def fixture_package_src() -> str:
+    """Absolute src root used for the controlled fixture PYTHONPATH."""
+    # stdio.py → mcp → adapt → atestframework → src
+    return str(Path(__file__).resolve().parents[3])
+
+
+def fixture_server_command() -> list[str]:
+    """Command that launches the deterministic local MCP fixture only."""
+    return [
+        sys.executable,
+        "-c",
+        (
+            "from atestframework.adapt.mcp.fixture_server import main; "
+            "raise SystemExit(main())"
+        ),
+    ]
+
+
+def fixture_server_env(
+    *,
+    mode: str = "success",
+    delay: str = "0",
+    stderr: str = "",
+    extra: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Minimal controlled environment for the fixture server.
+
+    ``extra`` may add non-protected keys only. It cannot replace PYTHONPATH or
+    other interpreter import-path controls.
+    """
+    if extra:
+        blocked = sorted(set(extra) & _PROTECTED_FIXTURE_ENV)
+        if blocked:
+            raise ValueError(
+                "fixture env_extra must not override controlled import/executable "
+                f"configuration keys: {blocked}"
+            )
+    src = fixture_package_src()
+    env: dict[str, str] = {
+        "PATH": os.environ.get("PATH", ""),
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONPATH": src,
+        "ATEST_FIXTURE_MODE": str(mode),
+        "ATEST_FIXTURE_DELAY": str(delay),
+    }
+    if os.name == "nt":
+        for key in ("SYSTEMROOT", "PATHEXT"):
+            if key in os.environ:
+                env[key] = os.environ[key]
+    if stderr:
+        env["ATEST_FIXTURE_STDERR"] = stderr
+    if extra:
+        env.update(dict(extra))
+    # Re-assert protected values after extra merge (defence in depth).
+    env["PYTHONPATH"] = src
+    return env
+
+
+def validate_fixture_launch(
+    command: Sequence[str],
+    env: Mapping[str, str] | None,
+) -> None:
+    """Refuse launch unless command and PYTHONPATH match the fixture factory."""
+    expected_cmd = fixture_server_command()
+    if list(command) != expected_cmd:
+        raise PermissionError(
+            "fixture admission refused: command does not match "
+            "fixture_server_command(); forged authorised_fixture is insufficient"
+        )
+    if env is None:
+        raise PermissionError(
+            "fixture admission refused: controlled environment required "
+            "(cannot inherit production env for authorised fixture)"
+        )
+    expected_src = fixture_package_src()
+    if env.get("PYTHONPATH") != expected_src:
+        raise PermissionError(
+            "fixture admission refused: PYTHONPATH does not match controlled "
+            "fixture import path"
+        )
+    if env.get("ATEST_FIXTURE_MODE") is None:
+        raise PermissionError(
+            "fixture admission refused: ATEST_FIXTURE_MODE missing"
+        )
 
 
 @dataclass
 class StdioProcessTransport:
-    """ByteTransport over a child process stdin/stdout with bounded drains."""
+    """Low-level ByteTransport over a child process — not an admission path."""
 
     command: Sequence[str]
     env: Mapping[str, str] | None = None
@@ -48,8 +144,6 @@ class StdioProcessTransport:
     max_message_bytes: int = DEFAULT_MAX_TRANSPORT_BYTES
     max_pending_stdout: int = 32
     max_stderr_bytes: int = 64_000
-    # Wall-clock bound from start() until the child is confirmed alive and
-    # ready for the first send. Not an AmiGent readiness probe.
     startup_timeout: float = 10.0
     send_timeout: float = 10.0
     shutdown_timeout: float = 5.0
@@ -63,13 +157,13 @@ class StdioProcessTransport:
     _closed: bool = field(default=False, init=False)
     _started_at: float | None = field(default=None, init=False)
     _first_send_done: bool = field(default=False, init=False)
+    _send_cancel: threading.Event = field(default_factory=threading.Event, init=False)
 
     def start(self) -> None:
         if self._proc is not None:
             raise RuntimeError("process already started")
-        # None → inherit production env; explicit mapping (including {}) → use as-is.
         if self.env is None:
-            env: dict[str, str] | None = None  # inherit
+            env: dict[str, str] | None = None
         else:
             env = dict(self.env)
         self._proc = subprocess.Popen(
@@ -82,9 +176,9 @@ class StdioProcessTransport:
             bufsize=0,
         )
         self._started_at = time.monotonic()
+        self._send_cancel.clear()
         threading.Thread(target=self._read_stdout, daemon=True).start()
         threading.Thread(target=self._read_stderr, daemon=True).start()
-        # startup_timeout: child must still be alive after spawn before first I/O.
         if self._proc.poll() is not None:
             raise TransportBroken(
                 f"process exited during startup with code {self._proc.returncode}",
@@ -92,11 +186,7 @@ class StdioProcessTransport:
             )
 
     def _read_bounded_line(self, stream: Any) -> tuple[bytes | None, str | None]:
-        """Read one NDJSON line, enforcing max_message_bytes during accumulation.
-
-        Returns (line_including_newline, fault). fault is set for oversized or
-        unterminated messages; line may be a truncated fragment for evidence.
-        """
+        """Read one NDJSON line; report oversize as soon as the limit is exceeded."""
         buf = bytearray()
         while True:
             chunk = stream.read(1)
@@ -106,11 +196,8 @@ class StdioProcessTransport:
                 return None, None
             buf.extend(chunk)
             if len(buf) > self.max_message_bytes:
-                # Drain to newline/EOF without retaining the oversize body.
-                while True:
-                    more = stream.read(1)
-                    if not more or more == b"\n":
-                        break
+                # Report immediately with the retained fragment; do not wait for
+                # the remainder of an unterminated/oversized line.
                 return bytes(buf[: self.max_message_bytes]), "oversized"
             if chunk == b"\n":
                 return bytes(buf), None
@@ -124,10 +211,18 @@ class StdioProcessTransport:
                     break
                 if fault is not None:
                     self._stdout_fault = fault
-                    # Queue a sentinel fault marker then stop.
-                    self._lines.put(b"\x00FAULT:" + fault.encode("ascii") + b":" + (line or b""))
+                    self._lines.put(
+                        b"\x00FAULT:"
+                        + fault.encode("ascii")
+                        + b":"
+                        + (line or b"")
+                    )
+                    # Abandon further reads promptly; close stdout to unblock peers.
+                    try:
+                        self._proc.stdout.close()
+                    except OSError:
+                        pass
                     break
-                # Bound pending stdout buffering.
                 if self._lines.qsize() >= self.max_pending_stdout:
                     self._stdout_fault = "pending_overflow"
                     self._lines.put(b"\x00FAULT:pending_overflow:")
@@ -168,6 +263,28 @@ class StdioProcessTransport:
                 f"process exited before send with code {self._proc.returncode}"
             )
 
+    def _write_all(self, data: bytes) -> None:
+        """Write the full outbound message; handle short writes."""
+        assert self._proc is not None and self._proc.stdin is not None
+        view = memoryview(data)
+        while len(view):
+            if self._send_cancel.is_set():
+                raise TransportBroken(
+                    "outbound send cancelled after transport failure",
+                    interrupted=True,
+                )
+            written = self._proc.stdin.write(view)
+            if written is None:
+                # Non-blocking mode unexpectedly — treat as incomplete.
+                raise TransportBroken(
+                    "short write: stdin write returned None",
+                    interrupted=True,
+                )
+            if written == 0:
+                raise BrokenPipeError("short write: zero bytes written to stdin")
+            view = view[written:]
+        self._proc.stdin.flush()
+
     def send_line(self, data: bytes) -> None:
         self._ensure_started_alive()
         assert self._proc is not None and self._proc.stdin is not None
@@ -180,9 +297,7 @@ class StdioProcessTransport:
 
         def _write() -> None:
             try:
-                assert self._proc is not None and self._proc.stdin is not None
-                self._proc.stdin.write(data)
-                self._proc.stdin.flush()
+                self._write_all(data)
             except BaseException as e:  # noqa: BLE001
                 err.append(e)
             finally:
@@ -191,8 +306,19 @@ class StdioProcessTransport:
         thread = threading.Thread(target=_write, daemon=True)
         thread.start()
         if not done.wait(timeout=self.send_timeout):
+            # Stop further transmission and shut down the child — do not leave a
+            # writer continuing after the transport has reported failure.
+            self._send_cancel.set()
+            try:
+                if self._proc.stdin:
+                    self._proc.stdin.close()
+            except OSError:
+                pass
+            self.force_terminate()
             raise TransportBroken(
-                f"outbound send exceeded send_timeout={self.send_timeout}s",
+                f"outbound send exceeded send_timeout={self.send_timeout}s; "
+                "writer cancelled and child shutdown requested "
+                "(shutdown is not target recovery)",
                 interrupted=True,
             )
         self._first_send_done = True
@@ -200,6 +326,8 @@ class StdioProcessTransport:
             exc = err[0]
             if isinstance(exc, BrokenPipeError):
                 raise TransportBroken(f"broken pipe on send: {exc}") from exc
+            if isinstance(exc, TransportBroken):
+                raise exc
             raise TransportBroken(f"send failed: {exc}") from exc
 
     def recv_line(self, *, timeout: float | None) -> bytes:
@@ -216,12 +344,12 @@ class StdioProcessTransport:
                 interrupted=True,
             )
         if item.startswith(b"\x00FAULT:"):
-            # fault:kind:fragment
             parts = item.split(b":", 2)
             kind = parts[1].decode("ascii", errors="replace") if len(parts) > 1 else "fault"
             fragment = parts[2] if len(parts) > 2 else b""
             raise TransportBroken(
-                f"stdout {kind} (max_message_bytes={self.max_message_bytes})",
+                f"stdout {kind} (max_message_bytes={self.max_message_bytes}; "
+                "fragment incomplete/truncated)",
                 interrupted=True,
                 raw_fragment=fragment,
             )
@@ -259,6 +387,7 @@ class StdioProcessTransport:
         if self._closed:
             return
         self._closed = True
+        self._send_cancel.set()
         if self._proc is None:
             return
         try:
@@ -278,63 +407,30 @@ class StdioProcessTransport:
 
     def force_terminate(self) -> None:
         """Terminate the child; not a target recovery action."""
+        self._send_cancel.set()
         if self._proc is None:
             return
-        self._proc.terminate()
-
-
-def fixture_server_command() -> list[str]:
-    """Command that launches the deterministic local MCP fixture only."""
-    return [
-        sys.executable,
-        "-c",
-        (
-            "from atestframework.adapt.mcp.fixture_server import main; "
-            "raise SystemExit(main())"
-        ),
-    ]
-
-
-def fixture_server_env(
-    *,
-    mode: str = "success",
-    delay: str = "0",
-    stderr: str = "",
-    extra: Mapping[str, str] | None = None,
-) -> dict[str, str]:
-    """Minimal controlled environment for the fixture server (not production inherit)."""
-    # stdio.py → mcp → adapt → atestframework → src
-    src = str(Path(__file__).resolve().parents[3])
-    env: dict[str, str] = {
-        "PATH": os.environ.get("PATH", ""),
-        "PYTHONUNBUFFERED": "1",
-        "PYTHONPATH": src,
-        "ATEST_FIXTURE_MODE": mode,
-        "ATEST_FIXTURE_DELAY": delay,
-    }
-    if os.name == "nt":
-        for key in ("SYSTEMROOT", "PATHEXT"):
-            if key in os.environ:
-                env[key] = os.environ[key]
-    if stderr:
-        env["ATEST_FIXTURE_STDERR"] = stderr
-    if extra:
-        env.update(dict(extra))
-    return env
+        try:
+            self._proc.terminate()
+        except OSError:
+            pass
 
 
 @dataclass
 class StdioMcpExchange:
-    """``McpExchange`` backed by RestrictedMcpSession over stdio.
+    """Low-level ``McpExchange`` over stdio — not authorised by default.
 
-    Only exchanges constructed via ``open_fixture_stdio_exchange`` set
-    ``authorised_fixture=True`` and are admitted by the Increment 3 adapter path.
+    Use ``open_fixture_stdio_exchange`` / ``AuthorisedFixtureStdioExchange`` for
+    Increment 3 discovery admission.
     """
 
     transport: StdioProcessTransport
     session: RestrictedMcpSession | None = None
-    authorised_fixture: bool = False
     _started: bool = False
+
+    @property
+    def authorised_fixture(self) -> bool:
+        return False
 
     def start(self) -> None:
         if self._started:
@@ -357,20 +453,26 @@ class StdioMcpExchange:
         try:
             return fn()
         except TransportBroken as e:
+            unavailable = ()
+            raw = None
+            if e.raw_fragment is not None:
+                text = (
+                    e.raw_fragment.decode("utf-8", errors="replace")
+                    if isinstance(e.raw_fragment, bytes)
+                    else str(e.raw_fragment)
+                )
+                raw = bound_raw_text(text)
+                if raw.truncated or "incomplete" in str(e).lower() or "truncated" in str(e).lower():
+                    unavailable = ("complete_response",)
+            else:
+                unavailable = ("complete_response",)
             raise McpError(
                 str(e),
                 interrupted=True,
                 error_kind=McpErrorKind.INTERRUPTED,
-                raw_evidence=(
-                    bound_raw_text(
-                        e.raw_fragment.decode("utf-8", errors="replace")
-                        if isinstance(e.raw_fragment, bytes)
-                        else str(e.raw_fragment)
-                    )
-                    if e.raw_fragment is not None
-                    else None
-                ),
+                raw_evidence=raw,
                 stderr_diagnostics=self.transport.stderr_diagnostics(),
+                unavailable_material=unavailable,
             ) from e
 
     def initialize(self) -> McpInitializeResult:
@@ -406,6 +508,41 @@ class StdioMcpExchange:
             self.transport.close()
 
 
+@dataclass
+class AuthorisedFixtureStdioExchange(StdioMcpExchange):
+    """Authorised Increment 3 fixture exchange — factory construction only."""
+
+    _seal: object = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self._seal is not _FIXTURE_SEAL:
+            raise PermissionError(
+                "AuthorisedFixtureStdioExchange requires open_fixture_stdio_exchange; "
+                "forged construction is refused"
+            )
+        validate_fixture_launch(self.transport.command, self.transport.env)
+
+    @property
+    def authorised_fixture(self) -> bool:
+        try:
+            validate_fixture_launch(self.transport.command, self.transport.env)
+        except PermissionError:
+            return False
+        return self._seal is _FIXTURE_SEAL
+
+    def start(self) -> None:
+        # Re-validate immediately before process start.
+        validate_fixture_launch(self.transport.command, self.transport.env)
+        super().start()
+
+
+def is_authorised_fixture_exchange(exchange: Any) -> bool:
+    """True only for factory-built fixture exchanges with valid launch config."""
+    return isinstance(exchange, AuthorisedFixtureStdioExchange) and bool(
+        getattr(exchange, "authorised_fixture", False)
+    )
+
+
 def open_fixture_stdio_exchange(
     *,
     mode: str = "success",
@@ -417,31 +554,41 @@ def open_fixture_stdio_exchange(
     send_timeout: float = 10.0,
     shutdown_timeout: float = 5.0,
     env_extra: Mapping[str, str] | None = None,
-) -> StdioMcpExchange:
+) -> AuthorisedFixtureStdioExchange:
     """Authorised Increment 3 path: deterministic host-local fixture only.
 
-    Does not launch AmiGent. Does not admit physical targets.
+    Validates launch configuration before starting the process. Does not launch
+    AmiGent. Does not admit physical targets.
     """
+    command = fixture_server_command()
+    env = fixture_server_env(mode=mode, delay=delay, stderr=stderr, extra=env_extra)
+    validate_fixture_launch(command, env)
     transport = StdioProcessTransport(
-        command=fixture_server_command(),
-        env=fixture_server_env(mode=mode, delay=delay, stderr=stderr, extra=env_extra),
+        command=command,
+        env=env,
         max_message_bytes=max_message_bytes,
         max_stderr_bytes=max_stderr_bytes,
         startup_timeout=startup_timeout,
         send_timeout=send_timeout,
         shutdown_timeout=shutdown_timeout,
     )
-    exchange = StdioMcpExchange(transport=transport, authorised_fixture=True)
+    exchange = AuthorisedFixtureStdioExchange(
+        transport=transport,
+        _seal=_FIXTURE_SEAL,
+    )
     exchange.start()
     return exchange
 
 
-# Re-export for documentation clarity.
 __all__ = [
-    "StdioProcessTransport",
+    "AuthorisedFixtureStdioExchange",
     "StdioMcpExchange",
+    "StdioProcessTransport",
+    "fixture_package_src",
     "fixture_server_command",
     "fixture_server_env",
+    "is_authorised_fixture_exchange",
     "open_fixture_stdio_exchange",
+    "validate_fixture_launch",
     "VERIFIED_PROTOCOL_VERSION",
 ]

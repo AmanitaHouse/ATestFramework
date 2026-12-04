@@ -36,7 +36,7 @@ from atestframework.adapt.mcp.captured import CapturedFixtureExchange
 from atestframework.adapt.mcp.evidence_limits import BoundedPayload, bound_jsonable
 from atestframework.adapt.mcp.exchange import McpError, McpErrorKind, McpExchange
 from atestframework.adapt.mcp.simulated import SimulatedMcpExchange
-from atestframework.adapt.mcp.stdio import StdioMcpExchange
+from atestframework.adapt.mcp.stdio import is_authorised_fixture_exchange
 from atestframework.capability.baseline import ProviderIndependentBaseline
 from atestframework.capability.classification import CapabilityTier
 from atestframework.capability.contracts import CompatibilityAssessment
@@ -117,9 +117,7 @@ class RestrictedAmiGentDiscovery:
     def _is_fixture_exchange(self) -> bool:
         if isinstance(self.exchange, CapturedFixtureExchange):
             return True
-        if isinstance(self.exchange, StdioMcpExchange):
-            return bool(getattr(self.exchange, "authorised_fixture", False))
-        return False
+        return is_authorised_fixture_exchange(self.exchange)
 
     def _provenance_tier(self) -> CapabilityTier:
         # Fixture / simulated paths cannot elevate provenance via caller assertions.
@@ -134,19 +132,21 @@ class RestrictedAmiGentDiscovery:
             return self.exchange
         if isinstance(self.exchange, CapturedFixtureExchange):
             return self.exchange
-        if isinstance(self.exchange, StdioMcpExchange):
-            if not getattr(self.exchange, "authorised_fixture", False):
-                raise RestrictedAdapterError(
-                    "stdio exchange is not an authorised Increment 3 fixture path; "
-                    "arbitrary subprocess commands do not admit AmiGent or physical "
-                    "targets (use open_fixture_stdio_exchange)"
-                )
+        if is_authorised_fixture_exchange(self.exchange):
             return self.exchange
         raise RestrictedAdapterError(
-            "exchange type is not admitted by the Increment 3 execution boundary; "
-            "caller-supplied compatibility assertions do not authorise AmiGent "
-            "launch or physical contact"
+            "exchange is not admitted by the Increment 3 execution boundary; "
+            "forged authorised_fixture flags or arbitrary subprocess commands do "
+            "not admit AmiGent or physical targets (use open_fixture_stdio_exchange)"
         )
+
+    @staticmethod
+    def _brief(text: str, *, limit: int = 500) -> str:
+        """Bound text used in disposition reasons / result messages (not raw dumps)."""
+        text = text or ""
+        if len(text) <= limit:
+            return text
+        return text[:limit] + "…[detail truncated]"
 
     def _entry_guard(self, *, allow_metadata: bool) -> None:
         del allow_metadata
@@ -210,9 +210,34 @@ class RestrictedAmiGentDiscovery:
         try:
             assessment = self._compatibility
             if assessment is None:
-                assessment = assess_restricted_compatibility(
-                    exchange, runtime_assertions=self.runtime_assertions
-                )
+                try:
+                    assessment = assess_restricted_compatibility(
+                        exchange, runtime_assertions=self.runtime_assertions
+                    )
+                except McpError as e:
+                    # Initialise / enumeration failure during discovery setup —
+                    # structured infrastructure result; pre-operation (not
+                    # uncertain target completion from a baseline call).
+                    raise self._handle_provider_failure(
+                        run_id,
+                        evidence_root,
+                        self._brief(str(e)),
+                        interrupted=e.interrupted,
+                        error_kind=e.error_kind,
+                        mcp_error=e,
+                        pre_operation_setup=True,
+                    ) from e
+                except TypeError as e:
+                    result = self._finish_blocked(
+                        run_id,
+                        evidence_root,
+                        self._brief(str(e)),
+                        infrastructure=InfrastructureOutcome.PREREQUISITE_BLOCKED,
+                    )
+                    raise RestrictedAdapterError(
+                        result.messages[0] if result.messages else str(e),
+                        result=result,
+                    ) from e
                 self._compatibility = assessment
             try:
                 self._durable_preserve(
@@ -493,10 +518,30 @@ class RestrictedAmiGentDiscovery:
         interrupted: bool,
         error_kind: McpErrorKind | str | None,
         mcp_error: McpError | None = None,
+        pre_operation_setup: bool = False,
     ) -> RestrictedAdapterError:
         classification = classify_provider_failure(
-            message, interrupted=interrupted, error_kind=error_kind
+            self._brief(message), interrupted=interrupted, error_kind=error_kind
         )
+        # Pre-operation initialise/enumeration failures are setup failures unless
+        # already classified as interruption/comms-loss from the exchange.
+        if (
+            pre_operation_setup
+            and classification.infrastructure
+            not in _COMMS_OUTCOMES
+            and classification.infrastructure
+            != InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+        ):
+            from dataclasses import replace
+
+            classification = replace(
+                classification,
+                infrastructure=InfrastructureOutcome.SETUP_FAILED,
+                detail=self._brief(
+                    f"pre-operation setup failed before baseline call: "
+                    f"{classification.detail}"
+                ),
+            )
         extra: dict[str, Any] = {}
         if mcp_error is not None:
             if mcp_error.raw_evidence is not None:
@@ -572,7 +617,7 @@ class RestrictedAmiGentDiscovery:
                 try:
                     self.store.mark_tainted(
                         self.target_id,
-                        reason=(
+                        reason=self._brief(
                             f"restricted adapter: {classification.kind.value}: "
                             f"{classification.detail}"
                         ),
