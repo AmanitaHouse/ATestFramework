@@ -222,7 +222,11 @@ def persist_session_approval_proposal(
 
 
 def _proposal_body_from_mapping(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Fields that participate in proposal_digest (excludes proposal_digest itself)."""
+    """Fields that participate in proposal_digest (excludes proposal_digest itself).
+
+    Historical baseline proposals omit ``permitted_arguments``. Digests for those
+    records are recomputed without inventing the key, preserving provenance.
+    """
     keys = (
         "proposal_id",
         "authorisation_id",
@@ -254,8 +258,7 @@ def _proposal_body_from_mapping(data: Mapping[str, Any]) -> dict[str, Any]:
     for key in keys:
         if key not in data:
             if key == "permitted_arguments":
-                # Pre-list contracts omit arguments (baseline-only).
-                body[key] = {}
+                # Omit from digest body for pre-list historical proposals.
                 continue
             raise PermissionError(f"persisted proposal missing field {key!r}")
         body[key] = data[key]
@@ -292,6 +295,10 @@ def load_session_approval_proposal(
             "persisted proposal_digest mismatch vs recomputed digest "
             "(proposal altered after presentation)"
         )
+    # Expose empty arguments for historical baseline proposals without rewriting
+    # the stored digest payload (key remains absent from recomputation above).
+    if "permitted_arguments" not in body:
+        body["permitted_arguments"] = {}
     return SessionApprovalProposal(proposal_digest=recomputed, **body)  # type: ignore[arg-type]
 
 
@@ -547,6 +554,30 @@ def validate_complete_approved_contract(
         raise PermissionError("approved contract permitted_arguments mismatch")
     if proposal.operation_class != authorisation.operation_class:
         raise PermissionError("approved contract operation_class mismatch")
+    # Enforce intended operation/class pairing at the approval boundary.
+    if authorisation.permitted_operation == "amiga_list":
+        if authorisation.operation_class != "readonly_discovery":
+            raise PermissionError(
+                "approved contract refuses amiga_list without readonly_discovery"
+            )
+        expected_args = {"path": "RAM:", "recursive": False}
+        if dict(authorisation.permitted_arguments) != expected_args:
+            raise PermissionError(
+                "approved contract amiga_list arguments must be exact "
+                f"{expected_args!r}"
+            )
+        recursive = dict(authorisation.permitted_arguments).get("recursive")
+        if type(recursive) is not bool or recursive is not False:  # noqa: E721
+            raise PermissionError(
+                "approved contract recursive must be Boolean False (strict)"
+            )
+    if (
+        authorisation.permitted_operation == "amiga_baseline"
+        and authorisation.operation_class == "readonly_discovery"
+    ):
+        raise PermissionError(
+            "approved contract refuses amiga_baseline with readonly_discovery"
+        )
     if float(proposal.process_wall_s) != float(authorisation.process_wall_s):
         raise PermissionError("approved contract process_wall_s mismatch")
     if float(proposal.baseline_operation_s) != float(

@@ -21,6 +21,7 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal, Mapping
 
 from atestframework.adapt.amigent.list_admission import (
@@ -139,6 +140,9 @@ class SessionAuthorisation:
     def is_bootstrap_discovery(self) -> bool:
         return self.operation_class == "bootstrap_discovery"
 
+    def is_readonly_discovery(self) -> bool:
+        return self.operation_class == "readonly_discovery"
+
     def is_autonomous_discovery(self) -> bool:
         return self.operation_class in AUTONOMOUS_DISCOVERY_CLASSES
 
@@ -151,28 +155,6 @@ class SessionAuthorisation:
                 f"only {sorted(PERMITTED_OPERATIONS)} may be authorised; "
                 f"got {self.permitted_operation!r}"
             )
-        # Freeze / normalise permitted_arguments for the selected operation.
-        if self.permitted_operation == "amiga_baseline":
-            if self.permitted_arguments:
-                raise PermissionError(
-                    "amiga_baseline contract must not bind tool path arguments; "
-                    f"got {self.permitted_arguments!r}"
-                )
-            object.__setattr__(self, "permitted_arguments", {})
-        elif self.permitted_operation == ADMITTED_LIST_TOOL:
-            expected = canonical_list_contract_arguments()
-            supplied = dict(self.permitted_arguments or {})
-            if supplied != expected:
-                raise PermissionError(
-                    "amiga_list contract requires exact arguments "
-                    f"{expected!r}; got {supplied!r}"
-                )
-            object.__setattr__(self, "permitted_arguments", dict(expected))
-            if self.operation_class not in AUTONOMOUS_DISCOVERY_CLASSES:
-                raise PermissionError(
-                    "amiga_list physical contracts must use autonomous "
-                    "readonly_discovery (or bootstrap_discovery) operation_class"
-                )
         if self.operation_class not in {
             "bootstrap_discovery",
             "readonly_discovery",
@@ -182,6 +164,61 @@ class SessionAuthorisation:
             raise PermissionError(
                 f"unsupported operation_class {self.operation_class!r}"
             )
+        # Freeze / normalise permitted_arguments for the selected operation.
+        if self.permitted_operation == "amiga_baseline":
+            if self.permitted_arguments:
+                raise PermissionError(
+                    "amiga_baseline contract must not bind tool path arguments; "
+                    f"got {dict(self.permitted_arguments)!r}"
+                )
+            if self.operation_class == "readonly_discovery":
+                raise PermissionError(
+                    "amiga_baseline cannot use readonly_discovery operation_class"
+                )
+            object.__setattr__(
+                self, "permitted_arguments", MappingProxyType({})
+            )
+        elif self.permitted_operation == ADMITTED_LIST_TOOL:
+            expected = canonical_list_contract_arguments()
+            # Exact key set + strict Boolean False — refuse 0/None/strings/extras.
+            if not isinstance(self.permitted_arguments, Mapping):
+                raise PermissionError(
+                    "amiga_list permitted_arguments must be a mapping"
+                )
+            supplied = dict(self.permitted_arguments)
+            if set(supplied) != set(expected):
+                raise PermissionError(
+                    "amiga_list contract requires exact argument keys "
+                    f"{sorted(expected)}; got {sorted(supplied)}"
+                )
+            if type(supplied.get("path")) is not str or supplied.get("path") != expected["path"]:  # noqa: E721
+                raise PermissionError(
+                    "amiga_list contract requires exact path='RAM:'; "
+                    f"got {supplied.get('path')!r}"
+                )
+            if type(supplied.get("recursive")) is not bool:  # noqa: E721
+                raise PermissionError(
+                    "amiga_list contract recursive must be Boolean False "
+                    f"(strict); got {supplied.get('recursive')!r}"
+                )
+            if supplied.get("recursive") is not False:
+                raise PermissionError(
+                    "amiga_list contract requires recursive=False (strict Boolean)"
+                )
+            if supplied != expected:
+                raise PermissionError(
+                    "amiga_list contract requires exact arguments "
+                    f"{expected!r}; got {supplied!r}"
+                )
+            object.__setattr__(
+                self, "permitted_arguments", MappingProxyType(dict(expected))
+            )
+            if self.operation_class != "readonly_discovery":
+                raise PermissionError(
+                    "amiga_list physical contracts must use "
+                    "readonly_discovery operation_class "
+                    "(do not relabel as bootstrap_discovery)"
+                )
         if self.path_verification:
             if not self.fictional:
                 raise PermissionError(
@@ -280,7 +317,8 @@ class SessionAuthorisation:
             "registration_contract_digest": self.registration_contract_digest,
             "session_id": self.session_id,
             "permitted_operation": self.permitted_operation,
-            "permitted_arguments": self.permitted_arguments,
+            # MappingProxyType is not JSON-native; digest uses a plain dict.
+            "permitted_arguments": dict(self.permitted_arguments),
             "process_wall_s": self.process_wall_s,
             "baseline_operation_s": self.baseline_operation_s,
             "fictional": self.fictional,
@@ -470,6 +508,64 @@ def refuse_frozen_real_physical_execution(authorisation: SessionAuthorisation) -
     del authorisation  # retained signature for call-site compatibility
 
 
+def validate_pre_operation_evidence_for_authorisation(
+    *,
+    authoritative_root: Path,
+    authorisation: SessionAuthorisation,
+) -> None:
+    """Load and validate the durable pre-operation evidence for this class.
+
+    - ``bootstrap_discovery`` → BootstrapPreTelemetryRecord (no fresh O7/O8)
+    - ``readonly_discovery`` → ReadonlyDiscoveryPreEvidence (retained Observed
+      baseline reference; no fresh console telemetry / no re-bootstrap)
+    - supervised / intervention → SessionVolatileRefresh (manual O7/O8)
+    """
+    root = Path(authoritative_root).resolve()
+    if authorisation.is_bootstrap_discovery():
+        from atestframework.adapt.amigent.physical_preflight import (
+            load_bootstrap_pre_telemetry,
+            validate_bootstrap_pre_telemetry_for_authorisation,
+        )
+
+        boot = load_bootstrap_pre_telemetry(
+            authoritative_root=root, session_id=authorisation.session_id
+        )
+        validate_bootstrap_pre_telemetry_for_authorisation(
+            boot,
+            authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
+        )
+        return
+    if authorisation.is_readonly_discovery():
+        from atestframework.adapt.amigent.physical_preflight import (
+            load_readonly_discovery_pre_evidence,
+            validate_readonly_discovery_pre_evidence_for_authorisation,
+        )
+
+        evidence = load_readonly_discovery_pre_evidence(
+            authoritative_root=root, session_id=authorisation.session_id
+        )
+        validate_readonly_discovery_pre_evidence_for_authorisation(
+            evidence,
+            authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
+        )
+        return
+    from atestframework.adapt.amigent.physical_preflight import (
+        load_session_volatile_refresh,
+        validate_session_volatile_refresh_for_authorisation,
+    )
+
+    refresh = load_session_volatile_refresh(
+        authoritative_root=root, session_id=authorisation.session_id
+    )
+    validate_session_volatile_refresh_for_authorisation(
+        refresh,
+        authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
+        o5_daemon_tls_uncertainty_accepted=(
+            authorisation.o5_daemon_tls_uncertainty_accepted
+        ),
+    )
+
+
 def issue_simulated_session_approval(
     *,
     authoritative_root: Path,
@@ -522,39 +618,10 @@ def issue_simulated_session_approval(
             validate_operator_approval_attestation,
         )
 
-        if authorisation.is_bootstrap_discovery():
-            from atestframework.adapt.amigent.physical_preflight import (
-                load_bootstrap_pre_telemetry,
-                validate_bootstrap_pre_telemetry_for_authorisation,
-            )
-
-            boot = load_bootstrap_pre_telemetry(
-                authoritative_root=root, session_id=authorisation.session_id
-            )
-            validate_bootstrap_pre_telemetry_for_authorisation(
-                boot,
-                authorisation_volatile_digest=(
-                    authorisation.volatile_session_refresh_digest
-                ),
-            )
-        else:
-            from atestframework.adapt.amigent.physical_preflight import (
-                load_session_volatile_refresh,
-                validate_session_volatile_refresh_for_authorisation,
-            )
-
-            refresh = load_session_volatile_refresh(
-                authoritative_root=root, session_id=authorisation.session_id
-            )
-            validate_session_volatile_refresh_for_authorisation(
-                refresh,
-                authorisation_volatile_digest=(
-                    authorisation.volatile_session_refresh_digest
-                ),
-                o5_daemon_tls_uncertainty_accepted=(
-                    authorisation.o5_daemon_tls_uncertainty_accepted
-                ),
-            )
+        validate_pre_operation_evidence_for_authorisation(
+            authoritative_root=root,
+            authorisation=authorisation,
+        )
         proposal = validate_operator_approval_attestation(
             operator_approval_attestation,
             authorisation=authorisation,
@@ -677,11 +744,11 @@ def revalidate_issued_approval_associations(
     dedicated_xdg_config_home: str | Path | None = None,
     require_attestation: bool = True,
 ) -> IssuedSessionApproval:
-    """Revalidate approval provenance, proposal and volatile refresh associations.
+    """Revalidate approval provenance, proposal and pre-operation evidence.
 
     Used at admission and lower-level physical launch. A non-empty digest alone
-    is not sufficient — the persisted SessionVolatileRefresh and proposal must
-    still match.
+    is not sufficient — the class-appropriate durable pre-operation evidence and
+    proposal must still match.
     """
     root = Path(authoritative_root).resolve()
     payload = load_issued_approval_payload(
@@ -692,39 +759,10 @@ def revalidate_issued_approval_associations(
     )
 
     if authorisation.volatile_session_refresh_digest:
-        if authorisation.is_bootstrap_discovery():
-            from atestframework.adapt.amigent.physical_preflight import (
-                load_bootstrap_pre_telemetry,
-                validate_bootstrap_pre_telemetry_for_authorisation,
-            )
-
-            boot = load_bootstrap_pre_telemetry(
-                authoritative_root=root, session_id=authorisation.session_id
-            )
-            validate_bootstrap_pre_telemetry_for_authorisation(
-                boot,
-                authorisation_volatile_digest=(
-                    authorisation.volatile_session_refresh_digest
-                ),
-            )
-        else:
-            from atestframework.adapt.amigent.physical_preflight import (
-                load_session_volatile_refresh,
-                validate_session_volatile_refresh_for_authorisation,
-            )
-
-            refresh = load_session_volatile_refresh(
-                authoritative_root=root, session_id=authorisation.session_id
-            )
-            validate_session_volatile_refresh_for_authorisation(
-                refresh,
-                authorisation_volatile_digest=(
-                    authorisation.volatile_session_refresh_digest
-                ),
-                o5_daemon_tls_uncertainty_accepted=(
-                    authorisation.o5_daemon_tls_uncertainty_accepted
-                ),
-            )
+        validate_pre_operation_evidence_for_authorisation(
+            authoritative_root=root,
+            authorisation=authorisation,
+        )
 
     attestation = payload.get("operator_approval_attestation")
     if require_attestation or attestation is not None:
@@ -1389,10 +1427,11 @@ def issue_real_session_approval(
         raise PermissionError(
             "real issuance refuses fictional or path_verification authorisations"
         )
-    if authorisation.is_bootstrap_discovery():
+    if authorisation.is_autonomous_discovery():
         if authorisation.operator_supervision_confirmed is True:
             raise PermissionError(
-                "bootstrap issuance refuses continuous supervision claim"
+                f"{authorisation.operation_class} issuance refuses continuous "
+                "supervision claim"
             )
     elif authorisation.operator_supervision_confirmed is not True:
         raise PermissionError(
@@ -1443,35 +1482,10 @@ def issue_real_session_approval(
         dedicated_xdg_config_home=xdg,
     )
 
-    if authorisation.is_bootstrap_discovery():
-        from atestframework.adapt.amigent.physical_preflight import (
-            load_bootstrap_pre_telemetry,
-            validate_bootstrap_pre_telemetry_for_authorisation,
-        )
-
-        boot = load_bootstrap_pre_telemetry(
-            authoritative_root=root, session_id=authorisation.session_id
-        )
-        validate_bootstrap_pre_telemetry_for_authorisation(
-            boot,
-            authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
-        )
-    else:
-        from atestframework.adapt.amigent.physical_preflight import (
-            load_session_volatile_refresh,
-            validate_session_volatile_refresh_for_authorisation,
-        )
-
-        refresh = load_session_volatile_refresh(
-            authoritative_root=root, session_id=authorisation.session_id
-        )
-        validate_session_volatile_refresh_for_authorisation(
-            refresh,
-            authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
-            o5_daemon_tls_uncertainty_accepted=(
-                authorisation.o5_daemon_tls_uncertainty_accepted
-            ),
-        )
+    validate_pre_operation_evidence_for_authorisation(
+        authoritative_root=root,
+        authorisation=authorisation,
+    )
 
     path = approval_path(root, authorisation.authorisation_id)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1677,6 +1691,7 @@ __all__ = [
     "revalidate_issued_approval_associations",
     "seal_admitted_execution_ownership",
     "validate_authorisation_id",
+    "validate_pre_operation_evidence_for_authorisation",
     "validate_session_id_for_claim",
     "verify_admitted_execution_ownership",
     "_tls_fingerprint",

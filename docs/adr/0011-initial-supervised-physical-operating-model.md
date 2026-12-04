@@ -65,10 +65,11 @@ supervision.
 
 ### Supervised session (original, retained where applicable)
 
-Operator supervision for the entire provider lifetime remains the policy fo
-session classes that are not bootstrap discovery (for example physical
+Operator supervision for the entire provider lifetime remains the policy for
+session classes that are not autonomous discovery (for example physical
 intervention follow-up or any future supervised ordinary session that re-adopts
-it). Continuous supervision is **not** a bootstrap prerequisite.
+it). Continuous supervision is **not** a bootstrap or Stage 2 read-only
+discovery prerequisite.
 
 ## Rationale
 

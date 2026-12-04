@@ -601,6 +601,207 @@ def validate_bootstrap_pre_telemetry_for_authorisation(
         )
 
 
+@dataclass(frozen=True)
+class ReadonlyDiscoveryPreEvidence:
+    """Pre-operation evidence for autonomous Stage 2 read-only discovery.
+
+    References retained Observed baseline evidence and its actual timestamps.
+    Does **not** require fresh manual O7/O8 console telemetry or another
+    bootstrap ``amiga_baseline``. Does **not** invent current freshness.
+    """
+
+    retained_observed_baseline_run_id: str
+    retained_baseline_observed_at_utc: str
+    retained_baseline_provenance_tier: str
+    retained_baseline_evidence_ref: str
+    unattended_readonly_discovery_accepted: bool
+    no_competing_clients_policy: bool
+    residual_host_egress_accepted_for_readonly_discovery: bool
+    o5_daemon_tls_uncertainty_accepted: bool
+    limited_resource_effects_acknowledged: bool
+    physical_recovery_known_available: bool
+    no_fresh_console_telemetry_required: bool
+    no_rebootstrap_required: bool
+    recorded_at_utc: str = ""
+
+    def __post_init__(self) -> None:
+        for name in (
+            "unattended_readonly_discovery_accepted",
+            "no_competing_clients_policy",
+            "residual_host_egress_accepted_for_readonly_discovery",
+            "o5_daemon_tls_uncertainty_accepted",
+            "limited_resource_effects_acknowledged",
+            "physical_recovery_known_available",
+            "no_fresh_console_telemetry_required",
+            "no_rebootstrap_required",
+        ):
+            if getattr(self, name) is not True:
+                raise PermissionError(f"{name} must be Boolean True (strict)")
+        if self.retained_baseline_provenance_tier != "observed":
+            raise PermissionError(
+                "readonly discovery pre-evidence requires retained baseline "
+                "provenance_tier='observed'"
+            )
+        if not self.retained_observed_baseline_run_id.strip():
+            raise PermissionError("retained_observed_baseline_run_id required")
+        if not self.retained_baseline_observed_at_utc.strip():
+            raise PermissionError("retained_baseline_observed_at_utc required")
+        if not self.retained_baseline_evidence_ref.strip():
+            raise PermissionError("retained_baseline_evidence_ref required")
+        if self.no_fresh_console_telemetry_required is not True:
+            raise PermissionError("no_fresh_console_telemetry_required must be True")
+        if self.no_rebootstrap_required is not True:
+            raise PermissionError("no_rebootstrap_required must be True")
+
+    def _digest_payload(self) -> dict[str, Any]:
+        return {
+            "retained_observed_baseline_run_id": self.retained_observed_baseline_run_id,
+            "retained_baseline_observed_at_utc": self.retained_baseline_observed_at_utc,
+            "retained_baseline_provenance_tier": self.retained_baseline_provenance_tier,
+            "retained_baseline_evidence_ref": self.retained_baseline_evidence_ref,
+            "unattended_readonly_discovery_accepted": (
+                self.unattended_readonly_discovery_accepted
+            ),
+            "no_competing_clients_policy": self.no_competing_clients_policy,
+            "residual_host_egress_accepted_for_readonly_discovery": (
+                self.residual_host_egress_accepted_for_readonly_discovery
+            ),
+            "o5_daemon_tls_uncertainty_accepted": (
+                self.o5_daemon_tls_uncertainty_accepted
+            ),
+            "limited_resource_effects_acknowledged": (
+                self.limited_resource_effects_acknowledged
+            ),
+            "physical_recovery_known_available": self.physical_recovery_known_available,
+            "no_fresh_console_telemetry_required": (
+                self.no_fresh_console_telemetry_required
+            ),
+            "no_rebootstrap_required": self.no_rebootstrap_required,
+            "recorded_at_utc": self.recorded_at_utc,
+        }
+
+    def contract_digest(self) -> str:
+        blob = json.dumps(
+            self._digest_payload(), sort_keys=True, separators=(",", ":")
+        ).encode()
+        return hashlib.sha256(blob).hexdigest()
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = self._digest_payload()
+        payload["contract_digest"] = self.contract_digest()
+        payload["epistemic_label"] = (
+            "readonly-discovery-retained-observed-baseline-reference"
+        )
+        return payload
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "ReadonlyDiscoveryPreEvidence":
+        if not isinstance(data, Mapping):
+            raise PermissionError("readonly discovery pre-evidence must be a mapping")
+        record = cls(
+            retained_observed_baseline_run_id=str(
+                data.get("retained_observed_baseline_run_id") or ""
+            ),
+            retained_baseline_observed_at_utc=str(
+                data.get("retained_baseline_observed_at_utc") or ""
+            ),
+            retained_baseline_provenance_tier=str(
+                data.get("retained_baseline_provenance_tier") or ""
+            ),
+            retained_baseline_evidence_ref=str(
+                data.get("retained_baseline_evidence_ref") or ""
+            ),
+            unattended_readonly_discovery_accepted=data.get(
+                "unattended_readonly_discovery_accepted"
+            ),  # type: ignore[arg-type]
+            no_competing_clients_policy=data.get("no_competing_clients_policy"),  # type: ignore[arg-type]
+            residual_host_egress_accepted_for_readonly_discovery=data.get(
+                "residual_host_egress_accepted_for_readonly_discovery"
+            ),  # type: ignore[arg-type]
+            o5_daemon_tls_uncertainty_accepted=data.get(
+                "o5_daemon_tls_uncertainty_accepted"
+            ),  # type: ignore[arg-type]
+            limited_resource_effects_acknowledged=data.get(
+                "limited_resource_effects_acknowledged"
+            ),  # type: ignore[arg-type]
+            physical_recovery_known_available=data.get(
+                "physical_recovery_known_available"
+            ),  # type: ignore[arg-type]
+            no_fresh_console_telemetry_required=data.get(
+                "no_fresh_console_telemetry_required"
+            ),  # type: ignore[arg-type]
+            no_rebootstrap_required=data.get("no_rebootstrap_required"),  # type: ignore[arg-type]
+            recorded_at_utc=str(data.get("recorded_at_utc") or ""),
+        )
+        stored = data.get("contract_digest")
+        if stored is not None and stored != record.contract_digest():
+            raise PermissionError(
+                "persisted readonly discovery pre-evidence contract_digest mismatch"
+            )
+        return record
+
+
+def readonly_discovery_pre_evidence_path(
+    authoritative_root: Path, session_id: str
+) -> Path:
+    return (
+        Path(authoritative_root).resolve()
+        / "auth_volatile"
+        / f"{session_id}.readonly_discovery.json"
+    )
+
+
+def persist_readonly_discovery_pre_evidence(
+    *,
+    authoritative_root: Path,
+    session_id: str,
+    record: ReadonlyDiscoveryPreEvidence,
+) -> Path:
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise PermissionError("session_id required for readonly discovery pre-evidence")
+    path = readonly_discovery_pre_evidence_path(authoritative_root, session_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        raise PermissionError(
+            f"readonly discovery pre-evidence for session {session_id!r} "
+            "already persisted"
+        )
+    atomic_write_json(path, record.to_dict())
+    return path
+
+
+def load_readonly_discovery_pre_evidence(
+    *,
+    authoritative_root: Path,
+    session_id: str,
+) -> ReadonlyDiscoveryPreEvidence:
+    path = readonly_discovery_pre_evidence_path(authoritative_root, session_id)
+    if not path.is_file():
+        raise PermissionError(
+            f"no durable ReadonlyDiscoveryPreEvidence for session {session_id!r}"
+        )
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(
+            f"readonly discovery pre-evidence unreadable: {e}"
+        ) from e
+    if not isinstance(data, dict):
+        raise PermissionError("readonly discovery pre-evidence must be a JSON object")
+    return ReadonlyDiscoveryPreEvidence.from_dict(data)
+
+
+def validate_readonly_discovery_pre_evidence_for_authorisation(
+    record: ReadonlyDiscoveryPreEvidence,
+    *,
+    authorisation_volatile_digest: str,
+) -> None:
+    if record.contract_digest() != authorisation_volatile_digest:
+        raise PermissionError(
+            "ReadonlyDiscoveryPreEvidence digest mismatch vs authorised session"
+        )
+
+
 def build_operator_preflight_from_console_package(
     *,
     framework_target_id: str,
@@ -672,15 +873,20 @@ __all__ = [
     "BootstrapPreTelemetryRecord",
     "OperatorPreflightRecord",
     "PreflightField",
+    "ReadonlyDiscoveryPreEvidence",
     "SessionVolatileRefresh",
     "bootstrap_pre_telemetry_path",
     "build_operator_preflight_from_console_package",
     "fictional_complete_preflight",
     "load_bootstrap_pre_telemetry",
+    "load_readonly_discovery_pre_evidence",
     "load_session_volatile_refresh",
     "persist_bootstrap_pre_telemetry",
+    "persist_readonly_discovery_pre_evidence",
     "persist_session_volatile_refresh",
+    "readonly_discovery_pre_evidence_path",
     "validate_bootstrap_pre_telemetry_for_authorisation",
+    "validate_readonly_discovery_pre_evidence_for_authorisation",
     "validate_session_volatile_refresh_for_authorisation",
     "volatile_refresh_path",
 ]
