@@ -15,6 +15,7 @@ from typing import Any
 
 from atestframework.adapt.amigent.admission import assess_operation_admission
 from atestframework.adapt.amigent.baseline_map import (
+    BaselineIdentityError,
     BaselineMappingError,
     map_amiga_baseline,
 )
@@ -26,6 +27,7 @@ from atestframework.adapt.amigent.compatibility import (
 from atestframework.adapt.amigent.failures import (
     FailureClassification,
     classify_provider_failure,
+    host_baseline_processing_failure,
     identity_uncertainty,
 )
 from atestframework.adapt.mcp.baseline_extract import (
@@ -159,6 +161,18 @@ class RestrictedAmiGentDiscovery:
         if self.runtime_assertions is not None:
             return self.runtime_assertions.claim_tier
         return CapabilityTier.SIMULATED_VERIFICATION
+
+    def _baseline_provenance_source(self) -> str:
+        """Attest the evidence path for baseline mapping (not elevatable by tier alone)."""
+        if isinstance(self.exchange, SimulatedMcpExchange) or self._is_fixture_exchange():
+            return "offline_simulated_mcp"
+        if self._is_isolated_amigent_exchange():
+            return "isolated_amigent_fakeamiga"
+        if self._is_restricted_physical_exchange():
+            if getattr(self.exchange, "path_verification", False):
+                return "restricted_physical_path_verification"
+            return "restricted_physical_observation"
+        return "restricted_mcp_exchange"
 
     def _require_exchange(self) -> McpExchange:
         if isinstance(self.exchange, SimulatedMcpExchange):
@@ -399,24 +413,27 @@ class RestrictedAmiGentDiscovery:
                 baseline = map_amiga_baseline(
                     extraction.payload,
                     provenance_tier=provenance,
-                    provenance_source=(
-                        "offline_simulated_mcp"
-                        if isinstance(self.exchange, SimulatedMcpExchange)
-                        else (
-                            "isolated_amigent_fakeamiga"
-                            if self._is_isolated_amigent_exchange()
-                            else "restricted_mcp_exchange"
-                        )
-                    ),
+                    provenance_source=self._baseline_provenance_source(),
                 )
-            except BaselineMappingError as e:
-                # Residual 6: wholly malformed baseline → identity uncertainty hold.
+            except BaselineIdentityError as e:
+                # Malformed target identity fields in the provider payload.
                 raise self._apply_classification(
                     run_id,
                     evidence_root,
                     identity_uncertainty(
-                        f"baseline mapping failed; identity uncertain without "
-                        f"another ordinary request: {e}"
+                        f"baseline target identity malformed; identity uncertain "
+                        f"without another target probe: {e}"
+                    ),
+                    retain_exclusion_on_taint_failure=True,
+                ) from e
+            except BaselineMappingError as e:
+                # Host-side schema/provenance mapping failure — not roster identity.
+                raise self._apply_classification(
+                    run_id,
+                    evidence_root,
+                    host_baseline_processing_failure(
+                        f"baseline mapping failed on host (not target identity "
+                        f"validation): {e}"
                     ),
                     retain_exclusion_on_taint_failure=True,
                 ) from e
