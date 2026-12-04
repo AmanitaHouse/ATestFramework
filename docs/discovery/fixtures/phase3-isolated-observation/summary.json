@@ -1,0 +1,40 @@
+{
+  "kind": "phase3_isolated_observation_lifecycle_verification",
+  "status": "sanitised_committed_evidence",
+  "ok": true,
+  "physical_contact": false,
+  "provenance_note": "Actual AmiGent under isolation against FakeAmiga remains Simulated verification; not Observed ApolloOS evidence.",
+  "scenario": "observation_lifecycle_pass",
+  "functional": "PASS",
+  "infrastructure": "COMPLETED",
+  "tool_calls": ["amiga_baseline", "amiga_list"],
+  "fake_opcode_counts": {
+    "20": 1,
+    "24": 1,
+    "30": 2,
+    "31": 1,
+    "34": 1
+  },
+  "opcodes_note": "20=CMD_CHANNEL, 24=DIR, 30=SYSINFO, 31=VOLUMES, 34=COMPRESS; EXEC absent",
+  "observation": {
+    "observation_kind": "directory_listing",
+    "path": "RAM:",
+    "recursive": false,
+    "empty_directory": false,
+    "entry_count": 1,
+    "unparsed_line_count": 0,
+    "provenance_tier": "simulated_verification",
+    "provenance_source": "isolated_amigent_fakeamiga",
+    "contents_sensitivity": "operational_local",
+    "raw_listing_redacted": true
+  },
+  "privacy_ok": true,
+  "provider_terminated": true,
+  "ctl_knocks": 0,
+  "claims_refused": [
+    "observed",
+    "verified_operational_baseline",
+    "exec_readiness",
+    "area_c"
+  ]
+}

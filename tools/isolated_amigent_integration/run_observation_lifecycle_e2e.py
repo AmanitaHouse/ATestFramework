@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Lifecycle observation e2e: IsolatedAmigentObservationAdapter → AmiGent → FakeAmiga.
+
+Must run inside the verified Increment 4 isolation boundary. Not ordinary CI.
+Exercises formal LifecycleRunner with one baseline + one non-recursive RAM: list.
+Does not contact physical Amigas. Does not modify production AmiGent.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+
+_HELPERS = Path(__file__).resolve().parent
+if str(_HELPERS) not in sys.path:
+    sys.path.insert(0, str(_HELPERS))
+
+# Reuse Increment 4 constants / helpers.
+from run_framework_e2e import (  # noqa: E402
+    FICTIONAL_NAME,
+    KEY,
+    OP_EXEC,
+    OP_NOTE,
+    PERMITTED_BASELINE_OPS,
+    Tripwire,
+    configure_fake,
+    prepare_xdg,
+    sanitise,
+    write_json,
+)
+
+OP_DIR = 24
+PERMITTED_OBSERVATION_OPS = frozenset(PERMITTED_BASELINE_OPS | {OP_DIR})
+
+
+def _opcode_ok(counts: dict[int, int]) -> bool:
+    if any(op in counts for op in (OP_EXEC, OP_NOTE)):
+        return False
+    return set(counts).issubset(PERMITTED_OBSERVATION_OPS)
+
+
+def run_observation_pass(
+    *,
+    out: Path,
+    identity_path: str,
+    isolation_path: str,
+    example_path: Path,
+) -> dict[str, Any]:
+    from fakeamiga import FakeAmiga
+
+    from atestframework.adapt.amigent.binding import TargetBinding
+    from atestframework.adapt.amigent.compatibility import RuntimeCompatibilityAssertions
+    from atestframework.adapt.amigent.lifecycle_adapter import (
+        IsolatedAmigentObservationAdapter,
+    )
+    from atestframework.adapt.mcp.isolated_amigent import open_isolated_amigent_stdio_exchange
+    from atestframework.adapt.mcp.isolation_boundary import require_current_isolation
+    from atestframework.adapt.observation import ISOLATED_FAKEAMIGA_PROVENANCE_SOURCE
+    from atestframework.capability.classification import CapabilityTier
+    from atestframework.disposition.store import DispositionStore
+    from atestframework.lifecycle.runner import LifecycleRunner
+    from atestframework.model.load import load_test_file
+    from atestframework.results.types import FunctionalVerdict, InfrastructureOutcome
+
+    require_current_isolation(
+        recorded=json.loads(Path(isolation_path).read_text(encoding="utf-8"))
+    )
+
+    result: dict[str, Any] = {"scenario": "observation_lifecycle_pass", "ok": False}
+    ctl = Tripwire()
+    xdg = out / f"xdg-obs-{uuid.uuid4().hex[:8]}"
+    roster_meta = prepare_xdg(xdg, with_roster=True)
+    roster_id = roster_meta["roster"]["id"]
+    fake = FakeAmiga()
+    configure_fake(fake, sparse=False)
+    # Seed one synthetic child under RAM: so AmiGent's formatted listing yields
+    # entry_count=1 (matches examples/tests/observe_directory_listing_ram_pass.json).
+    fake.dirs.add("RAM:T")
+    screen_port = fake.port
+
+    disp = DispositionStore(out / "disp-obs")
+    exchange = open_isolated_amigent_stdio_exchange(
+        identity_path=identity_path,
+        isolation_path=isolation_path,
+        xdg_config_home=xdg,
+        screen_port=screen_port,
+        ctl_port=ctl.port,
+        key=KEY,
+        startup_timeout=45.0,
+        send_timeout=90.0,
+    )
+    assertions = RuntimeCompatibilityAssertions(
+        testing_comms_behaviour=True,
+        restricted_profile=True,
+        runtime_identity_note="pinned candidate under verified isolation",
+        claim_tier=CapabilityTier.SIMULATED_VERIFICATION,
+        evidence=(str(identity_path), str(isolation_path)),
+    )
+    binding = TargetBinding(
+        framework_target_id="sim-box-obs",
+        machine_selector=FICTIONAL_NAME,
+        expected_roster_id=roster_id,
+    )
+    adapter = IsolatedAmigentObservationAdapter(
+        exchange=exchange,
+        binding=binding,
+        runtime_assertions=assertions,
+    )
+    defn = load_test_file(example_path)
+    runner = LifecycleRunner(disp, adapter, target_id=binding.framework_target_id)
+    shutdown_ok = False
+    try:
+        run = runner.run(defn)
+        result["functional"] = run.functional.value
+        result["infrastructure"] = run.infrastructure.value
+        result["run_id"] = run.run_id
+        result["tool_calls"] = list(adapter.ops.tool_calls)
+        result["ctl_knocks"] = ctl.knocks
+        opcodes = {int(k): v for k, v in (getattr(fake, "counts", {}) or {}).items()}
+        result["fake_opcode_counts"] = {str(k): v for k, v in sorted(opcodes.items())}
+        evid_root = disp.runs / run.run_id / "evidence"
+        obs_files = list(evid_root.glob("*directory_listing_observation*.json"))
+        result["observation_evidence_files"] = len(obs_files)
+        obs_payload = None
+        if obs_files:
+            obs_payload = json.loads(obs_files[0].read_text(encoding="utf-8")).get(
+                "payload"
+            )
+        result["observation"] = sanitise(obs_payload) if obs_payload else None
+        blob = json.dumps(obs_payload or {})
+        privacy_ok = (
+            '"entry_names"' not in blob
+            and '"formatted_listing"' not in blob
+            and '"raw_listing"' not in blob
+        )
+        result["privacy_ok"] = privacy_ok
+        provider_terminated = False
+        try:
+            exchange.close()
+            provider_terminated = True
+        except Exception as e:  # noqa: BLE001
+            result["close_error"] = str(e)
+        shutdown_ok = provider_terminated
+        result["provider_terminated"] = provider_terminated
+        result["ok"] = bool(
+            run.functional is FunctionalVerdict.PASS
+            and run.infrastructure is InfrastructureOutcome.COMPLETED
+            and adapter.ops.tool_calls == ["amiga_baseline", "amiga_list"]
+            and obs_payload
+            and obs_payload.get("path") == "RAM:"
+            and obs_payload.get("provenance_source")
+            == ISOLATED_FAKEAMIGA_PROVENANCE_SOURCE
+            and obs_payload.get("provenance_tier") == "simulated_verification"
+            and obs_payload.get("entry_count") == 1
+            and privacy_ok
+            and ctl.knocks == 0
+            and _opcode_ok(opcodes)
+            and OP_DIR in opcodes
+            and provider_terminated
+        )
+        if not result["ok"]:
+            result["acceptance_failure"] = {
+                "functional": result["functional"],
+                "infrastructure": result["infrastructure"],
+                "tool_calls": result["tool_calls"],
+                "observation": result["observation"],
+                "opcodes": result["fake_opcode_counts"],
+                "privacy_ok": privacy_ok,
+                "ctl_knocks": ctl.knocks,
+            }
+    finally:
+        ctl.close()
+        if fake is not None:
+            try:
+                fake.close()
+            except Exception:  # noqa: BLE001
+                pass
+        if not shutdown_ok:
+            try:
+                exchange.close()
+            except Exception:  # noqa: BLE001
+                pass
+    write_json(out / "scenario_observation_lifecycle_pass.json", sanitise(result))
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--amigent-src", type=Path, required=True)
+    parser.add_argument("--python", type=Path, required=True)
+    parser.add_argument("--atest-src", type=Path, required=True)
+    parser.add_argument("--isolation-evidence", type=Path, required=True)
+    args = parser.parse_args()
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+
+    sys.path[:0] = [str(Path(args.atest_src).resolve())]
+    from atestframework.adapt.mcp.isolation_boundary import (
+        assess_runtime_isolation_boundary,
+        require_current_isolation,
+    )
+
+    boundary = assess_runtime_isolation_boundary()
+    write_json(out / "boundary_runtime_check.json", boundary)
+    try:
+        require_current_isolation()
+    except PermissionError as e:
+        write_json(out / "boundary_refusal.json", {"error": str(e), "boundary": boundary})
+        print(json.dumps({"ok": False, "error": str(e)}, indent=2))
+        return 2
+
+    feasibility = json.loads(Path(args.isolation_evidence).read_text(encoding="utf-8"))
+    isolation = {
+        "enforced_non_loopback_block": True,
+        "gate_result": "pass",
+        "confirmation_flag_only": False,
+        "mechanism": feasibility.get("mechanism"),
+        "af_vsock_residual": boundary.get("af_vsock_residual"),
+        "feasibility_gate_result": feasibility.get("gate_result"),
+        "runtime_boundary_check": boundary,
+        "note": (
+            "Admission binds to runtime_boundary_check.net_ns of this process; "
+            "historical feasibility JSON alone does not authorise launch"
+        ),
+    }
+    isolation_path = out / "isolation_evidence.json"
+    write_json(isolation_path, isolation)
+
+    # Probe identity with the same pinned candidate path as Increment 4.
+    from run_framework_e2e import probe_identity  # noqa: WPS433
+
+    probe_xdg = out / f"xdg-probe-{uuid.uuid4().hex[:8]}"
+    prepare_xdg(probe_xdg, with_roster=False)
+    identity = probe_identity(
+        Path(args.python).absolute(),
+        Path(args.amigent_src).absolute(),
+        xdg_config_home=probe_xdg,
+        atest_src=Path(args.atest_src).absolute(),
+    )
+    identity_local = out / "runtime_identity.local.json"
+    write_json(identity_local, identity)
+    write_json(out / "runtime_identity.json", sanitise(identity))
+
+    example_path = (
+        Path(args.atest_src).resolve().parent
+        / "examples"
+        / "tests"
+        / "observe_directory_listing_ram_pass.json"
+    )
+    result = run_observation_pass(
+        out=out,
+        identity_path=str(identity_local),
+        isolation_path=str(isolation_path),
+        example_path=example_path,
+    )
+    write_json(out / "summary.json", sanitise({
+        "ok": result.get("ok"),
+        "scenario": result.get("scenario"),
+        "physical_contact": False,
+        "provenance_note": (
+            "Actual AmiGent under isolation against FakeAmiga remains "
+            "Simulated verification; not Observed ApolloOS evidence."
+        ),
+        "result": result,
+    }))
+    print(json.dumps({"ok": result.get("ok"), "scenario": result.get("scenario")}, indent=2))
+    return 0 if result.get("ok") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

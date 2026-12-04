@@ -91,6 +91,18 @@ def _check_path(field: str, path: Any) -> None:
         raise ValidationError(str(e)) from e
 
 
+def _check_observation_listing_path(field: str, path: Any) -> None:
+    """Admit exact ``RAM:`` for observation ops without weakening workspace confinement.
+
+    Mutating ops continue to use ``_check_path`` (``RAM:atest/`` workspace only).
+    """
+    if not isinstance(path, str):
+        raise ValidationError(f"{field}: path must be a string")
+    if path == "RAM:":
+        return
+    _check_path(field, path)
+
+
 def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None:
     for op in ops:
         name = op.op.lower()
@@ -141,7 +153,7 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                 )
             _require_arg(op, field, "path")
             _require_arg(op, field, "recursive")
-            _check_path(field, op.args["path"])
+            _check_observation_listing_path(field, op.args["path"])
             _require_type(op.args["recursive"], bool, field, "recursive")
             if op.args["recursive"] is not False:
                 raise ValidationError(
@@ -328,7 +340,7 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
                 _require_type(a.args["value"], bool, "assertions", "value")
             elif a.kind == "observation_path_equals":
                 _require_type(a.args["value"], str, "assertions", "value")
-                _check_path("assertions", a.args["value"])
+                _check_observation_listing_path("assertions", a.args["value"])
     for e in defn.evidence:
         if e.kind not in KNOWN_EVIDENCE:
             raise ValidationError(f"unknown evidence kind {e.kind!r}")

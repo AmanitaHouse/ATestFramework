@@ -66,7 +66,8 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`stage2-discovery-review.md`](stage2-discovery-review.md) | Bounded Stage 2 discovery review: established capabilities, timings, exit-criteria status (no verified operational baseline). |
 | [`phase3-next-functional-test-increment.md`](phase3-next-functional-test-increment.md) | Phase 3 assessment for simulated structured `observe_directory_listing` (implemented). |
 | [`phase3-simulated-observation-acceptance.md`](phase3-simulated-observation-acceptance.md) | Acceptance of PR #21 simulated observation increment (R81–R84). |
-| [`phase3-isolated-observation-bridge-assessment.md`](phase3-isolated-observation-bridge-assessment.md) | Assessment only: LifecycleRunner observation via isolated AmiGent → FakeAmiga (not implemented). |
+| [`phase3-isolated-observation-bridge-assessment.md`](phase3-isolated-observation-bridge-assessment.md) | Accepted assessment for LifecycleRunner observation via isolated AmiGent → FakeAmiga. |
+| [`fixtures/phase3-isolated-observation/`](fixtures/phase3-isolated-observation/) | Sanitised FakeAmiga lifecycle observation rehearsal evidence (Simulated verification). |
 
 ---
 
