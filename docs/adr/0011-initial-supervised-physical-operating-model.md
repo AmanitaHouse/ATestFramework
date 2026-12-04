@@ -43,7 +43,7 @@ supervision.
 | Provider lifetime | Maximum 120 seconds |
 | Authorised operation | Maximum 60 seconds, including connection and TLS handshake |
 | Preliminary physical TLS probe | Not required |
-| Permitted operation | Exactly one contracted tool with exact bound arguments (`amiga_baseline`, or `amiga_list` with `path=RAM:` and `recursive=False`) |
+| Permitted operation | Exactly one contracted tool with exact bound arguments (`amiga_baseline`, `amiga_list` with `path=RAM:` / `recursive=False`, or defaults-only `amiga_screen_text`) |
 | Automatic retry / reconnect / fallback / rediscovery / recovery | Prohibited |
 | EXEC / NOTE / unassessed discovery | Prohibited |
 | Single-use authorisation and launch ownership | Required |
@@ -61,7 +61,7 @@ supervision.
 | On loss / uncertain completion / abnormal condition | Stop target ops; terminate provider; persist evidence; retain hold; **defer physical intervention** until the operator is available |
 | Successful collection + provider exit | May complete discovery disposition **autonomously** |
 | Verified operational baseline | **Not** implied by successful discovery |
-| `amiga_list` interpretation limits | Successful listing establishes enumeration worked at observation time only — not RAM: write usability, `T:` assignment, cleanup safety, EXEC/Area C readiness |
+| `amiga_list` interpretation limits | Successful listing establishes enumeration worked at observation time only — not RAM: write usability, `T:` assignment, cleanup safety, EXEC/Area C readiness. Observed RAM: listing closed in [`../discovery/stage2-ram-list-closeout.md`](../discovery/stage2-ram-list-closeout.md). |
 
 ### Supervised session (original, retained where applicable)
 

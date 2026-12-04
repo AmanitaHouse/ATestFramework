@@ -1,0 +1,305 @@
+{
+  "actionable_ok": true,
+  "cases": [
+    {
+      "case": "outer_gates",
+      "ok": true,
+      "outcome": {
+        "digest": "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c",
+        "net_ns": "net:[4026532206]"
+      }
+    },
+    {
+      "case": "refuse_find_filter",
+      "ok": true,
+      "outcome": {
+        "admission_refused": true
+      }
+    },
+    {
+      "case": "refuse_hidden_true",
+      "ok": true,
+      "outcome": {
+        "admission_refused": true
+      }
+    },
+    {
+      "case": "refuse_bool_as_int",
+      "ok": true,
+      "outcome": {
+        "admission_refused": true
+      }
+    },
+    {
+      "case": "empty_screen_text_success",
+      "ok": true,
+      "outcome": {
+        "close_failed": false,
+        "collection_kind": "successful_empty",
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": false,
+          "fully_complete": true,
+          "is_verified_operational_baseline": false,
+          "permitted_operation": "amiga_screen_text",
+          "successful_baseline_collection": true
+        },
+        "empty_text": true,
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "empty_success",
+        "opcodes": {
+          "20": 1,
+          "30": 1,
+          "32": 1
+        },
+        "opcodes_ok": true,
+        "path_verification": true,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "public_summary": {
+          "char_count": 112,
+          "collection_kind": "successful_empty",
+          "contents_sensitivity": "operational_local_screen_text",
+          "empty_text": true,
+          "interpretation_limits": [
+            "hooked_front_screen_text_only",
+            "no_workbench_state_inference",
+            "no_os_identity_inference",
+            "no_volume_or_t_assign_inference",
+            "not_verified_operational_baseline",
+            "not_exec_or_area_c_readiness",
+            "custom_pixel_text_invisible",
+            "pre_daemon_windows_may_omit_text",
+            "behind_front_screens_unreadable",
+            "status_templates_not_applied_inside_window_text"
+          ],
+          "note_line_count": 0,
+          "provenance_source": "restricted_physical_path_verification",
+          "provenance_tier": "simulated_verification",
+          "raw_text_redacted": true,
+          "row_line_count": 0,
+          "window_header_count": 0
+        },
+        "restricted_physical_exchange": true,
+        "text_seen": true
+      }
+    },
+    {
+      "case": "populated_screen_text_success",
+      "ok": true,
+      "outcome": {
+        "char_count": 238,
+        "close_failed": false,
+        "collection_kind": "successful_non_empty",
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": false,
+          "fully_complete": true,
+          "is_verified_operational_baseline": false,
+          "permitted_operation": "amiga_screen_text",
+          "successful_baseline_collection": true
+        },
+        "empty_text": false,
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "populated",
+        "opcodes": {
+          "20": 1,
+          "30": 1,
+          "32": 1
+        },
+        "opcodes_ok": true,
+        "path_verification": true,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "public_summary": {
+          "char_count": 238,
+          "collection_kind": "successful_non_empty",
+          "contents_sensitivity": "operational_local_screen_text",
+          "empty_text": false,
+          "interpretation_limits": [
+            "hooked_front_screen_text_only",
+            "no_workbench_state_inference",
+            "no_os_identity_inference",
+            "no_volume_or_t_assign_inference",
+            "not_verified_operational_baseline",
+            "not_exec_or_area_c_readiness",
+            "custom_pixel_text_invisible",
+            "pre_daemon_windows_may_omit_text",
+            "behind_front_screens_unreadable",
+            "status_templates_not_applied_inside_window_text"
+          ],
+          "note_line_count": 1,
+          "provenance_source": "restricted_physical_path_verification",
+          "provenance_tier": "simulated_verification",
+          "raw_text_redacted": true,
+          "row_line_count": 1,
+          "window_header_count": 1
+        },
+        "restricted_physical_exchange": true,
+        "row_line_count": 1,
+        "text_seen": true,
+        "window_header_count": 1
+      }
+    },
+    {
+      "case": "unsupported_screen_text_hold",
+      "ok": true,
+      "outcome": {
+        "close_failed": false,
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "is_verified_operational_baseline": false,
+          "permitted_operation": "amiga_screen_text",
+          "successful_baseline_collection": false
+        },
+        "failure_exception_type": "RestrictedAdapterError",
+        "failure_observed": true,
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "unsupported",
+        "opcodes": {
+          "20": 1,
+          "30": 1,
+          "32": 1
+        },
+        "opcodes_ok": true,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "public_failure_category": "screen_text_host_processing_failed",
+        "public_failure_message": "restricted amiga_screen_text failed: screen_text_host_processing_failed (screen content redacted from ordinary diagnostics)",
+        "text_seen": true
+      }
+    },
+    {
+      "case": "screen_text_connection_failure_hold",
+      "ok": true,
+      "outcome": {
+        "close_failed": false,
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "is_verified_operational_baseline": false,
+          "permitted_operation": "amiga_screen_text",
+          "successful_baseline_collection": false
+        },
+        "failure_exception_type": "RestrictedAdapterError",
+        "failure_observed": true,
+        "further_request_refused": true,
+        "handshakes": 0,
+        "label": "connection_failure",
+        "opcodes": {},
+        "opcodes_ok": false,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "public_failure_category": "screen_text_communications_loss",
+        "public_failure_message": "restricted amiga_screen_text failed: screen_text_communications_loss (screen content redacted from ordinary diagnostics)",
+        "text_seen": false
+      }
+    },
+    {
+      "case": "screen_text_post_text_communications_loss_hold",
+      "ok": true,
+      "outcome": {
+        "close_failed": false,
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "is_verified_operational_baseline": false,
+          "permitted_operation": "amiga_screen_text",
+          "successful_baseline_collection": false
+        },
+        "failure_exception_type": "RestrictedAdapterError",
+        "failure_observed": true,
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "post_text_drop",
+        "opcodes": {
+          "20": 1,
+          "30": 1,
+          "32": 1
+        },
+        "opcodes_ok": true,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "public_failure_category": "screen_text_communications_loss",
+        "public_failure_message": "restricted amiga_screen_text failed: screen_text_communications_loss (screen content redacted from ordinary diagnostics)",
+        "text_seen": true
+      }
+    },
+    {
+      "case": "screen_text_malformed_response_hold",
+      "ok": true,
+      "outcome": {
+        "close_failed": false,
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "is_verified_operational_baseline": false,
+          "permitted_operation": "amiga_screen_text",
+          "successful_baseline_collection": false
+        },
+        "failure_exception_type": "RestrictedAdapterError",
+        "failure_observed": true,
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "malformed_text",
+        "opcodes": {
+          "20": 1,
+          "30": 1,
+          "32": 1
+        },
+        "opcodes_ok": true,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "public_failure_category": "screen_text_communications_loss",
+        "public_failure_message": "restricted amiga_screen_text failed: screen_text_communications_loss (screen content redacted from ordinary diagnostics)",
+        "text_seen": true
+      }
+    }
+  ],
+  "contact_mode": "physical",
+  "operation": "amiga_screen_text",
+  "path_verification": true,
+  "permitted_arguments": {
+    "find": "",
+    "height": 0,
+    "hidden": false,
+    "width": 0,
+    "window": "",
+    "x": 0,
+    "y": 0
+  },
+  "physical_contact": false,
+  "privacy": "screen_content_redacted_in_fixture"
+}

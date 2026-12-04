@@ -1,7 +1,8 @@
 """Restricted physical admission seal (default: physical contact prohibited).
 
-Admits a single authorised operation (``amiga_baseline`` or argument-gated
-``amiga_list`` on ``RAM:``) under a durable session authorisation claim.
+Admits a single authorised operation (``amiga_baseline``, argument-gated
+``amiga_list`` on ``RAM:``, or defaults-only ``amiga_screen_text``) under a
+durable session authorisation claim.
 Host-simulated TLS verification uses FakeAmiga under Increment 4 isolation.
 Physical contact remains prohibited by default (ADR-0011 enablement path is
 capable of accepting a future valid authorisation but does not execute one
@@ -22,6 +23,10 @@ from atestframework.adapt.amigent.adapter import RestrictedAmiGentDiscovery
 from atestframework.adapt.amigent.binding import TargetBinding
 from atestframework.adapt.amigent.compatibility import RuntimeCompatibilityAssertions
 from atestframework.adapt.amigent.list_admission import ADMITTED_LIST_TOOL
+from atestframework.adapt.amigent.screen_text_admission import (
+    ADMITTED_SCREEN_TEXT_ARGUMENTS,
+    ADMITTED_SCREEN_TEXT_TOOL,
+)
 from atestframework.adapt.amigent.physical_authorisation import (
     PERMITTED_OPERATIONS,
     AdmittedExecutionOwnership,
@@ -286,6 +291,79 @@ class PhysicalAdmissionSession:
         )
         return listing
 
+    def discover_screen_text_once(self) -> Any:
+        """One admitted defaults-only ``amiga_screen_text`` capture."""
+        self._require_single_op(ADMITTED_SCREEN_TEXT_TOOL)
+        expected_args = dict(self.authorisation.permitted_arguments or {})
+        if expected_args != dict(ADMITTED_SCREEN_TEXT_ARGUMENTS):
+            raise PermissionError(
+                "screen_text session contract arguments mismatch: "
+                f"expected defaults-only {ADMITTED_SCREEN_TEXT_ARGUMENTS!r}, "
+                f"got {expected_args!r}"
+            )
+        if self.binding.machine_selector != self.authorisation.machine_selector:
+            raise PermissionError(
+                "screen_text session machine selector mismatch vs authorisation: "
+                f"{self.binding.machine_selector!r} != "
+                f"{self.authorisation.machine_selector!r}"
+            )
+        if self._adapter.binding.machine_selector != self.authorisation.machine_selector:
+            raise PermissionError(
+                "adapter machine selector mismatch vs authorisation"
+            )
+        capture, _budget, _applied, _started = self._run_timed_operation(
+            self._adapter.discover_screen_text
+        )
+        capture_dict = capture.to_dict() if hasattr(capture, "to_dict") else {}
+        public = (
+            capture.public_summary()
+            if hasattr(capture, "public_summary")
+            else {
+                "collection_kind": capture_dict.get("collection_kind"),
+                "empty_text": capture_dict.get("empty_text"),
+                "window_header_count": capture_dict.get("window_header_count"),
+                "row_line_count": capture_dict.get("row_line_count"),
+                "char_count": capture_dict.get("char_count"),
+                "note_line_count": capture_dict.get("note_line_count"),
+                "provenance_tier": capture_dict.get("provenance_tier"),
+                "provenance_source": capture_dict.get("provenance_source"),
+                "interpretation_limits": capture_dict.get("interpretation_limits"),
+                "contents_sensitivity": "operational_local_screen_text",
+                "raw_text_redacted": True,
+            }
+        )
+        atomic_write_json(
+            self.evidence_dir / "screen_text_result.json",
+            {
+                "run_id": self.run_id,
+                "session_id": self.authorisation.session_id,
+                "framework_target_id": self.authorisation.framework_target_id,
+                "permitted_operation": ADMITTED_SCREEN_TEXT_TOOL,
+                "permitted_arguments": dict(
+                    self.authorisation.permitted_arguments or {}
+                ),
+                "screen_text_summary": public,
+                # Local-only full payload (not for public fixtures / CI logs).
+                "screen_text_local": capture_dict,
+                "lifetime": self._lifetime.to_dict(),
+                "operation_timing": dict(self._operation_timing),
+                "connection_time_effects": [
+                    "channel_open",
+                    "possible_SYSINFO_packing_learn",
+                    "possible_COMPRESS_negotiation",
+                    "TEXT_opcode_32",
+                ],
+                "resource_notes": [
+                    "hooked_front_screen_text_only",
+                    "no_screen_socket_takeover",
+                    "no_exec",
+                    "bounded_response_and_evidence_policies_retained",
+                    "screen_content_local_only",
+                ],
+            },
+        )
+        return capture
+
     def refuse_further_target_ops(self, operation: str = "amiga_baseline") -> None:
         raise PermissionError(
             f"refused further target operation {operation!r} after single-op session"
@@ -365,7 +443,11 @@ class PhysicalAdmissionSession:
         }
 
     def _validate_persisted_associations(
-        self, *, require_baseline: bool, require_list: bool = False
+        self,
+        *,
+        require_baseline: bool,
+        require_list: bool = False,
+        require_screen_text: bool = False,
     ) -> dict[str, Any]:
         """Validate durable result/evidence payloads — not mere file presence."""
         result_path = self.store.runs / self.run_id / "result.json"
@@ -403,8 +485,10 @@ class PhysicalAdmissionSession:
                 )
         baseline_path = self.evidence_dir / "baseline_result.json"
         list_path = self.evidence_dir / "list_result.json"
+        screen_path = self.evidence_dir / "screen_text_result.json"
         baseline_assoc: dict[str, Any] | None = None
         list_assoc: dict[str, Any] | None = None
+        screen_assoc: dict[str, Any] | None = None
         if require_baseline:
             if not baseline_path.is_file():
                 raise PermissionError(
@@ -429,6 +513,22 @@ class PhysicalAdmissionSession:
             list_assoc = self._validate_outcome_file(
                 list_path, payload_key="listing_summary", label="list_result"
             )
+        if require_screen_text:
+            if not screen_path.is_file():
+                raise PermissionError(
+                    "mandatory screen_text_result.json missing for successful collection"
+                )
+            screen_assoc = self._validate_outcome_file(
+                screen_path,
+                payload_key="screen_text_summary",
+                label="screen_text_result",
+            )
+        elif screen_path.is_file():
+            screen_assoc = self._validate_outcome_file(
+                screen_path,
+                payload_key="screen_text_summary",
+                label="screen_text_result",
+            )
         return {
             "result_path": str(result_path),
             "result_run_id": data.get("run_id"),
@@ -436,6 +536,7 @@ class PhysicalAdmissionSession:
             "durable_evidence_paths": evidence_paths,
             "baseline_association": baseline_assoc,
             "list_association": list_assoc,
+            "screen_text_association": screen_assoc,
             "validated": True,
         }
 
@@ -506,10 +607,12 @@ class PhysicalAdmissionSession:
         permitted = self.authorisation.permitted_operation
         require_baseline = bool(op_ok and permitted == "amiga_baseline")
         require_list = bool(op_ok and permitted == ADMITTED_LIST_TOOL)
+        require_screen_text = bool(op_ok and permitted == ADMITTED_SCREEN_TEXT_TOOL)
         try:
             association = self._validate_persisted_associations(
                 require_baseline=require_baseline,
                 require_list=require_list,
+                require_screen_text=require_screen_text,
             )
             associations_ok = True
         except PermissionError as e:
@@ -521,7 +624,7 @@ class PhysicalAdmissionSession:
             and not self.interrupt_reason
             and self.provider_termination.get("verified_exited") is True
             and associations_ok
-            and (require_baseline or require_list)
+            and (require_baseline or require_list or require_screen_text)
             and not last.tainted
             and not last.disposition_persist_failed
             and last.infrastructure == InfrastructureOutcome.COMPLETED
@@ -599,7 +702,9 @@ class PhysicalAdmissionSession:
                 "(bootstrap / readonly) may complete disposition without continuous "
                 "supervision; supervised sessions still require separate post-session "
                 "confirmation before CLEAN. RAM: listing does not imply write "
-                "usability, T: assignment, cleanup safety, or EXEC readiness."
+                "usability, T: assignment, cleanup safety, or EXEC readiness. "
+                "Screen text does not establish Workbench state, OS identity, "
+                "or operational readiness."
             ),
         }
         if success_eligible and finalisation_error is None:
