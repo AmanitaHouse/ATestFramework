@@ -57,7 +57,8 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md) | Isolated `f3990b6` candidate runtime: MCP metadata (Exposed for that candidate) + FakeAmiga baseline exchanges (Simulated verification); no physical contact. |
 | [`restricted-stdio-integration.md`](restricted-stdio-integration.md) | Host-only Increment 3: restricted MCP protocol + stdio transport; Gate 1 fixtures; Gate 2 deterministic subprocess. |
 | [`isolated-amigent-integration.md`](isolated-amigent-integration.md) | Host-only Increment 4: enforced loopback-only isolation; sealed actual AmiGent admission; framework→FakeAmiga e2e (Simulated verification). |
-| [`deferred-host-hardening.md`](deferred-host-hardening.md) | Residual host-hardening items 1–5 retained before physical execution; live-admission residuals 6–8 resolved in Increment 3. |
+| [`deferred-host-hardening.md`](deferred-host-hardening.md) | Residual host-hardening items 1–5 retained before physical execution; live-admission residuals 6–8 resolved in Increment 3; Stage 2 baseline assessment. |
+| [`physical-stage2-readiness.md`](physical-stage2-readiness.md) | Physical Stage 2 preparation: proposed runtime, host TLS assessment, binding, procedure, checklist, first-session proposal (no physical contact; admission not enabled). |
 
 ---
 
