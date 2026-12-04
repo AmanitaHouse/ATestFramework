@@ -1,11 +1,10 @@
 # Stage 2 next-capability assessment — `amiga_screen_text`
 
-> **Assessment accepted for host enablement.** Implementation proceeds on
-> `feature/stage2-screen-text-enablement`. This document remains the assessed
-> contract. Physical contact still requires a separate approved session
-> contract ([`stage2-screen-text-physical-contract-proposal.md`](stage2-screen-text-physical-contract-proposal.md)).
-> No operational mint, physical contact, repeat baseline/list, daemon deploy,
-> EXEC, or Area C from this file alone.
+> **Assessment accepted; host enablement merged (PR #20); physical Observed
+> capture closed out.** This document remains the assessed contract. Sanitised
+> close-out: [`stage2-screen-text-closeout.md`](stage2-screen-text-closeout.md).
+> Do not re-run screen-text discovery merely to refresh evidence. No EXEC or
+> Area C from this file alone.
 
 ## Recommendation (exact operation)
 

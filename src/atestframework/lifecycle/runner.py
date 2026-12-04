@@ -9,6 +9,15 @@ from atestframework.adapt.errors import (
     CommunicationsError,
     ResourceBreach,
 )
+from atestframework.adapt.observation import (
+    ObservationError,
+    bind_observation_to_request,
+    build_observation_only_execute_evidence,
+    build_observation_retrieved_evidence,
+    build_public_baseline_payload,
+    observation_supports_exact_count_assertions,
+    validate_public_directory_listing_observation,
+)
 from atestframework.adapt.paths import is_path_under, validate_target_id
 from atestframework.adapt.protocol import BaselineSnapshot, TargetAdapter
 from atestframework.admit.gates import (
@@ -33,7 +42,11 @@ from atestframework.results.types import (
     RunResult,
     StageRecord,
 )
-from atestframework.validate.validate import MUTATING_OPS, validate_test_definition
+from atestframework.validate.validate import (
+    MUTATING_OPS,
+    OBSERVATION_ASSERTIONS,
+    validate_test_definition,
+)
 
 STAGE_NAMES = {
     1: "capability_and_prerequisite_checks",
@@ -198,26 +211,101 @@ class LifecycleRunner:
                 return self._finish(result, evidence, run_id, durable_complete)
 
             # ---- Stage 5 ----
+            execute_mutates = _ops_mutate(defn.execute)
+            needs_observation = any(
+                op.op.lower() == "observe_directory_listing" for op in defn.execute
+            )
+            # Authoritative run-local observation snapshot (not adapter cache).
+            run_observation: dict | None = None
             try:
                 exe = self.adapter.execute(defn.execute, max_scratch_bytes=max_scratch)
-                mutated = mutated or _ops_mutate(defn.execute)
-                item = evidence.add_collected("execute", 5, exe)
+                mutated = mutated or execute_mutates
+                if needs_observation:
+                    try:
+                        run_observation = self._authoritative_observation_from_execute(
+                            defn, exe,
+                        )
+                        # Observation-only: validated snapshot + framework metadata.
+                        # Do not retain generic adapter output / scratch fields.
+                        public_exec = build_observation_only_execute_evidence(
+                            run_observation,
+                        )
+                    except ObservationError as e:
+                        return self._observation_integrity_failure(
+                            result,
+                            evidence,
+                            defn,
+                            baseline,
+                            run_id,
+                            durable_complete,
+                            mutated=mutated,
+                            stage=5,
+                            detail="observation integrity failure during collection",
+                            error=e,
+                        )
+                else:
+                    public_exec = self._legacy_public_execute_payload(exe)
+
+                item = evidence.add_collected("execute", 5, public_exec)
                 if not self._persist_item(result, evidence, item, stage=5):
+                    if needs_observation:
+                        result.functional = FunctionalVerdict.NOT_EXECUTED
                     self._halt_after_evidence_fail(
-                        result, evidence, defn, mutated=True, baseline=baseline,
+                        result, evidence, defn, mutated=mutated, baseline=baseline,
                     )
                     return self._finish(result, evidence, run_id, durable_complete)
+
+                if needs_observation:
+                    # Durable authoritative observation before any assertion evaluation.
+                    obs_item = evidence.add_collected(
+                        "directory_listing_observation",
+                        5,
+                        dict(run_observation) if run_observation is not None else None,
+                    )
+                    if run_observation is None or not self._persist_item(
+                        result, evidence, obs_item, stage=5,
+                    ):
+                        result.functional = FunctionalVerdict.NOT_EXECUTED
+                        if result.infrastructure == InfrastructureOutcome.NOT_ATTEMPTED:
+                            result.infrastructure = (
+                                InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+                                if evidence.host_persist_blocked
+                                else InfrastructureOutcome.EVIDENCE_TRANSFER_FAILED
+                            )
+                        detail = "authoritative observation not durably persisted"
+                        result.messages.append(detail)
+                        self._halt_after_evidence_fail(
+                            result, evidence, defn, mutated=mutated, baseline=baseline,
+                        )
+                        return self._finish(result, evidence, run_id, durable_complete)
                 self._stage(result, 5, "completed")
+            except ObservationError as e:
+                mutated = mutated or execute_mutates
+                return self._observation_integrity_failure(
+                    result,
+                    evidence,
+                    defn,
+                    baseline,
+                    run_id,
+                    durable_complete,
+                    mutated=mutated,
+                    stage=5,
+                    detail="observation integrity failure during collection",
+                    error=e,
+                )
             except CommunicationsError as e:
-                self._comms_mid(result, evidence, 5, str(e), mutated=True)
+                self._comms_mid(
+                    result, evidence, 5, str(e), mutated=mutated or execute_mutates,
+                )
                 return self._finish(result, evidence, run_id, durable_complete)
             except ResourceBreach as e:
                 result.infrastructure = InfrastructureOutcome.RESOURCE_BREACH
                 result.messages.append(str(e))
                 self._stage(result, 5, "failed", str(e))
+                mutated = mutated or execute_mutates
                 self._taint(result, "resource breach during execution")
                 self._attempt_cleanup(
-                    result, evidence, defn, baseline, mutated=True,
+                    result, evidence, defn, baseline, mutated=mutated,
                     skip_if_unpersisted=True,
                 )
                 return self._finish(result, evidence, run_id, durable_complete)
@@ -226,7 +314,59 @@ class LifecycleRunner:
             try:
                 self.adapter.signal_stage(6)
                 view = self.adapter.state_view()
-                passed, detail = self._evaluate(defn, view.last_output, view)
+                if needs_observation:
+                    if run_observation is None:
+                        return self._observation_integrity_failure(
+                            result,
+                            evidence,
+                            defn,
+                            baseline,
+                            run_id,
+                            durable_complete,
+                            mutated=mutated,
+                            stage=6,
+                            detail="authoritative observation unavailable for assertions",
+                            error=ObservationError("missing run observation snapshot"),
+                        )
+                    try:
+                        # Re-validate snapshot; never read mutable adapter.last_observation.
+                        observation = validate_public_directory_listing_observation(
+                            run_observation
+                        )
+                        if any(
+                            a.kind
+                            in {
+                                "observation_entry_count_equals",
+                                "observation_empty_directory_equals",
+                            }
+                            for a in defn.assertions
+                        ) and not observation_supports_exact_count_assertions(
+                            observation
+                        ):
+                            raise ObservationError(
+                                "incomplete/unparsed listing cannot satisfy exact "
+                                "count or emptiness assertions"
+                            )
+                    except ObservationError as e:
+                        return self._observation_integrity_failure(
+                            result,
+                            evidence,
+                            defn,
+                            baseline,
+                            run_id,
+                            durable_complete,
+                            mutated=mutated,
+                            stage=6,
+                            detail="observation integrity failure before assertions",
+                            error=e,
+                        )
+                    passed, detail = self._evaluate(
+                        defn, view.last_output, view, observation=observation,
+                    )
+                else:
+                    passed, detail = self._evaluate(
+                        defn, view.last_output, view, observation=None,
+                    )
                 assertions_done = True
                 result.functional = (
                     FunctionalVerdict.PASS if passed else FunctionalVerdict.FAIL
@@ -250,7 +390,61 @@ class LifecycleRunner:
             # ---- Stage 7 ----
             try:
                 kinds = tuple(e.kind for e in defn.evidence) or ("stdout",)
-                payload = self.adapter.fetch_evidence(kinds)
+                if needs_observation:
+                    # Contact stage 7 for communications-loss semantics, but do not
+                    # merge arbitrary adapter fetch payloads into public evidence.
+                    self.adapter.signal_stage(7)
+                    if run_observation is None:
+                        return self._observation_integrity_failure(
+                            result,
+                            evidence,
+                            defn,
+                            baseline,
+                            run_id,
+                            durable_complete,
+                            mutated=mutated,
+                            stage=7,
+                            detail="authoritative observation missing during consolidate",
+                            error=ObservationError("missing run observation snapshot"),
+                        )
+                    try:
+                        baseline_payload = None
+                        if "baseline" in kinds:
+                            if baseline is None:
+                                raise ObservationError(
+                                    "baseline evidence required but baseline missing"
+                                )
+                            # Reuse stage-3 snapshot via explicitly permitted shape.
+                            baseline_payload = build_public_baseline_payload(
+                                free_bytes=baseline.free_bytes,
+                                paths=baseline.paths,
+                                owned_paths=baseline.owned_paths,
+                                environment=baseline.environment,
+                                fictional=True,
+                            )
+                        payload = build_observation_retrieved_evidence(
+                            observation=run_observation,
+                            baseline=baseline_payload,
+                            include_observation=(
+                                "directory_listing_observation" in kinds
+                            ),
+                            include_baseline=("baseline" in kinds),
+                        )
+                    except ObservationError as e:
+                        return self._observation_integrity_failure(
+                            result,
+                            evidence,
+                            defn,
+                            baseline,
+                            run_id,
+                            durable_complete,
+                            mutated=mutated,
+                            stage=7,
+                            detail="observation integrity failure during evidence consolidate",
+                            error=e,
+                        )
+                else:
+                    payload = self.adapter.fetch_evidence(kinds)
                 item = evidence.add_collected("retrieved", 7, payload)
                 if not self._persist_item(result, evidence, item, stage=7):
                     self._halt_after_evidence_fail(
@@ -258,6 +452,19 @@ class LifecycleRunner:
                     )
                     return self._finish(result, evidence, run_id, durable_complete)
                 self._stage(result, 7, "completed")
+            except ObservationError as e:
+                return self._observation_integrity_failure(
+                    result,
+                    evidence,
+                    defn,
+                    baseline,
+                    run_id,
+                    durable_complete,
+                    mutated=mutated,
+                    stage=7,
+                    detail="observation integrity failure during evidence consolidate",
+                    error=e,
+                )
             except CommunicationsError as e:
                 if "lost" in str(e).lower() or "reboot" in str(e).lower():
                     evidence.mark_lost("retrieved", 7, str(e))
@@ -343,7 +550,92 @@ class LifecycleRunner:
             mutated=mutated, skip_if_unpersisted=True,
         )
 
-    def _evaluate(self, defn, output: str, view) -> tuple[bool, str]:
+    def _authoritative_observation_from_execute(
+        self, defn: TestDefinition, exe: object,
+    ) -> dict:
+        """Validate execute observation and bind it to the requested operation."""
+        listing_ops = [
+            op for op in defn.execute if op.op.lower() == "observe_directory_listing"
+        ]
+        if len(listing_ops) != 1:
+            raise ObservationError("expected exactly one observe_directory_listing op")
+        requested = listing_ops[0]
+        if not isinstance(exe, dict):
+            raise ObservationError("execute result must be an object")
+        raw_obs = exe.get("observation")
+        if raw_obs is None:
+            raise ObservationError("execute result missing observation")
+        req_path = requested.args["path"]
+        req_recursive = requested.args["recursive"]
+        if not isinstance(req_path, str) or not isinstance(req_recursive, bool):
+            raise ObservationError("requested observation arguments have invalid types")
+        return bind_observation_to_request(
+            raw_obs,
+            requested_path=req_path,
+            requested_recursive=req_recursive,
+        )
+
+    def _legacy_public_execute_payload(self, exe: object) -> dict:
+        """Non-observation execute evidence: explicit safe subset only."""
+        if not isinstance(exe, dict):
+            return {"phase": "execute"}
+        out: dict = {"phase": exe.get("phase", "execute")}
+        for key in (
+            "output",
+            "paths",
+            "owned_paths",
+            "allocations",
+            "scratch_used_bytes",
+            "free_bytes",
+        ):
+            if key in exe:
+                out[key] = exe[key]
+        return out
+
+    def _observation_integrity_failure(
+        self,
+        result: RunResult,
+        evidence: EvidenceBundle,
+        defn: TestDefinition,
+        baseline: BaselineSnapshot | None,
+        run_id: str,
+        durable_complete: bool,
+        *,
+        mutated: bool,
+        stage: int,
+        detail: str,
+        error: ObservationError,
+    ) -> RunResult:
+        """Observation integrity failure — never fabricate a functional verdict."""
+        result.functional = FunctionalVerdict.NOT_EXECUTED
+        result.infrastructure = InfrastructureOutcome.SETUP_FAILED
+        result.messages.append(detail)
+        self._stage(result, stage, "failed", detail)
+        for s in range(stage + 1, 9):
+            if not any(st.stage == s for st in result.stages):
+                if s == 8:
+                    continue
+                self._stage(result, s, "skipped", "observation integrity failure")
+        item = evidence.add_collected(
+            "observation_integrity",
+            stage,
+            {
+                "detail": detail,
+                "observation_error": type(error).__name__,
+            },
+        )
+        try:
+            self._persist_item(result, evidence, item, stage=stage)
+        except Exception:  # noqa: BLE001
+            pass
+        self._attempt_cleanup(
+            result, evidence, defn, baseline, mutated=mutated,
+        )
+        return self._finish(result, evidence, run_id, durable_complete)
+
+    def _evaluate(
+        self, defn, output: str, view, *, observation: dict | None = None,
+    ) -> tuple[bool, str]:
         if not defn.assertions:
             return True, "no assertions"
         for a in defn.assertions:
@@ -367,6 +659,25 @@ class LifecycleRunner:
                 path = str(a.args.get("path", ""))
                 if path not in view.paths and (path.rstrip("/") + "/") not in view.paths:
                     return False, f"path_present: {path} missing"
+            elif a.kind in OBSERVATION_ASSERTIONS:
+                if observation is None:
+                    # Integrity path should have refused earlier; treat as mismatch guard.
+                    return False, "observation assertion without observation"
+                field_map = {
+                    "observation_entry_count_equals": "entry_count",
+                    "observation_empty_directory_equals": "empty_directory",
+                    "observation_path_equals": "path",
+                    "observation_recursive_equals": "recursive",
+                }
+                field = field_map[a.kind]
+                actual = observation.get(field)
+                expected = a.args.get("value")
+                if actual != expected:
+                    # Public mismatch detail only — never dump observation bodies.
+                    return False, (
+                        f"{a.kind}: field {field} mismatch "
+                        f"(expected {expected!r}, got {actual!r})"
+                    )
         return True, "assertions satisfied"
 
     def _attempt_cleanup(

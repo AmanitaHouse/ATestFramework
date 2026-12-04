@@ -12,6 +12,11 @@ from atestframework.adapt.errors import (
     CommunicationsError,
     ResourceBreach,
 )
+from atestframework.adapt.observation import (
+    ObservationError,
+    public_directory_listing_observation,
+    validate_public_directory_listing_observation,
+)
 from atestframework.adapt.paths import WORKSPACE_PREFIX, is_path_under, path_in_workspace
 from atestframework.model.types import Operation
 
@@ -28,6 +33,15 @@ __all__ = [
     "SimulatedFault",
     "path_in_workspace",
 ]
+
+# Fictional fixture — deliberately not the physical Observed RAM: entry count.
+DEFAULT_DIRECTORY_LISTING_FIXTURES: dict[str, dict[str, Any]] = {
+    "RAM:atest/fixture/": {
+        "empty_directory": False,
+        "entry_count": 2,
+        "unparsed_line_count": 0,
+    },
+}
 
 
 class SimulatedFault(str, Enum):
@@ -50,6 +64,8 @@ class SimulatedFault(str, Enum):
     CLEANUP_UNSAFE = "cleanup_unsafe"
     LOSE_EVIDENCE_ON_REBOOT = "lose_evidence_on_reboot"
     RESULT_WRITE_FAIL = "result_write_fail"
+    OBSERVATION_MISSING = "observation_missing"
+    OBSERVATION_MALFORMED = "observation_malformed"
 
 
 def _norm_dir(path: str) -> str:
@@ -62,7 +78,11 @@ class SimulatedAdapter:
 
     environment: str = "cli_without_workbench"
     capabilities: frozenset[str] = field(default_factory=lambda: frozenset({
-        "sim.echo", "sim.filesystem", "sim.baseline", "sim.cleanup",
+        "sim.echo",
+        "sim.filesystem",
+        "sim.baseline",
+        "sim.cleanup",
+        "obs.directory_listing",
     }))
     free_bytes: int = 8 * 1024 * 1024
     reserve_bytes: int = 1 * 1024 * 1024
@@ -77,11 +97,23 @@ class SimulatedAdapter:
     # Exact allocation size for every owned object.
     allocations: dict[str, int] = field(default_factory=dict)
     last_output: str = ""
+    # Adapter-local observation cache (not authoritative for assertions).
+    last_observation: dict[str, Any] | None = None
+    directory_listing_fixtures: dict[str, dict[str, Any]] = field(
+        default_factory=lambda: dict(DEFAULT_DIRECTORY_LISTING_FIXTURES)
+    )
     baseline: BaselineSnapshot | None = None
     contact_count: int = 0
     transfer_calls: int = 0
+    # Fail transfer_ok once transfer_calls exceeds this (stage-5 observation tests).
+    transfer_fail_after: int | None = None
     allocation_stopped: bool = False
     _sockets_opened: int = 0
+
+    def clear_run_local_observation_state(self) -> None:
+        """Clear prior-run observation/output so they cannot leak into this run."""
+        self.last_observation = None
+        self.last_output = ""
 
     def __post_init__(self) -> None:
         for p in list(self.foreign_paths):
@@ -151,10 +183,16 @@ class SimulatedAdapter:
         return snap
 
     def prepare(self, ops: tuple[Operation, ...], *, max_scratch_bytes: int) -> dict[str, Any]:
+        # Drop prior-run observation before stage 4 so prepare evidence stays clean.
+        self.clear_run_local_observation_state()
         self._contact(4)
-        return self._run_ops(ops, phase="prepare", max_scratch_bytes=max_scratch_bytes)
+        payload = self._run_ops(ops, phase="prepare", max_scratch_bytes=max_scratch_bytes)
+        payload.pop("observation", None)
+        return payload
 
     def execute(self, ops: tuple[Operation, ...], *, max_scratch_bytes: int) -> dict[str, Any]:
+        # Prevent stale observations / generic output from a prior run.
+        self.clear_run_local_observation_state()
         self._contact(5)
         if SimulatedFault.RESOURCE_BREACH_EXECUTE in self.faults:
             self.free_bytes = max(0, self.reserve_bytes - 1)
@@ -178,6 +216,13 @@ class SimulatedAdapter:
                 }
             elif kind == "paths":
                 out[kind] = sorted(self.paths)
+            elif kind == "directory_listing_observation":
+                # Adapter cache only — runner must replace with authoritative snapshot.
+                if self.last_observation is None:
+                    raise ObservationError(
+                        "directory_listing_observation evidence missing for this run"
+                    )
+                out[kind] = dict(self.last_observation)
         return out
 
     def cleanup_safe(self) -> tuple[bool, str]:
@@ -234,9 +279,11 @@ class SimulatedAdapter:
 
     def transfer_ok(self) -> bool:
         self.transfer_calls += 1
-        if SimulatedFault.EVIDENCE_TRANSFER_FAIL not in self.faults:
-            return True
-        return self.transfer_calls <= 1
+        if SimulatedFault.EVIDENCE_TRANSFER_FAIL in self.faults:
+            return self.transfer_calls <= 1
+        if self.transfer_fail_after is not None:
+            return self.transfer_calls <= self.transfer_fail_after
+        return True
 
     def host_persist_ok(self) -> bool:
         return SimulatedFault.HOST_PERSIST_FAIL not in self.faults
@@ -430,11 +477,72 @@ class SimulatedAdapter:
                 # Track as anonymous owned allocation key.
                 key = f"__scratch__/{phase}/{len(self.allocations)}"
                 self._allocate(key, amount, max_scratch_bytes)
+            elif name == "observe_directory_listing":
+                if cleanup_mode or phase != "execute":
+                    raise AdapterError(
+                        "observe_directory_listing is only admitted during execute"
+                    )
+                if SimulatedFault.OBSERVATION_MISSING in self.faults:
+                    # Leave last_observation cleared — runner must not invent a verdict.
+                    continue
+                if SimulatedFault.OBSERVATION_MALFORMED in self.faults:
+                    self.last_observation = {
+                        "observation_kind": "directory_listing",
+                        "path": op.args.get("path", ""),
+                        "entry_names": ["secret-entry"],  # non-public; invalid
+                        "raw_listing": "DIR secret-entry",
+                    }
+                    continue
+                path = op.args["path"]
+                recursive = op.args["recursive"]
+                if not isinstance(path, str):
+                    raise ObservationError("observe_directory_listing path must be str")
+                if not isinstance(recursive, bool):
+                    raise ObservationError(
+                        "observe_directory_listing recursive must be bool"
+                    )
+                if recursive is not False:
+                    raise ObservationError(
+                        "recursive listings are not admitted in this observation slice"
+                    )
+                key = path if path in self.directory_listing_fixtures else _norm_dir(path)
+                fixture = self.directory_listing_fixtures.get(key)
+                if fixture is None:
+                    raise ObservationError(
+                        f"no simulated directory listing fixture for {path!r}"
+                    )
+                if not isinstance(fixture, dict):
+                    raise ObservationError("directory listing fixture must be an object")
+                for req in ("empty_directory", "entry_count"):
+                    if req not in fixture:
+                        raise ObservationError(
+                            f"directory listing fixture missing {req!r}"
+                        )
+                empty_directory = fixture["empty_directory"]
+                entry_count = fixture["entry_count"]
+                unparsed = fixture.get("unparsed_line_count", 0)
+                # Strict fixture types — no bool()/int() coercion of malformed values.
+                if not isinstance(empty_directory, bool):
+                    raise ObservationError("fixture empty_directory must be bool")
+                if not isinstance(entry_count, int) or isinstance(entry_count, bool):
+                    raise ObservationError("fixture entry_count must be int")
+                if not isinstance(unparsed, int) or isinstance(unparsed, bool):
+                    raise ObservationError("fixture unparsed_line_count must be int")
+                observation = public_directory_listing_observation(
+                    path=path,
+                    recursive=False,
+                    empty_directory=empty_directory,
+                    entry_count=entry_count,
+                    unparsed_line_count=unparsed,
+                )
+                self.last_observation = validate_public_directory_listing_observation(
+                    observation
+                )
             else:
                 raise ValueError(f"unsupported simulated op {op.op!r}")
         if outputs:
             self.last_output = outputs[-1]
-        return {
+        result: dict[str, Any] = {
             "phase": phase,
             "output": self.last_output,
             "paths": sorted(self.paths),
@@ -443,6 +551,9 @@ class SimulatedAdapter:
             "scratch_used_bytes": self.scratch_used_bytes,
             "free_bytes": self.free_bytes,
         }
+        if phase == "execute" and self.last_observation is not None:
+            result["observation"] = dict(self.last_observation)
+        return result
 
 
 _ = socket
