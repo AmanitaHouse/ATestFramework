@@ -1000,8 +1000,8 @@ def _nonfictional_auth(tmp_path: Path, **kwargs):
     return auth, pre, binding, identity
 
 
-def test_nonfictional_physical_execution_frozen(tmp_path: Path) -> None:
-    """Non-fictional physical admission is frozen while real issuance is unavailable."""
+def test_nonfictional_physical_requires_real_issued_approval(tmp_path: Path) -> None:
+    """Non-fictional physical admission refuses missing separate real issuance."""
     from atestframework.adapt.amigent.physical_admission import (
         open_restricted_physical_admission_session,
     )
@@ -1014,6 +1014,7 @@ def test_nonfictional_physical_execution_frozen(tmp_path: Path) -> None:
     )
     from atestframework.capability.classification import CapabilityTier
 
+    # Informational flag remains False (no operational session declared); gate is issuance.
     assert REAL_PHYSICAL_EXECUTION_AVAILABLE is False
     auth_root = tmp_path / "auth"
     auth, pre, binding, identity = _nonfictional_auth(auth_root)
@@ -1022,7 +1023,10 @@ def test_nonfictional_physical_execution_frozen(tmp_path: Path) -> None:
     reg.register(binding)
     identity_path = tmp_path / "identity.json"
     identity_path.write_text(json.dumps(identity), encoding="utf-8")
-    with pytest.raises(PermissionError, match="frozen|real operator issuance"):
+    with pytest.raises(
+        PermissionError,
+        match="no durable issued approval|real physical admission refuses",
+    ):
         open_restricted_physical_admission_session(
             registration=reg,
             binding=binding,
@@ -1138,15 +1142,11 @@ def test_nominal_test_approval_cannot_admit_real_physical(tmp_path: Path) -> Non
     )
     assert planted.unit_test_nominal_only is True
     assert planted.simulated_issuance is False
-    with pytest.raises(
-        PermissionError, match="unit-test nominal|frozen|real operator issuance"
-    ):
+    with pytest.raises(PermissionError, match="unit-test nominal"):
         require_issued_approval_for_nonfictional(
             authoritative_root=auth_root, authorisation=auth
         )
-    with pytest.raises(
-        PermissionError, match="unit-test nominal|frozen|real operator issuance"
-    ):
+    with pytest.raises(PermissionError, match="unit-test nominal"):
         claim_authorisation_durably(
             authoritative_root=auth_root,
             authorisation=auth,
@@ -1156,7 +1156,7 @@ def test_nominal_test_approval_cannot_admit_real_physical(tmp_path: Path) -> Non
     reg.register(binding)
     identity_path = tmp_path / "identity.json"
     identity_path.write_text(json.dumps(identity), encoding="utf-8")
-    with pytest.raises(PermissionError, match="frozen|unit-test nominal|real operator"):
+    with pytest.raises(PermissionError, match="unit-test nominal"):
         open_restricted_physical_admission_session(
             registration=reg,
             binding=binding,
@@ -1232,7 +1232,7 @@ def _success_session_harness(
 ):
     """Unit harness for pending-confirmation / finalisation without real launch.
 
-    Does not call production claim/issuance for non-fictional shapes (frozen).
+    Does not call production claim/issuance for non-fictional shapes without real approval.
     Constructs ``PhysicalAdmissionSession`` directly to exercise close() logic.
     """
     from atestframework.adapt.amigent.physical_admission import PhysicalAdmissionSession

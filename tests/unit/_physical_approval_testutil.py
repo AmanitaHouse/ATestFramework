@@ -1,7 +1,8 @@
 """Tests-only helpers for planting approval shapes.
 
 Not part of the production admission surface. Production explicitly refuses
-``unit_test_nominal_only`` records and freezes non-fictional physical execution.
+``unit_test_nominal_only`` records. Real physical execution requires durable
+real issuance (``simulated_issuance=False``), not a Boolean freeze toggle.
 """
 
 from __future__ import annotations

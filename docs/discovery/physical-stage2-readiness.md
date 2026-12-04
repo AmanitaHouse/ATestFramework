@@ -92,20 +92,20 @@ These decisions **do not** authorise physical contact. Unattended execution rema
 
 | Topic | Enforcement |
 | --- | --- |
-| Trusted issuance | Simulated issuance refuses non-fictional physical; real admission refuses `simulated_issuance=True` and `unit_test_nominal_only`; **non-fictional physical execution frozen** (`REAL_PHYSICAL_EXECUTION_AVAILABLE=False`) |
-| Launcher ownership | Genuine sealed `AdmittedExecutionOwnership`; durable claim contents (auth/session/target/run); active exclusion for that run; claim file alone insufficient; non-fictional launch frozen |
+| Trusted issuance | Simulated issuance refuses non-fictional physical; real admission refuses `simulated_issuance=True` and `unit_test_nominal_only`; **non-fictional physical gated by durable real issuance** (`issue_real_session_approval`; `REAL_PHYSICAL_EXECUTION_AVAILABLE` remains informational False until a session is separately authorised) |
+| Launcher ownership | Genuine sealed `AdmittedExecutionOwnership`; durable claim contents (auth/session/target/run); active exclusion for that run; claim file alone insufficient; **single-use** `provider_launch_consumed` |
 | Pending confirmation | Persist PENDING + run/session records before exclusion release; persist failure retains exclusion; meaningful observations required; taint not cleared by favourable later observation |
 | Expiry terminate | `_force_terminate_exchange` calls `force_terminate` promptly; does not wait on `close()` first |
 
-### 4.0c Carry-forward (later real-issuance / first-session increment)
+### 4.0c Carry-forward (first-session preparation increment)
 
-Do **not** reopen in PR #15. Recorded requirements for the later operational increment after actual preflight is collected and reviewed:
+Addressed in the first-physical-session-preparation increment (implementation + local operational records; **no** physical auth mint / contact in that PR):
 
-1. Genuine operator issuance (replace the PR #15 freeze / `REAL_PHYSICAL_EXECUTION_AVAILABLE` gate).
-2. Single-use provider launch ownership (not merely reusable active-run ownership).
-3. Canonical approval, claim, target, session and run associations under that real issuance.
-4. Actual dedicated configuration and TLS pin binding for the authorised endpoint.
-5. Correctly associated independent post-session confirmation completing an eligible pending session.
+1. Genuine operator issuance procedure (`issue_real_session_approval` + attestation) replaces the PR #15 freeze gate — execution still refuses without separately issued real approval.
+2. Single-use provider launch ownership (`mark_provider_launch_consumed`).
+3. Canonical approval, claim, target, session and run associations under real issuance.
+4. Actual dedicated configuration and TLS pin binding (local XDG; sanitised docs only).
+5. Correctly associated independent post-session confirmation completing an eligible pending session (existing `finalize_physical_session_confirmation` / `PENDING_OPERATOR_CONFIRMATION`).
 
 ### 4.1 Closed PR #14 qualifications
 
@@ -155,7 +155,7 @@ Concrete proposal (not authorisation): [`physical-stage2-first-session-proposal.
 | Physical path default-off | Implemented |
 | Operator preflight instructions | Prepared for review |
 | Physical TLS to daemon | Unknown until authorised first baseline |
-| Non-fictional physical authorisation | **Not minted** |
+| Non-fictional physical authorisation | **Not minted** (real issuance procedure implemented; gate enforced) |
 | Physical contact | **Prohibited** |
 
 ---

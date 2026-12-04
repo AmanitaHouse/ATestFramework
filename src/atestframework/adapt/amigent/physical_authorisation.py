@@ -38,8 +38,10 @@ PERMITTED_OPERATION = "amiga_baseline"
 SAFE_AUTH_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SAFE_SESSION = SAFE_AUTH_ID
 
-# PR #15: real operator issuance is intentionally unavailable. Non-fictional
-# physical execution stays frozen until a later operational increment.
+# Informational only: this checkout does not declare that a physical session is
+# operationally available. Non-fictional physical execution is gated solely by a
+# durable real IssuedSessionApproval (simulated_issuance=False,
+# unit_test_nominal_only=False) — not by toggling this Boolean.
 REAL_PHYSICAL_EXECUTION_AVAILABLE = False
 
 # Private seal for admitted execution ownership (launcher gate).
@@ -367,13 +369,13 @@ def requires_issued_approval(authorisation: SessionAuthorisation) -> bool:
 
 
 def refuse_frozen_real_physical_execution(authorisation: SessionAuthorisation) -> None:
-    """PR #15 freeze: non-fictional physical execution is explicitly unavailable."""
-    if requires_issued_approval(authorisation) and not REAL_PHYSICAL_EXECUTION_AVAILABLE:
-        raise PermissionError(
-            "non-fictional physical execution is frozen in this increment: "
-            "real operator issuance is intentionally unavailable; "
-            "use path_verification for simulated physical-launch exercise only"
-        )
+    """Deprecated compatibility shim.
+
+    PR #15 freeze removed: non-fictional physical execution is gated by durable
+    real issuance (``require_issued_approval_for_nonfictional`` /
+    ``issue_real_session_approval``), not by ``REAL_PHYSICAL_EXECUTION_AVAILABLE``.
+    """
+    del authorisation  # retained signature for call-site compatibility
 
 
 def issue_simulated_session_approval(
@@ -505,7 +507,6 @@ def require_issued_approval_for_nonfictional(
             "production admission refuses unit-test nominal approval records; "
             "nominal test helpers cannot admit real physical execution"
         )
-    refuse_frozen_real_physical_execution(authorisation)
     return record
 
 
@@ -735,6 +736,8 @@ def verify_admitted_execution_ownership(
         raise PermissionError(
             "restricted physical launch refused: run marker run_id mismatch"
         )
+    # provider_launch_consumed is enforced by mark_provider_launch_consumed at
+    # open time so validate can re-run after the first launch is marked.
 
     if identity is not None:
         exe = identity.get("executable") or identity.get("candidate_python")
@@ -778,7 +781,6 @@ def claim_authorisation_durably(
     if root != Path(authorisation.authoritative_root).resolve():
         raise PermissionError("authorisation authoritative_root mismatch for claim")
     if requires_issued_approval(authorisation):
-        refuse_frozen_real_physical_execution(authorisation)
         if issued_approval is None:
             raise PermissionError(
                 "non-fictional physical claim requires a previously issued "
@@ -882,6 +884,10 @@ def associate_claim_with_run(
             f"claim already associated with run {claim.get('run_id')!r}; "
             "ordinary repeated launch association refused"
         )
+    if claim.get("provider_launch_consumed"):
+        raise PermissionError(
+            "claim provider launch already consumed; repeated provider launch refused"
+        )
     claim["run_id"] = run_id
     claim["framework_target_id"] = authorisation.framework_target_id
     atomic_write_json(path, claim)
@@ -894,6 +900,193 @@ def associate_claim_with_run(
     if session_marker.is_file():
         atomic_write_json(session_marker, claim)
     return claim
+
+
+def mark_provider_launch_consumed(
+    *,
+    claim_path: Path,
+    authorisation: SessionAuthorisation,
+    run_id: str,
+) -> dict[str, Any]:
+    """Consume single-use provider launch ownership for the bound claim/run."""
+    path = Path(claim_path)
+    if not path.is_file():
+        raise PermissionError("durable execution claim missing for provider launch")
+    try:
+        claim = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(f"durable claim unreadable: {e}") from e
+    if not isinstance(claim, dict):
+        raise PermissionError("durable claim must be a JSON object")
+    if claim.get("authorisation_id") != authorisation.authorisation_id:
+        raise PermissionError("claim authorisation_id mismatch for provider launch")
+    if claim.get("session_id") != authorisation.session_id:
+        raise PermissionError("claim session_id mismatch for provider launch")
+    if claim.get("contract_digest") != authorisation.contract_digest():
+        raise PermissionError("claim contract_digest mismatch for provider launch")
+    if claim.get("framework_target_id") != authorisation.framework_target_id:
+        raise PermissionError("claim framework_target_id mismatch for provider launch")
+    if claim.get("run_id") != run_id:
+        raise PermissionError(
+            f"claim run_id {claim.get('run_id')!r} != ownership run {run_id!r}"
+        )
+    if claim.get("status") != "claimed":
+        raise PermissionError(
+            f"claim status {claim.get('status')!r} cannot consume provider launch"
+        )
+    if claim.get("provider_launch_consumed"):
+        raise PermissionError(
+            "provider launch already consumed; repeated provider launch refused"
+        )
+    claim["provider_launch_consumed"] = True
+    claim["provider_launched_at"] = _now()
+    atomic_write_json(path, claim)
+    session_marker = (
+        Path(authorisation.authoritative_root)
+        / "sessions"
+        / authorisation.session_id
+        / ".session_claimed"
+    )
+    if session_marker.is_file():
+        atomic_write_json(session_marker, claim)
+    return claim
+
+
+def issue_real_session_approval(
+    *,
+    authoritative_root: Path,
+    authorisation: SessionAuthorisation,
+    runtime_interpreter: str | Path,
+    dedicated_xdg_config_home: str | Path,
+    operator_approval_attestation: Mapping[str, Any],
+) -> IssuedSessionApproval:
+    """Durable real issuance for non-fictional physical authorisation.
+
+    Requires a prior operator approval attestation bound to the exact session
+    contract. Distinct from simulated issuance and from the later execution claim.
+    Calling this during development does not by itself execute a physical session.
+    """
+    if not requires_issued_approval(authorisation):
+        raise PermissionError(
+            "real issuance requires non-fictional physical authorisation shape"
+        )
+    if authorisation.fictional or authorisation.path_verification:
+        raise PermissionError(
+            "real issuance refuses fictional or path_verification authorisations"
+        )
+    if not authorisation.operator_supervision_confirmed:
+        raise PermissionError("real issuance requires operator_supervision_confirmed")
+    if not authorisation.residual_host_egress_acknowledged:
+        raise PermissionError(
+            "real issuance requires residual_host_egress_acknowledged"
+        )
+    if not isinstance(operator_approval_attestation, Mapping):
+        raise PermissionError("operator_approval_attestation must be a mapping")
+    if not bool(operator_approval_attestation.get("approved")):
+        raise PermissionError("operator_approval_attestation.approved must be true")
+    if operator_approval_attestation.get("contract_digest") != authorisation.contract_digest():
+        raise PermissionError(
+            "operator_approval_attestation contract_digest mismatch "
+            "(exact proposed physical session required)"
+        )
+    if operator_approval_attestation.get("authorisation_id") != authorisation.authorisation_id:
+        raise PermissionError("operator_approval_attestation authorisation_id mismatch")
+    if operator_approval_attestation.get("session_id") != authorisation.session_id:
+        raise PermissionError("operator_approval_attestation session_id mismatch")
+    if not bool(operator_approval_attestation.get("operator_supervision_confirmed")):
+        raise PermissionError(
+            "operator_approval_attestation must confirm supervision"
+        )
+    if not bool(operator_approval_attestation.get("residual_host_egress_acknowledged")):
+        raise PermissionError(
+            "operator_approval_attestation must acknowledge residual host egress"
+        )
+
+    validate_authorisation_id(authorisation.authorisation_id)
+    validate_session_id_for_claim(authorisation.session_id)
+    root = Path(authoritative_root).resolve()
+    if root != Path(authorisation.authoritative_root).resolve():
+        raise PermissionError("authorisation authoritative_root mismatch for issuance")
+    interpreter = str(Path(runtime_interpreter).expanduser().absolute())
+    xdg = str(Path(dedicated_xdg_config_home).resolve())
+    if not interpreter:
+        raise PermissionError("runtime_interpreter required for session approval")
+    if not xdg:
+        raise PermissionError("dedicated_xdg_config_home required for session approval")
+    path = approval_path(root, authorisation.authorisation_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = IssuedSessionApproval(
+        authorisation_id=authorisation.authorisation_id,
+        session_id=authorisation.session_id,
+        contract_digest=authorisation.contract_digest(),
+        framework_target_id=authorisation.framework_target_id,
+        contact_mode=authorisation.contact_mode,
+        fictional=authorisation.fictional,
+        path_verification=authorisation.path_verification,
+        runtime_interpreter=interpreter,
+        dedicated_xdg_config_home=xdg,
+        runtime_identity_digest=authorisation.runtime_identity_digest,
+        simulated_issuance=False,
+        issued_at=_now(),
+        status="issued",
+        unit_test_nominal_only=False,
+    )
+    try:
+        fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError as e:
+        raise PermissionError(
+            f"authorisation {authorisation.authorisation_id!r} already issued; "
+            "reuse of issued approval id refused"
+        ) from e
+    try:
+        payload = record.to_dict()
+        payload["issuance_kind"] = "real_operator"
+        payload["operator_approval_attestation"] = {
+            k: operator_approval_attestation[k]
+            for k in (
+                "approved",
+                "contract_digest",
+                "authorisation_id",
+                "session_id",
+                "operator_supervision_confirmed",
+                "residual_host_egress_acknowledged",
+            )
+            if k in operator_approval_attestation
+        }
+        os.write(fd, (json.dumps(payload, sort_keys=True) + "\n").encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return record
+
+
+def build_operator_approval_attestation(
+    *,
+    authorisation: SessionAuthorisation,
+    approved: bool,
+    approved_at: str | None = None,
+) -> dict[str, Any]:
+    """Build a durable operator approval attestation for an exact session contract."""
+    return {
+        "approved": bool(approved),
+        "approved_at": approved_at or _now(),
+        "authorisation_id": authorisation.authorisation_id,
+        "session_id": authorisation.session_id,
+        "contract_digest": authorisation.contract_digest(),
+        "framework_target_id": authorisation.framework_target_id,
+        "network_endpoint": authorisation.network_endpoint,
+        "tls_certificate_fingerprint": authorisation.tls_certificate_fingerprint,
+        "runtime_identity_digest": authorisation.runtime_identity_digest,
+        "operator_supervision_confirmed": bool(
+            authorisation.operator_supervision_confirmed
+        ),
+        "residual_host_egress_acknowledged": bool(
+            authorisation.residual_host_egress_acknowledged
+        ),
+        "permitted_operation": authorisation.permitted_operation,
+        "process_wall_s": authorisation.process_wall_s,
+        "baseline_operation_s": authorisation.baseline_operation_s,
+    }
 
 
 def mint_fictional_host_authorisation(
@@ -1004,12 +1197,15 @@ __all__ = [
     "IssuedSessionApproval",
     "SessionAuthorisation",
     "approval_path",
+    "build_operator_approval_attestation",
     "claim_authorisation_durably",
     "REAL_PHYSICAL_EXECUTION_AVAILABLE",
     "associate_claim_with_run",
+    "issue_real_session_approval",
     "issue_simulated_session_approval",
     "load_issued_approval",
     "mark_approval_claimed",
+    "mark_provider_launch_consumed",
     "mint_fictional_host_authorisation",
     "mint_simulated_physical_path_authorisation",
     "refuse_frozen_real_physical_execution",

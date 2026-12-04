@@ -167,21 +167,18 @@ def validate_physical_launch(
                 "restricted physical path verification refused: non-loopback "
                 "target (simulated authorisation cannot contact non-loopback)"
             )
-        if not authorisation.fictional:
+        if authorisation.path_verification and not authorisation.fictional:
             raise PermissionError(
                 "path_verification authorisation must be fictional"
             )
     else:
-        # Real physical authorisation: frozen in PR #15 (real issuance unavailable).
-        from atestframework.adapt.amigent.physical_authorisation import (
-            refuse_frozen_real_physical_execution,
-        )
-
-        refuse_frozen_real_physical_execution(authorisation)
-        raise PermissionError(
-            "restricted physical launch refused: non-fictional physical execution "
-            "is frozen in this increment"
-        )
+        # Non-fictional physical: ownership + durable claim already verified.
+        # Real issuance gate is enforced at admission via IssuedSessionApproval.
+        if authorisation.contact_mode != "physical":
+            raise PermissionError(
+                "restricted physical launch refused: unexpected contact_mode "
+                f"{authorisation.contact_mode!r}"
+            )
 
     pythonpath = env.get("PYTHONPATH", "")
     pkg_path = Path(str(identity["package_file"])).resolve()
@@ -388,6 +385,16 @@ def open_restricted_physical_stdio_exchange(
         authorisation=authorisation,
         expected_xdg_config_home=xdg_config_home,
         admission_ownership=admission_ownership,
+    )
+    # Single-use provider launch: consume ownership before process start.
+    from atestframework.adapt.amigent.physical_authorisation import (
+        mark_provider_launch_consumed,
+    )
+
+    mark_provider_launch_consumed(
+        claim_path=Path(admission_ownership.claim_path),
+        authorisation=authorisation,
+        run_id=str(admission_ownership.run_id),
     )
     transport = StdioProcessTransport(
         command=command,

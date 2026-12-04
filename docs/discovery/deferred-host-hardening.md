@@ -82,3 +82,5 @@ Observed on host Windows while exercising the full unit suite locally during PR 
 | Treatment | **Deferred** — recorded here; not quarantined, skipped, or silenced. Not treated as a blocker for the intended **Linux** dedicated execution path (`/home/ami/atestframework-inc4-candidate` + venv). Do **not** start a general Windows debugging project unless further evidence shows a Linux-path blocker. |
 
 This entry does not close items 1–5 above.
+
+**Retained** for the first-physical-session-preparation increment: same qualification applies; do not treat intermittent local Windows MCP EOF as a Linux dedicated-path blocker.

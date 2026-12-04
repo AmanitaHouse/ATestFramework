@@ -22,13 +22,11 @@ from atestframework.adapt.amigent.binding import TargetBinding
 from atestframework.adapt.amigent.compatibility import RuntimeCompatibilityAssertions
 from atestframework.adapt.amigent.physical_authorisation import (
     PERMITTED_OPERATION,
-    REAL_PHYSICAL_EXECUTION_AVAILABLE,
     AdmittedExecutionOwnership,
     IssuedSessionApproval,
     SessionAuthorisation,
     associate_claim_with_run,
     claim_authorisation_durably,
-    refuse_frozen_real_physical_execution,
     require_issued_approval_for_nonfictional,
     requires_issued_approval,
     seal_admitted_execution_ownership,
@@ -656,9 +654,9 @@ def open_restricted_physical_admission_session(
     - ``host_simulated_tls`` → Increment 4 isolated launcher (unchanged boundary).
     - ``physical`` + ``path_verification`` → restricted physical launcher (loopback
       FakeAmiga exercise; Simulated provenance).
-    - ``physical`` + non-fictional → **frozen** in PR #15 (real operator issuance
-      unavailable). Explicit refusal at this boundary; not enabled by approval
-      shapes or Boolean flags.
+    - ``physical`` + non-fictional → restricted physical launcher only when a
+      durable **real** IssuedSessionApproval exists (issuance gate; not a Boolean
+      freeze toggle). This increment does not mint that approval.
 
     Enablement for simulated paths is the issued/path-verification authorisation,
     not a Boolean flag flip. Unsigned / default admission remains refused.
@@ -673,8 +671,6 @@ def open_restricted_physical_admission_session(
         validate_session_id(authorisation.session_id)
         authorisation.assert_matches_binding(binding)
         authorisation.assert_matches_preflight(preflight)
-        # Freeze real physical before any issuance / launch side effects.
-        refuse_frozen_real_physical_execution(authorisation)
 
         if authorisation.contact_mode == "physical":
             if authorisation.path_verification:
@@ -690,12 +686,9 @@ def open_restricted_physical_admission_session(
                     "(use path_verification for simulated physical-launch exercise)"
                 )
             else:
-                # Unreachable while REAL_PHYSICAL_EXECUTION_AVAILABLE is False.
-                raise PermissionError(
-                    "non-fictional physical execution is frozen in this increment "
-                    f"(REAL_PHYSICAL_EXECUTION_AVAILABLE="
-                    f"{REAL_PHYSICAL_EXECUTION_AVAILABLE})"
-                )
+                # Real physical path: gated by durable real issuance below.
+                use_physical_launch = True
+                claim_tier = CapabilityTier.OBSERVED
         elif authorisation.contact_mode == "host_simulated_tls":
             if claim_tier != CapabilityTier.SIMULATED_VERIFICATION:
                 claim_tier = CapabilityTier.SIMULATED_VERIFICATION

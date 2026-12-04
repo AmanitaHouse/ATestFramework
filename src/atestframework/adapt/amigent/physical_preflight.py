@@ -239,11 +239,84 @@ BASELINE_RESOURCE_EFFECTS = (
     "protocol 5+ deflate measurement on first SYSINFO",
 )
 
+# Volatile operator observations that must be refreshed immediately before an
+# eventual authorised physical session (not during host-only development).
+VOLATILE_PREFLIGHT_FIELDS: tuple[str, ...] = (
+    "O7_memory_and_reserve",
+    "O8_responsiveness_and_ram",
+)
+
+
+def build_operator_preflight_from_console_package(
+    *,
+    framework_target_id: str,
+    record_id: str,
+    o1_session_header: str,
+    o2_environment: str,
+    o3_os_identity: str,
+    o6_host_runtime: str,
+    o7_memory_and_reserve: str,
+    o8_responsiveness_and_ram: str,
+    o9_physical_recovery: str,
+    o10_binding: str,
+    o11_package_seal: str,
+    no_concurrent_amigents_confirmed: bool,
+    o4_notes: str = "baseline-only; EXEC remains blocked",
+    o5_notes: str = (
+        "baseline-only; daemon TLS/identity unknown until authorised observation"
+    ),
+    notes: tuple[str, ...] = (),
+) -> OperatorPreflightRecord:
+    """Build a non-fictional preflight from operator-confirmed console records.
+
+    Does not invent freshness. Volatile O7/O8 values are recorded as supplied;
+    callers must refresh them immediately before any eventual authorised session.
+    """
+    fields = (
+        PreflightField("O1_session_header", "confirmed", o1_session_header),
+        PreflightField("O2_environment", "confirmed", o2_environment),
+        PreflightField("O3_os_identity", "confirmed", o3_os_identity),
+        PreflightField("O4_T_assign", "unavailable", "", notes=o4_notes),
+        PreflightField("O5_daemon_flags", "unavailable", "", notes=o5_notes),
+        PreflightField("O6_host_runtime", "confirmed", o6_host_runtime),
+        PreflightField(
+            "O7_memory_and_reserve",
+            "confirmed",
+            o7_memory_and_reserve,
+            notes="operator-confirmed; volatile — refresh before eventual session",
+        ),
+        PreflightField(
+            "O8_responsiveness_and_ram",
+            "confirmed",
+            o8_responsiveness_and_ram,
+            notes="operator-confirmed; volatile — refresh before eventual session",
+        ),
+        PreflightField("O9_physical_recovery", "confirmed", o9_physical_recovery),
+        PreflightField("O10_binding", "confirmed", o10_binding),
+        PreflightField("O11_package_seal", "confirmed", o11_package_seal),
+    )
+    record = OperatorPreflightRecord(
+        record_id=record_id,
+        framework_target_id=framework_target_id,
+        fields=fields,
+        no_concurrent_amigents_confirmed=no_concurrent_amigents_confirmed,
+        fictional=False,
+        notes=notes
+        + (
+            "operator-confirmed console package; not framework Observed telemetry",
+            "volatile fields: " + ", ".join(VOLATILE_PREFLIGHT_FIELDS),
+        ),
+    )
+    record.assert_admissible()
+    return record
+
 
 __all__ = [
     "BASELINE_RESOURCE_EFFECTS",
     "REQUIRED_FIELD_NAMES",
+    "VOLATILE_PREFLIGHT_FIELDS",
     "OperatorPreflightRecord",
     "PreflightField",
+    "build_operator_preflight_from_console_package",
     "fictional_complete_preflight",
 ]
