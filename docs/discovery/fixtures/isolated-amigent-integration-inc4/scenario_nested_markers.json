@@ -1,0 +1,20 @@
+{
+  "classification": {
+    "cleanup": "UNCERTAIN",
+    "detail": "conflicting AMIGENT_TESTING_ERR markers: ['not_attempted', 'uncertain_completion']; AMIGENT_TESTING_ERR=not_attempted outer AMIGENT_TESTING_ERR=uncertain_completion inner connection closed",
+    "durable_disposition": "UNKNOWN",
+    "error_kind": "tool_error",
+    "forbids_automatic_recovery_actions": true,
+    "functional": "NOT_EXECUTED",
+    "infrastructure": "COMMUNICATIONS_LOST",
+    "is_communications_loss": true,
+    "is_uncertain_target_state": true,
+    "kind": "conflicting_markers",
+    "provider_marker": null,
+    "refuse_further_ordinary_ops": true
+  },
+  "mode": "nested_markers_replay",
+  "ok": true,
+  "scenario": "nested_markers",
+  "session_hold_agrees": true
+}

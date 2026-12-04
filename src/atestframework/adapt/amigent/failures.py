@@ -6,15 +6,28 @@ Non-tainting provider refusal markers are accepted only from an unambiguous
 ``tool_error`` envelope. Protocol and transport failures remain conservative
 regardless of refusal-like text. Malformed delimiters, empty values,
 punctuation suffixes and conflicting tokens are rejected.
+
+Marker grammar is owned by ``adapt.mcp.failure_contract`` so session-level
+hold decisions and adapter classification stay aligned. Callers must pass the
+**complete** provider error text into ``classify_provider_failure`` before any
+diagnostic truncation.
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from enum import Enum
 
 from atestframework.adapt.mcp.exchange import McpErrorKind
+from atestframework.adapt.mcp.failure_contract import (
+    MARKER_HELD,
+    MARKER_NOT_ATTEMPTED,
+    MARKER_UNCERTAIN,
+    MARKER_UNSUPPORTED,
+    READ_ONLY_REFUSAL_RE,
+    extract_marker,
+    extract_marker_tokens,
+)
 from atestframework.disposition.store import TargetDisposition
 from atestframework.results.types import (
     CleanupDisposition,
@@ -22,26 +35,18 @@ from atestframework.results.types import (
     InfrastructureOutcome,
 )
 
-MARKER_UNCERTAIN = "AMIGENT_TESTING_ERR=uncertain_completion"
-MARKER_NOT_ATTEMPTED = "AMIGENT_TESTING_ERR=not_attempted"
-MARKER_HELD = "AMIGENT_TESTING_ERR=held"
-MARKER_UNSUPPORTED = "AMIGENT_TESTING_ERR=unsupported"
-
-_KNOWN_MARKER_VALUES = frozenset({
-    "uncertain_completion",
-    "not_attempted",
-    "held",
-    "unsupported",
-})
-
-# Well-formed: ERR=<token> bounded by end or a safe separator (not '!' etc.).
-_WELL_FORMED_MARKER_RE = re.compile(
-    r"AMIGENT_TESTING_ERR=([A-Za-z0-9_]+)(?=$|[\s,;:.)\]])"
-)
-
-_READ_ONLY_REFUSAL_RE = re.compile(
-    r"^AMIGENT_READ_ONLY:\s+\S+ is not offered by this server\s*$"
-)
+__all__ = [
+    "FailureClassification",
+    "FrameworkFailureKind",
+    "MARKER_HELD",
+    "MARKER_NOT_ATTEMPTED",
+    "MARKER_UNCERTAIN",
+    "MARKER_UNSUPPORTED",
+    "classify_provider_failure",
+    "extract_marker",
+    "extract_marker_tokens",
+    "identity_uncertainty",
+]
 
 
 class FrameworkFailureKind(str, Enum):
@@ -93,34 +98,6 @@ class FailureClassification:
         }
 
 
-def extract_marker_tokens(text: str) -> tuple[list[str], list[str], bool]:
-    """Return (known_values, unknown_values, malformed_present)."""
-    text = text or ""
-    known: list[str] = []
-    unknown: list[str] = []
-    malformed = False
-    for match in _WELL_FORMED_MARKER_RE.finditer(text):
-        value = match.group(1)
-        if value in _KNOWN_MARKER_VALUES:
-            known.append(value)
-        else:
-            unknown.append(value)
-    # Every AMIGENT_TESTING_ERR occurrence must be a well-formed marker.
-    for m in re.finditer(r"AMIGENT_TESTING_ERR", text):
-        if _WELL_FORMED_MARKER_RE.match(text, m.start()):
-            continue
-        # Wrong delimiter, empty value, punctuation suffix, or bare prefix.
-        malformed = True
-    return known, unknown, malformed
-
-
-def extract_marker(text: str) -> str | None:
-    known, unknown, malformed = extract_marker_tokens(text)
-    if malformed or unknown or len(set(known)) != 1:
-        return None
-    return f"AMIGENT_TESTING_ERR={known[0]}"
-
-
 def identity_uncertainty(detail: str) -> FailureClassification:
     """Missing / malformed / mismatched roster identity — refuse further ops."""
     return FailureClassification(
@@ -168,7 +145,12 @@ def classify_provider_failure(
     error_kind: McpErrorKind | str | None = None,
     operation_refusal: bool = False,
 ) -> FailureClassification:
-    """Classify a provider failure using the explicit envelope contract."""
+    """Classify a provider failure using the explicit envelope contract.
+
+    ``message`` must be the complete provider error text. Callers may bound
+    ``detail`` afterwards for disposition reasons / result messages; they must
+    not truncate before classification.
+    """
     text = message or ""
     kind = McpErrorKind(error_kind) if error_kind is not None else None
 
@@ -276,7 +258,7 @@ def classify_provider_failure(
         )
 
     if operation_refusal or (
-        kind is McpErrorKind.TOOL_ERROR and _READ_ONLY_REFUSAL_RE.match(text.strip())
+        kind is McpErrorKind.TOOL_ERROR and READ_ONLY_REFUSAL_RE.match(text.strip())
     ):
         return FailureClassification(
             kind=FrameworkFailureKind.ORDINARY_REFUSAL,

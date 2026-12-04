@@ -18,6 +18,9 @@ from atestframework.adapt.mcp.simulated import (
     COMBINED_RESTRICTED_TESTING_TOOLS,
     SimulatedMcpExchange,
 )
+from atestframework.adapt.mcp.isolated_amigent import (
+    is_authorised_isolated_amigent_exchange,
+)
 from atestframework.adapt.mcp.stdio import is_authorised_fixture_exchange
 from atestframework.capability.classification import (
     CapabilityClaim,
@@ -41,7 +44,9 @@ def _is_supported_exchange(exchange: McpExchange) -> bool:
         return True
     if isinstance(exchange, CapturedFixtureExchange):
         return True
-    return is_authorised_fixture_exchange(exchange)
+    if is_authorised_fixture_exchange(exchange):
+        return True
+    return is_authorised_isolated_amigent_exchange(exchange)
 
 
 @dataclass(frozen=True)
@@ -111,23 +116,43 @@ def assess_restricted_compatibility(
     """
     if not _is_supported_exchange(exchange):
         raise TypeError(
-            "compatibility assessment refuses exchange outside the Increment 3 "
-            "supported path (simulated, captured fixture, or "
-            "open_fixture_stdio_exchange); forged fixture authorisation or "
+            "compatibility assessment refuses exchange outside the supported "
+            "path (simulated, captured fixture, open_fixture_stdio_exchange, or "
+            "open_isolated_amigent_stdio_exchange); forged authorisation or "
             "arbitrary subprocess exchanges are not admitted"
         )
     is_simulated = isinstance(exchange, SimulatedMcpExchange)
     is_fixture = isinstance(exchange, CapturedFixtureExchange) or (
         is_authorised_fixture_exchange(exchange)
     )
-    if not is_simulated and not is_fixture and runtime_assertions is None:
+    is_isolated = is_authorised_isolated_amigent_exchange(exchange)
+    if not is_simulated and not is_fixture and not is_isolated and runtime_assertions is None:
         raise TypeError(
             "non-simulated MCP exchange requires independently established "
             "RuntimeCompatibilityAssertions before initialize/list_tools/call_tool"
         )
+    if is_isolated and runtime_assertions is None:
+        raise TypeError(
+            "isolated AmiGent exchange requires independently established "
+            "RuntimeCompatibilityAssertions (MCP metadata alone does not prove "
+            "testing/read-only configuration)"
+        )
     # Fixture-derived claims remain simulated_verification regardless of caller tier.
+    # Isolated path: MCP interface enumeration may use Exposed when assertions say
+    # so; Observed is refused (FakeAmiga is not physical). Baseline/behavioural
+    # evidence is forced to Simulated in the discovery adapter (R49).
     if is_simulated or is_fixture:
         claim_tier = CapabilityTier.SIMULATED_VERIFICATION
+    elif is_isolated:
+        requested = (
+            runtime_assertions.claim_tier
+            if runtime_assertions is not None
+            else CapabilityTier.SIMULATED_VERIFICATION
+        )
+        if requested is CapabilityTier.OBSERVED:
+            claim_tier = CapabilityTier.SIMULATED_VERIFICATION
+        else:
+            claim_tier = requested
     elif runtime_assertions is not None:
         claim_tier = runtime_assertions.claim_tier
 

@@ -1,0 +1,86 @@
+{
+  "af_vsock_residual": "AF_VSOCK sockets may remain creatable inside a netns; scanning common host ports does not establish that every possible communication path is blocked",
+  "boundary_ok": true,
+  "physical_contact": false,
+  "pin": "f3990b6bcb1c08155da50701eea488d9ecf748ff",
+  "pinned_digest": "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c",
+  "pinned_tree": "3e37e1706c217ed3ee941e4b5e873015d5978423",
+  "provenance_note": "Actual AmiGent under isolation against FakeAmiga remains Simulated verification; not Observed ApolloOS evidence.",
+  "record_accepted_only_if_all_checks_true": true,
+  "scenarios": {
+    "connection_failure": {
+      "automatic_recovery_action_counts": {
+        "fallback_transports": 0,
+        "ordinary_requests_after_hold": 1,
+        "post_loss_probes": 0,
+        "reconnects": 0,
+        "retries": 0
+      },
+      "classification_kind": "not_attempted",
+      "controlled_shutdown": true,
+      "ctl_knocks": null,
+      "ok": true,
+      "provenance_tier": null,
+      "reconstruction_admissible": null,
+      "second_call": "refused"
+    },
+    "interrupt": {
+      "automatic_recovery_action_counts": {
+        "fallback_transports": 0,
+        "ordinary_requests_after_hold": 1,
+        "post_loss_probes": 0,
+        "reconnects": 0,
+        "retries": 0
+      },
+      "classification_kind": "conflicting_markers",
+      "controlled_shutdown": true,
+      "ctl_knocks": null,
+      "ok": true,
+      "provenance_tier": null,
+      "reconstruction_admissible": null,
+      "second_call": "refused"
+    },
+    "nested_markers": {
+      "automatic_recovery_action_counts": null,
+      "classification_kind": "conflicting_markers",
+      "controlled_shutdown": null,
+      "ctl_knocks": null,
+      "ok": true,
+      "provenance_tier": null,
+      "reconstruction_admissible": null,
+      "second_call": null
+    },
+    "sparse": {
+      "automatic_recovery_action_counts": {
+        "fallback_transports": 0,
+        "ordinary_requests_after_hold": 0,
+        "post_loss_probes": 0,
+        "reconnects": 0,
+        "retries": 0
+      },
+      "classification_kind": null,
+      "controlled_shutdown": true,
+      "ctl_knocks": 0,
+      "ok": true,
+      "provenance_tier": "simulated_verification",
+      "reconstruction_admissible": true,
+      "second_call": null
+    },
+    "success": {
+      "automatic_recovery_action_counts": {
+        "fallback_transports": 0,
+        "ordinary_requests_after_hold": 0,
+        "post_loss_probes": 0,
+        "reconnects": 0,
+        "retries": 0
+      },
+      "classification_kind": null,
+      "controlled_shutdown": true,
+      "ctl_knocks": 0,
+      "ok": true,
+      "provenance_tier": "simulated_verification",
+      "reconstruction_admissible": true,
+      "second_call": null
+    }
+  }
+}
