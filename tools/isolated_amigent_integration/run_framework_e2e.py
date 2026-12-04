@@ -263,6 +263,66 @@ def _opcode_ok(counts: dict[int, int]) -> bool:
     return set(counts).issubset(PERMITTED_BASELINE_OPS)
 
 
+def _session_held(exchange: Any) -> bool:
+    return bool(exchange.is_held()) if hasattr(exchange, "is_held") else False
+
+
+def _hold_agreement(
+    *,
+    session_held: bool,
+    refuse_further: bool,
+    classification_detail: str,
+) -> bool:
+    """Session hold must independently match classification refusal.
+
+    Classification ``refuse_further_ordinary_ops`` alone must not make agreement
+    true (no ``… or refuse`` short-circuit).
+    """
+    from atestframework.adapt.mcp.failure_contract import tool_error_requires_terminal_hold
+
+    contract_hold = tool_error_requires_terminal_hold(classification_detail or "")
+    return (
+        session_held is True
+        and refuse_further is True
+        and contract_hold is True
+        and session_held == refuse_further
+        and session_held == contract_hold
+    )
+
+
+def _persisted_failure_artifacts(disp: Any, evidence_mirror: Path | None) -> dict[str, bool]:
+    run_dirs = list(disp.runs.glob("*")) if hasattr(disp, "runs") else []
+    persisted_result = False
+    persisted_failure_evidence = False
+    for rd in run_dirs:
+        if (rd / "result.json").is_file():
+            persisted_result = True
+        ev = rd / "discovery-evidence"
+        if ev.is_dir() and any(ev.iterdir()):
+            persisted_failure_evidence = True
+    if evidence_mirror is not None and evidence_mirror.is_dir():
+        for child in evidence_mirror.rglob("evidence-*.json"):
+            if child.is_file():
+                persisted_failure_evidence = True
+                break
+    return {
+        "persisted_result": persisted_result,
+        "persisted_failure_evidence": persisted_failure_evidence,
+        "run_dir_count": len(run_dirs),
+    }
+
+
+def _provider_terminated(exchange: Any) -> bool:
+    """True only when the transport reports a finished subprocess (poll not None)."""
+    transport = getattr(exchange, "transport", None)
+    if transport is None:
+        return False
+    poll = getattr(transport, "poll", None)
+    if not callable(poll):
+        return False
+    return poll() is not None
+
+
 def run_scenario(
     *,
     name: str,
@@ -328,15 +388,8 @@ def run_scenario(
         screen_port = s.getsockname()[1]
         s.close()
     elif mode == "interrupt":
-        from amigent.channel import SYSINFO, VOLUMES
-
-        class DelayedBaselineFake(FakeAmiga):
-            def _channel(self, rd, cmd, arg, x, y, w, h):  # noqa: ANN001
-                if cmd in (SYSINFO, VOLUMES):
-                    time.sleep(2.0)
-                return super()._channel(rd, cmd, arg, x, y, w, h)
-
-        fake = DelayedBaselineFake()
+        # Delay is armed on the live instance after assess_compatibility (see below).
+        fake = FakeAmiga()
         configure_fake(fake, sparse=False)
         screen_port = fake.port
     elif mode == "sparse":
@@ -460,7 +513,6 @@ def run_scenario(
             except RestrictedAdapterError as e:
                 cls = e.classification
                 result["classification"] = cls.to_dict() if cls else None
-                # Further ordinary op must be refused.
                 second_refused = False
                 second_cls = None
                 try:
@@ -473,40 +525,69 @@ def run_scenario(
                     result["second_classification"] = (
                         second_cls.to_dict() if second_cls else None
                     )
-                # Reconstruction after taint
                 store2 = DispositionStore(disp.root)
-                still_ok, _ = store2.is_admissible(binding.framework_target_id)
+                still_ok, reason = store2.is_admissible(binding.framework_target_id)
                 result["disposition_admissible_after_failure"] = still_ok
-                result["held_on_adapter"] = adapter.ordinary_requests_after_hold >= 1
-                result["session_held"] = bool(
-                    getattr(exchange, "is_held", lambda: False)()
-                    if callable(getattr(exchange, "is_held", None))
-                    else getattr(getattr(exchange, "session", None), "is_held", lambda: False)()
+                result["disposition_reason_after_reconstruction"] = reason
+                # New adapter on reconstructed store must still refuse ordinary ops.
+                adapter2 = RestrictedAmiGentDiscovery(
+                    exchange=exchange,
+                    store=store2,
+                    binding=binding,
+                    runtime_assertions=assertions,
                 )
+                reconstructed_refused = False
+                try:
+                    adapter2.discover_baseline()
+                except RestrictedAdapterError:
+                    reconstructed_refused = True
+                result["reconstruction_ordinary_refused"] = reconstructed_refused
+                del adapter2
+
+                artifacts = _persisted_failure_artifacts(
+                    disp, out / f"evidence-{name}"
+                )
+                result.update(artifacts)
+                session_held = _session_held(exchange)
+                result["session_held"] = session_held
+                result["held_on_adapter"] = adapter.ordinary_requests_after_hold >= 1
                 counts = _assert_no_recovery(adapter)
                 result["automatic_recovery_action_counts"] = counts
                 kind = cls.kind.value if cls else None
                 refuse = bool(cls and cls.refuse_further_ordinary_ops)
-                hold_agrees = True
-                if cls is not None:
-                    hold_agrees = tool_error_requires_terminal_hold(
-                        cls.detail if "AMIGENT_TESTING_ERR" in (cls.detail or "") else (
-                            cls.provider_marker or ""
-                        )
-                    ) or refuse
+                hold_agrees = _hold_agreement(
+                    session_held=session_held,
+                    refuse_further=refuse,
+                    classification_detail=(cls.detail if cls else "") or "",
+                )
+                result["hold_agrees"] = hold_agrees
                 result["ok"] = bool(
                     kind == "not_attempted"
                     and refuse
                     and second_refused
                     and still_ok is False
+                    and reconstructed_refused
                     and hold_agrees
+                    and session_held
+                    and artifacts["persisted_result"]
+                    and artifacts["persisted_failure_evidence"]
+                    and counts.get("retries", 0) == 0
+                    and counts.get("reconnects", 0) == 0
+                    and counts.get("fallback_transports", 0) == 0
+                    and counts.get("post_loss_probes", 0) == 0
                 )
 
         elif mode == "interrupt":
             adapter.assess_compatibility()
+            # Kill only after FakeAmiga has entered a delayed SYSINFO/VOLUMES
+            # handler — early drop_clients() on an empty conn set is a no-op and
+            # the subsequent baseline then succeeds.
+            baseline_entered = threading.Event()
 
             def kill_soon() -> None:
-                time.sleep(0.5)
+                if not baseline_entered.wait(timeout=15.0):
+                    return
+                time.sleep(0.2)
                 try:
                     if fake is not None:
                         fake.drop_clients()
@@ -514,6 +595,19 @@ def run_scenario(
                 except Exception:
                     pass
 
+            # Replace channel handler on the live instance so the wait is armed.
+            from amigent.channel import SYSINFO, VOLUMES
+
+            assert fake is not None
+            original_channel = fake._channel
+
+            def delayed_channel(rd, cmd, arg, x, y, w, h):  # noqa: ANN001
+                if cmd in (SYSINFO, VOLUMES):
+                    baseline_entered.set()
+                    time.sleep(3.0)
+                return original_channel(rd, cmd, arg, x, y, w, h)
+
+            fake._channel = delayed_channel  # type: ignore[method-assign]
             threading.Thread(target=kill_soon, daemon=True).start()
             try:
                 adapter.discover_baseline()
@@ -529,18 +623,50 @@ def run_scenario(
                     second_refused = True
                     result["second_call"] = "refused"
                 store2 = DispositionStore(disp.root)
-                still_ok, _ = store2.is_admissible(binding.framework_target_id)
+                still_ok, reason = store2.is_admissible(binding.framework_target_id)
                 result["disposition_admissible_after_failure"] = still_ok
+                result["disposition_reason_after_reconstruction"] = reason
+                adapter2 = RestrictedAmiGentDiscovery(
+                    exchange=exchange,
+                    store=store2,
+                    binding=binding,
+                    runtime_assertions=assertions,
+                )
+                reconstructed_refused = False
+                try:
+                    adapter2.discover_baseline()
+                except RestrictedAdapterError:
+                    reconstructed_refused = True
+                result["reconstruction_ordinary_refused"] = reconstructed_refused
+                del adapter2
+
+                artifacts = _persisted_failure_artifacts(
+                    disp, out / f"evidence-{name}"
+                )
+                result.update(artifacts)
+                session_held = _session_held(exchange)
+                result["session_held"] = session_held
+                result["held_on_adapter"] = adapter.ordinary_requests_after_hold >= 1
                 counts = _assert_no_recovery(adapter)
                 result["automatic_recovery_action_counts"] = counts
                 kind = cls.kind.value if cls else None
                 refuse = bool(cls and cls.refuse_further_ordinary_ops)
-                # Interrupt path yields conflicting nested markers or interrupted /
-                # uncertain — all must refuse further ops.
+                hold_agrees = _hold_agreement(
+                    session_held=session_held,
+                    refuse_further=refuse,
+                    classification_detail=(cls.detail if cls else "") or "",
+                )
+                result["hold_agrees"] = hold_agrees
+                # Interrupt yields conflicting nested markers (or related terminal kinds).
                 result["ok"] = bool(
                     refuse
                     and second_refused
                     and still_ok is False
+                    and reconstructed_refused
+                    and hold_agrees
+                    and session_held
+                    and artifacts["persisted_result"]
+                    and artifacts["persisted_failure_evidence"]
                     and kind
                     in {
                         "conflicting_markers",
@@ -549,6 +675,10 @@ def run_scenario(
                         "not_attempted",
                         "unknown_ambiguous",
                     }
+                    and counts.get("retries", 0) == 0
+                    and counts.get("reconnects", 0) == 0
+                    and counts.get("fallback_transports", 0) == 0
+                    and counts.get("post_loss_probes", 0) == 0
                 )
         else:
             result["error"] = f"unknown mode {mode}"
@@ -559,6 +689,9 @@ def run_scenario(
         except Exception as e:
             result["shutdown_error"] = repr(e)
             shutdown_ok = False
+        # close() returning is insufficient — require an exited provider process.
+        provider_terminated = _provider_terminated(exchange)
+        result["provider_terminated"] = provider_terminated
         try:
             if mode != "connection_failure" and fake is not None:
                 fake.close()
@@ -570,10 +703,14 @@ def run_scenario(
             or adapter.automatic_recovery_action_counts()
         )
         result["ordinary_requests_after_hold"] = adapter.ordinary_requests_after_hold
-        result["controlled_shutdown"] = shutdown_ok
-        if result.get("ok") and not shutdown_ok:
+        result["controlled_shutdown"] = bool(shutdown_ok and provider_terminated)
+        if result.get("ok") and not result["controlled_shutdown"]:
             result["ok"] = False
-            result["acceptance_failure"] = "shutdown_failed"
+            result["acceptance_failure"] = (
+                "shutdown_failed"
+                if not shutdown_ok
+                else "provider_not_terminated"
+            )
     write_json(out / f"scenario_{name}.json", sanitise(result))
     return result
 

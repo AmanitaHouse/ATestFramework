@@ -102,7 +102,7 @@
       "address": "127.0.0.1",
       "name": "SimBox",
       "note": "Roster id/name/address are host-side; they are not OS or daemon identity.",
-      "target_id": "amiga-ceef3296db2b4ab284bffa335b519446",
+      "target_id": "amiga-1512c8e77a7a4cb3a7eca8dd80e04197",
       "unavailable": [],
       "uptime_seconds": 120
     },
@@ -349,8 +349,9 @@
   "persisted_evidence": true,
   "persisted_result": true,
   "provenance_tier": "simulated_verification",
+  "provider_terminated": true,
   "reconstruction_admissible": true,
-  "roster_id": "amiga-ceef3296db2b4ab284bffa335b519446",
+  "roster_id": "amiga-1512c8e77a7a4cb3a7eca8dd80e04197",
   "run_dirs": 1,
   "scenario": "success"
 }

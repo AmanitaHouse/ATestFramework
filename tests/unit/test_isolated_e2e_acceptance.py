@@ -59,3 +59,41 @@ def test_committed_summary_requires_all_scenarios_ok() -> None:
     assert summary["scenarios"]["interrupt"]["classification_kind"] == "conflicting_markers"
     assert summary["scenarios"]["nested_markers"]["classification_kind"] == "conflicting_markers"
     assert "af_vsock_residual" in summary
+
+
+def test_hold_agreement_not_auto_true_from_refuse_alone(e2e) -> None:
+    # refuse=True must not short-circuit agreement when session is not held.
+    assert (
+        e2e._hold_agreement(
+            session_held=False,
+            refuse_further=True,
+            classification_detail="AMIGENT_TESTING_ERR=not_attempted x",
+        )
+        is False
+    )
+    assert (
+        e2e._hold_agreement(
+            session_held=True,
+            refuse_further=True,
+            classification_detail="AMIGENT_TESTING_ERR=not_attempted x",
+        )
+        is True
+    )
+
+
+def test_provider_terminated_requires_poll_exit(e2e) -> None:
+    class _T:
+        def __init__(self, code):
+            self._code = code
+
+        def poll(self):
+            return self._code
+
+    class _E:
+        def __init__(self, code):
+            self.transport = _T(code)
+
+    assert e2e._provider_terminated(_E(0)) is True
+    assert e2e._provider_terminated(_E(1)) is True
+    assert e2e._provider_terminated(_E(None)) is False
+    assert e2e._provider_terminated(object()) is False

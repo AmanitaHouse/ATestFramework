@@ -55,12 +55,24 @@ PROTECTED_ENV_KEYS = frozenset({
     "AMIGENT_TESTING",
     "AMIGENT_READ_ONLY",
     "PYTHONPATH",
+    "PYTHONHOME",
+    "VIRTUAL_ENV",
     "XDG_CONFIG_HOME",
     "AMIGENT_HOST",
     "AMIGENT_SCREEN_PORT",
     "AMIGENT_CTL_PORT",
     "AMIGENT_KEY",
     "AMIGENT_NO_UPDATE_CHECK",
+    "AMIGENT_CONFIG",
+    "ATEST_ALLOW_PRODUCTION_ROSTER",
+})
+
+# Keys that select another interpreter / import / production config if present.
+FORBIDDEN_ENV_KEYS = frozenset({
+    "PYTHONHOME",
+    "VIRTUAL_ENV",
+    "AMIGENT_CONFIG",
+    "ATEST_ALLOW_PRODUCTION_ROSTER",
 })
 
 
@@ -72,23 +84,56 @@ def _load_json(path: Path) -> dict[str, Any]:
 
 
 def compute_src_content_digest(amigent_src: str | Path) -> str:
-    """Reproducible digest of ``<src>/`` tree (excludes ``__pycache__`` / ``.pyc``)."""
+    """Reproducible digest of ``<src>/`` tree (excludes ``__pycache__`` / ``.pyc``).
+
+    Missing or unreadable trees raise ``PermissionError`` (fail closed).
+    """
     root = Path(amigent_src) / "src"
     if not root.is_dir():
         raise PermissionError(f"candidate src tree missing: {root}")
     digest = hashlib.sha256()
-    for path in sorted(root.rglob("*")):
-        if not path.is_file():
-            continue
-        if "__pycache__" in path.parts or path.name.endswith(".pyc"):
-            continue
-        if any(part.endswith(".egg-info") for part in path.parts):
-            continue
-        rel = path.relative_to(root).as_posix()
-        digest.update(rel.encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    try:
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            if "__pycache__" in path.parts or path.name.endswith(".pyc"):
+                continue
+            if any(part.endswith(".egg-info") for part in path.parts):
+                continue
+            rel = path.relative_to(root).as_posix()
+            digest.update(rel.encode("utf-8"))
+            digest.update(b"\0")
+            try:
+                digest.update(hashlib.sha256(path.read_bytes()).digest())
+            except OSError as e:
+                raise PermissionError(
+                    f"candidate src unreadable: {path}: {e}"
+                ) from e
+    except PermissionError:
+        raise
+    except OSError as e:
+        raise PermissionError(f"candidate src tree unreadable: {root}: {e}") from e
     return digest.hexdigest()
+
+
+def require_live_candidate_digest(
+    amigent_src: str | Path,
+    *,
+    identity_digest: str | None = None,
+) -> str:
+    """Compute live digest and refuse unless it matches the fixed pin (and record)."""
+    digest = compute_src_content_digest(amigent_src)
+    if digest != PINNED_CANDIDATE_SRC_DIGEST:
+        raise PermissionError(
+            "isolated AmiGent admission refused: live src tree does not match "
+            "pinned digest (missing/changed source is not admitted)"
+        )
+    if identity_digest is not None and digest != identity_digest:
+        raise PermissionError(
+            "isolated AmiGent admission refused: live src_content_digest mismatch "
+            "versus identity record"
+        )
+    return digest
 
 
 def validate_isolation_evidence(record: Mapping[str, Any]) -> None:
@@ -193,6 +238,15 @@ def expected_isolated_command(identity: Mapping[str, Any]) -> list[str]:
     return [exe, "-m", "amigent.server"]
 
 
+def _resolved_candidate_interpreter(identity: Mapping[str, Any]) -> Path:
+    exe = identity.get("executable") or identity.get("candidate_python")
+    if not isinstance(exe, str) or not exe.strip():
+        raise PermissionError(
+            "isolated AmiGent admission refused: candidate executable missing"
+        )
+    return Path(exe).expanduser().resolve()
+
+
 def validate_isolated_amigent_launch(
     command: Sequence[str],
     env: Mapping[str, str] | None,
@@ -200,6 +254,7 @@ def validate_isolated_amigent_launch(
     identity: Mapping[str, Any],
     isolation: Mapping[str, Any],
     live_boundary: Mapping[str, Any] | None = None,
+    expected_xdg_config_home: str | Path | None = None,
 ) -> dict[str, Any]:
     """Refuse launch unless identity, current isolation and controlled env match."""
     validate_isolation_evidence(isolation)
@@ -213,6 +268,25 @@ def validate_isolated_amigent_launch(
             "isolated AmiGent admission refused: command does not match verified "
             "candidate interpreter -m amigent.server"
         )
+    verified_exe = _resolved_candidate_interpreter(identity)
+    try:
+        cmd_exe = Path(command[0]).expanduser().resolve()
+    except OSError as e:
+        raise PermissionError(
+            f"isolated AmiGent admission refused: cannot resolve interpreter: {e}"
+        ) from e
+    if cmd_exe != verified_exe:
+        raise PermissionError(
+            "isolated AmiGent admission refused: launch interpreter does not match "
+            "verified candidate executable"
+        )
+    candidate_py = identity.get("candidate_python")
+    if isinstance(candidate_py, str) and candidate_py.strip():
+        if Path(candidate_py).expanduser().resolve() != verified_exe:
+            raise PermissionError(
+                "isolated AmiGent admission refused: candidate_python and executable "
+                "disagree"
+            )
     if env is None:
         raise PermissionError(
             "isolated AmiGent admission refused: controlled environment required "
@@ -222,6 +296,12 @@ def validate_isolated_amigent_launch(
         if env.get(key) != value:
             raise PermissionError(
                 f"isolated AmiGent admission refused: {key} must be {value!r}"
+            )
+    for key in FORBIDDEN_ENV_KEYS:
+        if key in env and env.get(key) not in (None, ""):
+            raise PermissionError(
+                f"isolated AmiGent admission refused: {key} must not select another "
+                "runtime or production configuration"
             )
     host = env.get("AMIGENT_HOST", "")
     if host not in {"127.0.0.1", "::1", "localhost"}:
@@ -233,6 +313,12 @@ def validate_isolated_amigent_launch(
         raise PermissionError(
             "isolated AmiGent admission refused: XDG_CONFIG_HOME required"
         )
+    if expected_xdg_config_home is not None:
+        if Path(xdg).resolve() != Path(expected_xdg_config_home).resolve():
+            raise PermissionError(
+                "isolated AmiGent admission refused: XDG_CONFIG_HOME does not match "
+                "the dedicated candidate configuration directory"
+            )
     pythonpath = env.get("PYTHONPATH", "")
     package_file = str(identity.get("package_file") or "")
     pkg_path = Path(package_file).resolve()
@@ -251,9 +337,13 @@ def validate_isolated_amigent_launch(
             "isolated AmiGent admission refused: PYTHONPATH does not "
             "contain the verified candidate package location"
         )
-    if env.get("ATEST_ALLOW_PRODUCTION_ROSTER") == "1":
+    # PYTHONPATH must be exactly the candidate src (no production path prepend).
+    expected_src = str(pkg_path.parent.parent.resolve())
+    path_parts = [p for p in pythonpath.split(os.pathsep) if p]
+    if path_parts != [expected_src]:
         raise PermissionError(
-            "isolated AmiGent admission refused: production roster reuse not allowed"
+            "isolated AmiGent admission refused: PYTHONPATH must be exactly the "
+            "verified candidate src directory"
         )
     return live
 
@@ -271,13 +361,14 @@ def build_isolated_amigent_env(
 ) -> dict[str, str]:
     """Build a controlled environment for the admitted candidate.
 
-    Protected keys cannot be overridden by ``extra``.
+    Protected keys cannot be overridden by ``extra``. Forbidden runtime/config
+    selectors are stripped even if present in ``extra``.
     """
     package_file = Path(str(identity["package_file"])).resolve()
     src = str(package_file.parent.parent)
     env: dict[str, str] = {
         "PYTHONPATH": src,
-        "XDG_CONFIG_HOME": str(xdg_config_home),
+        "XDG_CONFIG_HOME": str(Path(xdg_config_home)),
         "AMIGENT_HOST": host,
         "AMIGENT_SCREEN_PORT": str(screen_port),
         "AMIGENT_CTL_PORT": str(ctl_port),
@@ -289,14 +380,16 @@ def build_isolated_amigent_env(
         env["AMIGENT_NO_UPDATE_CHECK"] = "1"
     if extra:
         for k, v in dict(extra).items():
-            if k in PROTECTED_ENV_KEYS:
+            if k in PROTECTED_ENV_KEYS or k in FORBIDDEN_ENV_KEYS:
                 continue
             env[k] = v
-    # Re-assert protected values after extra merge.
+    # Re-assert protected values after extra merge; drop forbidden selectors.
+    for forbidden in FORBIDDEN_ENV_KEYS:
+        env.pop(forbidden, None)
     env["PYTHONPATH"] = src
     env["AMIGENT_TESTING"] = "1"
     env["AMIGENT_READ_ONLY"] = "1"
-    env["XDG_CONFIG_HOME"] = str(xdg_config_home)
+    env["XDG_CONFIG_HOME"] = str(Path(xdg_config_home))
     env["AMIGENT_HOST"] = host
     env["AMIGENT_SCREEN_PORT"] = str(screen_port)
     env["AMIGENT_CTL_PORT"] = str(ctl_port)
@@ -321,12 +414,14 @@ class AuthorisedIsolatedAmiGentExchange(StdioMcpExchange):
                 "AuthorisedIsolatedAmiGentExchange requires "
                 "open_isolated_amigent_stdio_exchange; forged construction is refused"
             )
+        expected_xdg = (self.transport.env or {}).get("XDG_CONFIG_HOME")
         self._live_boundary = validate_isolated_amigent_launch(
             self.transport.command,
             self.transport.env,
             identity=self._identity,
             isolation=self._isolation,
             live_boundary=self._live_boundary or None,
+            expected_xdg_config_home=expected_xdg,
         )
 
     @property
@@ -407,21 +502,13 @@ def open_isolated_amigent_stdio_exchange(
     live = require_current_isolation(recorded=isolation)
     validate_isolation_evidence(isolation)
     validate_candidate_identity(identity)
-    # Recompute digest against package location when amigent_src is known.
+    # Fail closed: missing/unreadable/changed source refuses admission.
     package_file = Path(str(identity["package_file"])).resolve()
     amigent_src = package_file.parent.parent.parent  # .../src/amigent/__init__ → root
-    try:
-        digest = compute_src_content_digest(amigent_src)
-    except PermissionError:
-        digest = None
-    if digest is not None and digest != identity.get("src_content_digest"):
-        raise PermissionError(
-            "isolated AmiGent admission refused: live src_content_digest mismatch"
-        )
-    if digest is not None and digest != PINNED_CANDIDATE_SRC_DIGEST:
-        raise PermissionError(
-            "isolated AmiGent admission refused: live src tree does not match pin"
-        )
+    require_live_candidate_digest(
+        amigent_src,
+        identity_digest=str(identity.get("src_content_digest") or "") or None,
+    )
     command = expected_isolated_command(identity)
     env = build_isolated_amigent_env(
         identity=identity,
@@ -439,6 +526,7 @@ def open_isolated_amigent_stdio_exchange(
         identity=identity,
         isolation=isolation,
         live_boundary=live,
+        expected_xdg_config_home=xdg_config_home,
     )
     transport = StdioProcessTransport(
         command=command,
@@ -464,14 +552,17 @@ def open_isolated_amigent_stdio_exchange(
 __all__ = [
     "AuthorisedIsolatedAmiGentExchange",
     "EXPECTED_INTERSECTION_TOOLS",
+    "FORBIDDEN_ENV_KEYS",
     "PINNED_CANDIDATE_REVISION",
     "PINNED_CANDIDATE_SRC_DIGEST",
     "PINNED_CANDIDATE_TREE",
+    "PROTECTED_ENV_KEYS",
     "build_isolated_amigent_env",
     "compute_src_content_digest",
     "expected_isolated_command",
     "is_authorised_isolated_amigent_exchange",
     "open_isolated_amigent_stdio_exchange",
+    "require_live_candidate_digest",
     "validate_candidate_identity",
     "validate_isolation_evidence",
     "validate_isolated_amigent_launch",

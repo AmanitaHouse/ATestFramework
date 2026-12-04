@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -26,9 +27,11 @@ from atestframework.adapt.mcp.isolated_amigent import (
     PINNED_CANDIDATE_SRC_DIGEST,  # noqa: F401 — re-exported constant under test
     PINNED_CANDIDATE_TREE,
     build_isolated_amigent_env,
+    compute_src_content_digest,
     expected_isolated_command,
     is_authorised_isolated_amigent_exchange,
     open_isolated_amigent_stdio_exchange,
+    require_live_candidate_digest,
     validate_candidate_identity,
     validate_isolation_evidence,
     validate_isolated_amigent_launch,
@@ -221,15 +224,20 @@ def test_launch_validation_protects_env(tmp_path: Path) -> None:
     set_boundary_assessment_hook(lambda: _live_ok())
     identity = _identity(tmp_path)
     isolation = _isolation()
+    xdg = tmp_path / "xdg"
     env = build_isolated_amigent_env(
         identity=identity,
-        xdg_config_home=tmp_path / "xdg",
+        xdg_config_home=xdg,
         screen_port=9,
         ctl_port=10,
         key="verify-only",
         extra={
             "AMIGENT_TESTING": "0",
             "PYTHONPATH": "/evil",
+            "PYTHONHOME": "/evil-home",
+            "VIRTUAL_ENV": "/evil-venv",
+            "AMIGENT_CONFIG": "/prod/config",
+            "ATEST_ALLOW_PRODUCTION_ROSTER": "1",
             "AMIGENT_HOST": "8.8.8.8",
             "AMIGENT_KEY": "prod-key",
         },
@@ -238,12 +246,68 @@ def test_launch_validation_protects_env(tmp_path: Path) -> None:
     assert env["AMIGENT_HOST"] == "127.0.0.1"
     assert env["AMIGENT_KEY"] == "verify-only"
     assert "/evil" not in env["PYTHONPATH"]
+    assert "PYTHONHOME" not in env
+    assert "VIRTUAL_ENV" not in env
+    assert "AMIGENT_CONFIG" not in env
+    assert "ATEST_ALLOW_PRODUCTION_ROSTER" not in env
     validate_isolated_amigent_launch(
         expected_isolated_command(identity),
         env,
         identity=identity,
         isolation=isolation,
+        expected_xdg_config_home=xdg,
     )
+
+
+def test_incompatible_interpreter_environment_refused(tmp_path: Path) -> None:
+    set_boundary_assessment_hook(lambda: _live_ok())
+    identity = _identity(tmp_path)
+    isolation = _isolation()
+    env = build_isolated_amigent_env(
+        identity=identity,
+        xdg_config_home=tmp_path / "xdg",
+        screen_port=1,
+        ctl_port=2,
+        key="k",
+    )
+    env["PYTHONPATH"] = str(tmp_path / "other-src") + os.pathsep + env["PYTHONPATH"]
+    with pytest.raises(PermissionError, match="PYTHONPATH"):
+        validate_isolated_amigent_launch(
+            expected_isolated_command(identity),
+            env,
+            identity=identity,
+            isolation=isolation,
+        )
+    env2 = build_isolated_amigent_env(
+        identity=identity,
+        xdg_config_home=tmp_path / "xdg",
+        screen_port=1,
+        ctl_port=2,
+        key="k",
+    )
+    env2["PYTHONHOME"] = str(tmp_path / "wrong-python")
+    with pytest.raises(PermissionError, match="PYTHONHOME|runtime|production"):
+        validate_isolated_amigent_launch(
+            expected_isolated_command(identity),
+            env2,
+            identity=identity,
+            isolation=isolation,
+        )
+    other = tmp_path / "other-python"
+    other.write_text("#!/bin/sh\n", encoding="utf-8")
+    with pytest.raises(PermissionError, match="interpreter|command"):
+        validate_isolated_amigent_launch(
+            [str(other), "-m", "amigent.server"],
+            build_isolated_amigent_env(
+                identity=identity,
+                xdg_config_home=tmp_path / "xdg",
+                screen_port=1,
+                ctl_port=2,
+                key="k",
+            ),
+            identity=identity,
+            isolation=isolation,
+        )
 
 
 def test_open_isolated_requires_live_boundary(tmp_path: Path) -> None:
@@ -254,10 +318,7 @@ def test_open_isolated_requires_live_boundary(tmp_path: Path) -> None:
     iso_path = tmp_path / "isolation.json"
     id_path.write_text(json.dumps(identity), encoding="utf-8")
     iso_path.write_text(json.dumps(isolation), encoding="utf-8")
-    # Bypass live digest check against empty stub tree by matching pin digest
-    # only in identity; open_isolated recomputes from package parent — stub
-    # tree will mismatch. Provide hook that still allows construction with
-    # start=False after monkeypatching compute.
+    # Stub tree digest ≠ pin; monkeypatch only for authorised construction tests.
     import atestframework.adapt.mcp.isolated_amigent as mod
 
     real_compute = mod.compute_src_content_digest
@@ -275,6 +336,119 @@ def test_open_isolated_requires_live_boundary(tmp_path: Path) -> None:
         assert is_authorised_isolated_amigent_exchange(exchange)
     finally:
         mod.compute_src_content_digest = real_compute
+
+
+def test_missing_source_tree_refuses_admission(tmp_path: Path) -> None:
+    set_boundary_assessment_hook(lambda: _live_ok())
+    identity = _identity(tmp_path)
+    isolation = _isolation()
+    # Remove the package tree after recording identity.
+    pkg = Path(identity["package_file"])
+    for path in sorted(pkg.parent.parent.rglob("*"), reverse=True):
+        if path.is_file():
+            path.unlink()
+        elif path.is_dir():
+            path.rmdir()
+    pkg.parent.parent.rmdir()
+    id_path = tmp_path / "identity.json"
+    iso_path = tmp_path / "isolation.json"
+    id_path.write_text(json.dumps(identity), encoding="utf-8")
+    iso_path.write_text(json.dumps(isolation), encoding="utf-8")
+    with pytest.raises(PermissionError, match="missing|digest|src"):
+        open_isolated_amigent_stdio_exchange(
+            identity_path=id_path,
+            isolation_path=iso_path,
+            xdg_config_home=tmp_path / "xdg",
+            screen_port=1,
+            ctl_port=2,
+            key="k",
+            start=False,
+        )
+
+
+def test_changed_source_refuses_admission(tmp_path: Path) -> None:
+    set_boundary_assessment_hook(lambda: _live_ok())
+    identity = _identity(tmp_path)
+    isolation = _isolation()
+    # Live stub digest cannot match the fixed pin.
+    assert compute_src_content_digest(tmp_path) != PINNED_CANDIDATE_SRC_DIGEST
+    with pytest.raises(PermissionError, match="digest|pin|match"):
+        require_live_candidate_digest(
+            tmp_path, identity_digest=PINNED_CANDIDATE_SRC_DIGEST
+        )
+    id_path = tmp_path / "identity.json"
+    iso_path = tmp_path / "isolation.json"
+    id_path.write_text(json.dumps(identity), encoding="utf-8")
+    iso_path.write_text(json.dumps(isolation), encoding="utf-8")
+    with pytest.raises(PermissionError, match="digest|pin|match"):
+        open_isolated_amigent_stdio_exchange(
+            identity_path=id_path,
+            isolation_path=iso_path,
+            xdg_config_home=tmp_path / "xdg",
+            screen_port=1,
+            ctl_port=2,
+            key="k",
+            start=False,
+        )
+
+
+def test_unreadable_source_refuses_admission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_boundary_assessment_hook(lambda: _live_ok())
+    identity = _identity(tmp_path)
+    isolation = _isolation()
+    id_path = tmp_path / "identity.json"
+    iso_path = tmp_path / "isolation.json"
+    id_path.write_text(json.dumps(identity), encoding="utf-8")
+    iso_path.write_text(json.dumps(isolation), encoding="utf-8")
+
+    def _boom(self: Path) -> bytes:
+        raise OSError("permission denied")
+
+    monkeypatch.setattr(Path, "read_bytes", _boom)
+    with pytest.raises(PermissionError, match="unreadable|digest|src"):
+        open_isolated_amigent_stdio_exchange(
+            identity_path=id_path,
+            isolation_path=iso_path,
+            xdg_config_home=tmp_path / "xdg",
+            screen_port=1,
+            ctl_port=2,
+            key="k",
+            start=False,
+        )
+
+
+def test_digest_none_suppression_removed(tmp_path: Path) -> None:
+    """Inability to compute live digest must refuse — not assign digest=None."""
+    set_boundary_assessment_hook(lambda: _live_ok())
+    identity = _identity(tmp_path)
+    isolation = _isolation()
+    id_path = tmp_path / "identity.json"
+    iso_path = tmp_path / "isolation.json"
+    id_path.write_text(json.dumps(identity), encoding="utf-8")
+    iso_path.write_text(json.dumps(isolation), encoding="utf-8")
+    import atestframework.adapt.mcp.isolated_amigent as mod
+
+    real = mod.compute_src_content_digest
+
+    def _fail(_src: object) -> str:
+        raise PermissionError("candidate src tree missing: synthetic")
+
+    mod.compute_src_content_digest = _fail  # type: ignore[assignment]
+    try:
+        with pytest.raises(PermissionError, match="missing|digest|src"):
+            open_isolated_amigent_stdio_exchange(
+                identity_path=id_path,
+                isolation_path=iso_path,
+                xdg_config_home=tmp_path / "xdg",
+                screen_port=1,
+                ctl_port=2,
+                key="k",
+                start=False,
+            )
+    finally:
+        mod.compute_src_content_digest = real
 
 
 def test_conflicting_marker_beyond_brief_limit_not_dropped() -> None:

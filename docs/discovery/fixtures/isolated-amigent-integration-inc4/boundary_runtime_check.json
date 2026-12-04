@@ -5,7 +5,7 @@
   "ipv4_external_connect": "OSError:101",
   "ipv6_external_connect": "socket_OSError:97",
   "loopback_bind": true,
-  "net_ns": "net:[4026532206]",
+  "net_ns": "net:[4026532207]",
   "non_loopback_interfaces": [],
   "ok": true,
   "windows_cmd_blocked": true,

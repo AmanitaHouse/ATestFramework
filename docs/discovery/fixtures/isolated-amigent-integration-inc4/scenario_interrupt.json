@@ -22,9 +22,18 @@
   },
   "controlled_shutdown": true,
   "disposition_admissible_after_failure": false,
+  "disposition_reason_after_reconstruction": "target disposition is UNKNOWN: restricted adapter: conflicting_markers: conflicting AMIGENT_TESTING_ERR markers: ['not_attempted', 'uncertain_completion']; Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=uncertain_completion AMIGENT_TESTING: uncertain completion (during command): connection closed by amigentd. No reconnect, repeat, fallback, re\u2026[detail truncated]",
+  "held_on_adapter": true,
+  "hold_agrees": true,
   "mode": "interrupt",
   "ok": true,
   "ordinary_requests_after_hold": 1,
+  "persisted_failure_evidence": true,
+  "persisted_result": true,
+  "provider_terminated": true,
+  "reconstruction_ordinary_refused": true,
+  "run_dir_count": 1,
   "scenario": "interrupt",
-  "second_call": "refused"
+  "second_call": "refused",
+  "session_held": true
 }

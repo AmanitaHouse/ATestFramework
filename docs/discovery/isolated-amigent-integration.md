@@ -54,7 +54,7 @@ The entire framework driver + AmiGent + FakeAmiga path must execute **inside** t
 | MCP | `mcp==1.30.0` |
 | Area A/B | `amiga_baseline` present; exact seven-tool READ_ONLY ∩ TESTING intersection |
 
-Preparation records (pin/clean files) are not independent proof that archive contents remain unchanged; admission requires revision + tree + content digest. The fixed accepted revision cannot be replaced through ordinary factory arguments. Dedicated fresh configuration (`XDG_CONFIG_HOME`) is established before provider imports and identity probing. Candidate preparation does **not** import AmiGent outside the verified boundary. Protected environment settings cannot be overridden to select another runtime, roster or transport. Production installation remains untouched.
+Preparation records (pin/clean files) are not independent proof that archive contents remain unchanged; admission requires revision + tree + content digest. The live candidate `src/` digest is recomputed at admission and **must** match the fixed pin — missing, unreadable or changed source refuses launch (`digest=None` is not used to suppress failure). The fixed accepted revision cannot be replaced through ordinary factory arguments. Dedicated fresh configuration (`XDG_CONFIG_HOME`) is established before provider imports and identity probing; launch interpreter and `PYTHONPATH` must match the verified candidate. Candidate preparation does **not** import AmiGent outside the verified boundary. Protected/forbidden environment settings cannot select another runtime, roster or production configuration. Production installation remains untouched.
 
 ---
 
@@ -99,11 +99,11 @@ Harness: `tools/isolated_amigent_integration/run_framework_e2e.py` under `enter_
 | --- | --- |
 | Successful baseline | Compatible; normalised baseline; ctl knocks 0; opcodes `{20,30,31,34}` only (`CMD_CHANNEL`/`SYSINFO`/`VOLUMES`/`COMPRESS`); no EXEC(`21`)/NOTE(`37`); persistence + controlled shutdown |
 | Sparse baseline | Compatible with unavailable fields retained; same opcode/provenance constraints |
-| Connection failure before baseline | `not_attempted`; second ordinary call refused; session hold + durable disposition |
-| Interrupt during baseline | Conflicting nested markers; second call refused; controlled shutdown |
-| Nested marker contract | Session hold agrees with adapter classification |
+| Connection failure before baseline | `not_attempted`; session held; second + reconstructed ordinary calls refused; durable disposition; persisted result/failure evidence; provider `poll()` exited |
+| Interrupt during baseline | Conflicting nested markers; same hold/refusal/persistence/termination checks |
+| Nested marker contract | Session hold agrees with adapter classification (not inferred from refuse alone) |
 
-No automatic retries/reconnects/fallback transports/post-loss probes. No EXEC/NOTE or unauthorised follow-up on success opcode observations. Subprocess shutdown via exchange `close()`. Reconstruction-admissible only where the reconstruction path was exercised; fixtures do not invent missing evidence.
+No automatic retries/reconnects/fallback transports/post-loss probes. No EXEC/NOTE or unauthorised follow-up on success opcode observations. Controlled shutdown requires `close()` **and** provider subprocess termination (`poll() is not None`). Reconstruction-admissible only where the reconstruction path was exercised; fixtures do not invent missing evidence.
 
 Provenance: **Simulated verification** (FakeAmiga). Actual AmiGent execution does **not** make FakeAmiga telemetry Observed ApolloOS evidence.
 
