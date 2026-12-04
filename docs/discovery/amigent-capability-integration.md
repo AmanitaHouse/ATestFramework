@@ -17,7 +17,7 @@
 | **Exposed runtime** | Advertised by a configured, running MCP/server install under recorded env | Operational correctness on the physical target (**Observed**) |
 | **Physical observation** | Independently verified on the ApolloOS target | — |
 
-Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-tool restricted **Exposed** under isolation; reconnect/repeat present; no testing mode). See [`README.md`](README.md) §5.2. Separately, an **isolated candidate runtime** at AmiGent `f3990b6` was verified host-side against FakeAmiga (seven-tool restricted/testing surface; Areas A/B behaviour under simulation) — see [`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md). That candidate is **not** an upgrade of the sibling install or production MCP configuration. Physical **Observed** behaviour remains untested.
+Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-tool restricted **Exposed** under isolation; reconnect/repeat present; no testing mode). See [`README.md`](README.md) §5.2. Separately, an **isolated candidate runtime** at AmiGent `f3990b6` was verified host-side against FakeAmiga (seven-tool restricted/testing surface; Areas A/B behaviour under simulation) — see [`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md). That candidate is **not** an upgrade of the sibling install or production MCP configuration. Physical **Observed** work has begun with one authorised `amiga_baseline` (see §2); further tools remain untested on the physical target.
 
 ---
 
@@ -30,9 +30,9 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | **Committed implementation** | `AMIGENT_TESTING` opt-in mode; stable failure markers; process-local holds after uncertain completion; operation allowlist (`TESTING_TOOLS`); no automatic reconnect / repeat / transport fallback / post-drop follow-up while held |
 | **Simulated verification** | AmiGent host/FakeAmiga suites under PR #30 development; **plus** ATestFramework isolated candidate verification ([`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md)) exercising hold / `not_attempted` / nested interrupt markers against FakeAmiga |
 | **Exposed on operator runtime** | Sibling install remains `1.4.0` without `AMIGENT_TESTING`. **Candidate** editable `f3990b6` runtime: MCP metadata **Exposed** under the recorded isolated configuration (not the production install) |
-| **Physical observation** | **None.** No target contact |
+| **Physical observation** | **Partial.** First physical bootstrap used dedicated candidate runtime with `AMIGENT_TESTING=1`: one baseline, second request refused, no automatic recovery observed on that path. Not a full Area A matrix on the physical daemon. |
 | **Framework responsibility retained** | Durable taint across process restarts; recovery authorisation; capability admission; assessment of **composite** operations (each constituent still assessed individually) |
-| **Admission implication** | Target-communicating automation must not assume Area A behaviour until the **chosen** runtime is re-verified as Exposed and, for Observed claims, exercised on the physical target |
+| **Admission implication** | Further physical ops must keep testing profile + single-use authorisation; do not assume Area A on production/sibling installs |
 
 ---
 
@@ -47,9 +47,9 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | **Residual connection / packing effects** | Connect-time packing-rate learning and `COMPRESS` sync may still occur as documented residual side effects of opening a channel — assess per operation; do not treat baseline as “zero target effect” without that assessment |
 | **Simulated verification** | AmiGent host tests under PR #31; **plus** isolated candidate FakeAmiga `amiga_baseline` success / sparse / refusal exchanges ([`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md)) |
 | **Exposed on operator runtime** | Sibling `1.4.0` still lacks `amiga_baseline`. **Candidate** `f3990b6` editable runtime: seven-tool surface including `amiga_baseline` **Exposed** via `tools/list` under the recorded env |
-| **Physical observation** | **None** |
-| **Operator-assisted interim (unchanged)** | Identity strings, `T:` / Assign, daemon path/flags, and *CLI without Workbench* vs *Workbench* may still be recorded as **operator-confirmed** per [`amigent-capability-requirements.md`](amigent-capability-requirements.md) §6 and [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md) |
-| **Admission implication** | Automated Stage 2 safety checks that depend on baseline must wait for Exposed re-verification of a runtime that includes PR #31; operator-assisted recording may proceed without that upgrade |
+| **Physical observation** | **Yes (first session).** Run `44d9f78a-9d54-4207-80fe-9aabf564eee6` (2026-12-04): Observed `amiga_baseline` after offline host-mapping correction. Protocol **5**; OS ApolloOS / KS 51.51 / 68080; memory and volumes reported; daemon revision **unavailable**; `daemon.sysinfo.loaded` **unavailable**. Live `T:` / assignments **not_provided**. Host roster id/name/address remain host-side metadata. Actual numeric telemetry stays in local operational records. |
+| **Operator-assisted interim** | Historical O7/O8 console figures retained with timestamps but are **not** current Observed memory. Environment class and `T:` assign still not Observed. |
+| **Admission implication** | Baseline need not be repeated solely to re-obtain retained telemetry. Next ops require new single-use contracts; prefer protocol-5-safe tools (`DIR` / non-recursive `amiga_list`) before protocol-6-or-extension tools |
 
 ---
 
@@ -78,15 +78,25 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | Host-only preparation | Authorised path forward: simulated adapter + restricted MCP/stdio discovery ([`host-only-implementation-increment.md`](host-only-implementation-increment.md), [`restricted-stdio-integration.md`](restricted-stdio-integration.md)) |
 | Increment 3 actual candidate launch | Gate 1/2 delivered; actual launch withheld pending isolation ([`restricted-stdio-integration.md`](restricted-stdio-integration.md)) |
 | Increment 4 isolated actual path | **Accepted and merged** (PR #12): enforced `unshare -Urmn` boundary + sealed `open_isolated_amigent_stdio_exchange` against FakeAmiga ([`isolated-amigent-integration.md`](isolated-amigent-integration.md)). Still Simulated verification; not Observed; not physical Stage 2 |
-| Physical Stage 2 / restricted admission | PR #14 admission merged; enablement under review ([`physical-stage2-readiness.md`](physical-stage2-readiness.md); ADR-0011 accepted for initial supervised session). **Default physical contact prohibited**; no physical authorisation minted; physical daemon TLS unknown until first authorised baseline |
-| Physical target / deployment | **Out of scope** for live contact in this record |
+| Physical Stage 2 / restricted admission | PRs #14–#18 on `main`. First physical bootstrap discovery **Observed** (baseline). Target `apollo-v4-sa-phys-1` host-reconciled to admissible `CLEAN` (not verified operational baseline). Further contact still requires a new session contract. |
+| Physical target / deployment | Physical contact only under explicit single-use authorisation; no production AmiGent/daemon changes; Area C parked |
 
 ---
 
-## 5. Open follow-ups (not decided here)
+## 5. Restricted-tool applicability after protocol-5 observation
 
-1. Operator confirmation of the **dedicated** `f3990b6` physical-discovery install path and session config (see [`physical-stage2-readiness.md`](physical-stage2-readiness.md); sibling `1.4.0` remains insufficient for Areas A/B). Host-only runtime verify supports enablement; Increment 4 FakeAmiga candidate is evidence, not automatic physical approval.
-2. Operator-assisted Stage 2 recording before any MCP `tools/call` ([`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md)) — procedure refined; physical commands not yet requested.
-3. When (if ever) Area C returns from park — ATestFramework keeps EXEC blocked until C-REQ-3 is honestly satisfied.
-4. Operational mitigations for deferred host-hardening items 1–5 ([`deferred-host-hardening.md`](deferred-host-hardening.md)); no foundation reopen for restricted baseline.
-5. Physical TLS observation and explicit authorisation for the first `amiga_baseline` session — host TlsFront evidence does not establish daemon compatibility; gated admission seal is the smallest subsequent implementation step (readiness §8.1).
+| Tool | Wire | Protocol-5 fit (this target) | Side effects / notes | Next-step posture |
+| --- | --- | --- | --- | --- |
+| `amiga_list` (non-recursive) | `DIR` | **Applicable** — `DIR` is on the restricted opcode set | Connect residuals (SYSINFO/COMPRESS) already characterised; recursive refused before wire; discloses directory names | **Host-enabled** on `feature/stage2-ram-inspection` (`readonly_discovery` + exact `path=RAM:` / `recursive=False`). Isolated FakeAmiga rehearsal. **Physical Observed listing not yet authorised.** |
+| `amiga_screen_text` | `TEXT` | **Likely** — SYSINFO `text=1` (not `NOTEXT`) | Depends on daemon text hooks; may return sensitive screen content | Deferred (useful later; not smallest filesystem step) |
+| `amiga_tasks` | `TASKS` / proto-5 map | **Uncertain / likely unavailable** — needs proto ≥6 or `tasklist=1`; `loaded` capability field unavailable on this daemon | Heuristic environment only | Deferred until extension evidence |
+| `amiga_loaded` | `LOADED` | **Uncertain / likely unavailable** — needs proto ≥6 or `modules=1`; `daemon.sysinfo.loaded` unavailable | `Forbid` while traversing Exec lists | Deferred until extension evidence |
+
+---
+
+## 6. Open follow-ups (not decided here)
+
+1. Approve the physical `amiga_list RAM:` session contract (host enablement + isolated FakeAmiga rehearsal complete on `feature/stage2-ram-inspection`) — no contact until that contract is approved.
+2. When (if ever) Area C returns from park — ATestFramework keeps EXEC blocked until C-REQ-3 is honestly satisfied.
+3. Operational mitigations for deferred host-hardening items 1–5 ([`deferred-host-hardening.md`](deferred-host-hardening.md)).
+4. Reassess `amiga_tasks` / `amiga_loaded` only if future baseline/SYSINFO advertises the required protocol-5 extensions (do not deploy a new daemon solely for this).
