@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from atestframework.adapt.errors import (
@@ -16,6 +17,7 @@ from atestframework.adapt.observation import (
     build_observation_only_execute_evidence,
     build_observation_retrieved_evidence,
     build_public_baseline_payload,
+    is_observed_observation,
     observation_supports_exact_count_assertions,
     validate_public_directory_listing_observation,
 )
@@ -33,6 +35,11 @@ from atestframework.disposition.store import (
     TargetDisposition,
 )
 from atestframework.evidence.bundle import EvidenceBundle, EvidenceStatus
+from atestframework.lifecycle.lease import (
+    FormalObservationExecutionLease,
+    is_genuine_execution_lease,
+)
+from atestframework.model.digest import test_specification_digest
 from atestframework.model.types import TestDefinition
 from atestframework.persist import atomic_write_json
 from atestframework.results.types import (
@@ -77,8 +84,27 @@ class LifecycleRunner:
         self.store = store
         self.adapter = adapter
         self.target_id = validate_target_id(target_id)
+        # Set per run: a sealed lease defers completion to the physical finaliser.
+        self._defer_completion = False
+        # Set only after stage-1 admission verified formal-observation ownership.
+        self._observed_admitted = False
 
-    def run(self, defn: TestDefinition, *, raw: dict | None = None) -> RunResult:
+    def run(
+        self,
+        defn: TestDefinition,
+        *,
+        raw: dict | None = None,
+        execution_lease: FormalObservationExecutionLease | None = None,
+    ) -> RunResult:
+        """Run one lifecycle.
+
+        With ``execution_lease`` (formal observation): the lease's run already
+        holds the exclusion, so disposition/begin_execution are skipped, the
+        lease's run_id is used and ``complete_execution`` is deferred to the
+        physical finaliser (single completion owner).
+        """
+        self._defer_completion = False
+        self._observed_admitted = False
         validate_test_definition(defn, raw=raw)
 
         # Adapter-specific scope / identity binding before disposition or contact (R85).
@@ -101,15 +127,27 @@ class LifecycleRunner:
                 test_specific=True,
             )
 
-        self.store.detect_incomplete()
+        if execution_lease is not None:
+            refusal = self._verify_execution_lease(defn, execution_lease)
+            if refusal is not None:
+                return self._blocked_without_adapter(
+                    defn, refusal, test_specific=False
+                )
+            execution_lease.consume()
+            run_id = execution_lease.run_id
+            self._defer_completion = True
+        else:
+            self.store.detect_incomplete()
 
-        # R22: disposition before ANY adapter contact.
-        try:
-            check_disposition(self.store, self.target_id)
-        except AdmissionError as e:
-            return self._blocked_without_adapter(defn, str(e), test_specific=e.test_specific)
+            # R22: disposition before ANY adapter contact.
+            try:
+                check_disposition(self.store, self.target_id)
+            except AdmissionError as e:
+                return self._blocked_without_adapter(
+                    defn, str(e), test_specific=e.test_specific
+                )
 
-        run_id = self.store.begin_execution(self.target_id, defn.id)
+            run_id = self.store.begin_execution(self.target_id, defn.id)
         result = RunResult(run_id=run_id, test_id=defn.id, target_id=self.target_id)
         evidence = EvidenceBundle(
             self.store.runs / run_id,
@@ -127,7 +165,14 @@ class LifecycleRunner:
             # ---- Stage 1: prerequisites (probe only after disposition OK) ----
             try:
                 caps = self.adapter.probe_capabilities()
-                admit_capabilities(defn, caps)
+                admit_capabilities(
+                    defn,
+                    caps,
+                    adapter=self.adapter,
+                    execution_lease=execution_lease,
+                )
+                # Admission refuses non-fictional caps without verified ownership.
+                self._observed_admitted = caps.fictional is False
                 self._stage(result, 1, "completed")
             except CommunicationsError as e:
                 self._comms_early(result, evidence, 1, str(e))
@@ -161,13 +206,9 @@ class LifecycleRunner:
             # ---- Stage 3 ----
             try:
                 baseline = self.adapter.capture_baseline()
-                item = evidence.add_collected("baseline", 3, {
-                    "free_bytes": baseline.free_bytes,
-                    "paths": list(baseline.paths),
-                    "owned_paths": list(baseline.owned_paths),
-                    "environment": baseline.environment,
-                    "fictional": True,
-                })
+                item = evidence.add_collected(
+                    "baseline", 3, self._public_baseline_payload(baseline),
+                )
                 if not self._persist_item(result, evidence, item, stage=3):
                     for s in range(4, 9):
                         self._stage(result, s, "skipped", "baseline unavailable")
@@ -448,12 +489,8 @@ class LifecycleRunner:
                                     "baseline evidence required but baseline missing"
                                 )
                             # Reuse stage-3 snapshot via explicitly permitted shape.
-                            baseline_payload = build_public_baseline_payload(
-                                free_bytes=baseline.free_bytes,
-                                paths=baseline.paths,
-                                owned_paths=baseline.owned_paths,
-                                environment=baseline.environment,
-                                fictional=True,
+                            baseline_payload = self._public_baseline_payload(
+                                baseline, as_observation_error=True,
                             )
                         payload = build_observation_retrieved_evidence(
                             observation=run_observation,
@@ -462,6 +499,7 @@ class LifecycleRunner:
                                 "directory_listing_observation" in kinds
                             ),
                             include_baseline=("baseline" in kinds),
+                            allow_observed_retained=self._observed_admitted,
                         )
                     except ObservationError as e:
                         return self._observation_integrity_failure(
@@ -602,11 +640,108 @@ class LifecycleRunner:
         req_recursive = requested.args["recursive"]
         if not isinstance(req_path, str) or not isinstance(req_recursive, bool):
             raise ObservationError("requested observation arguments have invalid types")
-        return bind_observation_to_request(
+        bound = bind_observation_to_request(
             raw_obs,
             requested_path=req_path,
             requested_recursive=req_recursive,
         )
+        observed = is_observed_observation(bound)
+        if observed and not self._observed_admitted:
+            raise ObservationError(
+                "Observed observation provenance refused without verified "
+                "formal-observation ownership"
+            )
+        if self._observed_admitted and not observed:
+            raise ObservationError(
+                "verified physical ownership requires Observed observation provenance"
+            )
+        return bound
+
+    def _public_baseline_payload(
+        self, baseline: BaselineSnapshot, *, as_observation_error: bool = False,
+    ) -> dict:
+        """Public baseline evidence from the snapshot plus adapter metadata.
+
+        Ordinary adapters provide no metadata (fictional simulated baseline).
+        Formal observation adapters describe a projected retained baseline.
+        """
+        fictional: Any = True
+        retained: Any = None
+        meta_fn = getattr(self.adapter, "public_baseline_metadata", None)
+        try:
+            if callable(meta_fn):
+                meta = meta_fn()
+                if meta is not None:
+                    if not isinstance(meta, dict):
+                        raise ObservationError("baseline metadata must be an object")
+                    fictional = meta.get("fictional", True)
+                    retained = meta.get("retained")
+            return build_public_baseline_payload(
+                free_bytes=baseline.free_bytes,
+                paths=baseline.paths,
+                owned_paths=baseline.owned_paths,
+                environment=baseline.environment,
+                fictional=fictional,
+                retained=retained,
+                allow_observed_retained=self._observed_admitted,
+            )
+        except ObservationError as e:
+            if as_observation_error:
+                raise
+            raise BaselineError(f"baseline evidence integrity failure: {e}") from e
+
+    def _verify_execution_lease(
+        self, defn: TestDefinition, lease: object,
+    ) -> str | None:
+        """Return a refusal reason, or None when the lease owns this exact run."""
+        prefix = "execution lease refused: "
+        if not is_genuine_execution_lease(lease):
+            return prefix + "genuine sealed FormalObservationExecutionLease required"
+        assert isinstance(lease, FormalObservationExecutionLease)
+        if lease.consumed:
+            return prefix + "lease already consumed (no reuse)"
+        if lease.target_id != self.target_id:
+            return prefix + "target_id mismatch"
+        if lease.test_id != defn.id:
+            return prefix + "test_id mismatch"
+        if lease.test_specification_digest != test_specification_digest(defn):
+            return prefix + (
+                "test specification digest mismatch (substituted specification)"
+            )
+        try:
+            marker = self.store._read_marker(self.target_id)
+            holder = self.store.marker_holder_state(self.target_id)
+        except Exception as e:  # noqa: BLE001
+            return prefix + f"exclusion marker unreadable: {type(e).__name__}"
+        if not isinstance(marker, dict):
+            return prefix + "no exclusion held for target"
+        if (
+            marker.get("run_id") != lease.run_id
+            or marker.get("target_id") != self.target_id
+            or marker.get("status") != "in_progress"
+        ):
+            return prefix + "exclusion is not held by the lease run"
+        if holder != "active":
+            return prefix + f"exclusion holder is {holder!r}, not active"
+        run_dir = self.store.runs / lease.run_id
+        try:
+            run_marker = json.loads(
+                (run_dir / "marker.json").read_text(encoding="utf-8")
+            )
+        except (OSError, json.JSONDecodeError):
+            return prefix + "run marker missing or unreadable"
+        if not isinstance(run_marker, dict) or run_marker.get("status") != "in_progress":
+            return prefix + "run marker is not in_progress"
+        if (run_dir / "result.json").exists():
+            return prefix + "run already has a result"
+        verify = getattr(self.adapter, "verify_execution_lease", None)
+        if not callable(verify):
+            return prefix + "adapter cannot verify execution leases"
+        try:
+            verify(lease, defn)
+        except Exception as e:  # noqa: BLE001
+            return prefix + f"adapter verification failed: {e}"
+        return None
 
     def _legacy_public_execute_payload(self, exe: object) -> dict:
         """Non-observation execute evidence: explicit safe subset only."""
@@ -987,6 +1122,10 @@ class LifecycleRunner:
 
         if not can_complete:
             # Incomplete exclusion retained (taint and/or write failure).
+            return result
+
+        if self._defer_completion:
+            # Lease run: the physical finaliser is the sole completion owner.
             return result
 
         try:

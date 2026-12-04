@@ -1,0 +1,391 @@
+{
+  "actionable_ok": true,
+  "candidate_pins_substituted": true,
+  "cases": [
+    {
+      "case": "empty_ram_listing_success",
+      "ok": true,
+      "outcome": {
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": true,
+        "exclusion_holder_after": null,
+        "exclusion_retained": false,
+        "finalisation_failed": false,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": true,
+        "functional": "PASS",
+        "infrastructure": "COMPLETED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "lease_fictional": true,
+        "observation": {
+          "empty_directory": true,
+          "entry_count": 0,
+          "path": "RAM:",
+          "provenance_source": "restricted_physical_path_verification",
+          "provenance_tier": "simulated_verification",
+          "recursive": false
+        },
+        "provider_starts": 1,
+        "provider_tool_requests": 1,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": false,
+        "tool_calls": [
+          "amiga_list"
+        ]
+      }
+    },
+    {
+      "case": "populated_ram_listing_success",
+      "ok": true,
+      "outcome": {
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": true,
+        "exclusion_holder_after": null,
+        "exclusion_retained": false,
+        "finalisation_failed": false,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": true,
+        "functional": "PASS",
+        "infrastructure": "COMPLETED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "lease_fictional": true,
+        "observation": {
+          "empty_directory": false,
+          "entry_count": 1,
+          "path": "RAM:",
+          "provenance_source": "restricted_physical_path_verification",
+          "provenance_tier": "simulated_verification",
+          "recursive": false
+        },
+        "provider_starts": 1,
+        "provider_tool_requests": 1,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": false,
+        "tool_calls": [
+          "amiga_list"
+        ]
+      }
+    },
+    {
+      "case": "refuse_mismatched_specification",
+      "ok": true,
+      "outcome": {
+        "exclusion_holder": null,
+        "provider_starts_added": 0,
+        "reason": "test specification digest mismatch vs approved contract (substituted specification refused before launch)",
+        "refused": true
+      }
+    },
+    {
+      "case": "refuse_discovery_only_contract",
+      "ok": true,
+      "outcome": {
+        "exclusion_holder": null,
+        "provider_starts_added": 0,
+        "reason": "formal observation requires a formal_observation contract (discovery-only contracts do not authorise formal execution)",
+        "refused": true
+      }
+    },
+    {
+      "case": "refuse_consumed_authorisation",
+      "ok": true,
+      "outcome": {
+        "exclusion_holder": null,
+        "provider_starts_added": 0,
+        "reason": "session 'sess-formal-obs-1' evidence directory already exists; silent reuse/overwrite refused",
+        "refused": true
+      }
+    },
+    {
+      "case": "startup_failure_held",
+      "ok": true,
+      "outcome": {
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": false,
+        "exclusion_holder_after": "active",
+        "exclusion_retained": true,
+        "finalisation_failed": false,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": false,
+        "functional": "NOT_EXECUTED",
+        "infrastructure": "INTERRUPTED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "lease_fictional": true,
+        "provider_starts": 1,
+        "provider_tool_requests": 0,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": true,
+        "tool_calls": []
+      }
+    },
+    {
+      "case": "interruption_during_list_held",
+      "ok": true,
+      "outcome": {
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": false,
+        "exclusion_holder_after": "active",
+        "exclusion_retained": true,
+        "finalisation_failed": false,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": false,
+        "functional": "NOT_EXECUTED",
+        "infrastructure": "INTERRUPTED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "lease_fictional": true,
+        "provider_starts": 1,
+        "provider_tool_requests": 1,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": true,
+        "tool_calls": [
+          "amiga_list"
+        ]
+      }
+    },
+    {
+      "case": "malformed_observation_held",
+      "ok": true,
+      "outcome": {
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": false,
+        "exclusion_holder_after": "active",
+        "exclusion_retained": true,
+        "finalisation_failed": false,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": false,
+        "functional": "NOT_EXECUTED",
+        "infrastructure": "SETUP_FAILED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "lease_fictional": true,
+        "provider_starts": 1,
+        "provider_tool_requests": 1,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": true,
+        "tool_calls": [
+          "amiga_list"
+        ]
+      }
+    },
+    {
+      "case": "evidence_persistence_failure_held",
+      "ok": true,
+      "outcome": {
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": false,
+        "exclusion_holder_after": "active",
+        "exclusion_retained": true,
+        "finalisation_failed": false,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": false,
+        "functional": "NOT_EXECUTED",
+        "infrastructure": "EVIDENCE_TRANSFER_FAILED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "lease_fictional": true,
+        "provider_starts": 1,
+        "provider_tool_requests": 1,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": true,
+        "tool_calls": [
+          "amiga_list"
+        ]
+      }
+    },
+    {
+      "case": "termination_unverified_held",
+      "ok": true,
+      "outcome": {
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": false,
+        "exclusion_holder_after": "active",
+        "exclusion_retained": true,
+        "finalisation_failed": false,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": false,
+        "functional": "PASS",
+        "infrastructure": "COMPLETED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "lease_fictional": true,
+        "observation": {
+          "empty_directory": false,
+          "entry_count": 1,
+          "path": "RAM:",
+          "provenance_source": "restricted_physical_path_verification",
+          "provenance_tier": "simulated_verification",
+          "recursive": false
+        },
+        "provider_starts": 1,
+        "provider_tool_requests": 1,
+        "provider_verified_exited": false,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": false,
+        "tool_calls": [
+          "amiga_list"
+        ]
+      }
+    },
+    {
+      "case": "finalisation_persist_failure_held",
+      "ok": true,
+      "outcome": {
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": false,
+        "exclusion_holder_after": "active",
+        "exclusion_retained": true,
+        "finalisation_failed": true,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": false,
+        "functional": "PASS",
+        "infrastructure": "COMPLETED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "lease_fictional": true,
+        "observation": {
+          "empty_directory": false,
+          "entry_count": 1,
+          "path": "RAM:",
+          "provenance_source": "restricted_physical_path_verification",
+          "provenance_tier": "simulated_verification",
+          "recursive": false
+        },
+        "provider_starts": 1,
+        "provider_tool_requests": 1,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": false,
+        "tool_calls": [
+          "amiga_list"
+        ]
+      }
+    }
+  ],
+  "contact_mode": "physical",
+  "mode": "offline",
+  "operation": "amiga_list",
+  "operation_class": "formal_observation",
+  "operational_mint": false,
+  "path_verification": true,
+  "permitted_arguments": {
+    "path": "RAM:",
+    "recursive": false
+  },
+  "physical_contact": false,
+  "provider": "offline_stdio_stand_in_subprocess_no_network",
+  "smoke_spec_id": "example.physical.observe_directory_listing_physical_ram_smoke"
+}

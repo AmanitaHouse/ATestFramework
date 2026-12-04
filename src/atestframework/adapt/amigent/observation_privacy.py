@@ -6,7 +6,8 @@ messages, taint reasons, or public diagnostics.
 
 from __future__ import annotations
 
-from typing import Any
+from pathlib import Path
+from typing import Any, Iterable
 
 # Synthetic canaries for adversarial privacy regressions.
 OBSERVATION_SENSITIVE_CANARY = "ATEST_OBS_SENSITIVE_CANARY_9b2e4d1c"
@@ -93,3 +94,27 @@ def contains_observation_canary(value: Any) -> bool:
     if isinstance(value, (list, tuple)):
         return any(contains_observation_canary(v) for v in value)
     return False
+
+
+def observation_canary_files(root: Path, *, extra_needles: Iterable[str] = ()) -> list[str]:
+    """Relative paths of every file under ``root`` whose bytes contain a canary.
+
+    Scans the full persisted tree (any file type), not only parsed JSON.
+    """
+    needles = [
+        n.encode("utf-8")
+        for n in (
+            OBSERVATION_SENSITIVE_CANARY,
+            OBSERVATION_PROVIDER_ERROR_CANARY,
+            *extra_needles,
+        )
+    ]
+    root = Path(root)
+    if not root.exists():
+        return []
+    hits: list[str] = []
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        data = path.read_bytes()
+        if any(n in data for n in needles):
+            hits.append(path.relative_to(root).as_posix())
+    return hits

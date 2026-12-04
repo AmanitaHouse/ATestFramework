@@ -68,7 +68,9 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`phase3-simulated-observation-acceptance.md`](phase3-simulated-observation-acceptance.md) | Acceptance of PR #21 simulated observation increment (R81–R84). |
 | [`phase3-isolated-observation-bridge-assessment.md`](phase3-isolated-observation-bridge-assessment.md) | Accepted assessment for LifecycleRunner observation via isolated AmiGent → FakeAmiga. |
 | [`phase3-isolated-observation-acceptance.md`](phase3-isolated-observation-acceptance.md) | Acceptance of PR #23 isolated formal observation increment (R81–R88). |
-| [`phase3-physical-formal-observation-assessment.md`](phase3-physical-formal-observation-assessment.md) | Design assessment for first physical formal `observe_directory_listing` (no implementation). |
+| [`phase3-physical-formal-observation-assessment.md`](phase3-physical-formal-observation-assessment.md) | Accepted design for first physical formal `observe_directory_listing` (implementation complete for review). |
+| [`phase3-physical-formal-observation-implementation.md`](phase3-physical-formal-observation-implementation.md) | Implementation note: lease/finaliser ownership, digest binding, offline matrix, isolated rehearsal, limitations. |
+| [`fixtures/phase3-physical-formal-observation/`](fixtures/phase3-physical-formal-observation/) | Sanitised formal observation rehearsals (offline stand-in + isolated FakeAmiga; path verification, Simulated only). |
 | [`fixtures/phase3-isolated-observation/`](fixtures/phase3-isolated-observation/) | Sanitised FakeAmiga lifecycle observation rehearsals (PASS + post-DIR loss; Simulated verification). |
 
 ---

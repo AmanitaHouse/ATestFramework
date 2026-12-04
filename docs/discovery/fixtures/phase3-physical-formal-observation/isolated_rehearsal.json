@@ -1,0 +1,177 @@
+{
+  "actionable_ok": true,
+  "candidate_pins_substituted": false,
+  "cases": [
+    {
+      "case": "outer_gates",
+      "ok": true,
+      "outcome": {
+        "net_ns": true
+      }
+    },
+    {
+      "case": "empty_ram_listing_success",
+      "ok": true,
+      "outcome": {
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": true,
+        "dir_opcodes": 1,
+        "exclusion_holder_after": null,
+        "exclusion_retained": false,
+        "finalisation_failed": false,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": true,
+        "functional": "PASS",
+        "infrastructure": "COMPLETED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "lease_fictional": true,
+        "observation": {
+          "empty_directory": true,
+          "entry_count": 0,
+          "path": "RAM:",
+          "provenance_source": "restricted_physical_path_verification",
+          "provenance_tier": "simulated_verification",
+          "recursive": false
+        },
+        "opcodes": {
+          "20": 1,
+          "24": 1,
+          "30": 1
+        },
+        "opcodes_ok": true,
+        "plaintext_knocks": 0,
+        "provider_starts": null,
+        "provider_tool_requests": null,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": false,
+        "tls_handshakes": 1,
+        "tool_calls": [
+          "amiga_list"
+        ]
+      }
+    },
+    {
+      "case": "populated_ram_listing_success",
+      "ok": true,
+      "outcome": {
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": true,
+        "dir_opcodes": 1,
+        "exclusion_holder_after": null,
+        "exclusion_retained": false,
+        "finalisation_failed": false,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": true,
+        "functional": "PASS",
+        "infrastructure": "COMPLETED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "lease_fictional": true,
+        "observation": {
+          "empty_directory": false,
+          "entry_count": 1,
+          "path": "RAM:",
+          "provenance_source": "restricted_physical_path_verification",
+          "provenance_tier": "simulated_verification",
+          "recursive": false
+        },
+        "opcodes": {
+          "20": 1,
+          "24": 1,
+          "30": 1
+        },
+        "opcodes_ok": true,
+        "plaintext_knocks": 0,
+        "provider_starts": null,
+        "provider_tool_requests": null,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": false,
+        "tls_handshakes": 1,
+        "tool_calls": [
+          "amiga_list"
+        ]
+      }
+    },
+    {
+      "case": "connection_failure_held",
+      "ok": true,
+      "outcome": {
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": false,
+        "exclusion_holder_after": "active",
+        "exclusion_retained": true,
+        "finalisation_failed": false,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": false,
+        "functional": "NOT_EXECUTED",
+        "infrastructure": "COMMUNICATIONS_LOST",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "lease_fictional": true,
+        "provider_starts": null,
+        "provider_tool_requests": null,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": true,
+        "tool_calls": [
+          "amiga_list"
+        ]
+      }
+    }
+  ],
+  "contact_mode": "physical",
+  "mode": "isolated",
+  "operation": "amiga_list",
+  "operation_class": "formal_observation",
+  "operational_mint": false,
+  "path_verification": true,
+  "permitted_arguments": {
+    "path": "RAM:",
+    "recursive": false
+  },
+  "physical_contact": false,
+  "provider": "pinned_amigent_candidate_with_fakeamiga_tls_front",
+  "smoke_spec_id": "example.physical.observe_directory_listing_physical_ram_smoke"
+}

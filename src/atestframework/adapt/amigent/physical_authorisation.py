@@ -48,6 +48,7 @@ ContactMode = Literal["host_simulated_tls", "physical"]
 OperationClass = Literal[
     "bootstrap_discovery",
     "readonly_discovery",
+    "formal_observation",
     "supervised_session",
     "physical_intervention",
 ]
@@ -63,6 +64,18 @@ AUTONOMOUS_DISCOVERY_CLASSES = frozenset({
     "bootstrap_discovery",
     "readonly_discovery",
 })
+# Phase 3 formal observation: bounded autonomous execution of one approved,
+# digest-bound test specification (no continuous supervision).
+FORMAL_OBSERVATION_CLASS = "formal_observation"
+AUTONOMOUS_OPERATION_CLASSES = AUTONOMOUS_DISCOVERY_CLASSES | {
+    FORMAL_OBSERVATION_CLASS,
+}
+# Classes whose pre-operation evidence is ReadonlyDiscoveryPreEvidence.
+RETAINED_BASELINE_PRE_EVIDENCE_CLASSES = frozenset({
+    "readonly_discovery",
+    FORMAL_OBSERVATION_CLASS,
+})
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 # Informational only: this checkout does not declare that a physical session is
 # operationally available. Non-fictional physical execution is gated solely by a
@@ -145,6 +158,8 @@ class SessionAuthorisation:
     # Simulated exercise of the physical launch path (loopback FakeAmiga only).
     path_verification: bool = False
     secret: str = field(default_factory=lambda: secrets.token_hex(16))
+    # formal_observation only: sha256 of the canonical approved test JSON.
+    test_specification_digest: str = ""
 
     def is_bootstrap_discovery(self) -> bool:
         return self.operation_class == "bootstrap_discovery"
@@ -152,8 +167,18 @@ class SessionAuthorisation:
     def is_readonly_discovery(self) -> bool:
         return self.operation_class == "readonly_discovery"
 
+    def is_formal_observation(self) -> bool:
+        return self.operation_class == FORMAL_OBSERVATION_CLASS
+
     def is_autonomous_discovery(self) -> bool:
         return self.operation_class in AUTONOMOUS_DISCOVERY_CLASSES
+
+    def is_autonomous(self) -> bool:
+        """Discovery or formal observation: no continuous supervision."""
+        return self.operation_class in AUTONOMOUS_OPERATION_CLASSES
+
+    def uses_retained_baseline_pre_evidence(self) -> bool:
+        return self.operation_class in RETAINED_BASELINE_PRE_EVIDENCE_CLASSES
 
     def __post_init__(self) -> None:
         validate_authorisation_id(self.authorisation_id)
@@ -167,11 +192,30 @@ class SessionAuthorisation:
         if self.operation_class not in {
             "bootstrap_discovery",
             "readonly_discovery",
+            FORMAL_OBSERVATION_CLASS,
             "supervised_session",
             "physical_intervention",
         }:
             raise PermissionError(
                 f"unsupported operation_class {self.operation_class!r}"
+            )
+        if type(self.test_specification_digest) is not str:  # noqa: E721
+            raise PermissionError("test_specification_digest must be a string")
+        if self.operation_class == FORMAL_OBSERVATION_CLASS:
+            if not _HEX64.match(self.test_specification_digest):
+                raise PermissionError(
+                    "formal_observation requires test_specification_digest "
+                    "(64 lowercase hex chars of the canonical approved test)"
+                )
+            if self.permitted_operation != ADMITTED_LIST_TOOL:
+                raise PermissionError(
+                    "formal_observation authorises only amiga_list "
+                    f"(got {self.permitted_operation!r})"
+                )
+        elif self.test_specification_digest:
+            raise PermissionError(
+                "test_specification_digest is bound only to formal_observation "
+                f"contracts (operation_class={self.operation_class!r})"
             )
         # Freeze / normalise permitted_arguments for the selected operation.
         if self.permitted_operation == "amiga_baseline":
@@ -195,10 +239,10 @@ class SessionAuthorisation:
             object.__setattr__(
                 self, "permitted_arguments", MappingProxyType(dict(expected))
             )
-            if self.operation_class != "readonly_discovery":
+            if self.operation_class not in RETAINED_BASELINE_PRE_EVIDENCE_CLASSES:
                 raise PermissionError(
                     "amiga_list physical contracts must use "
-                    "readonly_discovery operation_class "
+                    "readonly_discovery or formal_observation operation_class "
                     "(do not relabel as bootstrap_discovery)"
                 )
         elif self.permitted_operation == ADMITTED_SCREEN_TEXT_TOOL:
@@ -236,7 +280,7 @@ class SessionAuthorisation:
                     "path_verification authorisation requires loopback endpoint"
                 )
         if self.contact_mode == "physical" and not self.fictional:
-            autonomous = self.is_autonomous_discovery()
+            autonomous = self.is_autonomous()
             if autonomous:
                 # Unattended bounded discovery: continuous supervision not required.
                 if self.operator_supervision_confirmed is True:
@@ -326,6 +370,9 @@ class SessionAuthorisation:
             "o5_daemon_tls_uncertainty_accepted": self.o5_daemon_tls_uncertainty_accepted,
             "secret": self.secret,
         }
+        # Present only when bound, so historical contract digests are unchanged.
+        if self.test_specification_digest:
+            payload["test_specification_digest"] = self.test_specification_digest
         blob = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         return hashlib.sha256(blob).hexdigest()
 
@@ -373,7 +420,7 @@ class SessionAuthorisation:
         preflight.assert_admissible()
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "authorisation_id": self.authorisation_id,
             "contact_mode": self.contact_mode,
             "framework_target_id": self.framework_target_id,
@@ -392,6 +439,9 @@ class SessionAuthorisation:
             "process_wall_s": self.process_wall_s,
             "baseline_operation_s": self.baseline_operation_s,
         }
+        if self.test_specification_digest:
+            out["test_specification_digest"] = self.test_specification_digest
+        return out
 
 
 @dataclass(frozen=True)
@@ -472,6 +522,7 @@ class AdmittedExecutionOwnership:
     runtime_interpreter: str
     dedicated_xdg_config_home: str
     approval_path: str
+    test_specification_digest: str = ""
     _seal: object = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -531,7 +582,7 @@ def validate_pre_operation_evidence_for_authorisation(
             authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
         )
         return
-    if authorisation.is_readonly_discovery():
+    if authorisation.uses_retained_baseline_pre_evidence():
         from atestframework.adapt.amigent.physical_preflight import (
             load_readonly_discovery_pre_evidence,
             validate_readonly_discovery_pre_evidence_for_authorisation,
@@ -672,6 +723,10 @@ def issue_simulated_session_approval(
                 operator_approval_attestation
             )
             payload["simulated_operator_approval"] = True
+        if authorisation.test_specification_digest:
+            payload["test_specification_digest"] = (
+                authorisation.test_specification_digest
+            )
         os.write(fd, (json.dumps(payload, sort_keys=True) + "\n").encode())
         os.fsync(fd)
     finally:
@@ -717,6 +772,10 @@ def load_issued_approval(
             "issued approval contract_digest mismatch "
             "(complete session contract must match)"
         )
+    if data.get("test_specification_digest", "") != (
+        authorisation.test_specification_digest
+    ):
+        raise PermissionError("issued approval test_specification_digest mismatch")
     if record.session_id != authorisation.session_id:
         raise PermissionError("issued approval session_id mismatch")
     if record.framework_target_id != authorisation.framework_target_id:
@@ -901,6 +960,7 @@ def mark_approval_claimed(
         "proposal_id",
         "volatile_session_refresh_digest",
         "simulated_operator_approval",
+        "test_specification_digest",
     ):
         if key in prior:
             payload[key] = prior[key]
@@ -951,6 +1011,7 @@ def seal_admitted_execution_ownership(
         runtime_interpreter=interpreter,
         dedicated_xdg_config_home=xdg,
         approval_path=approval_file,
+        test_specification_digest=authorisation.test_specification_digest,
         _seal=_ADMISSION_OWNERSHIP_SEAL,
     )
 
@@ -999,6 +1060,11 @@ def verify_admitted_execution_ownership(
         raise PermissionError(
             "restricted physical launch refused: ownership contract_digest mismatch"
         )
+    if ownership.test_specification_digest != authorisation.test_specification_digest:
+        raise PermissionError(
+            "restricted physical launch refused: ownership "
+            "test_specification_digest mismatch"
+        )
     if Path(ownership.authoritative_root).resolve() != Path(
         authorisation.authoritative_root
     ).resolve():
@@ -1035,6 +1101,13 @@ def verify_admitted_execution_ownership(
                 f"(got {claim.get(key)!r}, expected {expected!r}); "
                 "a claim file alone does not establish exclusive ownership"
             )
+    if claim.get("test_specification_digest", "") != (
+        authorisation.test_specification_digest
+    ):
+        raise PermissionError(
+            "restricted physical launch refused: claim test_specification_digest "
+            "mismatch"
+        )
 
     root = Path(ownership.authoritative_root).resolve()
     from atestframework.disposition.store import DispositionStore
@@ -1171,6 +1244,8 @@ def claim_authorisation_durably(
         "issued_approval_required": requires_issued_approval(authorisation),
         "run_id": None,
     }
+    if authorisation.test_specification_digest:
+        payload["test_specification_digest"] = authorisation.test_specification_digest
     try:
         fd = os.open(str(claim_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError as e:
@@ -1425,7 +1500,7 @@ def issue_real_session_approval(
         raise PermissionError(
             "real issuance refuses fictional or path_verification authorisations"
         )
-    if authorisation.is_autonomous_discovery():
+    if authorisation.is_autonomous():
         if authorisation.operator_supervision_confirmed is True:
             raise PermissionError(
                 f"{authorisation.operation_class} issuance refuses continuous "
@@ -1520,6 +1595,10 @@ def issue_real_session_approval(
         payload["volatile_session_refresh_digest"] = (
             authorisation.volatile_session_refresh_digest
         )
+        if authorisation.test_specification_digest:
+            payload["test_specification_digest"] = (
+                authorisation.test_specification_digest
+            )
         os.write(fd, (json.dumps(payload, sort_keys=True) + "\n").encode())
         os.fsync(fd)
     finally:
@@ -1612,11 +1691,14 @@ def mint_simulated_physical_path_authorisation(
     permitted_operation: str = PERMITTED_OPERATION,
     permitted_arguments: dict[str, Any] | None = None,
     operation_class: OperationClass = "supervised_session",
+    test_specification_digest: str = "",
+    volatile_session_refresh_digest: str = "",
 ) -> SessionAuthorisation:
     """Mint a fictional path-verification authorisation for the physical launch path.
 
     Loopback FakeAmiga only. Does **not** enable real physical contact and is not
-    a non-fictional session authorisation.
+    a non-fictional session authorisation. ``formal_observation`` rehearsals bind
+    ``test_specification_digest`` and the retained pre-evidence digest.
     """
     preflight.assert_admissible()
     fp = _tls_fingerprint(tls_pin_material)
@@ -1634,6 +1716,10 @@ def mint_simulated_physical_path_authorisation(
         "permitted_arguments": dict(permitted_arguments or {}),
         "operation_class": operation_class,
     }
+    if test_specification_digest:
+        kwargs["test_specification_digest"] = test_specification_digest
+    if volatile_session_refresh_digest:
+        kwargs["volatile_session_refresh_digest"] = volatile_session_refresh_digest
     if process_wall_s is not None:
         kwargs["process_wall_s"] = float(process_wall_s)
     if baseline_operation_s is not None:
@@ -1663,6 +1749,9 @@ def mint_simulated_physical_path_authorisation(
 
 __all__ = [
     "AUTONOMOUS_DISCOVERY_CLASSES",
+    "AUTONOMOUS_OPERATION_CLASSES",
+    "FORMAL_OBSERVATION_CLASS",
+    "RETAINED_BASELINE_PRE_EVIDENCE_CLASSES",
     "PERMITTED_OPERATION",
     "PERMITTED_OPERATIONS",
     "AdmittedExecutionOwnership",
