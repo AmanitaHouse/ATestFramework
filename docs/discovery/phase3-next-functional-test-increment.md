@@ -1,9 +1,13 @@
 # Phase 3 — next functional-test increment (assessment)
 
-> **Assessment accepted; first increment implementing.** Simulated
-> `observe_directory_listing` on the existing `LifecycleRunner` spine (fictional
-> fixture counts; public summaries only). No physical contact, operational mint,
-> discovery re-capture, daemon deploy, EXEC, or Area C work.
+> **Assessment accepted; first increment implemented and merged** (PR #21 →
+> `main`). Simulated `observe_directory_listing` on the existing
+> `LifecycleRunner` spine (fictional fixture counts; public summaries only).
+> Acceptance: [`phase3-simulated-observation-acceptance.md`](phase3-simulated-observation-acceptance.md).
+> Next assessment (not implemented):
+> [`phase3-isolated-observation-bridge-assessment.md`](phase3-isolated-observation-bridge-assessment.md).
+> No physical contact, operational mint, discovery re-capture, daemon deploy,
+> EXEC, or Area C work.
 
 ## 1. Current host spine (reusable)
 
@@ -18,13 +22,13 @@
 | Lifecycle runner | `src/atestframework/lifecycle/runner.py` | Nine-stage formal run |
 | Evidence / results | `evidence/`, `results/` | Progressive persist; independent outcome dimensions |
 | Orchestration | `orchestrate/queue.py` | Sequential per-target queue |
-| Acceptance | `tests/acceptance/test_host_runner.py` | Simulated e2e for Increment 1 |
+| Acceptance | `tests/acceptance/test_observation_*.py`, `test_host_runner.py` | Simulated observation (R81–R84) + Increment 1 |
 | Isolated AmiGent e2e | `tools/isolated_amigent_integration/`, `tests/unit/test_isolated_e2e_acceptance.py` | Framework→FakeAmiga baseline scenarios (Simulated) |
 
-**Gap:** discovery (`RestrictedAmigentAdapter.discover_*`) and formal lifecycle
-(`LifecycleRunner` + `SimulatedAdapter` ops) remain parallel. Phase 3 needs the
-lifecycle path to express **AmiGent-shaped read-only observations** as ordinary
-test steps without forking a second runner.
+**Gap closed (simulated):** lifecycle expresses AmiGent-shaped read-only
+directory observation under `SimulatedAdapter`. **Remaining gap:** restricted
+discovery vs formal lifecycle still need an isolated provider bridge (next
+assessment).
 
 ## 2. Distinctions
 
@@ -123,6 +127,6 @@ lifecycle bridge, Area C, EXEC, tasks/loaded, redesign of queue/ADR surface.
 
 ## 5. Stop condition
 
-After operator acceptance of this assessment, implementation may proceed as a
-**host-only** PR against the files above. Physical use of the same JSON later
-needs a separate admission design review — not implied here.
+Implementation of this assessed increment is **complete** (PR #21). Further work
+requires a new assessment (isolated AmiGent / FakeAmiga observation bridge) or a
+separate physical admission design — not implied here.
