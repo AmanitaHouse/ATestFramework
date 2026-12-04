@@ -115,8 +115,24 @@ def refuse_fresh_dir_bypass(
         )
 
 
-def session_evidence_paths(layout: PhysicalSessionLayout) -> dict[str, str]:
-    layout.session_dir.mkdir(parents=True, exist_ok=True)
+def session_evidence_paths(
+    layout: PhysicalSessionLayout,
+    *,
+    require_existing_session_dir: bool = False,
+) -> dict[str, str]:
+    """Create evidence paths under the session directory.
+
+    When ``require_existing_session_dir`` is True (durable admission claim),
+    refuse silent creation/reuse of a missing session directory.
+    """
+    if require_existing_session_dir:
+        if not layout.session_dir.is_dir():
+            raise PermissionError(
+                f"session directory {layout.session_dir} missing; "
+                "durable authorisation claim must create it exclusively first"
+            )
+    else:
+        layout.session_dir.mkdir(parents=True, exist_ok=True)
     layout.evidence_dir.mkdir(parents=True, exist_ok=True)
     return {
         "session_dir": str(layout.session_dir),

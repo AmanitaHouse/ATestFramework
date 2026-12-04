@@ -226,6 +226,9 @@ class KeyedFake(FakeAmiga):
     def __init__(self, key: str = KEY):
         super().__init__()
         self.protocol, self.key, self.keys_heard = 6, key, []
+        # Seconds after a baseline-related opcode is counted before the reply
+        # is written — used for in-flight interruption (existing FakeAmiga path).
+        self.response_delay = 0.0
         self.add("SYS:C/Dir", b"dir")
         self.add("SYS:S/Startup-Sequence", b"; boot\n")
 
@@ -249,6 +252,12 @@ class KeyedFake(FakeAmiga):
             while len(head := rd.read(10)) == 10:
                 cmd, arg, x, y, w, h = struct.unpack(">BBHHHH", head)
                 self.counts[cmd] = self.counts.get(cmd, 0) + 1
+                if self.response_delay:
+                    if stop is not None:
+                        if stop.wait(self.response_delay):
+                            return
+                    else:
+                        time.sleep(self.response_delay)
                 if cmd == CMD_CHANNEL:
                     channel = True
                     conn.sendall(b"\0")

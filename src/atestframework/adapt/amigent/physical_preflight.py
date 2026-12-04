@@ -1,0 +1,249 @@
+"""Operator preflight record for restricted physical admission (O1–O11).
+
+Required fields and permissible availability are defined centrally. Callers
+cannot mark indispensable fields optional. Affirmative resource judgements are
+required — not arbitrary non-empty strings. No invented ApolloOS memory thresholds.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+Availability = Literal["confirmed", "unavailable", "not_applicable"]
+VALID_AVAILABILITY = frozenset({"confirmed", "unavailable", "not_applicable"})
+
+# Central schema: name -> (blocks_if_unavailable, affirmative_pattern or None)
+# Affirmative patterns require structured tokens in the value when confirmed.
+_FIELD_SPEC: dict[str, tuple[bool, re.Pattern[str] | None]] = {
+    "O1_session_header": (True, re.compile(r".+\S.*")),
+    "O2_environment": (
+        True,
+        re.compile(r"^(Workbench|CLI without Workbench|uncertain)(\b|;|,|$).*", re.I),
+    ),
+    "O3_os_identity": (True, re.compile(r".+\S.*")),
+    "O4_T_assign": (False, None),  # may be unavailable (baseline-only)
+    "O5_daemon_flags": (False, None),  # may be unavailable (baseline-only)
+    "O6_host_runtime": (True, re.compile(r".+\S.*")),
+    "O7_memory_and_reserve": (
+        True,
+        # Actual memory measurement + unit + affirmative reserve; no invented threshold.
+        re.compile(
+            r"(?i)"
+            r"(?=.*\b(?:chip_free|fast_free|total_free|chip_total|fast_total|free_mem)"
+            r"\s*=\s*\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|bytes)\b)"
+            r"(?=.*\boperator_reserve\s*=\s*adequate(?:_for_single_baseline)?\b).+"
+        ),
+    ),
+    "O8_responsiveness_and_ram": (
+        True,
+        re.compile(
+            r"(?i)(?=.*\bresponsive\s*=\s*yes\b)(?=.*\bram_usable\s*=\s*yes\b).+"
+        ),
+    ),
+    "O9_physical_recovery": (
+        True,
+        re.compile(r"(?i)(?=.*\brecovery_available\s*=\s*yes\b).+"),
+    ),
+    "O10_binding": (True, re.compile(r".+\S.*")),
+    "O11_package_seal": (True, re.compile(r".+\S.*")),
+}
+
+REQUIRED_FIELD_NAMES: tuple[str, ...] = tuple(_FIELD_SPEC.keys())
+
+# Negative / non-affirmative tokens that must not appear for confirmed judgements.
+_NEGATIVE = re.compile(
+    r"(?i)\b(operator_reserve\s*=\s*(inadequate|no|false)|"
+    r"responsive\s*=\s*(no|false)|"
+    r"ram_usable\s*=\s*(no|false)|"
+    r"recovery_available\s*=\s*(no|false))\b"
+)
+
+
+@dataclass(frozen=True)
+class PreflightField:
+    name: str
+    availability: Availability
+    value: str = ""
+    notes: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        blocks, _ = _FIELD_SPEC[self.name]
+        return {
+            "name": self.name,
+            "availability": self.availability,
+            "value": self.value,
+            "blocks_admission_if_unavailable": blocks,
+            "notes": self.notes,
+        }
+
+
+@dataclass(frozen=True)
+class OperatorPreflightRecord:
+    """Completed O1–O11 package (may be fictional in host verification)."""
+
+    record_id: str
+    framework_target_id: str
+    fields: tuple[PreflightField, ...]
+    no_concurrent_amigents_confirmed: bool
+    fictional: bool = True
+    notes: tuple[str, ...] = field(default_factory=tuple)
+
+    def __post_init__(self) -> None:
+        # Validate shape eagerly so bad records cannot be minted.
+        self._validate_shape()
+
+    def _validate_shape(self) -> None:
+        if not self.record_id.strip():
+            raise PermissionError("preflight record_id required")
+        if not self.fields:
+            raise PermissionError("preflight fields collection is empty")
+        if any(f.availability not in VALID_AVAILABILITY for f in self.fields):
+            raise PermissionError("invalid preflight availability value")
+        names = [f.name for f in self.fields]
+        if len(names) != len(set(names)):
+            raise PermissionError("duplicate preflight fields refused")
+        missing = [n for n in REQUIRED_FIELD_NAMES if n not in names]
+        if missing:
+            raise PermissionError(f"missing mandatory preflight fields: {missing}")
+        extra = [n for n in names if n not in _FIELD_SPEC]
+        if extra:
+            raise PermissionError(f"unknown preflight fields refused: {extra}")
+        # Refuse contradictory duplicates of meaning via notes claiming optional.
+        for f in self.fields:
+            blocks, _ = _FIELD_SPEC[f.name]
+            if "optional" in f.notes.lower() and blocks:
+                raise PermissionError(
+                    f"caller must not mark indispensable field {f.name!r} optional"
+                )
+
+    def assert_admissible(self) -> None:
+        self._validate_shape()
+        if not self.no_concurrent_amigents_confirmed:
+            raise PermissionError(
+                "operator must confirm no concurrent AmiGent clients against the target"
+            )
+        by_name = {f.name: f for f in self.fields}
+        for name, (blocks, pattern) in _FIELD_SPEC.items():
+            f = by_name[name]
+            if f.availability == "unavailable":
+                if blocks:
+                    raise PermissionError(
+                        f"indispensable preflight field {name!r} unavailable; "
+                        "admission blocked"
+                    )
+                continue
+            if f.availability == "not_applicable" and blocks:
+                raise PermissionError(
+                    f"indispensable preflight field {name!r} cannot be not_applicable"
+                )
+            if f.availability == "confirmed":
+                if not f.value.strip():
+                    raise PermissionError(
+                        f"indispensable preflight field {name!r} confirmed but empty"
+                    )
+                if _NEGATIVE.search(f.value):
+                    raise PermissionError(
+                        f"negative resource/operational judgement in {name!r} refused"
+                    )
+                if pattern is not None and not pattern.search(f.value):
+                    raise PermissionError(
+                        f"preflight field {name!r} lacks required affirmative judgement"
+                    )
+
+    def contract_digest(self) -> str:
+        """Immutable digest of the full preflight content (not merely record_id)."""
+        payload = {
+            "record_id": self.record_id,
+            "framework_target_id": self.framework_target_id,
+            "fields": [f.to_dict() for f in self.fields],
+            "no_concurrent_amigents_confirmed": self.no_concurrent_amigents_confirmed,
+            "fictional": self.fictional,
+            "notes": list(self.notes),
+        }
+        blob = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(blob).hexdigest()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "record_id": self.record_id,
+            "framework_target_id": self.framework_target_id,
+            "fields": [f.to_dict() for f in self.fields],
+            "no_concurrent_amigents_confirmed": self.no_concurrent_amigents_confirmed,
+            "fictional": self.fictional,
+            "notes": list(self.notes),
+            "contract_digest": self.contract_digest(),
+        }
+
+
+def fictional_complete_preflight(
+    *,
+    framework_target_id: str,
+    record_id: str = "fictional-preflight-1",
+) -> OperatorPreflightRecord:
+    """Host-verification preflight with all indispensable fields confirmed."""
+    fields = (
+        PreflightField("O1_session_header", "confirmed", "fictional-session"),
+        PreflightField("O2_environment", "confirmed", "Workbench"),
+        PreflightField("O3_os_identity", "confirmed", "ApolloOS-fictional"),
+        PreflightField(
+            "O4_T_assign",
+            "unavailable",
+            "",
+            notes="baseline-only; EXEC remains blocked",
+        ),
+        PreflightField(
+            "O5_daemon_flags",
+            "unavailable",
+            "",
+            notes="baseline-only; physical TLS unknown accepted for simulated path",
+        ),
+        PreflightField("O6_host_runtime", "confirmed", "dedicated-f3990b6"),
+        PreflightField(
+            "O7_memory_and_reserve",
+            "confirmed",
+            "chip_free=1048576 B; fast_free=8388608 B; total_free=9437184 B; "
+            "operator_reserve=adequate_for_single_baseline",
+            notes="operator-reported measurements; no invented ApolloOS threshold",
+        ),
+        PreflightField(
+            "O8_responsiveness_and_ram",
+            "confirmed",
+            "responsive=yes; ram_usable=yes",
+        ),
+        PreflightField(
+            "O9_physical_recovery",
+            "confirmed",
+            "recovery_available=yes; console+power (fictional)",
+        ),
+        PreflightField("O10_binding", "confirmed", framework_target_id),
+        PreflightField("O11_package_seal", "confirmed", "manifest-ok"),
+    )
+    return OperatorPreflightRecord(
+        record_id=record_id,
+        framework_target_id=framework_target_id,
+        fields=fields,
+        no_concurrent_amigents_confirmed=True,
+        fictional=True,
+        notes=("host verification only; not operator physical observations",),
+    )
+
+
+BASELINE_RESOURCE_EFFECTS = (
+    "CMD_CHANNEL open",
+    "connect-time SYSINFO packing-rate learning",
+    "possible COMPRESS negotiation (opcode 34)",
+    "protocol 5+ deflate measurement on first SYSINFO",
+)
+
+
+__all__ = [
+    "BASELINE_RESOURCE_EFFECTS",
+    "REQUIRED_FIELD_NAMES",
+    "OperatorPreflightRecord",
+    "PreflightField",
+    "fictional_complete_preflight",
+]
