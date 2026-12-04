@@ -7,7 +7,10 @@ then uses ``lease.run_id`` instead of beginning its own execution and defers
 ``complete_execution`` to the physical finaliser.
 
 Ordinary construction is refused; only ``seal_formal_observation_execution_lease``
-creates instances. A lease is single-use.
+creates instances. A lease is single-use: the runner consumes it after
+verification and marks it admitted only after stage-1 capability admission.
+Provider startup and list transmission require a consumed **and** admitted
+lease, so direct adapter invocation on a prepared session is refused.
 """
 
 from __future__ import annotations
@@ -37,6 +40,8 @@ class FormalObservationExecutionLease:
     ownership_record: str = ""
     fictional: bool = True
     operation_class: str = FORMAL_OBSERVATION_OPERATION_CLASS
+    # Disposition store root that holds the lease run's exclusion.
+    authoritative_root: str = ""
     _seal: object = field(default=None, repr=False, compare=False)
     _state: dict = field(default_factory=dict, repr=False, compare=False)
 
@@ -47,7 +52,8 @@ class FormalObservationExecutionLease:
                 "seal_formal_observation_execution_lease; forged construction refused"
             )
         for name in ("run_id", "target_id", "test_id", "authorisation_id",
-                     "session_id", "contract_digest", "claim_path"):
+                     "session_id", "contract_digest", "claim_path",
+                     "authoritative_root"):
             value = getattr(self, name)
             if type(value) is not str or not value.strip():  # noqa: E721
                 raise PermissionError(f"execution lease {name} must be non-empty")
@@ -77,6 +83,20 @@ class FormalObservationExecutionLease:
             )
         self._state["consumed"] = True
 
+    @property
+    def admitted(self) -> bool:
+        return bool(self._state.get("admitted"))
+
+    def mark_admitted(self) -> None:
+        """Record stage-1 lifecycle admission of the consumed lease (once)."""
+        if not self._state.get("consumed"):
+            raise PermissionError(
+                "execution lease must be consumed by the runner before admission"
+            )
+        if self._state.get("admitted"):
+            raise PermissionError("execution lease already admitted")
+        self._state["admitted"] = True
+
     def to_public_dict(self) -> dict[str, Any]:
         """Identifiers and digests only (no local paths)."""
         return {
@@ -105,6 +125,7 @@ def seal_formal_observation_execution_lease(
     ownership: Any,
     ownership_record: str = "",
     fictional: bool,
+    authoritative_root: str,
 ) -> FormalObservationExecutionLease:
     return FormalObservationExecutionLease(
         run_id=run_id,
@@ -118,6 +139,7 @@ def seal_formal_observation_execution_lease(
         ownership=ownership,
         ownership_record=ownership_record,
         fictional=fictional,
+        authoritative_root=authoritative_root,
         _seal=_LEASE_SEAL,
     )
 

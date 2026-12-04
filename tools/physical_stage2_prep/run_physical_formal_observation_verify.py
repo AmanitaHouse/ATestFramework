@@ -58,6 +58,19 @@ def _outcome(world: Any, session: Any, result: Any, final: dict[str, Any]) -> di
         "fresh_baseline_tool_calls": final.get("fresh_baseline_tool_calls"),
         "fully_complete": final.get("fully_complete"),
         "completion_authorized": final.get("completion_authorized"),
+        "completion_state": final.get("completion_state"),
+        "authoritative_completion": final.get("authoritative_completion"),
+        "physical_session_success": final.get("physical_session_success"),
+        "finalisation_failure_code": (final.get("finalisation_failure") or {}).get(
+            "code"
+        ),
+        "launch_revalidation": [
+            [r.get("phase"), r.get("ok")] for r in final.get("launch_revalidation") or []
+        ],
+        "workbench_state_verified": (final.get("declared_test_context") or {}).get(
+            "workbench_state_verified"
+        ),
+        "local_listing_present": final.get("local_listing_present"),
         "exclusion_retained": final.get("exclusion_retained"),
         "exclusion_holder_after": final.get("exclusion_holder_after"),
         "interrupt_reason": final.get("interrupt_reason"),
@@ -115,6 +128,12 @@ def _success_ok(o: dict[str, Any], *, empty: bool) -> bool:
         and o["tool_calls"] == ["amiga_list"]
         and o["fresh_baseline_tool_calls"] == 0
         and o["fully_complete"] is True
+        and o["completion_state"] == "completed"
+        and o["authoritative_completion"] is True
+        and o["physical_session_success"] is True
+        and o["launch_revalidation"] == [["provider_start", True], ["list", True]]
+        and o["workbench_state_verified"] is False
+        and o["local_listing_present"] is True
         and o["exclusion_retained"] is False
         and o["exclusion_holder_after"] is None
         and o["provider_verified_exited"] is True
@@ -134,7 +153,8 @@ def _held_ok(o: dict[str, Any]) -> bool:
     rec = o.get("recovery_actions") or {}
     return bool(
         o["fully_complete"] is False
-        and o["completion_authorized"] is False
+        and o["authoritative_completion"] is False
+        and o["physical_session_success"] is False
         and o["exclusion_retained"] is True
         and o["exclusion_holder_after"] is not None
         and o["is_target_recovery"] is False
@@ -154,12 +174,15 @@ def _run_case(
     *,
     check: Callable[[dict[str, Any]], bool],
     mutate: Callable[[Any], None] | None = None,
+    drift: Callable[[Any], None] | None = None,
 ) -> None:
     try:
         world = make_world(tmp_root / name)
         session = world.prepare()
         if mutate is not None:
             mutate(session)
+        if drift is not None:
+            drift(world)
         result, final = session.run()
         outcome = _outcome(world, session, result, final)
         report["cases"].append({"case": name, "ok": check(outcome), "outcome": outcome})
@@ -261,6 +284,75 @@ def run_offline(report: dict[str, Any], spec: Path | None) -> None:
 
         transport.verify_terminated = _verify
 
+    def _refused_before_contact(o: dict[str, Any]) -> bool:
+        reval = o.get("launch_revalidation") or []
+        return bool(
+            _held_ok(o)
+            and o["functional"] == "NOT_EXECUTED"
+            and o["provider_starts"] == 0
+            and o["provider_tool_requests"] == 0
+            and reval[:1] == [["provider_start", False]]
+        )
+
+    def _drift_roster(w: Any) -> None:
+        path = w.xdg / "amigent" / "amigas.json"
+        roster = json.loads(path.read_text(encoding="utf-8"))
+        roster.append({"id": "amiga-" + "e" * 32, "name": "Other", "host": "192.0.2.99"})
+        path.write_text(json.dumps(roster), encoding="utf-8")
+
+    def _drift_pin(w: Any) -> None:
+        for pem in (w.xdg / "amigent").glob("tls-*.pem"):
+            pem.write_bytes(b"-----BEGIN CERTIFICATE-----\nDRIFT\n-----END CERTIFICATE-----\n")
+
+    def _drift_retained(w: Any) -> None:
+        for path in (w.registration.root / "sessions").glob("*/evidence/baseline_result.json"):
+            path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+    def _corrupt_retrieved_before_finalise(session: Any) -> None:
+        real = session.finalise
+
+        def _finalise(result=None):
+            if result is not None:
+                path = session.store.runs / result.run_id / "evidence" / "07_retrieved.json"
+                data = json.loads(path.read_text(encoding="utf-8"))
+                data["payload"]["directory_listing_observation"]["entry_count"] = 7
+                path.write_text(json.dumps(data), encoding="utf-8")
+            return real(result)
+
+        session.finalise = _finalise
+
+    def _direct_execute_refused(name: str, tmp_root: Path) -> None:
+        try:
+            w = world(scenario={"list_text": POPULATED_LISTING})(tmp_root / name)
+            session = w.prepare()
+            refusals = []
+            for attempt in (
+                lambda: session.adapter.execute(
+                    session.test_definition.execute, max_scratch_bytes=0
+                ),
+                session.adapter.ops.observe_ram_list,
+            ):
+                try:
+                    attempt()
+                    refusals.append(False)
+                except Exception:  # noqa: BLE001
+                    refusals.append(True)
+            final = session.finalise(None)
+            o = _outcome(w, session, None, final)
+            o["direct_invocations_refused"] = refusals
+            ok = bool(
+                refusals == [True, True]
+                and _held_ok(o)
+                and o["provider_starts"] == 0
+                and o["provider_tool_requests"] == 0
+            )
+            report["cases"].append({"case": name, "ok": ok, "outcome": o})
+        except Exception as e:  # noqa: BLE001
+            report["cases"].append(
+                {"case": name, "ok": False,
+                 "outcome": {"error": type(e).__name__, "detail": str(e)[:300]}}
+            )
+
     with tempfile.TemporaryDirectory(prefix="atest-formal-obs-") as tmp, (
         substituted_candidate_pins()
     ):
@@ -296,6 +388,27 @@ def run_offline(report: dict[str, Any], spec: Path | None) -> None:
                   world(scenario={"list_text": POPULATED_LISTING}), root,
                   check=_held_ok,
                   mutate=lambda s: setattr(s, "fail_finalisation_persist", True))
+        # R89-R91 integrity cases.
+        _direct_execute_refused("direct_execute_refused_before_admission", root)
+        for case, drift in (
+            ("roster_drift_after_prepare_refused", _drift_roster),
+            ("pin_drift_after_prepare_refused", _drift_pin),
+            ("retained_evidence_drift_after_prepare_refused", _drift_retained),
+        ):
+            _run_case(report, case, world(scenario={"list_text": POPULATED_LISTING}),
+                      root, check=_refused_before_contact, drift=drift)
+        _run_case(report, "completion_record_failure_held",
+                  world(scenario={"list_text": POPULATED_LISTING}), root,
+                  check=lambda o: _held_ok(o)
+                  and o["functional"] == "PASS"
+                  and o["completion_state"] == "completion_failed",
+                  mutate=lambda s: setattr(s.store, "fail_completion_record", True))
+        _run_case(report, "evidence_corruption_before_finalise_held",
+                  world(scenario={"list_text": POPULATED_LISTING}), root,
+                  check=lambda o: _held_ok(o)
+                  and o["functional"] == "PASS"
+                  and o["finalisation_failure_code"] == "observation_mismatch",
+                  mutate=_corrupt_retrieved_before_finalise)
 
 
 def run_isolated(report: dict[str, Any], args: Any, spec: Path | None) -> int:
@@ -375,12 +488,30 @@ def run_isolated(report: dict[str, Any], args: Any, spec: Path | None) -> int:
             "self": "SYS:WBStartup/amigentd",
         }
 
-        def _iso_case(name: str, *, populated: bool) -> None:
+        def _post_dir_held(o: dict[str, Any]) -> bool:
+            return bool(
+                _held_ok(o)
+                and o["functional"] == "NOT_EXECUTED"
+                and o["infrastructure"] in {"COMMUNICATIONS_LOST", "INTERRUPTED"}
+                and o["tool_calls"] == ["amiga_list"]
+                and o["fresh_baseline_tool_calls"] == 0
+                and o["provider_verified_exited"] is True
+                and o["launch_revalidation"] == [["provider_start", True], ["list", True]]
+                and o["opcodes_ok"]
+                and o["dir_opcodes"] == 1
+                and o["plaintext_knocks"] == 0
+                and "observation" not in o
+            )
+
+        def _iso_case(
+            name: str, *, populated: bool, drop_after_dir: bool = False
+        ) -> None:
             fake_world: dict[str, Any] = {}
             try:
                 fake_world = build()
                 fake_world["fake"].info = dict(rich_info)
                 fake_world["fake"].volume_lines = ["RAM Disk:\t1024\t2048\t3072\t512"]
+                fake_world["fake"].drop_after_dir = drop_after_dir
                 if populated:
                     fake_world["fake"].dirs.add("RAM:T")
                 world = build_offline_world(
@@ -407,13 +538,16 @@ def run_isolated(report: dict[str, Any], args: Any, spec: Path | None) -> int:
                 outcome["dir_opcodes"] = counts.get(OP_DIR, 0)
                 outcome["tls_handshakes"] = getattr(fake_world.get("front"), "handshakes", None)
                 outcome["plaintext_knocks"] = getattr(fake_world.get("wire"), "knocks", None)
-                ok = (
-                    _success_ok(outcome, empty=not populated)
-                    and outcome["opcodes_ok"]
-                    and outcome["dir_opcodes"] == 1
-                    and (outcome["tls_handshakes"] or 0) >= 1
-                    and outcome["plaintext_knocks"] == 0
-                )
+                if drop_after_dir:
+                    ok = _post_dir_held(outcome) and (outcome["tls_handshakes"] or 0) >= 1
+                else:
+                    ok = (
+                        _success_ok(outcome, empty=not populated)
+                        and outcome["opcodes_ok"]
+                        and outcome["dir_opcodes"] == 1
+                        and (outcome["tls_handshakes"] or 0) >= 1
+                        and outcome["plaintext_knocks"] == 0
+                    )
                 report["cases"].append({"case": name, "ok": bool(ok), "outcome": outcome})
             except Exception as e:  # noqa: BLE001
                 report["cases"].append(
@@ -470,6 +604,7 @@ def run_isolated(report: dict[str, Any], args: Any, spec: Path | None) -> int:
         with managed_stage(root / "stage") as build:
             _iso_case("empty_ram_listing_success", populated=False)
             _iso_case("populated_ram_listing_success", populated=True)
+            _iso_case("post_dir_interruption_held", populated=True, drop_after_dir=True)
             _iso_connection_failure()
     return 0
 

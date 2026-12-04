@@ -12,11 +12,11 @@
 | --- | --- |
 | Branch | `feature/phase3-physical-formal-observation` (from `main` `27478fb`) |
 | Pull request | [AmanitaHouse/ATestFramework#25](https://github.com/AmanitaHouse/ATestFramework/pull/25) |
-| Implementation HEAD | `4241643` (this note's follow-up commit only fills in these fields) |
-| Full pytest (Windows, Python 3.13) | **461 passed** (410 pre-existing unchanged + 51 new) |
-| Host CI on `4241643` | **green**: Ubuntu + Windows × Python 3.11 / 3.15 (push and PR runs) |
-| Offline rehearsal | **11 / 11** cases OK |
-| Isolated FakeAmiga rehearsal (WSL namespace) | **4 / 4** cases OK |
+| Implementation HEAD (R89–R91) | `PENDING` (this note's follow-up commit only fills in these fields) |
+| Full pytest (Windows, Python 3.13) | **498 passed** (461 before R89–R91 + 37 new integrity tests; one existing test updated for the fictional-fallback refusal) |
+| Host CI | **PENDING** |
+| Offline rehearsal | **17 / 17** cases OK (11 earlier + 6 R89–R91 cases) |
+| Isolated FakeAmiga rehearsal (WSL namespace) | **5 / 5** cases OK (adds the post-DIR interruption) |
 
 ## 1. Ownership model (single run id, single completion owner)
 
@@ -162,7 +162,15 @@ verification. 4 / 4 OK:
 | outer gates | isolation boundary + candidate probe pass |
 | empty `RAM:` | PASS / COMPLETED, `entry_count 0`, one DIR opcode (`{20:1, 24:1, 30:1}`), 1 TLS handshake, 0 plaintext knocks, fully complete |
 | populated `RAM:` | PASS / COMPLETED, `entry_count 1`, one DIR opcode, fully complete |
+| post-DIR interruption | FakeAmiga accepts the DIR request then drops the connection (`drop_after_dir`): NOT_EXECUTED / COMMUNICATIONS_LOST, exactly one DIR opcode, tool calls `["amiga_list"]`, both launch revalidations OK, provider exit verified, exclusion retained, no retry |
 | connection failure | NOT_EXECUTED / COMMUNICATIONS_LOST, provider exit verified, exclusion retained |
+
+The R89–R91 offline cases add: direct `adapter.execute` / `ops.observe_ram_list`
+before admission refused with zero provider starts; roster, selected-pin and
+retained-evidence drift after prepare refused at the provider-start guard with
+zero provider starts; completion-record failure held as `completion_failed`
+with the functional PASS preserved; evidence corruption between the runner and
+the finaliser held as `observation_mismatch`.
 
 Both rehearsals are Simulated (`simulated_verification` /
 `restricted_physical_path_verification`); neither claims Observed.
@@ -186,3 +194,134 @@ Both rehearsals are Simulated (`simulated_verification` /
   in-process code.
 - Python 3.11 was not run locally (Host CI covers 3.11 and 3.15 on Ubuntu and
   Windows).
+- Launch revalidation (§9) detects drift between prepare, provider start and
+  list transmission. It cannot detect a change that happens after the list
+  request has been sent, and it does not re-verify anything on the target.
+- The dedicated-config digest covers `<XDG_CONFIG_HOME>/amigent` only. A
+  provider that legitimately wrote there during startup would be refused at
+  the list guard (fail closed); the pinned candidate does not (isolated
+  rehearsal).
+- `workbench` is the declared test context from the approved specification,
+  not verified Workbench state; zero resource values mean that no current
+  telemetry was collected.
+
+## 9. R89–R91 corrections
+
+### R89 — execution lease and specification integrity
+
+- The lease carries its `authoritative_root`; the runner refuses a lease from
+  a different disposition store before consuming it. After stage-1 admission
+  the runner marks the lease **admitted** (`FormalObservationExecutionLease.mark_admitted`).
+- The adapter's `execute` requires a consumed and admitted lease whose sealed
+  ownership still verifies (`admitted_execution_lease`), and checks the
+  execute operations against the frozen approved specification. Direct
+  `adapter.execute` before admission raises `ObservationError` before any
+  provider contact.
+- The restricted ops call a mandatory session **lease guard** before the
+  deferred provider start and before the single list transmission. An unbound
+  guard, a lease that is not the session's own, a lease that is not admitted,
+  or failed ownership verification (missing / unrelated claim, completed or
+  stale run, inactive holder) refuses and holds. Direct
+  `ops.observe_ram_list` therefore cannot start the provider.
+- No fictional fallback: when the authorisation is genuine (or the exchange is
+  the Observed context) and sealed ownership does not verify, stage 1 raises
+  `AdmissionError` (PREREQUISITE_BLOCKED) instead of advertising fictional
+  capabilities.
+- `freeze_test_specification` (`model/digest.py`) rebuilds the canonical
+  specification as a private deep read-only snapshot (nested arguments are
+  `MappingProxyType` / tuples) with an identical digest. Prepare freezes it
+  first and uses the snapshot for scope checks, the claim, the lease, the
+  runner, the adapter and the finaliser; `revalidate()` re-checks bytes and
+  digest at run start, at both guards and in the finaliser. Caller mutation
+  of the original definition after prepare has no effect; forced mutation of
+  the snapshot is refused before provider contact.
+
+### R90 — deferred launch revalidation
+
+Prepare records a launch snapshot: claim and consume-marker bytes (after the
+launch was consumed), issued-approval bytes (or its absence), the retained
+baseline file digest, the dedicated `<XDG>/amigent` tree digest and the
+runtime interpreter. Immediately before `start()` and again before the list
+transmission, the lease guard re-verifies, without consuming anything a
+second time:
+
+- frozen specification digest and the durable `approved_test_specification.json`;
+- sealed ownership, claim, exclusion holder and run marker
+  (`verify_admitted_execution_ownership`), and lease / ownership / session run id;
+- claim and consume marker byte-identical to prepare, with
+  `provider_launch_consumed` and the run / claim associations;
+- issued approval byte-identical, status `claimed`, associations revalidated
+  (real issuance for genuine);
+- retained `ReadonlyDiscoveryPreEvidence` equal and revalidated, retained
+  baseline file digest unchanged;
+- runtime identity file equal, registered binding equal;
+- roster re-resolved and selected TLS pin equal to the prepare-time selection;
+- dedicated config digest unchanged.
+
+Each outcome is recorded in `final_disposition.json` as `launch_revalidation`
+(phase, ok, checks or reason). A refusal holds the session before provider
+contact (provider start) or before transmission (list). No fresh telemetry
+and no operator interaction.
+
+### R91 — durable finalisation integrity
+
+- The finaliser re-validates with the strict validators in
+  `adapt/observation.py`: `result.json` must equal the in-memory result
+  (every outcome dimension, stages and messages); the evidence index must list
+  exactly the files present, all durably persisted; every envelope must have
+  the right name and stage; stage-5 execute, the dedicated observation file,
+  stage-7 retrieved and the run's in-memory observation must be equal and
+  bound to the requested `RAM:` / non-recursive operation; stage-6 assertions
+  are re-evaluated against the frozen specification and the observation
+  (`evaluate_assertions`, shared with the runner) and must match the record,
+  the functional verdict and the stage-6 detail; the stage-3 baseline must be
+  canonical and its retained markers (run id, observed-at timestamp,
+  provenance, historical, not current run) must equal the retained reference,
+  which must itself be unchanged.
+- Spec, lease (run and session copies), claim and consume associations are
+  verified for every outcome.
+- Malformed, missing or unreadable evidence, a raising privacy scan and a
+  canary hit become structured failures (`finalisation_failure.code`, for
+  example `evidence_unreadable`, `observation_mismatch`,
+  `assertion_mismatch`, `baseline_mismatch`, `result_mismatch`,
+  `privacy_scan_failed`, `completion_record_failed`).
+- The first durable record says `completion_state:
+  eligible_pending_completion` (or `not_eligible`) with `fully_complete:
+  false`, `exclusion_retained: true` and `physical_session_success: false`.
+  It is amended to `completed` only after `complete_execution` and
+  `is_execution_fully_complete` succeed, and re-read. Completion-record or
+  release failures are recorded as `completion_failed` with the actual
+  holder state; an amend failure leaves the conservative durable record.
+- `functional_verdict` is always preserved; `functional_verdict_verified`
+  says whether the evidence re-verification succeeded. Physical-session
+  success requires authoritative completion and no finalisation failure.
+
+### Additional checks
+
+- **Declared context.** `declared_test_context` (environment, basis
+  `declared_test_context`, `workbench_state_verified: false`,
+  `current_telemetry_collected: false`, zero resource values mean no current
+  telemetry) is recorded in `formal_observation_opened.json`, in
+  `final_disposition.json` and in the stage-3 baseline notes.
+- **Listing retention.** Decision: the mapped listing is retained **locally
+  only**, as `sessions/<sid>/evidence/local_listing.json`
+  (`contents_sensitivity: operational_local`, `public_run_tree: never`). It is
+  never written to the public run tree or to committed fixtures. The
+  finaliser requires it to be present and associated with the run's
+  observation (entry count) before completion.
+- **Post-DIR interruption.** `KeyedFake.drop_after_dir` reads the DIR request
+  and drops the connection; the isolated rehearsal adds
+  `post_dir_interruption_held` (table above).
+
+### Tests
+
+`tests/acceptance/test_physical_formal_observation_integrity.py` (37 tests):
+frozen snapshot; direct execute / list refusal; unbound guard; missing lease;
+wrong-store lease; completed lease; caller and forced specification mutation;
+claim change after admission; roster, pin, config, retained-evidence,
+identity and approval drift after prepare; drift between start and list;
+non-canonical XDG path; declared context and local-only listing; listing
+retention failure; twelve corruption / partial-write / association cases;
+privacy-scan failure; completion-record, release and amend failures; the
+success record. `test_offline_exchange_cannot_own_formal_lease` now expects
+the fictional-fallback refusal.

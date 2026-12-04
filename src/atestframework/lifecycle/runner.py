@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from atestframework.adapt.errors import (
@@ -71,6 +72,55 @@ STAGE_NAMES = {
 
 def _ops_mutate(ops) -> bool:
     return any(op.op.lower() in MUTATING_OPS for op in ops)
+
+
+def evaluate_assertions(
+    defn, output: str, view, *, observation: dict | None = None,
+) -> tuple[bool, str]:
+    """Stage-6 assertion evaluation (also recomputed by the formal finaliser)."""
+    if not defn.assertions:
+        return True, "no assertions"
+    for a in defn.assertions:
+        if a.kind == "always_pass":
+            continue
+        if a.kind == "always_fail":
+            return False, "always_fail"
+        if a.kind == "output_equals":
+            expected = str(a.args.get("value", ""))
+            if output != expected:
+                return False, f"output_equals: got {output!r} want {expected!r}"
+        elif a.kind == "output_contains":
+            needle = str(a.args.get("value", ""))
+            if needle not in output:
+                return False, f"output_contains: missing {needle!r}"
+        elif a.kind == "path_absent":
+            path = str(a.args.get("path", ""))
+            if any(is_path_under(p, path) for p in view.paths):
+                return False, f"path_absent: {path} still present"
+        elif a.kind == "path_present":
+            path = str(a.args.get("path", ""))
+            if path not in view.paths and (path.rstrip("/") + "/") not in view.paths:
+                return False, f"path_present: {path} missing"
+        elif a.kind in OBSERVATION_ASSERTIONS:
+            if observation is None:
+                # Integrity path should have refused earlier; treat as mismatch guard.
+                return False, "observation assertion without observation"
+            field_map = {
+                "observation_entry_count_equals": "entry_count",
+                "observation_empty_directory_equals": "empty_directory",
+                "observation_path_equals": "path",
+                "observation_recursive_equals": "recursive",
+            }
+            field = field_map[a.kind]
+            actual = observation.get(field)
+            expected = a.args.get("value")
+            if actual != expected:
+                # Public mismatch detail only — never dump observation bodies.
+                return False, (
+                    f"{a.kind}: field {field} mismatch "
+                    f"(expected {expected!r}, got {actual!r})"
+                )
+    return True, "assertions satisfied"
 
 
 class LifecycleRunner:
@@ -173,6 +223,8 @@ class LifecycleRunner:
                 )
                 # Admission refuses non-fictional caps without verified ownership.
                 self._observed_admitted = caps.fictional is False
+                if execution_lease is not None:
+                    execution_lease.mark_admitted()
                 self._stage(result, 1, "completed")
             except CommunicationsError as e:
                 self._comms_early(result, evidence, 1, str(e))
@@ -700,6 +752,14 @@ class LifecycleRunner:
         assert isinstance(lease, FormalObservationExecutionLease)
         if lease.consumed:
             return prefix + "lease already consumed (no reuse)"
+        try:
+            same_store = Path(lease.authoritative_root).resolve() == Path(
+                self.store.root
+            ).resolve()
+        except (OSError, TypeError, ValueError):
+            same_store = False
+        if not same_store:
+            return prefix + "lease belongs to a different disposition store"
         if lease.target_id != self.target_id:
             return prefix + "target_id mismatch"
         if lease.test_id != defn.id:
@@ -815,49 +875,7 @@ class LifecycleRunner:
     def _evaluate(
         self, defn, output: str, view, *, observation: dict | None = None,
     ) -> tuple[bool, str]:
-        if not defn.assertions:
-            return True, "no assertions"
-        for a in defn.assertions:
-            if a.kind == "always_pass":
-                continue
-            if a.kind == "always_fail":
-                return False, "always_fail"
-            if a.kind == "output_equals":
-                expected = str(a.args.get("value", ""))
-                if output != expected:
-                    return False, f"output_equals: got {output!r} want {expected!r}"
-            elif a.kind == "output_contains":
-                needle = str(a.args.get("value", ""))
-                if needle not in output:
-                    return False, f"output_contains: missing {needle!r}"
-            elif a.kind == "path_absent":
-                path = str(a.args.get("path", ""))
-                if any(is_path_under(p, path) for p in view.paths):
-                    return False, f"path_absent: {path} still present"
-            elif a.kind == "path_present":
-                path = str(a.args.get("path", ""))
-                if path not in view.paths and (path.rstrip("/") + "/") not in view.paths:
-                    return False, f"path_present: {path} missing"
-            elif a.kind in OBSERVATION_ASSERTIONS:
-                if observation is None:
-                    # Integrity path should have refused earlier; treat as mismatch guard.
-                    return False, "observation assertion without observation"
-                field_map = {
-                    "observation_entry_count_equals": "entry_count",
-                    "observation_empty_directory_equals": "empty_directory",
-                    "observation_path_equals": "path",
-                    "observation_recursive_equals": "recursive",
-                }
-                field = field_map[a.kind]
-                actual = observation.get(field)
-                expected = a.args.get("value")
-                if actual != expected:
-                    # Public mismatch detail only — never dump observation bodies.
-                    return False, (
-                        f"{a.kind}: field {field} mismatch "
-                        f"(expected {expected!r}, got {actual!r})"
-                    )
-        return True, "assertions satisfied"
+        return evaluate_assertions(defn, output, view, observation=observation)
 
     def _attempt_cleanup(
         self,

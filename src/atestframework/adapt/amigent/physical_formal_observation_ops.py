@@ -80,6 +80,30 @@ class AdmittedFormalObservationListOps(AdmittedLifecycleObservationOps):
     pre_transmission_guard: Callable[[str], None] | None = field(
         default=None, repr=False
     )
+    # Execution lease / deferred launch revalidation, called with the same
+    # phases before ``pre_transmission_guard``. Mandatory for physical contexts;
+    # raising ``LifecycleBridgeError`` refuses before provider contact and holds.
+    lease_guard: Callable[[str], None] | None = field(default=None, repr=False)
+
+    def _require_lease(self, phase: str) -> None:
+        if self._context == CONTEXT_OFFLINE:
+            return
+        if self.lease_guard is None:
+            self._mark_terminal_hold()
+            raise LifecycleBridgeError(
+                f"formal observation refused before {phase}: no execution lease "
+                "guard bound to this physical exchange"
+            )
+        try:
+            self.lease_guard(phase)
+        except LifecycleBridgeError:
+            self._mark_terminal_hold()
+            raise
+        except Exception as e:  # noqa: BLE001 — any revalidation failure refuses
+            self._mark_terminal_hold()
+            raise LifecycleBridgeError(
+                f"formal observation refused before {phase}: {e}"
+            ) from None
 
     def _admit_fresh_session(self) -> None:
         exchange = self.exchange
@@ -153,6 +177,7 @@ class AdmittedFormalObservationListOps(AdmittedLifecycleObservationOps):
                 "formal observation refuses a provider session started outside "
                 "deferred admission for this formal run"
             )
+        self._require_lease("provider_start")
         if self.pre_transmission_guard is not None:
             self.pre_transmission_guard("provider_start")
         # One launch attempt only: mark before start so no path re-enters it.
@@ -161,6 +186,7 @@ class AdmittedFormalObservationListOps(AdmittedLifecycleObservationOps):
 
     def _consume_list_allowance(self) -> None:
         super()._consume_list_allowance()
+        self._require_lease("list")
         if self.pre_transmission_guard is None:
             return
         try:

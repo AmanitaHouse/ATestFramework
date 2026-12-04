@@ -300,7 +300,9 @@ def test_offline_exchange_cannot_own_formal_lease(prepared) -> None:
     with pytest.raises(PermissionError, match="offline"):
         adapter.verify_execution_lease(session.lease, world.defn)
     assert adapter.physical_contact_allowed() is False
-    assert adapter.probe_capabilities().fictional is True
+    # Genuine authorisation without verified ownership: no fictional fallback.
+    with pytest.raises(AdmissionError, match="fictional capability fallback refused"):
+        adapter.probe_capabilities()
 
 
 def _retained_markers(*, observed: bool) -> dict:

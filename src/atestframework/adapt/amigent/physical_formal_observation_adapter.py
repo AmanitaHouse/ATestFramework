@@ -3,16 +3,20 @@
 Runs one approved, digest-bound observation test through ``LifecycleRunner``
 under a sealed ``FormalObservationExecutionLease``:
 
-- stages 1–2 come from the authorisation and retained registration (no
-  fabricated memory, environment or inventories: free/reserve/scratch are 0);
+- stages 1–2 come from the authorisation and retained registration. The
+  environment is the **declared test context** of the approved specification,
+  not newly verified Workbench state; free/reserve/scratch are 0 meaning
+  **no current telemetry**, not measured available memory;
 - stage 3 makes **no** ``amiga_baseline`` call — it projects the retained
   Observed baseline referenced by ``ReadonlyDiscoveryPreEvidence``;
-- stage 5 makes exactly one admitted ``amiga_list(RAM:, recursive=False)``;
+- stage 5 makes exactly one admitted ``amiga_list(RAM:, recursive=False)``,
+  only after the runner consumed and admitted the execution lease;
 - stages 4 and 8 are empty.
 
 ``CapabilitySet(fictional=False)`` is advertised only after the runner's lease
-was verified against genuine non-fictional sealed physical ownership. Path
-verification and offline simulated exchanges stay fictional with Simulated
+was verified against genuine non-fictional sealed physical ownership. When a
+genuine authorisation's ownership does not verify, stage 1 is refused — there
+is no fictional fallback. Path verification stays fictional with Simulated
 provenance. Not imported by the core lifecycle runner.
 """
 
@@ -32,6 +36,7 @@ from atestframework.adapt.amigent.observation_privacy import (
 )
 from atestframework.adapt.amigent.physical_authorisation import (
     SessionAuthorisation,
+    requires_issued_approval,
     verify_admitted_execution_ownership,
 )
 from atestframework.adapt.amigent.physical_formal_observation_ops import (
@@ -62,8 +67,13 @@ from atestframework.adapt.protocol import (
     CapabilitySet,
     ResourceSnapshot,
 )
+from atestframework.admit.gates import AdmissionError
 from atestframework.lifecycle.lease import is_genuine_execution_lease
-from atestframework.model.digest import test_specification_digest
+from atestframework.model.digest import (
+    FrozenTestSpecification,
+    canonical_operations,
+    test_specification_digest,
+)
 from atestframework.model.types import Operation, TestDefinition
 from atestframework.validate.validate import OBSERVATION_ASSERTIONS
 
@@ -75,6 +85,18 @@ FORMAL_OBSERVATION_EVIDENCE = frozenset({
     "directory_listing_observation",
     "baseline",
 })
+
+
+def declared_test_context(environment: str) -> dict[str, Any]:
+    """Stage 1–2 basis: a declared test context, not verified target state."""
+    return {
+        "environment": environment,
+        "environment_basis": "declared_test_context",
+        "workbench_state_verified": False,
+        "current_telemetry_collected": False,
+        "resource_values": "zero_means_no_current_telemetry",
+        "free_bytes_measured": False,
+    }
 
 
 def validate_formal_observation_scope(
@@ -160,7 +182,17 @@ class PhysicalFormalObservationAdapter:
     pre_transmission_guard: Callable[[str], None] | None = field(
         default=None, repr=False
     )
+    lease_guard: Callable[[str], None] | None = field(default=None, repr=False)
     on_startup_failure: Callable[[], Any] | None = field(default=None, repr=False)
+    # Private frozen snapshot of the approved specification (set by prepare).
+    approved_specification: FrozenTestSpecification | None = field(
+        default=None, repr=False
+    )
+    # Receives the mapped listing for local-only session retention; never public.
+    retain_local_listing: Callable[[Any], None] | None = field(
+        default=None, repr=False
+    )
+    local_listing_error: str | None = None
     # Host harness fault injection (offline tests).
     transfer_fail_after: int | None = None
     host_persist_fail: bool = False
@@ -199,6 +231,7 @@ class PhysicalFormalObservationAdapter:
             runtime_assertions=self.runtime_assertions,
             on_startup_failure=self.on_startup_failure,
             pre_transmission_guard=self.pre_transmission_guard,
+            lease_guard=self.lease_guard,
         )
 
     @property
@@ -246,11 +279,39 @@ class PhysicalFormalObservationAdapter:
             raise PermissionError(
                 "test specification digest does not match the approved contract"
             )
+        approved = self.approved_specification
+        if approved is not None:
+            approved.revalidate(self.authorisation.test_specification_digest)
+            if not approved.matches(defn):
+                raise PermissionError(
+                    "test specification differs from the frozen approved snapshot"
+                )
         if lease.fictional is not (self.ops.context != CONTEXT_OBSERVED):
             raise PermissionError(
                 "lease fictional flag does not match the exchange provenance context"
             )
         self._verified_lease = lease
+
+    def admitted_execution_lease(self) -> Any:
+        """The verified lease, once the runner consumed and admitted it."""
+        lease = self._verified_lease
+        if lease is None:
+            raise PermissionError(
+                "no verified execution lease: direct adapter invocation before "
+                "formal lifecycle admission is refused"
+            )
+        if not lease.consumed or not lease.admitted:
+            raise PermissionError(
+                "execution lease not yet consumed and admitted by the formal "
+                "lifecycle; direct invocation refused"
+            )
+        ownership = self._verify_ownership()
+        if lease.ownership is not ownership or lease.run_id != ownership.run_id:
+            raise PermissionError("admitted lease no longer matches sealed ownership")
+        return lease
+
+    def declared_test_context(self) -> dict[str, Any]:
+        return declared_test_context(self.environment)
 
     def physical_contact_allowed(self) -> bool:
         """True only for verified genuine non-fictional physical ownership."""
@@ -280,15 +341,27 @@ class PhysicalFormalObservationAdapter:
 
     def probe_capabilities(self) -> CapabilitySet:
         self._contact(1)
+        allowed = self.physical_contact_allowed()
+        if not allowed and (
+            requires_issued_approval(self.authorisation)
+            or self.ops.context == CONTEXT_OBSERVED
+        ):
+            raise AdmissionError(
+                "genuine physical ownership verification failed; fictional "
+                "capability fallback refused",
+                test_specific=False,
+            )
+        # Environment is the approved spec's declared test context only.
         return CapabilitySet(
             capabilities=FORMAL_OBSERVATION_CAPABILITIES,
             environment=self.environment,
-            fictional=not self.physical_contact_allowed(),
+            fictional=not allowed,
         )
 
     def read_resources(self) -> ResourceSnapshot:
         self._contact(2)
-        # No telemetry is collected; do not fabricate memory figures.
+        # No telemetry is collected: zeros mean "no current telemetry", not
+        # measured available memory. Do not fabricate memory figures.
         return ResourceSnapshot(
             free_bytes=0,
             reserve_bytes=0,
@@ -349,7 +422,8 @@ class PhysicalFormalObservationAdapter:
             environment=self.environment,
             notes=(
                 "retained baseline projection; no amiga_baseline call in this run; "
-                "historical evidence only"
+                "historical evidence only; environment is the declared test "
+                "context; zero memory means no current telemetry"
             ),
         )
         self.baseline = snap
@@ -377,6 +451,12 @@ class PhysicalFormalObservationAdapter:
         self.last_observation = None
         self.last_output = ""
         self._contact(5)
+        try:
+            self.admitted_execution_lease()
+        except PermissionError as e:
+            raise ObservationError(
+                f"formal observation refused before provider contact: {e}"
+            ) from None
         if len(ops) != 1 or ops[0].op.lower() != "observe_directory_listing":
             raise AdapterError(
                 "formal observation requires exactly one observe_directory_listing "
@@ -387,8 +467,16 @@ class PhysicalFormalObservationAdapter:
             raise ObservationError(
                 "formal observation admits path=RAM: recursive=false only"
             )
+        approved = self.approved_specification
+        if approved is not None and (
+            canonical_operations(ops) != approved.canonical()["execute"]
+        ):
+            raise ObservationError(
+                "formal observation execute operations differ from the frozen "
+                "approved specification"
+            )
         try:
-            _listing, public = self.ops.observe_ram_list()
+            listing, public = self.ops.observe_ram_list()
         except ClassifiedLifecycleError:
             raise
         except CommunicationsError:
@@ -403,8 +491,14 @@ class PhysicalFormalObservationAdapter:
                 if not str(e).startswith("restricted directory observation failed:")
                 else str(e)
             ) from None
-        # Discard sensitive listing; retain public observation only.
-        del _listing
+        # The mapped listing goes to local-only session retention (never the
+        # public lifecycle tree); only the public observation is returned.
+        if self.retain_local_listing is not None:
+            try:
+                self.retain_local_listing(listing)
+            except Exception as e:  # noqa: BLE001 — finaliser treats as incomplete
+                self.local_listing_error = type(e).__name__
+        del listing
         self.last_observation = dict(public)
         return {
             "phase": "execute",

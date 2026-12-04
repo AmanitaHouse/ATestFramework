@@ -6,6 +6,7 @@
       "case": "empty_ram_listing_success",
       "ok": true,
       "outcome": {
+        "authoritative_completion": true,
         "baseline": {
           "current_run_observation": false,
           "historical_evidence": true,
@@ -13,16 +14,29 @@
           "retained_observed_baseline": false
         },
         "completion_authorized": true,
+        "completion_state": "completed",
         "exclusion_holder_after": null,
         "exclusion_retained": false,
         "finalisation_failed": false,
+        "finalisation_failure_code": null,
         "fresh_baseline_tool_calls": 0,
         "fully_complete": true,
         "functional": "PASS",
         "infrastructure": "COMPLETED",
         "interrupt_reason": null,
         "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            true
+          ],
+          [
+            "list",
+            true
+          ]
+        ],
         "lease_fictional": true,
+        "local_listing_present": true,
         "observation": {
           "empty_directory": true,
           "entry_count": 0,
@@ -31,6 +45,7 @@
           "provenance_tier": "simulated_verification",
           "recursive": false
         },
+        "physical_session_success": true,
         "provider_starts": 1,
         "provider_tool_requests": 1,
         "provider_verified_exited": true,
@@ -46,13 +61,15 @@
         "tainted": false,
         "tool_calls": [
           "amiga_list"
-        ]
+        ],
+        "workbench_state_verified": false
       }
     },
     {
       "case": "populated_ram_listing_success",
       "ok": true,
       "outcome": {
+        "authoritative_completion": true,
         "baseline": {
           "current_run_observation": false,
           "historical_evidence": true,
@@ -60,16 +77,29 @@
           "retained_observed_baseline": false
         },
         "completion_authorized": true,
+        "completion_state": "completed",
         "exclusion_holder_after": null,
         "exclusion_retained": false,
         "finalisation_failed": false,
+        "finalisation_failure_code": null,
         "fresh_baseline_tool_calls": 0,
         "fully_complete": true,
         "functional": "PASS",
         "infrastructure": "COMPLETED",
         "interrupt_reason": null,
         "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            true
+          ],
+          [
+            "list",
+            true
+          ]
+        ],
         "lease_fictional": true,
+        "local_listing_present": true,
         "observation": {
           "empty_directory": false,
           "entry_count": 1,
@@ -78,6 +108,7 @@
           "provenance_tier": "simulated_verification",
           "recursive": false
         },
+        "physical_session_success": true,
         "provider_starts": 1,
         "provider_tool_requests": 1,
         "provider_verified_exited": true,
@@ -93,7 +124,8 @@
         "tainted": false,
         "tool_calls": [
           "amiga_list"
-        ]
+        ],
+        "workbench_state_verified": false
       }
     },
     {
@@ -130,6 +162,7 @@
       "case": "startup_failure_held",
       "ok": true,
       "outcome": {
+        "authoritative_completion": false,
         "baseline": {
           "current_run_observation": false,
           "historical_evidence": true,
@@ -137,16 +170,26 @@
           "retained_observed_baseline": false
         },
         "completion_authorized": false,
+        "completion_state": "not_eligible",
         "exclusion_holder_after": "active",
         "exclusion_retained": true,
         "finalisation_failed": false,
+        "finalisation_failure_code": null,
         "fresh_baseline_tool_calls": 0,
         "fully_complete": false,
         "functional": "NOT_EXECUTED",
         "infrastructure": "INTERRUPTED",
         "interrupt_reason": null,
         "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            true
+          ]
+        ],
         "lease_fictional": true,
+        "local_listing_present": false,
+        "physical_session_success": false,
         "provider_starts": 1,
         "provider_tool_requests": 0,
         "provider_verified_exited": true,
@@ -160,13 +203,15 @@
         },
         "result_run_is_lease_run": true,
         "tainted": true,
-        "tool_calls": []
+        "tool_calls": [],
+        "workbench_state_verified": false
       }
     },
     {
       "case": "interruption_during_list_held",
       "ok": true,
       "outcome": {
+        "authoritative_completion": false,
         "baseline": {
           "current_run_observation": false,
           "historical_evidence": true,
@@ -174,16 +219,30 @@
           "retained_observed_baseline": false
         },
         "completion_authorized": false,
+        "completion_state": "not_eligible",
         "exclusion_holder_after": "active",
         "exclusion_retained": true,
         "finalisation_failed": false,
+        "finalisation_failure_code": null,
         "fresh_baseline_tool_calls": 0,
         "fully_complete": false,
         "functional": "NOT_EXECUTED",
         "infrastructure": "INTERRUPTED",
         "interrupt_reason": null,
         "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            true
+          ],
+          [
+            "list",
+            true
+          ]
+        ],
         "lease_fictional": true,
+        "local_listing_present": false,
+        "physical_session_success": false,
         "provider_starts": 1,
         "provider_tool_requests": 1,
         "provider_verified_exited": true,
@@ -199,13 +258,15 @@
         "tainted": true,
         "tool_calls": [
           "amiga_list"
-        ]
+        ],
+        "workbench_state_verified": false
       }
     },
     {
       "case": "malformed_observation_held",
       "ok": true,
       "outcome": {
+        "authoritative_completion": false,
         "baseline": {
           "current_run_observation": false,
           "historical_evidence": true,
@@ -213,16 +274,30 @@
           "retained_observed_baseline": false
         },
         "completion_authorized": false,
+        "completion_state": "not_eligible",
         "exclusion_holder_after": "active",
         "exclusion_retained": true,
         "finalisation_failed": false,
+        "finalisation_failure_code": null,
         "fresh_baseline_tool_calls": 0,
         "fully_complete": false,
         "functional": "NOT_EXECUTED",
         "infrastructure": "SETUP_FAILED",
         "interrupt_reason": null,
         "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            true
+          ],
+          [
+            "list",
+            true
+          ]
+        ],
         "lease_fictional": true,
+        "local_listing_present": false,
+        "physical_session_success": false,
         "provider_starts": 1,
         "provider_tool_requests": 1,
         "provider_verified_exited": true,
@@ -238,13 +313,15 @@
         "tainted": true,
         "tool_calls": [
           "amiga_list"
-        ]
+        ],
+        "workbench_state_verified": false
       }
     },
     {
       "case": "evidence_persistence_failure_held",
       "ok": true,
       "outcome": {
+        "authoritative_completion": false,
         "baseline": {
           "current_run_observation": false,
           "historical_evidence": true,
@@ -252,16 +329,30 @@
           "retained_observed_baseline": false
         },
         "completion_authorized": false,
+        "completion_state": "not_eligible",
         "exclusion_holder_after": "active",
         "exclusion_retained": true,
         "finalisation_failed": false,
+        "finalisation_failure_code": null,
         "fresh_baseline_tool_calls": 0,
         "fully_complete": false,
         "functional": "NOT_EXECUTED",
         "infrastructure": "EVIDENCE_TRANSFER_FAILED",
         "interrupt_reason": null,
         "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            true
+          ],
+          [
+            "list",
+            true
+          ]
+        ],
         "lease_fictional": true,
+        "local_listing_present": true,
+        "physical_session_success": false,
         "provider_starts": 1,
         "provider_tool_requests": 1,
         "provider_verified_exited": true,
@@ -277,13 +368,15 @@
         "tainted": true,
         "tool_calls": [
           "amiga_list"
-        ]
+        ],
+        "workbench_state_verified": false
       }
     },
     {
       "case": "termination_unverified_held",
       "ok": true,
       "outcome": {
+        "authoritative_completion": false,
         "baseline": {
           "current_run_observation": false,
           "historical_evidence": true,
@@ -291,16 +384,29 @@
           "retained_observed_baseline": false
         },
         "completion_authorized": false,
+        "completion_state": "not_eligible",
         "exclusion_holder_after": "active",
         "exclusion_retained": true,
         "finalisation_failed": false,
+        "finalisation_failure_code": null,
         "fresh_baseline_tool_calls": 0,
         "fully_complete": false,
         "functional": "PASS",
         "infrastructure": "COMPLETED",
         "interrupt_reason": null,
         "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            true
+          ],
+          [
+            "list",
+            true
+          ]
+        ],
         "lease_fictional": true,
+        "local_listing_present": true,
         "observation": {
           "empty_directory": false,
           "entry_count": 1,
@@ -309,6 +415,7 @@
           "provenance_tier": "simulated_verification",
           "recursive": false
         },
+        "physical_session_success": false,
         "provider_starts": 1,
         "provider_tool_requests": 1,
         "provider_verified_exited": false,
@@ -324,13 +431,15 @@
         "tainted": false,
         "tool_calls": [
           "amiga_list"
-        ]
+        ],
+        "workbench_state_verified": false
       }
     },
     {
       "case": "finalisation_persist_failure_held",
       "ok": true,
       "outcome": {
+        "authoritative_completion": false,
         "baseline": {
           "current_run_observation": false,
           "historical_evidence": true,
@@ -338,16 +447,29 @@
           "retained_observed_baseline": false
         },
         "completion_authorized": false,
+        "completion_state": "not_eligible",
         "exclusion_holder_after": "active",
         "exclusion_retained": true,
         "finalisation_failed": true,
+        "finalisation_failure_code": "final_record_persist_failed",
         "fresh_baseline_tool_calls": 0,
         "fully_complete": false,
         "functional": "PASS",
         "infrastructure": "COMPLETED",
         "interrupt_reason": null,
         "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            true
+          ],
+          [
+            "list",
+            true
+          ]
+        ],
         "lease_fictional": true,
+        "local_listing_present": true,
         "observation": {
           "empty_directory": false,
           "entry_count": 1,
@@ -356,6 +478,7 @@
           "provenance_tier": "simulated_verification",
           "recursive": false
         },
+        "physical_session_success": false,
         "provider_starts": 1,
         "provider_tool_requests": 1,
         "provider_verified_exited": true,
@@ -371,7 +494,327 @@
         "tainted": false,
         "tool_calls": [
           "amiga_list"
-        ]
+        ],
+        "workbench_state_verified": false
+      }
+    },
+    {
+      "case": "direct_execute_refused_before_admission",
+      "ok": true,
+      "outcome": {
+        "authoritative_completion": false,
+        "completion_authorized": false,
+        "completion_state": "not_eligible",
+        "direct_invocations_refused": [
+          true,
+          true
+        ],
+        "exclusion_holder_after": "active",
+        "exclusion_retained": true,
+        "finalisation_failed": true,
+        "finalisation_failure_code": "result_missing",
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": false,
+        "functional": null,
+        "infrastructure": null,
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            false
+          ]
+        ],
+        "lease_fictional": true,
+        "local_listing_present": false,
+        "physical_session_success": false,
+        "provider_starts": 0,
+        "provider_tool_requests": 0,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": false,
+        "tainted": null,
+        "tool_calls": [],
+        "workbench_state_verified": false
+      }
+    },
+    {
+      "case": "roster_drift_after_prepare_refused",
+      "ok": true,
+      "outcome": {
+        "authoritative_completion": false,
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": false,
+        "completion_state": "not_eligible",
+        "exclusion_holder_after": "active",
+        "exclusion_retained": true,
+        "finalisation_failed": false,
+        "finalisation_failure_code": null,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": false,
+        "functional": "NOT_EXECUTED",
+        "infrastructure": "SETUP_FAILED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            false
+          ]
+        ],
+        "lease_fictional": true,
+        "local_listing_present": false,
+        "physical_session_success": false,
+        "provider_starts": 0,
+        "provider_tool_requests": 0,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": false,
+        "tool_calls": [],
+        "workbench_state_verified": false
+      }
+    },
+    {
+      "case": "pin_drift_after_prepare_refused",
+      "ok": true,
+      "outcome": {
+        "authoritative_completion": false,
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": false,
+        "completion_state": "not_eligible",
+        "exclusion_holder_after": "active",
+        "exclusion_retained": true,
+        "finalisation_failed": false,
+        "finalisation_failure_code": null,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": false,
+        "functional": "NOT_EXECUTED",
+        "infrastructure": "SETUP_FAILED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            false
+          ]
+        ],
+        "lease_fictional": true,
+        "local_listing_present": false,
+        "physical_session_success": false,
+        "provider_starts": 0,
+        "provider_tool_requests": 0,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": false,
+        "tool_calls": [],
+        "workbench_state_verified": false
+      }
+    },
+    {
+      "case": "retained_evidence_drift_after_prepare_refused",
+      "ok": true,
+      "outcome": {
+        "authoritative_completion": false,
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": false,
+        "completion_state": "not_eligible",
+        "exclusion_holder_after": "active",
+        "exclusion_retained": true,
+        "finalisation_failed": false,
+        "finalisation_failure_code": null,
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": false,
+        "functional": "NOT_EXECUTED",
+        "infrastructure": "SETUP_FAILED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            false
+          ]
+        ],
+        "lease_fictional": true,
+        "local_listing_present": false,
+        "physical_session_success": false,
+        "provider_starts": 0,
+        "provider_tool_requests": 0,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": false,
+        "tool_calls": [],
+        "workbench_state_verified": false
+      }
+    },
+    {
+      "case": "completion_record_failure_held",
+      "ok": true,
+      "outcome": {
+        "authoritative_completion": false,
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": true,
+        "completion_state": "completion_failed",
+        "exclusion_holder_after": "active",
+        "exclusion_retained": true,
+        "finalisation_failed": true,
+        "finalisation_failure_code": "completion_record_failed",
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": false,
+        "functional": "PASS",
+        "infrastructure": "COMPLETED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            true
+          ],
+          [
+            "list",
+            true
+          ]
+        ],
+        "lease_fictional": true,
+        "local_listing_present": true,
+        "observation": {
+          "empty_directory": false,
+          "entry_count": 1,
+          "path": "RAM:",
+          "provenance_source": "restricted_physical_path_verification",
+          "provenance_tier": "simulated_verification",
+          "recursive": false
+        },
+        "physical_session_success": false,
+        "provider_starts": 1,
+        "provider_tool_requests": 1,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": false,
+        "tool_calls": [
+          "amiga_list"
+        ],
+        "workbench_state_verified": false
+      }
+    },
+    {
+      "case": "evidence_corruption_before_finalise_held",
+      "ok": true,
+      "outcome": {
+        "authoritative_completion": false,
+        "baseline": {
+          "current_run_observation": false,
+          "historical_evidence": true,
+          "retained_baseline_provenance_tier": "simulated_verification",
+          "retained_observed_baseline": false
+        },
+        "completion_authorized": false,
+        "completion_state": "not_eligible",
+        "exclusion_holder_after": "active",
+        "exclusion_retained": true,
+        "finalisation_failed": true,
+        "finalisation_failure_code": "observation_mismatch",
+        "fresh_baseline_tool_calls": 0,
+        "fully_complete": false,
+        "functional": "PASS",
+        "infrastructure": "COMPLETED",
+        "interrupt_reason": null,
+        "is_target_recovery": false,
+        "launch_revalidation": [
+          [
+            "provider_start",
+            true
+          ],
+          [
+            "list",
+            true
+          ]
+        ],
+        "lease_fictional": true,
+        "local_listing_present": true,
+        "observation": {
+          "empty_directory": false,
+          "entry_count": 1,
+          "path": "RAM:",
+          "provenance_source": "restricted_physical_path_verification",
+          "provenance_tier": "simulated_verification",
+          "recursive": false
+        },
+        "physical_session_success": false,
+        "provider_starts": 1,
+        "provider_tool_requests": 1,
+        "provider_verified_exited": true,
+        "public_tree_canary_files": 0,
+        "public_tree_canary_scan": 0,
+        "recovery_actions": {
+          "ordinary_requests_after_hold": 0,
+          "reconnects": 0,
+          "recovery_actions": 0,
+          "retries": 0
+        },
+        "result_run_is_lease_run": true,
+        "tainted": false,
+        "tool_calls": [
+          "amiga_list"
+        ],
+        "workbench_state_verified": false
       }
     }
   ],

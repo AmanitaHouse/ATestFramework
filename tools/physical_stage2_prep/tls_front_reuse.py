@@ -23,6 +23,8 @@ from amigent import tls
 from amigent.channel import CMD_CHANNEL, LOADED, TASKS, TEXT
 from fakeamiga import FakeAmiga
 
+DIR_OPCODE = 24
+
 HOST = "127.0.0.1"
 KEY = "atest-stage2-fictional-key"
 
@@ -288,6 +290,10 @@ class KeyedFake(FakeAmiga):
         if cmd in (LOADED, TASKS):
             rd.read(x)
             return self.text("")
+        if cmd == DIR_OPCODE and getattr(self, "drop_after_dir", False):
+            # Communications loss after the DIR request was accepted.
+            rd.read(x)
+            raise OSError("injected communications loss after DIR")
         return super()._channel(rd, cmd, arg, x, y, w, h)
 
 
