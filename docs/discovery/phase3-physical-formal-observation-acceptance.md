@@ -11,7 +11,8 @@
 > review-accepted through R89–R91. Offline and isolated FakeAmiga rehearsals
 > passed (Simulated verification only). **No** physical contact, operational
 > mint, discovery re-run, daemon deployment, EXEC, or Area C was performed.
-> Operational approval for the first physical smoke remains a **separate gate**.
+> First physical smoke was later authorised separately and closed out:
+> [`phase3-physical-formal-observation-closeout.md`](phase3-physical-formal-observation-closeout.md).
 
 ## 1. What was accepted
 
@@ -46,4 +47,6 @@ Under [`fixtures/phase3-physical-formal-observation/`](fixtures/phase3-physical-
 
 - Assessment: [`phase3-physical-formal-observation-assessment.md`](phase3-physical-formal-observation-assessment.md)
 - Implementation note: [`phase3-physical-formal-observation-implementation.md`](phase3-physical-formal-observation-implementation.md)
-- Operational proposal (review): [`phase3-physical-formal-observation-operational-proposal.md`](phase3-physical-formal-observation-operational-proposal.md)
+- Operational proposal (executed): [`phase3-physical-formal-observation-operational-proposal.md`](phase3-physical-formal-observation-operational-proposal.md)
+- Physical close-out: [`phase3-physical-formal-observation-closeout.md`](phase3-physical-formal-observation-closeout.md)
+- Next assessment: [`phase3-first-apolloos-behavioural-test-assessment.md`](phase3-first-apolloos-behavioural-test-assessment.md)

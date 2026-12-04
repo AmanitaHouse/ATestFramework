@@ -1,11 +1,10 @@
 # Phase 3 — first physical formal observation (operational proposal)
 
-> **Status:** **Operational proposal for review — unissued.** Prepared offline
-> after merge of PR #25 (`main` `694808dd27571b60d151d47ffe02854bb4b53280`).
-> **Does not mint** authorisation, claim execution, call
-> `prepare_physical_formal_observation`, launch a provider, or contact the
-> target. Technical acceptance of this redacted proposal is **not** operator
-> authorisation.
+> **Status:** **Executed and closed out.** Proposal prepared offline after PR #25
+> (`main` `694808dd…`); operator approved exact proposal digest `87b6fcfb…0e03`;
+> one physical formal smoke completed (run `8dcc16da-…`). Sanitised close-out:
+> [`phase3-physical-formal-observation-closeout.md`](phase3-physical-formal-observation-closeout.md).
+> Do **not** re-issue or repeat this smoke.
 
 ## 1. Intent
 
