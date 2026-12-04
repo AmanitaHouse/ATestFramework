@@ -120,7 +120,7 @@ Functional verdict stays `NOT_EXECUTED` — infrastructure classifications do no
 
 ## 8. Remaining uncertainties and follow-ups
 
-1. **Isolated candidate runtime:** `f3990b6` editable candidate verified host-side ([`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md)); sibling `1.4.0` unchanged. Loopback configuration is not enforced non-loopback isolation; TLS still unverified on the FakeAmiga profile. Increment 3 therefore **did not** launch the actual candidate through the new stdio transport ([`restricted-stdio-integration.md`](restricted-stdio-integration.md) §6).
+1. **Isolated candidate runtime:** `f3990b6` editable candidate verified host-side ([`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md)); sibling `1.4.0` unchanged. Increment 4 established enforced loopback-only isolation and launched the actual candidate through the restricted stdio transport against FakeAmiga ([`isolated-amigent-integration.md`](isolated-amigent-integration.md)). TLS still unverified on the FakeAmiga profile; physical Stage 2 has not commenced.
 2. **Stage 2:** Still requires separate operator authorisation; this increment does not commence physical discovery.
 3. **Deferred host hardening items 1–5:** Still required before physical execution ([`deferred-host-hardening.md`](deferred-host-hardening.md)). Residuals 6–8 resolved in Increment 3.
 4. **Area C / EXEC:** Remains blocked.

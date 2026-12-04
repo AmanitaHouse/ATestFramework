@@ -1,0 +1,28 @@
+{
+  "automatic_recovery_action_counts": {
+    "fallback_transports": 0,
+    "ordinary_requests_after_hold": 1,
+    "post_loss_probes": 0,
+    "reconnects": 0,
+    "retries": 0
+  },
+  "classification": {
+    "cleanup": "UNCERTAIN",
+    "detail": "conflicting AMIGENT_TESTING_ERR markers: ['not_attempted', 'uncertain_completion']; Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=uncertain_completion AMIGENT_TESTING: uncertain completion (during command): connection closed by amigentd. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Cal\u2026[detail truncated]",
+    "durable_disposition": "UNKNOWN",
+    "error_kind": "tool_error",
+    "forbids_automatic_recovery_actions": true,
+    "functional": "NOT_EXECUTED",
+    "infrastructure": "COMMUNICATIONS_LOST",
+    "is_communications_loss": true,
+    "is_uncertain_target_state": true,
+    "kind": "conflicting_markers",
+    "provider_marker": null,
+    "refuse_further_ordinary_ops": true
+  },
+  "mode": "interrupt",
+  "ok": true,
+  "ordinary_requests_after_hold": 1,
+  "scenario": "interrupt",
+  "second_call": "refused"
+}

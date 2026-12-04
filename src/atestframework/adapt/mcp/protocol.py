@@ -34,7 +34,7 @@ from .tool_hold import tool_error_requires_terminal_hold
 
 # Captured AmiGent negotiation reference (PR #10).
 VERIFIED_PROTOCOL_VERSION = "2025-06-18"
-CLIENT_INFO = {"name": "atestframework-restricted", "version": "0.1.0a3"}
+CLIENT_INFO = {"name": "atestframework-restricted", "version": "0.1.0a4"}
 ADMITTED_TOOL = "amiga_baseline"
 
 

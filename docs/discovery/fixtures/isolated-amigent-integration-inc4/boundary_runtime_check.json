@@ -1,0 +1,9 @@
+{
+  "ATEST_ALREADY_ISOLATED": "1",
+  "external_connect": "OSError:101",
+  "loopback_bind": true,
+  "net_ns": "net:[4026532201]",
+  "non_loopback_interfaces": [],
+  "ok": true,
+  "windows_cmd_blocked": true
+}

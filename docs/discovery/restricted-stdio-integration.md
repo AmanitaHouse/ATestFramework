@@ -1,6 +1,6 @@
 # Restricted MCP / Stdio Integration — Host-Only Increment 3
 
-> **Status:** Implemented on `feature/restricted-stdio-integration` (PR #11; awaiting operator approval to merge). Gate 1/2 delivered; R41–R46 corrections plus bounded close-out (sealed fixture admission, auto session hold, prompt transport failure/evidence) included. Conditional actual AmiGent/FakeAmiga launch was **not attempted** — isolation blocker recorded below.
+> **Status:** Accepted and merged (PR #11). Gate 1/2 delivered; R41–R46 corrections plus bounded close-out included. Conditional actual AmiGent/FakeAmiga launch was deferred to Increment 4 once enforced isolation was established ([`isolated-amigent-integration.md`](isolated-amigent-integration.md)).
 >
 > **Does not claim:** Physical Stage 2, production AmiGent upgrade, enforced non-loopback isolation, Observed ApolloOS behaviour, or a general MCP client / security sandbox.
 >

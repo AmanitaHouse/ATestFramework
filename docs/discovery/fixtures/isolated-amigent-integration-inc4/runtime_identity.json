@@ -1,0 +1,33 @@
+{
+  "candidate_python": "<HOST>/ami/atestframework-inc4-venv/bin/python",
+  "executable": "<HOST>/ami/atestframework-inc4-venv/bin/python",
+  "expected_revision": "f3990b6bcb1c08155da50701eea488d9ecf748ff",
+  "has_amiga_baseline": true,
+  "independently_probed_via_candidate_interpreter_subprocess": true,
+  "intersection_tools": [
+    "amiga_baseline",
+    "amiga_installs",
+    "amiga_list",
+    "amiga_loaded",
+    "amiga_notes",
+    "amiga_screen_text",
+    "amiga_tasks"
+  ],
+  "mcp_version": "1.30.0",
+  "package_file": "<HOST>/ami/atestframework-inc4-candidate/src/amigent/__init__.py",
+  "package_version": "1.5.0",
+  "python": "3.13.5 (main, Aug 10 2026, 12:06:59) [GCC 14.2.0]",
+  "read_only_tools": [
+    "amiga_baseline",
+    "amiga_installs",
+    "amiga_list",
+    "amiga_loaded",
+    "amiga_notes",
+    "amiga_screen_text",
+    "amiga_tasks"
+  ],
+  "source_revision": "f3990b6bcb1c08155da50701eea488d9ecf748ff",
+  "source_status": "clean",
+  "sys_executable": "<HOST>/ami/atestframework-inc4-venv/bin/python",
+  "testing_contains_baseline": true
+}

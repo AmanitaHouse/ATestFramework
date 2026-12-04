@@ -1,0 +1,348 @@
+{
+  "automatic_recovery_action_counts": {
+    "fallback_transports": 0,
+    "ordinary_requests_after_hold": 0,
+    "post_loss_probes": 0,
+    "reconnects": 0,
+    "retries": 0
+  },
+  "baseline": {
+    "assignments_note": "Live assignment resolution (including T:) is not part of this increment; use operator-assisted Assign inspection.",
+    "assignments_status": "not_provided",
+    "client_warning": null,
+    "daemon": {
+      "protocol": 6,
+      "revision_note": "Neither SYSINFO self= (install path) nor the handshake protocol number identifies the daemon binary revision.",
+      "revision_status": "unavailable",
+      "sysinfo_fields": {
+        "daemon_uptime_seconds": 60,
+        "deflate_fast": "200",
+        "loaded": "1",
+        "note": "1",
+        "screen_paused": "0",
+        "self": "SYS:WBStartup/amigentd"
+      },
+      "unavailable": [
+        "daemon.sysinfo.text",
+        "daemon.sysinfo.debug",
+        "daemon.sysinfo.readfrom",
+        "daemon.sysinfo.poke",
+        "daemon.sysinfo.probe",
+        "daemon.sysinfo.emu68",
+        "daemon.sysinfo.zz9000",
+        "daemon.sysinfo.last_alert",
+        "daemon.sysinfo.last_alert_where",
+        "daemon.sysinfo.execbase",
+        "daemon.sysinfo.deflate_best",
+        "daemon.sysinfo.inflate",
+        "daemon.revision"
+      ]
+    },
+    "machine_label": null,
+    "memory_classes": [
+      {
+        "class_name": "chip",
+        "free": 1048576,
+        "largest": null,
+        "total": 2097152,
+        "unavailable": [
+          "chip_largest"
+        ],
+        "unit": "bytes"
+      },
+      {
+        "class_name": "fast",
+        "free": 8388608,
+        "largest": null,
+        "total": 16777216,
+        "unavailable": [
+          "fast_largest"
+        ],
+        "unit": "bytes"
+      },
+      {
+        "class_name": "total",
+        "free": 9437184,
+        "largest": null,
+        "total": null,
+        "unavailable": [],
+        "unit": "bytes"
+      }
+    ],
+    "memory_unit": "bytes",
+    "not_inferred": [
+      "live_assignments_including_T",
+      "daemon_binary_revision_from_protocol",
+      "cli_versus_workbench_from_identity_memory_alone",
+      "verified_operational_baseline_from_identity_and_memory_alone",
+      "physical_hardware_identity_from_roster_id_alone"
+    ],
+    "os": {
+      "fields": {
+        "cpu": "68080",
+        "exec_version": "47.30",
+        "kickstart": "47.115",
+        "os": "ApolloOS"
+      },
+      "unavailable": [
+        "bsdsocket",
+        "graphics",
+        "attn_flags"
+      ]
+    },
+    "provenance_source": "restricted_mcp_exchange",
+    "provenance_tier": "simulated_verification",
+    "side_effects_documented": [
+      "Wire scope for this tool: command-channel open (hello/auth/CMD_CHANNEL), optional connect-time SYSINFO for packing-rate learning (policy.learn), SYSINFO and VOLUMES for the report, and COMPRESS when the host packing level changes (_sync_packing). No EXEC, NOTE, DIR, screen client, agent scans or update checks.",
+      "On protocol 5+ the daemon may measure deflate/inflate rates once per boot on the first SYSINFO (documented residual effect).",
+      "SYSINFO included packing rate fields (deflate_fast); units are KB/s as reported by amigentd."
+    ],
+    "source_units_preserved": true,
+    "target": {
+      "address": "127.0.0.1",
+      "name": "SimBox",
+      "note": "Roster id/name/address are host-side; they are not OS or daemon identity.",
+      "target_id": "amiga-c5ded2fee4f440f2ac0541fb49dfd002",
+      "unavailable": [],
+      "uptime_seconds": 120
+    },
+    "unavailable": [
+      "os.bsdsocket",
+      "os.graphics",
+      "os.attn_flags",
+      "memory.chip_largest",
+      "memory.fast_largest",
+      "daemon.sysinfo.text",
+      "daemon.sysinfo.debug",
+      "daemon.sysinfo.readfrom",
+      "daemon.sysinfo.poke",
+      "daemon.sysinfo.probe",
+      "daemon.sysinfo.emu68",
+      "daemon.sysinfo.zz9000",
+      "daemon.sysinfo.last_alert",
+      "daemon.sysinfo.last_alert_where",
+      "daemon.sysinfo.execbase",
+      "daemon.sysinfo.deflate_best",
+      "daemon.sysinfo.inflate",
+      "daemon.revision"
+    ],
+    "volumes": [
+      {
+        "blocksize_bytes": 512,
+        "capacity_bytes": 3072,
+        "free_bytes": 2048,
+        "name": "RAM Disk:",
+        "used_bytes": 1024
+      },
+      {
+        "blocksize_bytes": 512,
+        "capacity_bytes": 1000,
+        "free_bytes": 900,
+        "name": "DH0:",
+        "used_bytes": 100
+      }
+    ]
+  },
+  "compatibility": {
+    "claims": [
+      {
+        "detail": "protocol=2025-06-18; serverInfo.version is not package identity; pinned f3990b6bcb1c08155da50701eea488d9ecf748ff under verified isolation",
+        "evidence_refs": [],
+        "identifier": "amigent@1.30.0",
+        "kind": "runtime_identity",
+        "metadata": {
+          "capabilities": {
+            "experimental": {},
+            "prompts": {
+              "listChanged": false
+            },
+            "resources": {
+              "listChanged": false,
+              "subscribe": false
+            },
+            "tools": {
+              "listChanged": false
+            }
+          },
+          "instructions": "Amigent looks at registered Amigas, read-only (AMIGENT_READ_ONLY).\n- The server enforces it: only amiga_list, amiga_screen_text, amiga_loaded,\n  amiga_tasks, amiga_notes, amiga_installs and amiga_baseline exist, and the\n  line to the Amiga takes only the read commands they use. Nothing is run,\n  changed or written on the Amiga; when a request needs that, tell the user it\n  needs the server without AMIGENT_READ_ONLY.\n- An omitted machine uses AMIGENT_HOST, the saved default, or the sole Amiga;\n  otherwise pass machine, a saved name or ID, and keep each machine's results apart.\n- amiga_list shows one directory; list the ones below one at a time, recursive\n  listing is not offered here.\n- amiga_screen_text for what is on the screen, window by window.\n- amiga_loaded for what really runs (a driver, a library version); amiga_tasks\n  for the tasks, their state and stack.\n- amiga_baseline for SYSINFO/VOLUMES identity, free RAM and volumes (no AmigaDOS).\n- amiga_notes(topic) for what was learned earlier about a program; amiga_installs\n  for the installations recorded on this Amiga.",
+          "protocol_version": "2025-06-18",
+          "server_name": "amigent",
+          "server_version": "1.30.0",
+          "server_version_note": "MCP serverInfo.version is not AmiGent package identity"
+        },
+        "present": true,
+        "tier": "simulated_verification"
+      },
+      {
+        "detail": "Area A markers / no automatic reconnect/repeat/fallback/follow-up (independent assertion)",
+        "evidence_refs": [],
+        "identifier": "AMIGENT_TESTING_comms_contract",
+        "kind": "testing_comms_markers",
+        "metadata": {},
+        "present": true,
+        "tier": "simulated_verification"
+      },
+      {
+        "detail": "Restricted/testing profile (independent assertion)",
+        "evidence_refs": [],
+        "identifier": "restricted_read_only_testing_profile",
+        "kind": "restricted_runtime_profile",
+        "metadata": {},
+        "present": true,
+        "tier": "simulated_verification"
+      },
+      {
+        "detail": "7 tools enumerated",
+        "evidence_refs": [],
+        "identifier": "mcp_tools_list",
+        "kind": "tool_enumeration",
+        "metadata": {
+          "tools": [
+            "amiga_baseline",
+            "amiga_installs",
+            "amiga_list",
+            "amiga_loaded",
+            "amiga_notes",
+            "amiga_screen_text",
+            "amiga_tasks"
+          ]
+        },
+        "present": true,
+        "tier": "simulated_verification"
+      },
+      {
+        "detail": "Restricted baseline telemetry: identity, memory and volumes without EXEC.\n\nUses only SYSINFO and VOLUMES on the command channel. Does not run AmigaDOS,\nscan for other agents, check for updates, or open arbitrary memory. Missing\nfields are listed under unavailable. Target roster identity, OS identity and\ndaemon identity are separate sections \u2014 absent values are not invented.\nThe result is always a single JSON object (machine labels and client\nwarnings are fields inside it, never a human-readable prefix).\n\nResidual side effects (documented in the JSON): connect may issue SYSINFO so\npacking rates can be learned; protocol 5+ daemons may measure deflate rates\nonce per boot on that first SYSINFO; COMPRESS may be sent when the host\npacking level changes. Live T:/assignment resolution is not included.\n\n\nmachine: saved Amiga name or ID from amiga_machines; defaults to AMIGENT_HOST, the saved default, or the sole registered machine.; matches pinned seven-tool combined restricted/testing surface",
+        "evidence_refs": [],
+        "identifier": "amiga_baseline",
+        "kind": "restricted_baseline",
+        "metadata": {
+          "annotations": {
+            "readOnlyHint": true
+          },
+          "description": "Restricted baseline telemetry: identity, memory and volumes without EXEC.\n\nUses only SYSINFO and VOLUMES on the command channel. Does not run AmigaDOS,\nscan for other agents, check for updates, or open arbitrary memory. Missing\nfields are listed under unavailable. Target roster identity, OS identity and\ndaemon identity are separate sections \u2014 absent values are not invented.\nThe result is always a single JSON object (machine labels and client\nwarnings are fields inside it, never a human-readable prefix).\n\nResidual side effects (documented in the JSON): connect may issue SYSINFO so\npacking rates can be learned; protocol 5+ daemons may measure deflate rates\nonce per boot on that first SYSINFO; COMPRESS may be sent when the host\npacking level changes. Live T:/assignment resolution is not included.\n\n\nmachine: saved Amiga name or ID from amiga_machines; defaults to AMIGENT_HOST, the saved default, or the sole registered machine.",
+          "inputSchema": {
+            "properties": {
+              "machine": {
+                "default": "",
+                "title": "Machine",
+                "type": "string"
+              }
+            },
+            "title": "amiga_baselineArguments",
+            "type": "object"
+          },
+          "name": "amiga_baseline"
+        },
+        "present": true,
+        "tier": "simulated_verification"
+      }
+    ],
+    "compatible": true,
+    "mcp_metadata": {
+      "capabilities": {
+        "experimental": {},
+        "prompts": {
+          "listChanged": false
+        },
+        "resources": {
+          "listChanged": false,
+          "subscribe": false
+        },
+        "tools": {
+          "listChanged": false
+        }
+      },
+      "independent_runtime_assertions": {
+        "claim_tier": "simulated_verification",
+        "evidence": [
+          "/mnt/d/Development/per/ATestFramework/.atestframework/candidate-runtime/inc4-e2e-dbg/runtime_identity.local.json",
+          "/mnt/d/Development/per/ATestFramework/.atestframework/candidate-runtime/inc4-e2e-dbg/isolation_evidence.json"
+        ],
+        "note": "Independently established; not fields of the MCP initialise response",
+        "restricted_profile": true,
+        "runtime_identity_note": "pinned f3990b6bcb1c08155da50701eea488d9ecf748ff under verified isolation",
+        "testing_comms_behaviour": true
+      },
+      "instructions": "Amigent looks at registered Amigas, read-only (AMIGENT_READ_ONLY).\n- The server enforces it: only amiga_list, amiga_screen_text, amiga_loaded,\n  amiga_tasks, amiga_notes, amiga_installs and amiga_baseline exist, and the\n  line to the Amiga takes only the read commands they use. Nothing is run,\n  changed or written on the Amiga; when a request needs that, tell the user it\n  needs the server without AMIGENT_READ_ONLY.\n- An omitted machine uses AMIGENT_HOST, the saved default, or the sole Amiga;\n  otherwise pass machine, a saved name or ID, and keep each machine's results apart.\n- amiga_list shows one directory; list the ones below one at a time, recursive\n  listing is not offered here.\n- amiga_screen_text for what is on the screen, window by window.\n- amiga_loaded for what really runs (a driver, a library version); amiga_tasks\n  for the tasks, their state and stack.\n- amiga_baseline for SYSINFO/VOLUMES identity, free RAM and volumes (no AmigaDOS).\n- amiga_notes(topic) for what was learned earlier about a program; amiga_installs\n  for the installations recorded on this Amiga.",
+      "protocol_version": "2025-06-18",
+      "server_name": "amigent",
+      "server_version": "1.30.0",
+      "server_version_note": "MCP serverInfo.version is not AmiGent package identity"
+    },
+    "prerequisites": [
+      {
+        "description": "MCP readOnlyHint annotation does not establish operational safety (hint_present=True)",
+        "established": true,
+        "how_to_establish": "Rely on restricted profile + testing communications contract, not annotations alone",
+        "identifier": "readOnlyHint_not_safety"
+      }
+    ],
+    "read_only_hint_sufficient": false,
+    "refusal_reasons": [],
+    "required_tools_present": true,
+    "restricted_profile_established": true,
+    "runtime_verification_prerequisites": [
+      {
+        "description": "REQUIRE_TLS / pinned-TLS behaviour must be independently verified on the chosen runtime before physical Stage 2",
+        "established": false,
+        "how_to_establish": "Isolated runtime metadata and configuration verification outside Increment 2",
+        "identifier": "AMIGENT_REQUIRE_TLS"
+      },
+      {
+        "description": "Update-check / outbound update behaviour must be assessed and disabled or accepted under operator policy before physical discovery",
+        "established": false,
+        "how_to_establish": "Runtime configuration review; keep live verification outside this increment",
+        "identifier": "update_check_behaviour"
+      }
+    ],
+    "simulated_compatibility_assertions": {
+      "note": "Not applicable; initialise does not carry testing/read_only fields",
+      "read_only_mode": null,
+      "testing_mode": null
+    },
+    "testing_comms_behaviour_established": true
+  },
+  "ctl_knocks": 0,
+  "disposition_still_admissible_after_success": true,
+  "fake_opcode_counts": {
+    "20": 1,
+    "30": 2,
+    "31": 1,
+    "34": 1
+  },
+  "mcp_metadata": {
+    "capabilities": {
+      "experimental": {},
+      "prompts": {
+        "listChanged": false
+      },
+      "resources": {
+        "listChanged": false,
+        "subscribe": false
+      },
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "independent_runtime_assertions": {
+      "claim_tier": "simulated_verification",
+      "evidence": [
+        "/mnt/d/Development/per/ATestFramework/.atestframework/candidate-runtime/inc4-e2e-dbg/runtime_identity.local.json",
+        "/mnt/d/Development/per/ATestFramework/.atestframework/candidate-runtime/inc4-e2e-dbg/isolation_evidence.json"
+      ],
+      "note": "Independently established; not fields of the MCP initialise response",
+      "restricted_profile": true,
+      "runtime_identity_note": "pinned f3990b6bcb1c08155da50701eea488d9ecf748ff under verified isolation",
+      "testing_comms_behaviour": true
+    },
+    "instructions": "Amigent looks at registered Amigas, read-only (AMIGENT_READ_ONLY).\n- The server enforces it: only amiga_list, amiga_screen_text, amiga_loaded,\n  amiga_tasks, amiga_notes, amiga_installs and amiga_baseline exist, and the\n  line to the Amiga takes only the read commands they use. Nothing is run,\n  changed or written on the Amiga; when a request needs that, tell the user it\n  needs the server without AMIGENT_READ_ONLY.\n- An omitted machine uses AMIGENT_HOST, the saved default, or the sole Amiga;\n  otherwise pass machine, a saved name or ID, and keep each machine's results apart.\n- amiga_list shows one directory; list the ones below one at a time, recursive\n  listing is not offered here.\n- amiga_screen_text for what is on the screen, window by window.\n- amiga_loaded for what really runs (a driver, a library version); amiga_tasks\n  for the tasks, their state and stack.\n- amiga_baseline for SYSINFO/VOLUMES identity, free RAM and volumes (no AmigaDOS).\n- amiga_notes(topic) for what was learned earlier about a program; amiga_installs\n  for the installations recorded on this Amiga.",
+    "protocol_version": "2025-06-18",
+    "server_name": "amigent",
+    "server_version": "1.30.0",
+    "server_version_note": "MCP serverInfo.version is not AmiGent package identity"
+  },
+  "mode": "success",
+  "ok": true,
+  "ordinary_requests_after_hold": 0,
+  "scenario": "success"
+}

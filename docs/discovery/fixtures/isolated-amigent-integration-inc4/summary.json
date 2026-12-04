@@ -1,0 +1,68 @@
+{
+  "boundary_ok": true,
+  "physical_contact": false,
+  "pin": "f3990b6bcb1c08155da50701eea488d9ecf748ff",
+  "provenance_note": "Actual AmiGent under isolation against FakeAmiga remains Simulated verification; not Observed ApolloOS evidence.",
+  "record_accepted_only_if_all_checks_true": true,
+  "scenarios": {
+    "connection_failure": {
+      "automatic_recovery_action_counts": {
+        "fallback_transports": 0,
+        "ordinary_requests_after_hold": 1,
+        "post_loss_probes": 0,
+        "reconnects": 0,
+        "retries": 0
+      },
+      "classification_kind": "not_attempted",
+      "ctl_knocks": null,
+      "ok": true,
+      "second_call": "refused"
+    },
+    "interrupt": {
+      "automatic_recovery_action_counts": {
+        "fallback_transports": 0,
+        "ordinary_requests_after_hold": 1,
+        "post_loss_probes": 0,
+        "reconnects": 0,
+        "retries": 0
+      },
+      "classification_kind": "conflicting_markers",
+      "ctl_knocks": null,
+      "ok": true,
+      "second_call": "refused"
+    },
+    "nested_markers": {
+      "automatic_recovery_action_counts": null,
+      "classification_kind": "conflicting_markers",
+      "ctl_knocks": null,
+      "ok": true,
+      "second_call": null
+    },
+    "sparse": {
+      "automatic_recovery_action_counts": {
+        "fallback_transports": 0,
+        "ordinary_requests_after_hold": 0,
+        "post_loss_probes": 0,
+        "reconnects": 0,
+        "retries": 0
+      },
+      "classification_kind": null,
+      "ctl_knocks": 0,
+      "ok": true,
+      "second_call": null
+    },
+    "success": {
+      "automatic_recovery_action_counts": {
+        "fallback_transports": 0,
+        "ordinary_requests_after_hold": 0,
+        "post_loss_probes": 0,
+        "reconnects": 0,
+        "retries": 0
+      },
+      "classification_kind": null,
+      "ctl_knocks": 0,
+      "ok": true,
+      "second_call": null
+    }
+  }
+}

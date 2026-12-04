@@ -19,6 +19,19 @@ from .simulated import (
     SimulatedMcpExchange,
     SimulatedScenario,
 )
+from .failure_contract import (
+    extract_marker_tokens,
+    tool_error_requires_terminal_hold,
+)
+from .isolated_amigent import (
+    AuthorisedIsolatedAmiGentExchange,
+    PINNED_CANDIDATE_REVISION,
+    is_authorised_isolated_amigent_exchange,
+    open_isolated_amigent_stdio_exchange,
+    validate_candidate_identity,
+    validate_isolation_evidence,
+    validate_isolated_amigent_launch,
+)
 from .stdio import (
     AuthorisedFixtureStdioExchange,
     StdioMcpExchange,
@@ -48,13 +61,22 @@ __all__ = [
     "SimulatedMcpExchange",
     "SimulatedScenario",
     "AuthorisedFixtureStdioExchange",
+    "AuthorisedIsolatedAmiGentExchange",
+    "PINNED_CANDIDATE_REVISION",
     "StdioMcpExchange",
     "StdioProcessTransport",
     "VERIFIED_PROTOCOL_VERSION",
     "bound_jsonable",
     "bound_raw_text",
     "extract_baseline_or_error",
+    "extract_marker_tokens",
     "is_authorised_fixture_exchange",
+    "is_authorised_isolated_amigent_exchange",
     "open_fixture_stdio_exchange",
+    "open_isolated_amigent_stdio_exchange",
+    "tool_error_requires_terminal_hold",
+    "validate_candidate_identity",
     "validate_fixture_launch",
+    "validate_isolation_evidence",
+    "validate_isolated_amigent_launch",
 ]
