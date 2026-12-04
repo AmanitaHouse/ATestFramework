@@ -1,10 +1,10 @@
 # Physical Stage 2 Preparation — Readiness Record
 
-> **Status:** Host-only preparation for review. **Does not authorise** physical target contact, enable physical admission in the framework, upgrade production AmiGent, or alter production MCP configuration.
+> **Status:** Host-only preparation for review (R51–R53 close-out). **Does not authorise** physical target contact, enable physical admission in the framework, upgrade production AmiGent, or alter production MCP configuration.
 >
 > **Basis:** Merged Increment 4 on `main` (`b2d97092e9b56b3b6b75a5add53fab79a80badc3`, tree ≡ reviewed PR #12 head `2ef9d79…`). AmiGent Areas A/B reference `f3990b6bcb1c08155da50701eea488d9ecf748ff`. Area C remains parked.
 >
-> **Related:** [`amigent-capability-requirements.md`](amigent-capability-requirements.md), [`amigent-capability-integration.md`](amigent-capability-integration.md), [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md), [`isolated-amigent-integration.md`](isolated-amigent-integration.md), [`deferred-host-hardening.md`](deferred-host-hardening.md), binding schema `adapt/amigent/physical_binding.py`.
+> **Related:** [`amigent-capability-requirements.md`](amigent-capability-requirements.md), [`amigent-capability-integration.md`](amigent-capability-integration.md), [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md), [`isolated-amigent-integration.md`](isolated-amigent-integration.md), [`deferred-host-hardening.md`](deferred-host-hardening.md), [`physical_binding.py`](../../src/atestframework/adapt/amigent/physical_binding.py), [`physical_session.py`](../../src/atestframework/adapt/amigent/physical_session.py).
 
 ---
 
@@ -14,10 +14,11 @@ Prepare a complete, reviewable admission procedure for a **separately authorised
 
 This increment:
 
-- assesses host runtime choice, TLS host-side behaviour, target identity binding, operator preflight, deferred hardening relevance, and stop conditions;
+- assesses host runtime choice, TLS host-side behaviour (reusing AmiGent `TlsFront`), target identity binding, authoritative disposition across sessions, operator preflight, deferred hardening relevance, and stop conditions;
 - does **not** contact the physical target;
 - does **not** launch a provider process capable of reaching the physical daemon;
-- does **not** enable a physical-admission factory or seal in ATestFramework.
+- does **not** enable a physical-admission factory or seal in ATestFramework;
+- does **not** implement physical admission.
 
 ---
 
@@ -53,9 +54,9 @@ When separately authorised:
 - `AMIGENT_READ_ONLY=1`
 - `AMIGENT_REQUIRE_TLS=1`
 - `AMIGENT_NO_UPDATE_CHECK=1` (or equivalent outbound-update suppression accepted by operator)
-- Dedicated `XDG_CONFIG_HOME` (fresh roster/TLS pins for the session; **not** production `~/.config/amigent` reuse without explicit operator choice)
+- Dedicated `XDG_CONFIG_HOME` established **before** AmiGent import (FOLDER is fixed at import)
 - Explicit machine selector / roster id (no default, no sole-machine fallback, no fleet scan)
-- Loopback-only isolation is **not** assumed for physical discovery (physical networking is required); Increment 4 isolation remains a host FakeAmiga gate, not the physical operating model
+- Loopback-only isolation is **not** assumed for physical discovery; Increment 4 isolation remains a host FakeAmiga gate
 
 ### 2.4 Operator decisions still open
 
@@ -65,145 +66,185 @@ When separately authorised:
 
 ---
 
-## 3. Host-only TLS verification
+## 3. Host-only TLS verification (R51)
 
 ### 3.1 Trust model (source-grounded, AmiGent `f3990b6`)
 
 AmiGent TLS is **certificate-pin** based (`tls.py`): no CA/DNS hostname check; pin file `tls-<name|id|address>.pem` under the config folder; `AMIGENT_REQUIRE_TLS=1` refuses plaintext, refuses `AMIGENT_TLS=off`, refuses missing pin, and (with testing/read-only) refuses `amigactld` fallback.
 
-### 3.2 What was verified host-side (this preparation)
+### 3.2 Facilities reused (not a new TLS simulator)
 
-Harness: `tools/physical_stage2_prep/host_tls_assessment.py` (fictional credentials / temporary material only; no production secrets; no physical daemon).
+Harness: `tools/physical_stage2_prep/host_tls_assessment.py` + `tls_front_reuse.py`, under Increment 4 `unshare -Urmn` via `run_isolated_tls.sh`.
 
-| Case | Result | Tier |
+Reuses AmiGent test facilities from pin `f3990b6` (`tests/test_mcp_safety.py`): **TlsFront**, Tripwire, KeyedFake, temporary certificates, plaintext/control-channel tripwires. Dedicated XDG and controlled env are set **before** AmiGent import. Candidate interpreter identity (pin/tree/digest + path) is verified explicitly. Fictional loopback only; no production secrets; no physical contact.
+
+Fixture: [`fixtures/physical-stage2-prep/host_tls_assessment.json`](fixtures/physical-stage2-prep/host_tls_assessment.json).
+
+### 3.3 Actual host outcomes (isolated run)
+
+| Case | Result | Evidence class |
 | --- | --- | --- |
-| `AMIGENT_REQUIRE_TLS=1` + no pin | Refuses before cleartext send (`TlsRequired` / required_failure) | Host-side Simulated / source-compatible |
-| `AMIGENT_REQUIRE_TLS=1` + `AMIGENT_TLS=off` | Refuses (`REQUIRED_OFF_TEXT`) | Host-side |
-| `AMIGENT_REQUIRE_TLS=1` / testing / read-only vs `amigactld` | Plain control-channel fallback refused | Host-side (FakeAmiga / source contract) |
-| Combined testing+read-only+require_tls env construction | Protected flags retained; production roster reuse blocked by existing admission patterns | Host-side |
-| Authenticated TLS handshake to a **simulated amigentd TLS listener** | **Not available** — FakeAmiga speaks plain AMGT; no existing TLS FakeAmiga in-tree | **Gap recorded** |
-| Physical daemon certificate / protocol / AmiSSL / `TLSONLY` | **Unknown** — must not be inferred; requires separately authorised physical observation | Unknown |
+| Missing pin | Refused before cleartext | Host Simulated |
+| TLS disabled despite `REQUIRE_TLS` | Refused | Host Simulated |
+| Legacy `amigactld` / control-channel fallback | Refused | Host Simulated |
+| Successful authenticated TLS | Handshake + `list_dir`; `is_tls=True`; no tripwire knocks | Host Simulated (TlsFront) |
+| Wrong certificate | `CERTIFICATE_VERIFY_FAILED`; no rediscovery/retry; no tripwire knocks | Host Simulated |
+| Invalid trust material (non-PEM pin) | Connection/handshake refused before authenticated work | Host Simulated |
+| Plaintext on TLS port | `WRONG_VERSION_NUMBER` / refuse; no tripwire knocks | Host Simulated |
+| Connection / handshake failure | Connection refused; no plaintext diagnostic; no rediscovery | Host Simulated |
+| No plaintext diagnostic under testing | Tripwires quiet after TLS refuse | Host Simulated |
+| No automatic rediscovery/retry | `not_attempted` / hold semantics; no follow-up | Host Simulated |
+| Framework baseline over TlsFront | Increment 4 sealed path + `RestrictedAmiGentDiscovery`; `compatible=True`; handshakes≥1 | Host Simulated |
 
-### 3.3 Distinction retained
+### 3.4 Remaining TLS gap
 
-Verified host-side REQUIRE_TLS refusal and fallback prevention ≠ physical daemon TLS compatibility. Physical Stage 2 must treat daemon TLS capability as **requires separately authorised physical observation** until observed under operator control.
+| Gap | Status |
+| --- | --- |
+| Physical ApolloOS `amigentd` TLS / AmiSSL / `TLSONLY` / pin compatibility | **Unknown** — host TlsFront evidence is **not** Observed daemon evidence |
+
+### 3.5 Distinction retained
+
+Verified host-side authenticated TLS against AmiGent's existing TlsFront ≠ physical daemon TLS compatibility.
 
 ---
 
-## 4. Physical target identity and binding
+## 4. Physical target identity, binding, and disposition (R52)
 
-Keep these identities separate (`PhysicalTargetBinding` schema; not an admission enablement):
+### 4.1 Identity layers
+
+Keep these identities separate (`PhysicalTargetBinding`; not an admission enablement):
 
 | Layer | Role |
 | --- | --- |
-| Framework target id | ATestFramework logical target |
+| Framework target id | Stable ATestFramework logical target (**authoritative disposition key**) |
 | AmiGent roster id / machine selector | Host roster identity only |
 | Configured network endpoint | Operator-supplied address/port — not discovered by scan |
 | TLS peer identity | Pin fingerprint / pin file identity |
 | Operator-confirmed hardware identity | Console/label/serial — operator-assisted |
 | OS / daemon identity from baseline | Framework-observed only after authorised exchange |
 
-**Rules:**
+**Rules:** roster id alone ≠ hardware; explicit endpoint; no fleet scan/default; mismatches → stop.
 
-- Roster id **alone** does not establish hardware identity.
-- Explicit target selection required; no implicit default, fleet scan, automatic discovery, or address fallback.
-- Mismatch between expected roster id and returned baseline roster id → durable uncertainty / refuse further ordinary ops (existing adapter behaviour).
-- Mismatch between operator-confirmed hardware identity and any later Observed claim → stop; do not invent reconciliation.
-- Live identity verification is **out of scope** for this preparation increment.
+### 4.2 Authoritative disposition across sessions
 
-Evidence before **pre-contact admission**: operator-confirmed binding record + dedicated runtime identity + TLS pin presence (host files) + completed operator preflight (Section 5). Evidence from the first baseline call belongs to **post-exchange verification**, not circular pre-contact requirements.
+Layout: `PhysicalSessionLayout` / `physical_session.py`.
+
+| Rule | Policy |
+| --- | --- |
+| Stable target identity | `framework_target_id` is the durable key |
+| One authoritative store | Single `DispositionStore` root per physical target |
+| Session evidence | Nested under `authoritative_root/sessions/<session_id>/evidence` |
+| Pre-session inspection | `inspect_before_session` / `refuse_fresh_dir_bypass` before any session |
+| Fresh directory bypass | **Forbidden** — a new evidence/state dir must not clear prior taint, UNKNOWN, incomplete, or unresolved exclusion |
+| Concurrent operations | **Forbidden** — no other framework session or ordinary AmiGent client against the same target during the session |
+| Manual lock clear | **Not** sufficient recovery; unresolved exclusion requires the established recovery and verification procedure |
+| Distributed coordination / queue reconciliation | **Remain deferred** (items 2; no general foundation redesign) |
+
+Evidence before **pre-contact admission**: operator-confirmed binding + dedicated runtime identity + TLS pin presence (host files) + completed operator preflight (§5). Evidence from the first baseline belongs to **post-exchange verification**.
 
 ---
 
 ## 5. Operator-assisted baseline procedure
 
-Refined procedure: [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md).
+Refined procedure: [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md) (**O1–O11**).
 
-**Indispensable operator actions (physical console):** environment (Workbench / CLI without Workbench / uncertain), OS strings, live `Assign` including `T:`, memory/`Avail`, volumes/responsiveness, daemon path/flags/revision as visible, physical recovery capability statement.
+**Indispensable operator actions:** environment class, OS strings, live `Assign` including `T:`, memory/`Avail` + reserve judgement, volumes/responsiveness, daemon path/flags/revision as visible, physical recovery capability, hardware identity confirmation.
 
-**Autonomous / Cursor-capable host steps:** prepare evidence directories, draft manifests, record host runtime inventory from paths the operator names, GitHub/repo administration, checklist status updates, host-only TLS assessment harness.
+**Cursor / host:** evidence dirs, manifests, runtime inventory from operator-named paths, GitHub/repo admin, host-only TLS harness, binding drafts, disposition-store layout.
 
-**Do not yet ask the operator to run physical preflight commands** — deliver the procedure for review first (this document + updated procedure).
+**Do not yet ask the operator to run physical preflight commands** — deliver the procedure for review first.
 
 ---
 
 ## 6. Deferred host hardening vs restricted physical baseline
 
-| Item | Relevance to Stage 2 baseline | Risk if deferred | Must resolve before first physical request? | Decision |
-| --- | --- | --- | --- | --- |
-| 1 Completion vs exclusion association | Medium — post-failure inspection clarity | Mis-attributing exclusion to wrong run during review | No for single-run supervised session | **Retain deferred**; use single dedicated state dir per session |
-| 2 Queue reconciliation | Low if one supervised baseline | Higher for unattended queues | No | **Retain deferred** |
-| 3 PID liveness | Low/medium on single operator host | Stale exclusion lock | Prefer fresh state dir; manual clear if stuck | **Retain deferred**; operational mitigation |
-| 4 Host durability / fsync | Medium — disposition/evidence | Lost taint record | Accept host FS semantics; fail closed on persistence errors (existing) | **Retain deferred**; existing fail-closed paths suffice |
-| 5 Exclusive execution single-host | High if shared state dir | Concurrent sessions | Yes operationally: one state dir, one operator session | **Operational control required**; no distributed lock work |
+See [`deferred-host-hardening.md`](deferred-host-hardening.md) Stage 2 assessment (updated for R52).
 
-**Increment 4 residuals (retained, assessed for physical model):**
+| Item | Decision for first supervised baseline |
+| --- | --- |
+| 1 Completion ↔ exclusion | **Operational mitigation:** authoritative store + session evidence nesting; no fresh-dir bypass |
+| 2 Queue reconciliation | **Retain deferred** (no batch queue) |
+| 3 PID liveness | **Operational mitigation:** inspect disposition/exclusion before session; manual lock clear ≠ recovery |
+| 4 Host durability | **Retain deferred**; existing fail-closed paths |
+| 5 Exclusive scope | **Operational control required:** one authoritative store, one operator session; no concurrent clients |
 
-| Residual | Physical relevance | Action |
-| --- | --- | --- |
-| AF_VSOCK | Isolation residual for FakeAmiga netns; **not** a physical-network control | Retain; do not start general isolation project for physical |
-| Admission ≠ sandbox | Application controls are not a comprehensive security sandbox | Retain explicitly in admission checklist |
-| Artifact-presence evidence checks | E2e fixtures check presence; not full independent payload audit | Retain; physical session should retain bounded raw evidence under existing limits |
-
-**No foundation/architecture reopen.** No sequential-execution redesign. No distributed coordination project.
+Increment 4 residuals retained: AF_VSOCK (FakeAmiga netns only); admission ≠ sandbox; artifact-presence ≠ full payload audit.
 
 ---
 
-## 7. Physical Stage 2 admission checklist
+## 7. Physical Stage 2 admission checklist (R53)
 
 ### 7.1 Phases (non-circular)
 
-1. **Pre-contact admission** — host/runtime/TLS-pin/operator preflight/binding complete; **no** requirement for daemon revision Observed via MCP.
+1. **Pre-contact admission** — host/runtime/TLS-pin/operator preflight/binding/disposition inspection complete; **no** requirement for daemon revision Observed via MCP.
 2. **Authorised initial restricted baseline exchange** — single `amiga_baseline` only.
 3. **Post-exchange verification and disposition** — classify result, hold/taint, persist evidence.
-4. **Permission for any subsequent discovery** — **not** implied by (2); requires separate authorisation.
+4. **Permission for any subsequent discovery** — **not** implied by (2).
 
 ### 7.2 Checklist
 
-| Prerequisite | Classification |
-| --- | --- |
-| Areas A/B pin `f3990b6` chosen as physical-discovery source | Established (proposed); **Requires operator confirmation** of install path |
-| Dedicated candidate ≠ production install | **Requires operator confirmation** |
-| Production MCP config untouched | Established (policy) |
-| `AMIGENT_TESTING` + `AMIGENT_READ_ONLY` + `AMIGENT_REQUIRE_TLS` intended | Established (policy); **Requires host-only verification** of chosen install metadata before contact |
-| Host-side REQUIRE_TLS refusal / no plaintext / no amigactld fallback | **Requires host-only verification** (partially done; see §3) |
-| Authenticated TLS to physical daemon | **Requires separately authorised physical observation** |
-| Explicit framework target + roster + endpoint + TLS pin + hardware id recorded | **Requires operator confirmation** |
-| Operator preflight O1–O8 (procedure) | **Requires operator confirmation** (not requested yet) |
-| `T:` / Assign recorded | **Requires operator confirmation** (blocks EXEC only; baseline itself does not resolve Assign) |
-| Workbench / CLI-without-Workbench / uncertain | **Requires operator confirmation** |
-| Deferred hardening 1–5 accepted with operational mitigations | Established (this record) |
-| AF_VSOCK / non-sandbox / artifact-presence limits acknowledged | Established |
-| Physical admission factory enabled in framework | **Not applicable** — must remain disabled |
-| Area C / EXEC / writes / GUI / recovery commands | **Blocked** |
-| First baseline OS/daemon Observed fields | **Requires separately authorised physical observation** (post-contact; not a circular pre-contact gate) |
+| Prerequisite | Classification | Notes |
+| --- | --- | --- |
+| Areas A/B pin `f3990b6` as physical-discovery source | Established (proposed); **operator confirms** install path | |
+| Dedicated candidate ≠ production | **Operator confirms** | |
+| Production MCP config untouched | Established (policy) | |
+| `TESTING` + `READ_ONLY` + `REQUIRE_TLS` | Established (policy) | |
+| Host TlsFront assessment actionable | **Done** (this prep); physical daemon TLS still unknown | |
+| Authenticated TLS to physical daemon | **Requires separately authorised physical observation** | Gap |
+| Binding: framework id + roster + endpoint + TLS peer + hardware id | **Operator confirms** | |
+| Authoritative disposition store inspected; admissible | **Required** before session | Fresh dir must not bypass |
+| No concurrent target ops | **Operator / host control** | |
+| Operator preflight **O1–O11** | **Operator confirms** (not requested yet) | See procedure for indispensable vs may-be-unavailable |
+| Memory headroom + operational reserve judgement (O7) | **Indispensable judgement** before initial contact | No invented ApolloOS thresholds — derive from operator-confirmed capacity |
+| Operational responsiveness (O8) | **Must be confirmed** before admission (or explicit refuse) | |
+| Unknown daemon identity/flags (O5) | **Admission may proceed** for baseline-only if operator records `unavailable` and accepts uncertainty; EXEC remains blocked | Acceptable unknowns because EXEC prohibited |
+| Unknown `T:` / Assign | Acceptable for baseline-only; **blocks EXEC** | |
+| Time limits (host process / connect / handshake / operation) | See §8 concrete bounds | Exceed → abort, hold, no retry |
+| Deferred hardening 1–5 accepted with mitigations | Established | |
+| AF_VSOCK / non-sandbox / artifact-presence limits | Established | |
+| Physical admission factory enabled | **Not applicable — must remain disabled** | This PR does not implement admission |
+| Area C / EXEC / writes / GUI / recovery automation | **Blocked** | |
+| First baseline Observed fields | Post-contact only | Not a circular pre-contact gate |
 
 ### 7.3 Stop conditions (exact)
 
-Stop and refuse further ordinary ops on: communications loss / uncertain completion / conflicting markers; roster identity mismatch; unavailable mandatory preflight fields marked blocking by operator policy; resource uncertainty that admits doubt about safe continuation; host persistence failure retaining exclusion; any attempt to expand beyond `amiga_baseline`; plaintext or control-channel fallback; automatic recovery actions.
+Stop and refuse further ordinary ops on: communications loss / uncertain completion / conflicting markers; roster identity mismatch; unavailable **indispensable** preflight fields; resource uncertainty admitting doubt about safe continuation; host persistence failure retaining exclusion; any attempt to expand beyond `amiga_baseline`; plaintext or control-channel fallback; automatic recovery; concurrent clients; fresh-dir bypass of prior disposition.
 
 ---
 
 ## 8. First physical discovery authorisation proposal
 
-> **This section does not authorise execution.**
+> **This section does not authorise execution. This preparation PR does not implement physical admission.**
 
 | Field | Proposal |
 | --- | --- |
 | Intended target | Operator-named ApolloOS machine; explicit endpoint + roster + hardware id |
 | Runtime | Dedicated `f3990b6` candidate (§2); not production `1.4.0` |
 | Permitted operation | **`amiga_baseline` only** |
-| Required preflight | Completed operator procedure + binding record + TLS pin present + REQUIRE_TLS env |
+| Required preflight | O1–O11 complete per procedure + binding + TLS pin present + REQUIRE_TLS env + disposition admissible |
 | Expected daemon opcode scope | `CMD_CHANNEL` (20), `SYSINFO` (30), `VOLUMES` (31), `COMPRESS` (34) as applicable — **no** `EXEC` (21), **no** `NOTE` (37) |
 | Known / possible side effects | Channel open; connect-time SYSINFO packing-rate learning; possible COMPRESS negotiation; protocol 5+ deflate measurement on first SYSINFO; **not** zero-effect |
-| Time / resource bounds | Single baseline call; supervised; abort on hold/comms-loss; no retries |
-| Evidence destinations | Dedicated host state dir under `.atestframework/` (local; not committed) |
-| Failure handling | Shared failure contract; session hold; durable disposition; no automatic recovery |
+| Concrete time limits | Host provider process wall: **120 s**; TCP connect: **10 s**; TLS handshake: **15 s**; single `amiga_baseline` operation: **60 s**. Exceed any → abort that attempt, treat as communications/incomplete per shared failure contract, **no automatic retry** |
+| Memory / reserve | Operator-confirmed free memory (O7) + explicit **operational reserve judgement** that remaining headroom is adequate for a single baseline exchange. **No invented ApolloOS numeric threshold** in this record — operator decision is required |
+| Responsiveness | O8 operational responsiveness confirmed before admission |
+| Evidence destinations | Authoritative disposition root; session evidence under `sessions/<id>/evidence` |
+| Failure handling | Shared failure contract; session hold; durable disposition (TAINTED/UNKNOWN as applicable); **no automatic recovery** |
+| Provider termination | Kill/close host MCP provider process and release host resources |
+| Target recovery | Operator physical console only ([`ADR-0005`](../adr/0005-physical-recovery-and-deferred-automation.md)); framework does not automate power/video |
+| Verified operational baseline | Distinct from provider termination and from target recovery: means compatible restricted baseline persisted with honest provenance and clean or honestly recorded disposition |
+| Success evidence | Compatible assessment; baseline result persisted; provenance tier not overclaimed; no EXEC/NOTE; tripwire/comms contract satisfied; disposition recorded; provider closed |
+| Safely contained failure disposition | Durable `TAINTED` or `UNKNOWN` on authoritative store as applicable; exclusion retained until established recovery/verification; session evidence retained; no clear-to-CLEAN via fresh directory |
 | Stop conditions | §7.3 |
-| Operator recovery | Physical console recovery per ADR-0005; framework does not automate power/video |
-| Success | Compatible restricted baseline persisted; provenance not overclaimed; no EXEC/NOTE; hold clean or durable taint recorded honestly; subprocess/session closed |
+| Operator recovery | Physical console recovery per ADR-0005 |
 
-Unknown side effects or unresolved mandatory safety prerequisites **prevent admission**.
+Unknown side effects or unresolved **indispensable** safety prerequisites **prevent admission**.
+
+### 8.1 Smallest subsequent implementation step (not this PR)
+
+After operator acceptance of this preparation:
+
+1. Implement a **physical-admission seal** gated off by default that (a) requires operator authorisation token/flag, (b) opens only against the authoritative disposition store after `inspect_before_session`, (c) launches the dedicated candidate with controlled env, (d) permits **only** `amiga_baseline`, (e) applies the time limits above.
+2. Verify that seal on host with TlsFront / FakeAmiga under isolation (no physical contact), then stop for separate physical authorisation.
 
 ---
 
@@ -213,12 +254,13 @@ Unknown side effects or unresolved mandatory safety prerequisites **prevent admi
 2. Operator execution of the assisted preflight procedure (not started).
 3. Physical TLS compatibility observation (daemon AmiSSL / pin / TLSONLY).
 4. Explicit operator authorisation for the first baseline session (this proposal is not that authorisation).
-5. Optional: close FakeAmiga TLS simulation gap if host-side authenticated handshake verification is demanded before contact (not started; not a general TLS infrastructure project).
+5. Implementation of the gated physical-admission seal (§8.1) — **out of scope for this PR**.
 
 ---
 
 ## 10. Verification notes
 
-- Ordinary CI remains independent of physical targets, production credentials, AmiGent installs, and privileged isolation.
-- Host TLS assessment is recorded separately from ordinary CI.
+- Ordinary CI remains independent of physical targets, production credentials, AmiGent installs, and privileged isolation (**retain 201-test regression baseline**).
+- Host TLS assessment runs **separately** from ordinary CI (`run_isolated_tls.sh`).
 - No fabricated physical observations.
+- No merge without operator approval.

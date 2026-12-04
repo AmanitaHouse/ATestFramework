@@ -1,46 +1,88 @@
 {
   "actionable_ok": true,
+  "candidate_identity": {
+    "amigent_src": "/home/ami/atestframework-inc4-candidate",
+    "candidate_python": "/home/ami/atestframework-inc4-venv/bin/python",
+    "digest_file": "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c",
+    "expected_digest": "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c",
+    "expected_pin": "f3990b6bcb1c08155da50701eea488d9ecf748ff",
+    "expected_tree": "3e37e1706c217ed3ee941e4b5e873015d5978423",
+    "ok": true,
+    "pin_file": "f3990b6bcb1c08155da50701eea488d9ecf748ff",
+    "tree_file": "3e37e1706c217ed3ee941e4b5e873015d5978423"
+  },
   "cases": [
     {
-      "case": "require_tls_missing_pin",
-      "detail": "AMIGENT_REQUIRE_TLS is set, but no certificate is pinned for stage2-fictional-host (tls-<name>.pem in ~/.config/amigent/). Nothing was sent in the clear.",
+      "case": "missing_pin",
+      "detail": "AMIGENT_REQUIRE_TLS is set, but no certificate is pinned for no-such-fictional-pin-host (tls-<name>.pem in ~/.config/amigent/). Nothing was sent in the clear.",
       "gap": false,
       "ok": true
     },
     {
-      "case": "require_tls_with_tls_off",
+      "case": "tls_disabled_despite_require_tls",
       "detail": "AMIGENT_REQUIRE_TLS is set and so is AMIGENT_TLS=off; nothing was sent. Drop one of the two.",
       "gap": false,
       "ok": true
     },
     {
-      "case": "amigactl_refused_under_require_tls",
+      "case": "no_amigactld_fallback",
       "detail": "AMIGENT_REQUIRE_TLS is set and amigactld only speaks plain TCP; it was not contacted",
       "gap": false,
       "ok": true
     },
     {
-      "case": "safety_require_tls_true",
-      "detail": "require_tls()=True",
+      "case": "authenticated_tls_success",
+      "detail": "names=['C', 'S'] is_tls=True handshakes=1 no plaintext/control-channel knocks",
       "gap": false,
       "ok": true
     },
     {
-      "case": "authenticated_tls_simulated_amigentd",
-      "detail": "FakeAmiga speaks plain AMGT only; no in-tree TLS FakeAmiga. Authenticated handshake against a local simulated daemon is not verified here. Physical daemon TLS remains unknown.",
-      "gap": true,
-      "ok": false
+      "case": "wrong_certificate",
+      "detail": "AmigaError: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at 127.0.0.1:22994: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.; accepted=1 no plaintext/control-channel knocks",
+      "gap": false,
+      "ok": true
+    },
+    {
+      "case": "plaintext_on_tls_port",
+      "detail": "AmigaError: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at 127.0.0.1:26690: [SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.; no plaintext/control-channel knocks",
+      "gap": false,
+      "ok": true
+    },
+    {
+      "case": "connection_handshake_failure",
+      "detail": "AmigaError: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at 127.0.0.1:25875: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.; no plaintext/control-channel knocks",
+      "gap": false,
+      "ok": true
+    },
+    {
+      "case": "no_plaintext_diagnostic_under_testing",
+      "detail": "REQUIRE_TLS+TESTING must not knock plain tripwire after TLS refuse",
+      "gap": false,
+      "ok": true
+    },
+    {
+      "case": "invalid_trust_material",
+      "detail": "AmigaError: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at 127.0.0.1:21864: [X509: NO_CERTIFICATE_OR_CRL_FOUND] no certificate or crl found (_ssl.c:4346). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.",
+      "gap": false,
+      "ok": true
+    },
+    {
+      "case": "framework_baseline_over_tls_front",
+      "detail": "compatible=True handshakes=1 no plaintext/control-channel knocks",
+      "gap": false,
+      "ok": true
     }
   ],
+  "facilities": "TlsFront/Tripwire/KeyedFake/managed_stage reused from AmiGent tests/test_mcp_safety.py @ f3990b6 (tools/physical_stage2_prep/tls_front_reuse.py)",
   "gaps": [
     {
-      "case": "authenticated_tls_simulated_amigentd",
-      "detail": "FakeAmiga speaks plain AMGT only; no in-tree TLS FakeAmiga. Authenticated handshake against a local simulated daemon is not verified here. Physical daemon TLS remains unknown.",
+      "case": "physical_daemon_tls",
+      "detail": "Physical ApolloOS amigentd TLS/AmiSSL/TLSONLY/pin compatibility remains unknown; host TlsFront evidence is not Observed daemon evidence",
       "gap": true,
       "ok": false
     }
   ],
-  "note": "Host-side REQUIRE_TLS refusals are not physical daemon TLS compatibility. Pin mismatch / handshake success against amigentd require facilities beyond FakeAmiga or authorised physical observation.",
+  "note": "Host-only TlsFront verification under testing/read-only/require_tls. Physical daemon TLS compatibility remains unknown.",
   "physical_contact": false,
   "production_secrets_used": false
 }

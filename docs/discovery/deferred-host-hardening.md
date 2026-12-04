@@ -2,7 +2,7 @@
 
 > **Status:** Recorded and **retained**. These residual limitations do **not** prevent acceptance of the simulated host foundation or of host-only Increment 2 (restricted AmiGent adapter with offline simulated MCP). They **must** be reconsidered before admitting physical target execution. This document is intentionally not another general foundation correction cycle.
 
-Related: [`ADR-0010`](../adr/0010-initial-implementation-technology-stack.md), [`host-only-implementation-increment.md`](host-only-implementation-increment.md), [`restricted-amigent-adapter.md`](restricted-amigent-adapter.md).
+Related: [`ADR-0010`](../adr/0010-initial-implementation-technology-stack.md), [`host-only-implementation-increment.md`](host-only-implementation-increment.md), [`restricted-amigent-adapter.md`](restricted-amigent-adapter.md), [`physical-stage2-readiness.md`](physical-stage2-readiness.md), [`physical_session.py`](../../src/atestframework/adapt/amigent/physical_session.py).
 
 ---
 
@@ -41,16 +41,29 @@ Do not treat closure of this list as a prerequisite for simulated-foundation acc
 
 ---
 
-## Stage 2 restricted-baseline assessment (preparation)
+## Stage 2 restricted-baseline assessment (preparation; R52)
 
 Assessed against a **supervised, single-session, `amiga_baseline`-only** physical discovery model ([`physical-stage2-readiness.md`](physical-stage2-readiness.md)). No distributed locking, sequential-execution redesign, or foundation reopen.
 
+### Authoritative disposition (operational mitigation for items 1, 3, 5)
+
+| Requirement | Approach |
+| --- | --- |
+| Stable physical target identity | `framework_target_id` on `PhysicalTargetBinding` / `PhysicalSessionLayout` |
+| One authoritative persistent disposition store | Single `DispositionStore` root per target (`open_authoritative_store`) |
+| Session-specific evidence | Nested under `authoritative_root/sessions/<session_id>/evidence` |
+| Inspect before each session | `inspect_before_session` — refuse when not admissible |
+| No fresh-directory bypass | `refuse_fresh_dir_bypass` — a new evidence/state directory must not clear prior taint, UNKNOWN, incomplete execution, or unresolved exclusion |
+| No concurrent target operations | Operational control: one operator session; no other framework sessions or ordinary AmiGent clients against the same target |
+| Unresolved exclusion recovery | Requires the **established recovery and verification procedure**; **manually clearing a stale lock is not sufficient recovery** |
+| Distributed coordination / queue reconciliation | **Remain deferred** (item 2); no general foundation redesign |
+
 | Item | Relevance | Risk if deferred | Must resolve before first physical request? | Smallest correction | Verification |
 | --- | --- | --- | --- | --- | --- |
-| 1 Completion ↔ exclusion | Medium (post-failure review) | Wrong-run attribution | No for single supervised run | Dedicated per-session state dir; inspect that run’s markers | Manual review of disposition paths |
-| 2 Queue reconciliation | Low | Incomplete queue rebuild if interrupted mid-batch | No (no batch queue for first baseline) | None now | N/A for single call |
-| 3 PID liveness | Low–medium | Stale exclusion lock | Operationally mitigate | Fresh state dir; operator clears stuck lock | Confirm empty/new state dir preflight |
+| 1 Completion ↔ exclusion | Medium (post-failure review) | Wrong-run attribution; fresh-dir wipe of history | **Yes operationally** (mitigate, do not redesign) | Authoritative store + nested session evidence; refuse fresh-dir bypass | Unit coverage of `refuse_fresh_dir_bypass`; preflight inspect |
+| 2 Queue reconciliation | Low | Incomplete queue rebuild if interrupted mid-batch | No (no batch queue for first baseline) | None now — **retain deferred** | N/A for single call |
+| 3 PID liveness | Low–medium | Stale exclusion lock misread as clear | **Yes operationally** (mitigate) | Inspect disposition/exclusion before session; abandoned holders → UNKNOWN; **do not treat manual lock delete as recovery** | Preflight checklist + recovery procedure |
 | 4 Host durability | Medium | Lost taint/evidence | Fail-closed already present | Retain existing atomic write / persistence failure paths | Existing unit coverage; no change required |
-| 5 Exclusive scope | High if shared state | Concurrent sessions | **Yes operationally** | One host, one state directory, one operator session | Preflight checklist |
+| 5 Exclusive scope | High if shared state | Concurrent sessions | **Yes operationally** | One host, one authoritative store, one operator session; no concurrent AmiGent clients | Preflight checklist |
 
 **Retained Increment 4 residuals (not closed by this assessment):** AF_VSOCK isolation residual (FakeAmiga netns — not a physical-network control); application admission ≠ sandbox; e2e artifact-presence checks ≠ full independent payload audit.
