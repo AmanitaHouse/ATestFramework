@@ -82,6 +82,7 @@ from .failures import (
     FailureClassification,
     FrameworkFailureKind,
     classify_provider_failure,
+    host_baseline_processing_failure,
     identity_uncertainty,
 )
 
@@ -124,6 +125,7 @@ __all__ = [
     "classify_provider_failure",
     "fictional_complete_preflight",
     "finalize_physical_session_confirmation",
+    "host_baseline_processing_failure",
     "identity_uncertainty",
     "inspect_before_session",
     "issue_real_session_approval",

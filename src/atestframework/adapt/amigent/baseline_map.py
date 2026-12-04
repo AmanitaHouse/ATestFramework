@@ -29,6 +29,34 @@ class BaselineMappingError(ValueError):
     """Provider payload missing, malformed, or incompatible with Area B shape."""
 
 
+class BaselineIdentityError(BaselineMappingError):
+    """Malformed or missing target identity fields in the baseline payload.
+
+    Distinct from host provenance/schema processing failures and from
+    post-map roster binding mismatches checked by the adapter.
+    """
+
+
+# Sources that may record Observed baseline telemetry. Caller-supplied
+# CapabilityTier.OBSERVED alone is never enough — the source must attest an
+# admitted non-fictional physical observation path. Simulated / FakeAmiga /
+# offline fixture sources cannot be promoted.
+ADMITTED_PHYSICAL_OBSERVATION_SOURCES: frozenset[str] = frozenset(
+    {
+        "restricted_physical_observation",
+    }
+)
+
+SIMULATED_OR_NON_PHYSICAL_SOURCES: frozenset[str] = frozenset(
+    {
+        "offline_simulated_mcp",
+        "isolated_amigent_fakeamiga",
+        "restricted_physical_path_verification",
+        "restricted_mcp_exchange",  # legacy / ambiguous; not sufficient for Observed
+    }
+)
+
+
 def _as_dict(value: Any, *, field: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise BaselineMappingError(f"{field}: expected object, got {type(value).__name__}")
@@ -107,6 +135,47 @@ def parse_baseline_payload(raw: Any) -> dict[str, Any]:
     )
 
 
+def resolve_baseline_provenance_tier(
+    *,
+    provenance_tier: CapabilityTier,
+    provenance_source: str,
+) -> CapabilityTier:
+    """Decide the recorded provenance tier for mapped baseline evidence.
+
+    Distinguishes:
+    - simulated verification (fixtures, FakeAmiga, path-verification)
+    - observed physical telemetry (admitted non-fictional physical path only)
+    - exposed (never valid for baseline telemetry mapping)
+
+    A caller-supplied Observed tier cannot promote simulated evidence.
+    """
+    if not isinstance(provenance_source, str) or not provenance_source.strip():
+        raise BaselineMappingError("provenance_source required for baseline mapping")
+
+    if provenance_tier is CapabilityTier.EXPOSED:
+        raise BaselineMappingError(
+            "refusing to mark mapped baseline as exposed; baseline telemetry is "
+            "not an Exposed capability claim"
+        )
+
+    if provenance_tier is CapabilityTier.OBSERVED:
+        if provenance_source not in ADMITTED_PHYSICAL_OBSERVATION_SOURCES:
+            raise BaselineMappingError(
+                "refusing to mark mapped baseline as observed: provenance_source "
+                f"{provenance_source!r} is not an admitted physical observation "
+                "path (caller-supplied Observed tier cannot promote simulated "
+                "or non-physical evidence)"
+            )
+        return CapabilityTier.OBSERVED
+
+    if provenance_tier is CapabilityTier.SIMULATED_VERIFICATION:
+        return CapabilityTier.SIMULATED_VERIFICATION
+
+    raise BaselineMappingError(
+        f"unsupported provenance_tier for baseline mapping: {provenance_tier!r}"
+    )
+
+
 def map_amiga_baseline(
     raw: Any,
     *,
@@ -114,14 +183,10 @@ def map_amiga_baseline(
     provenance_source: str = "offline_simulated_mcp",
 ) -> ProviderIndependentBaseline:
     """Translate provider ``amiga_baseline`` result without inventing fields."""
-    if provenance_tier is not CapabilityTier.SIMULATED_VERIFICATION:
-        # Offline Increment 2 mapping always records simulated_verification when
-        # called from the simulated adapter; non-simulated tiers are refused here
-        # so callers cannot launder Exposed/Observed through mapping.
-        if provenance_tier in {CapabilityTier.EXPOSED, CapabilityTier.OBSERVED}:
-            raise BaselineMappingError(
-                f"refusing to mark mapped baseline as {provenance_tier.value}"
-            )
+    recorded_tier = resolve_baseline_provenance_tier(
+        provenance_tier=provenance_tier,
+        provenance_source=provenance_source,
+    )
 
     data = parse_baseline_payload(raw)
     required_sections = ("target", "os", "memory", "volumes", "daemon", "unavailable")
@@ -160,21 +225,26 @@ def map_amiga_baseline(
             runtime.get("uptime_seconds"), field="target.uptime_seconds"
         )
 
-    target = TargetIdentity(
-        target_id=_optional_strict_str(target_raw.get("id"), field="target.id"),
-        name=_optional_strict_str(target_raw.get("name"), field="target.name"),
-        address=_optional_strict_str(target_raw.get("address"), field="target.address"),
-        uptime_seconds=uptime,
-        note=(
-            _strict_str(target_raw["note"], field="target.note")
-            if "note" in target_raw and target_raw["note"] is not None
-            else (
-                "Roster id/name/address are host-side; they are not OS, daemon, or "
-                "physical hardware identity."
-            )
-        ),
-        unavailable=tuple(target_unavailable),
-    )
+    try:
+        target = TargetIdentity(
+            target_id=_optional_strict_str(target_raw.get("id"), field="target.id"),
+            name=_optional_strict_str(target_raw.get("name"), field="target.name"),
+            address=_optional_strict_str(
+                target_raw.get("address"), field="target.address"
+            ),
+            uptime_seconds=uptime,
+            note=(
+                _strict_str(target_raw["note"], field="target.note")
+                if "note" in target_raw and target_raw["note"] is not None
+                else (
+                    "Roster id/name/address are host-side; they are not OS, daemon, or "
+                    "physical hardware identity."
+                )
+            ),
+            unavailable=tuple(target_unavailable),
+        )
+    except BaselineMappingError as e:
+        raise BaselineIdentityError(str(e)) from e
 
     os_raw = _as_dict(data["os"], field="os")
     os_fields: dict[str, str] = {}
@@ -280,12 +350,6 @@ def map_amiga_baseline(
     if client_warning is not None:
         client_warning = _strict_str(client_warning, field="client_warning")
 
-    # Force simulated_verification for offline mapping path when requested.
-    tier = provenance_tier
-    if tier is not CapabilityTier.SIMULATED_VERIFICATION:
-        # Already refused Exposed/Observed above; other non-sim tiers also forced.
-        tier = CapabilityTier.SIMULATED_VERIFICATION
-
     return ProviderIndependentBaseline(
         target=target,
         os=os_identity,
@@ -308,7 +372,7 @@ def map_amiga_baseline(
         ),
         side_effects_documented=side_effects,
         not_inferred=DEFAULT_NOT_INFERRED,
-        provenance_tier=CapabilityTier.SIMULATED_VERIFICATION.value,
+        provenance_tier=recorded_tier.value,
         provenance_source=provenance_source,
         source_units_preserved=True,
         raw_provider_payload=data,

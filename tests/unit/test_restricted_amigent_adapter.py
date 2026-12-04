@@ -435,15 +435,23 @@ def test_simulated_responses_cannot_be_labelled_exposed_or_observed(
     adapter, _ = _adapter(store)
     baseline = adapter.discover_baseline()
     assert baseline.provenance_tier == "simulated_verification"
-    with pytest.raises(BaselineMappingError, match="Exposed|Observed|refusing"):
+    with pytest.raises(BaselineMappingError, match="exposed|refusing"):
         map_amiga_baseline(
             default_baseline_payload(),
             provenance_tier=CapabilityTier.EXPOSED,
         )
-    with pytest.raises(BaselineMappingError, match="Observed|refusing"):
+    # Caller-supplied Observed alone cannot promote simulated/offline evidence.
+    with pytest.raises(BaselineMappingError, match="observed|not an admitted physical"):
         map_amiga_baseline(
             default_baseline_payload(),
             provenance_tier=CapabilityTier.OBSERVED,
+            provenance_source="offline_simulated_mcp",
+        )
+    with pytest.raises(BaselineMappingError, match="observed|not an admitted physical"):
+        map_amiga_baseline(
+            default_baseline_payload(),
+            provenance_tier=CapabilityTier.OBSERVED,
+            provenance_source="isolated_amigent_fakeamiga",
         )
 
 
