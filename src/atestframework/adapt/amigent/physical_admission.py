@@ -722,11 +722,6 @@ def open_restricted_physical_admission_session(
         if authorisation.runtime_mcp_version != str(identity["mcp_version"]):
             raise PermissionError("authorisation runtime_mcp_version mismatch")
 
-        # Non-fictional physical: durable issued approval required (not object alone).
-        issued_approval = require_issued_approval_for_nonfictional(
-            authoritative_root=registration.root,
-            authorisation=authorisation,
-        )
         runtime_interpreter = str(
             Path(
                 identity.get("executable")
@@ -741,6 +736,39 @@ def open_restricted_physical_admission_session(
                 "runtime identity must include executable / candidate_python "
                 "for session-bound interpreter"
             )
+        # Non-fictional physical: durable issued approval required (not object alone).
+        # Revalidates proposal / volatile refresh / attestation associations.
+        from atestframework.adapt.amigent.physical_authorisation import (
+            load_issued_approval_payload,
+            revalidate_issued_approval_associations,
+        )
+
+        issued_approval = require_issued_approval_for_nonfictional(
+            authoritative_root=registration.root,
+            authorisation=authorisation,
+            runtime_interpreter=runtime_interpreter,
+            dedicated_xdg_config_home=xdg_config_home,
+        )
+        if issued_approval is None:
+            # Path-verification FakeAmiga acceptance may carry a durable simulated
+            # approval with operator attestation; revalidate when present.
+            try:
+                payload = load_issued_approval_payload(
+                    authoritative_root=registration.root,
+                    authorisation=authorisation,
+                )
+            except PermissionError:
+                payload = None
+            if payload is not None:
+                issued_approval = revalidate_issued_approval_associations(
+                    authoritative_root=registration.root,
+                    authorisation=authorisation,
+                    runtime_interpreter=runtime_interpreter,
+                    dedicated_xdg_config_home=xdg_config_home,
+                    require_attestation=isinstance(
+                        payload.get("operator_approval_attestation"), dict
+                    ),
+                )
         if issued_approval is not None:
             if Path(issued_approval.runtime_interpreter).expanduser().absolute() != Path(
                 runtime_interpreter

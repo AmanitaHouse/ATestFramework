@@ -28,6 +28,7 @@ from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
 from atestframework.adapt.amigent.physical_network import tls_fingerprint
 from atestframework.adapt.amigent.physical_operator_approval import (
     build_session_approval_proposal,
+    persist_session_approval_proposal,
     record_operator_approval_response,
 )
 from atestframework.adapt.amigent.physical_preflight import (
@@ -35,10 +36,17 @@ from atestframework.adapt.amigent.physical_preflight import (
     SessionVolatileRefresh,
     build_operator_preflight_from_console_package,
     fictional_complete_preflight,
+    persist_session_volatile_refresh,
 )
 from atestframework.disposition.store import DispositionStore
 
 PIN_MATERIAL = b"-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n"
+
+# Explicitly fictional Avail figures for fixtures (not physical target measurements).
+FICTIONAL_O7 = (
+    "chip_free=2097152 B; fast_free=16777216 B; total_free=18874368 B; "
+    "operator_reserve=adequate_for_single_baseline"
+)
 
 
 def _runtime_identity(tmp_path: Path) -> dict:
@@ -60,10 +68,7 @@ def _runtime_identity(tmp_path: Path) -> dict:
 
 def _refresh() -> SessionVolatileRefresh:
     return SessionVolatileRefresh(
-        o7_memory_and_reserve=(
-            "chip_free=12036376 B; fast_free=962306760 B; total_free=974343136 B; "
-            "operator_reserve=adequate_for_single_baseline"
-        ),
+        o7_memory_and_reserve=FICTIONAL_O7,
         o8_responsiveness_and_ram="responsive=yes; ram_usable=yes",
         continued_supervision=True,
         no_competing_clients=True,
@@ -94,10 +99,7 @@ def _nonfictional_auth(tmp_path: Path):
         o2_environment="Workbench",
         o3_os_identity="ApolloOS release 9.5; Kickstart 51.51; Workbench 40.0",
         o6_host_runtime="dedicated f3990b6 / amigent 1.5.0 / mcp 1.30.0",
-        o7_memory_and_reserve=(
-            "chip_free=12036376 B; fast_free=962306760 B; total_free=974343136 B; "
-            "operator_reserve=adequate_for_single_baseline"
-        ),
+        o7_memory_and_reserve=FICTIONAL_O7,
         o8_responsiveness_and_ram="responsive=yes; ram_usable=yes",
         o9_physical_recovery="recovery_available=yes; console+power",
         o10_binding=binding.framework_target_id,
@@ -132,15 +134,31 @@ def _nonfictional_auth(tmp_path: Path):
     return auth, pre, binding, identity, refresh
 
 
-def _approve(auth, identity, xdg: Path) -> dict:
+def _approve(auth, identity, xdg: Path, *, refresh: SessionVolatileRefresh | None = None) -> dict:
+    root = Path(auth.authoritative_root)
+    if refresh is not None:
+        persist_session_volatile_refresh(
+            authoritative_root=root,
+            session_id=auth.session_id,
+            refresh=refresh,
+        )
+    else:
+        persist_session_volatile_refresh(
+            authoritative_root=root,
+            session_id=auth.session_id,
+            refresh=_refresh(),
+        )
     proposal = build_session_approval_proposal(
         authorisation=auth,
         runtime_interpreter=identity["executable"],
         dedicated_xdg_config_home=xdg,
     )
+    persist_session_approval_proposal(authoritative_root=root, proposal=proposal)
     return record_operator_approval_response(
         proposal=proposal,
-        operator_response_text=f"I approve session contract {proposal.proposal_digest}",
+        operator_response_text=(
+            f"I approve session contract {proposal.proposal_digest}"
+        ),
     )
 
 
@@ -179,6 +197,49 @@ def test_caller_approved_true_not_operator_approval(tmp_path: Path) -> None:
 
 
 def test_truthiness_coercion_refused_for_approved(tmp_path: Path) -> None:
+    auth, _pre, _binding, identity, refresh = _nonfictional_auth(tmp_path)
+    xdg = tmp_path / "xdg"
+    xdg.mkdir()
+    att = _approve(auth, identity, xdg, refresh=refresh)
+    att["approved"] = 1  # truthy but not True
+    with pytest.raises(PermissionError, match="Boolean True|strict"):
+        issue_real_session_approval(
+            authoritative_root=tmp_path,
+            authorisation=auth,
+            runtime_interpreter=identity["executable"],
+            dedicated_xdg_config_home=xdg,
+            operator_approval_attestation=att,
+        )
+
+
+def test_missing_persisted_proposal_refused(tmp_path: Path) -> None:
+    auth, _pre, _binding, identity, refresh = _nonfictional_auth(tmp_path)
+    xdg = tmp_path / "xdg"
+    xdg.mkdir()
+    persist_session_volatile_refresh(
+        authoritative_root=tmp_path, session_id=auth.session_id, refresh=refresh
+    )
+    proposal = build_session_approval_proposal(
+        authorisation=auth,
+        runtime_interpreter=identity["executable"],
+        dedicated_xdg_config_home=xdg,
+    )
+    # Response recorded but proposal not persisted — issuance must refuse.
+    att = record_operator_approval_response(
+        proposal=proposal,
+        operator_response_text=f"I approve session contract {proposal.proposal_digest}",
+    )
+    with pytest.raises(PermissionError, match="no durable session approval proposal"):
+        issue_real_session_approval(
+            authoritative_root=tmp_path,
+            authorisation=auth,
+            runtime_interpreter=identity["executable"],
+            dedicated_xdg_config_home=xdg,
+            operator_approval_attestation=att,
+        )
+
+
+def test_missing_volatile_refresh_record_refused(tmp_path: Path) -> None:
     auth, _pre, _binding, identity, _refresh = _nonfictional_auth(tmp_path)
     xdg = tmp_path / "xdg"
     xdg.mkdir()
@@ -187,12 +248,12 @@ def test_truthiness_coercion_refused_for_approved(tmp_path: Path) -> None:
         runtime_interpreter=identity["executable"],
         dedicated_xdg_config_home=xdg,
     )
+    persist_session_approval_proposal(authoritative_root=tmp_path, proposal=proposal)
     att = record_operator_approval_response(
         proposal=proposal,
         operator_response_text=f"I approve session contract {proposal.proposal_digest}",
     )
-    att["approved"] = 1  # truthy but not True
-    with pytest.raises(PermissionError, match="Boolean True|strict"):
+    with pytest.raises(PermissionError, match="SessionVolatileRefresh|volatile refresh"):
         issue_real_session_approval(
             authoritative_root=tmp_path,
             authorisation=auth,

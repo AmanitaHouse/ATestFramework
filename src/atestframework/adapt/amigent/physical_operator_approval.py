@@ -136,10 +136,21 @@ def build_session_approval_proposal(
     dedicated_xdg_config_home: str | Path,
     proposal_id: str | None = None,
 ) -> SessionApprovalProposal:
-    """Build the exact proposal Cursor must present before requesting approval."""
-    if authorisation.fictional or authorisation.path_verification:
+    """Build the exact proposal Cursor must present before requesting approval.
+
+    Non-fictional physical authorisations use this for real issuance. Path-
+    verification authorisations may use it only for explicitly simulated
+    FakeAmiga acceptance of the same operator procedure (simulated_issuance).
+    """
+    if authorisation.path_verification:
+        if not authorisation.fictional:
+            raise PermissionError(
+                "path_verification approval proposal requires fictional authorisation"
+            )
+    elif authorisation.fictional:
         raise PermissionError(
-            "session approval proposal requires non-fictional physical authorisation"
+            "session approval proposal requires non-fictional physical authorisation "
+            "(or fictional path_verification for simulated FakeAmiga acceptance)"
         )
     interpreter = str(Path(runtime_interpreter).expanduser().absolute())
     xdg = str(Path(dedicated_xdg_config_home).resolve())
@@ -178,6 +189,14 @@ def build_session_approval_proposal(
     return SessionApprovalProposal(proposal_digest=digest, **body)  # type: ignore[arg-type]
 
 
+def proposal_path(authoritative_root: Path, proposal_id: str) -> Path:
+    return (
+        Path(authoritative_root).resolve()
+        / "auth_proposals"
+        / f"{proposal_id}.proposal.json"
+    )
+
+
 def persist_session_approval_proposal(
     *,
     authoritative_root: Path,
@@ -185,12 +204,76 @@ def persist_session_approval_proposal(
 ) -> Path:
     """Persist the presented proposal under the authoritative root (local)."""
     root = Path(authoritative_root).resolve()
-    path = root / "auth_proposals" / f"{proposal.proposal_id}.proposal.json"
+    path = proposal_path(root, proposal.proposal_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         raise PermissionError(f"proposal {proposal.proposal_id!r} already persisted")
     atomic_write_json(path, proposal.to_dict())
     return path
+
+
+def _proposal_body_from_mapping(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Fields that participate in proposal_digest (excludes proposal_digest itself)."""
+    keys = (
+        "proposal_id",
+        "authorisation_id",
+        "session_id",
+        "contract_digest",
+        "framework_target_id",
+        "network_endpoint",
+        "tls_certificate_fingerprint",
+        "runtime_interpreter",
+        "dedicated_xdg_config_home",
+        "runtime_identity_digest",
+        "runtime_package_file",
+        "runtime_package_version",
+        "runtime_mcp_version",
+        "preflight_contract_digest",
+        "registration_contract_digest",
+        "volatile_session_refresh_digest",
+        "permitted_operation",
+        "process_wall_s",
+        "baseline_operation_s",
+        "operator_supervision_confirmed",
+        "residual_host_egress_acknowledged",
+        "o5_daemon_tls_uncertainty_accepted",
+        "presented_at",
+    )
+    body: dict[str, Any] = {}
+    for key in keys:
+        if key not in data:
+            raise PermissionError(f"persisted proposal missing field {key!r}")
+        body[key] = data[key]
+    return body
+
+
+def load_session_approval_proposal(
+    *,
+    authoritative_root: Path,
+    proposal_id: str,
+) -> SessionApprovalProposal:
+    """Load the persisted proposal and verify its recomputed digest."""
+    path = proposal_path(authoritative_root, proposal_id)
+    if not path.is_file():
+        raise PermissionError(
+            f"no durable session approval proposal {proposal_id!r}; "
+            "operator response cannot be validated without the persisted proposal"
+        )
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(f"session approval proposal unreadable: {e}") from e
+    if not isinstance(data, dict):
+        raise PermissionError("session approval proposal must be a JSON object")
+    body = _proposal_body_from_mapping(data)
+    recomputed = _proposal_digest_payload(body)
+    stored = data.get("proposal_digest")
+    if stored != recomputed:
+        raise PermissionError(
+            "persisted proposal_digest mismatch vs recomputed digest "
+            "(proposal altered after presentation)"
+        )
+    return SessionApprovalProposal(proposal_digest=recomputed, **body)  # type: ignore[arg-type]
 
 
 def record_operator_approval_response(
@@ -263,8 +346,13 @@ def validate_operator_approval_attestation(
     authorisation: SessionAuthorisation,
     runtime_interpreter: str | Path,
     dedicated_xdg_config_home: str | Path,
-) -> None:
-    """Refuse caller-synthesised approved=True without presentation provenance."""
+    authoritative_root: Path | None = None,
+) -> SessionApprovalProposal | None:
+    """Refuse caller-synthesised approved=True without presentation provenance.
+
+    When ``authoritative_root`` is provided, requires the actual persisted
+    proposal and validates its recomputed digest against the operator response.
+    """
     if not isinstance(attestation, Mapping):
         raise PermissionError("operator_approval_attestation must be a mapping")
     if attestation.get("approved") is not True:
@@ -313,13 +401,119 @@ def validate_operator_approval_attestation(
     ):
         raise PermissionError("attestation volatile_session_refresh_digest mismatch")
 
+    proposal: SessionApprovalProposal | None = None
+    if authoritative_root is not None:
+        proposal_id = attestation.get("proposal_id")
+        if not isinstance(proposal_id, str) or not proposal_id.strip():
+            raise PermissionError(
+                "attestation proposal_id required to load persisted proposal"
+            )
+        proposal = load_session_approval_proposal(
+            authoritative_root=authoritative_root,
+            proposal_id=proposal_id,
+        )
+        if proposal.proposal_digest != attestation.get("proposal_digest"):
+            raise PermissionError(
+                "attestation proposal_digest mismatch vs persisted proposal"
+            )
+        # Re-bind operator response to the persisted proposal digest.
+        match = APPROVE_RESPONSE.match(
+            str(attestation.get("operator_response_text") or "").strip()
+        )
+        if match is None or match.group("digest") != proposal.proposal_digest:
+            raise PermissionError(
+                "operator response digest does not match persisted proposal_digest"
+            )
+        if proposal.contract_digest != authorisation.contract_digest():
+            raise PermissionError("persisted proposal contract_digest mismatch")
+        if proposal.runtime_interpreter != interpreter:
+            raise PermissionError("persisted proposal runtime_interpreter mismatch")
+        if Path(proposal.dedicated_xdg_config_home).resolve() != Path(xdg):
+            raise PermissionError(
+                "persisted proposal dedicated_xdg_config_home mismatch"
+            )
+        if proposal.tls_certificate_fingerprint != (
+            authorisation.tls_certificate_fingerprint
+        ):
+            raise PermissionError(
+                "persisted proposal tls_certificate_fingerprint mismatch"
+            )
+        if proposal.volatile_session_refresh_digest != (
+            authorisation.volatile_session_refresh_digest
+        ):
+            raise PermissionError(
+                "persisted proposal volatile_session_refresh_digest mismatch"
+            )
+        if proposal.runtime_identity_digest != authorisation.runtime_identity_digest:
+            raise PermissionError(
+                "persisted proposal runtime_identity_digest mismatch"
+            )
+    return proposal
+
+
+def validate_complete_approved_contract(
+    *,
+    authorisation: SessionAuthorisation,
+    proposal: SessionApprovalProposal,
+    runtime_interpreter: str | Path,
+    dedicated_xdg_config_home: str | Path,
+) -> None:
+    """Validate the complete approved contract against interpreter, config and pin."""
+    interpreter = str(Path(runtime_interpreter).expanduser().absolute())
+    xdg = str(Path(dedicated_xdg_config_home).resolve())
+    if proposal.authorisation_id != authorisation.authorisation_id:
+        raise PermissionError("approved contract authorisation_id mismatch")
+    if proposal.session_id != authorisation.session_id:
+        raise PermissionError("approved contract session_id mismatch")
+    if proposal.contract_digest != authorisation.contract_digest():
+        raise PermissionError("approved contract_digest mismatch")
+    if proposal.framework_target_id != authorisation.framework_target_id:
+        raise PermissionError("approved contract framework_target_id mismatch")
+    if proposal.network_endpoint != authorisation.network_endpoint:
+        raise PermissionError("approved contract network_endpoint mismatch")
+    if proposal.tls_certificate_fingerprint != (
+        authorisation.tls_certificate_fingerprint
+    ):
+        raise PermissionError("approved contract TLS pin fingerprint mismatch")
+    if proposal.runtime_interpreter != interpreter:
+        raise PermissionError("approved contract runtime_interpreter mismatch")
+    if Path(proposal.dedicated_xdg_config_home).resolve() != Path(xdg):
+        raise PermissionError("approved contract dedicated_xdg_config_home mismatch")
+    if proposal.runtime_identity_digest != authorisation.runtime_identity_digest:
+        raise PermissionError("approved contract runtime_identity_digest mismatch")
+    if proposal.preflight_contract_digest != authorisation.preflight_contract_digest:
+        raise PermissionError("approved contract preflight_contract_digest mismatch")
+    if proposal.registration_contract_digest != (
+        authorisation.registration_contract_digest
+    ):
+        raise PermissionError(
+            "approved contract registration_contract_digest mismatch"
+        )
+    if proposal.volatile_session_refresh_digest != (
+        authorisation.volatile_session_refresh_digest
+    ):
+        raise PermissionError(
+            "approved contract volatile_session_refresh_digest mismatch"
+        )
+    if proposal.permitted_operation != authorisation.permitted_operation:
+        raise PermissionError("approved contract permitted_operation mismatch")
+    if float(proposal.process_wall_s) != float(authorisation.process_wall_s):
+        raise PermissionError("approved contract process_wall_s mismatch")
+    if float(proposal.baseline_operation_s) != float(
+        authorisation.baseline_operation_s
+    ):
+        raise PermissionError("approved contract baseline_operation_s mismatch")
+
 
 __all__ = [
     "APPROVE_RESPONSE",
     "PROVENANCE_CURSOR_PRESENTED",
     "SessionApprovalProposal",
     "build_session_approval_proposal",
+    "load_session_approval_proposal",
     "persist_session_approval_proposal",
+    "proposal_path",
     "record_operator_approval_response",
+    "validate_complete_approved_contract",
     "validate_operator_approval_attestation",
 ]

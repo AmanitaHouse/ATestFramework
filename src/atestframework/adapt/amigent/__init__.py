@@ -49,7 +49,10 @@ from .physical_network import NetworkAdmissionContract
 from .physical_operator_approval import (
     SessionApprovalProposal,
     build_session_approval_proposal,
+    load_session_approval_proposal,
+    persist_session_approval_proposal,
     record_operator_approval_response,
+    validate_complete_approved_contract,
     validate_operator_approval_attestation,
 )
 from .physical_preflight import (
@@ -58,6 +61,8 @@ from .physical_preflight import (
     VOLATILE_PREFLIGHT_FIELDS,
     build_operator_preflight_from_console_package,
     fictional_complete_preflight,
+    load_session_volatile_refresh,
+    persist_session_volatile_refresh,
 )
 from .physical_registration import (
     PhysicalRegistrationStore,
@@ -119,11 +124,15 @@ __all__ = [
     "inspect_before_session",
     "issue_real_session_approval",
     "issue_simulated_session_approval",
+    "load_session_approval_proposal",
+    "load_session_volatile_refresh",
     "mark_provider_launch_consumed",
     "mint_fictional_host_authorisation",
     "mint_simulated_physical_path_authorisation",
     "open_authoritative_store",
     "open_restricted_physical_admission_session",
+    "persist_session_approval_proposal",
+    "persist_session_volatile_refresh",
     "record_operator_approval_response",
     "refuse_default_physical_admission",
     "refuse_fresh_dir_bypass",
@@ -133,6 +142,7 @@ __all__ = [
     "requires_issued_approval",
     "seal_admitted_execution_ownership",
     "session_evidence_paths",
+    "validate_complete_approved_contract",
     "validate_operator_approval_attestation",
     "verify_admitted_execution_ownership",
 ]

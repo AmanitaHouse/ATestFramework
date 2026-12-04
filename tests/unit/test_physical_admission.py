@@ -986,8 +986,9 @@ def _nonfictional_auth(tmp_path: Path, **kwargs):
     pre = _nonfictional_preflight(binding.framework_target_id)
     identity = _runtime_identity(tmp_path)
     refresh = kwargs.pop("volatile_refresh", None) or SessionVolatileRefresh(
+        # Explicitly fictional Avail figures (not physical target measurements).
         o7_memory_and_reserve=(
-            "chip_free=12036376 B; fast_free=962306760 B; total_free=974343136 B; "
+            "chip_free=2097152 B; fast_free=16777216 B; total_free=18874368 B; "
             "operator_reserve=adequate_for_single_baseline"
         ),
         o8_responsiveness_and_ram="responsive=yes; ram_usable=yes",

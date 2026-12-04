@@ -406,11 +406,16 @@ def issue_simulated_session_approval(
     authorisation: SessionAuthorisation,
     runtime_interpreter: str | Path,
     dedicated_xdg_config_home: str | Path,
+    operator_approval_attestation: Mapping[str, Any] | None = None,
 ) -> IssuedSessionApproval:
     """Trusted local issuance of a durable approval record (simulated only).
 
     Refuses non-fictional physical authorisations. Does **not** mint a real
     physical authorisation. Distinct from the later single-use execution claim.
+
+    Path-verification FakeAmiga acceptance may supply an explicitly simulated
+    operator attestation; when present, the persisted proposal and
+    SessionVolatileRefresh are validated like real issuance.
     """
     validate_authorisation_id(authorisation.authorisation_id)
     validate_session_id_for_claim(authorisation.session_id)
@@ -429,6 +434,56 @@ def issue_simulated_session_approval(
         raise PermissionError("runtime_interpreter required for session approval")
     if not xdg:
         raise PermissionError("dedicated_xdg_config_home required for session approval")
+
+    proposal = None
+    if operator_approval_attestation is not None:
+        if not authorisation.path_verification:
+            raise PermissionError(
+                "simulated issuance with operator attestation requires "
+                "path_verification (FakeAmiga acceptance only)"
+            )
+        if not authorisation.volatile_session_refresh_digest:
+            raise PermissionError(
+                "simulated path_verification attestation requires "
+                "volatile_session_refresh_digest on the authorisation"
+            )
+        from atestframework.adapt.amigent.physical_preflight import (
+            load_session_volatile_refresh,
+            validate_session_volatile_refresh_for_authorisation,
+        )
+        from atestframework.adapt.amigent.physical_operator_approval import (
+            validate_complete_approved_contract,
+            validate_operator_approval_attestation,
+        )
+
+        refresh = load_session_volatile_refresh(
+            authoritative_root=root, session_id=authorisation.session_id
+        )
+        validate_session_volatile_refresh_for_authorisation(
+            refresh,
+            authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
+            o5_daemon_tls_uncertainty_accepted=(
+                authorisation.o5_daemon_tls_uncertainty_accepted
+            ),
+        )
+        proposal = validate_operator_approval_attestation(
+            operator_approval_attestation,
+            authorisation=authorisation,
+            runtime_interpreter=interpreter,
+            dedicated_xdg_config_home=xdg,
+            authoritative_root=root,
+        )
+        if proposal is None:
+            raise PermissionError(
+                "simulated attestation validation requires persisted proposal"
+            )
+        validate_complete_approved_contract(
+            authorisation=authorisation,
+            proposal=proposal,
+            runtime_interpreter=interpreter,
+            dedicated_xdg_config_home=xdg,
+        )
+
     path = approval_path(root, authorisation.authorisation_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     record = IssuedSessionApproval(
@@ -454,19 +509,28 @@ def issue_simulated_session_approval(
             "reuse of issued approval id refused"
         ) from e
     try:
-        os.write(fd, (json.dumps(record.to_dict(), sort_keys=True) + "\n").encode())
+        payload = record.to_dict()
+        payload["issuance_kind"] = "simulated"
+        if operator_approval_attestation is not None and proposal is not None:
+            payload["proposal_digest"] = proposal.proposal_digest
+            payload["proposal_id"] = proposal.proposal_id
+            payload["operator_approval_attestation"] = dict(
+                operator_approval_attestation
+            )
+            payload["simulated_operator_approval"] = True
+        os.write(fd, (json.dumps(payload, sort_keys=True) + "\n").encode())
         os.fsync(fd)
     finally:
         os.close(fd)
     return record
 
 
-def load_issued_approval(
+def load_issued_approval_payload(
     *,
     authoritative_root: Path,
     authorisation: SessionAuthorisation,
-) -> IssuedSessionApproval:
-    """Load and match a durable approval; refuse missing or mismatched records."""
+) -> dict[str, Any]:
+    """Load the full durable approval JSON (including attestation provenance)."""
     root = Path(authoritative_root).resolve()
     path = approval_path(root, authorisation.authorisation_id)
     if not path.is_file():
@@ -481,6 +545,18 @@ def load_issued_approval(
         raise PermissionError(f"issued approval unreadable: {e}") from e
     if not isinstance(data, dict):
         raise PermissionError("issued approval must be a JSON object")
+    return data
+
+
+def load_issued_approval(
+    *,
+    authoritative_root: Path,
+    authorisation: SessionAuthorisation,
+) -> IssuedSessionApproval:
+    """Load and match a durable approval; refuse missing or mismatched records."""
+    data = load_issued_approval_payload(
+        authoritative_root=authoritative_root, authorisation=authorisation
+    )
     record = IssuedSessionApproval.from_dict(data)
     if record.contract_digest != authorisation.contract_digest():
         raise PermissionError(
@@ -504,18 +580,113 @@ def load_issued_approval(
     return record
 
 
+def revalidate_issued_approval_associations(
+    *,
+    authoritative_root: Path,
+    authorisation: SessionAuthorisation,
+    runtime_interpreter: str | Path | None = None,
+    dedicated_xdg_config_home: str | Path | None = None,
+    require_attestation: bool = True,
+) -> IssuedSessionApproval:
+    """Revalidate approval provenance, proposal and volatile refresh associations.
+
+    Used at admission and lower-level physical launch. A non-empty digest alone
+    is not sufficient — the persisted SessionVolatileRefresh and proposal must
+    still match.
+    """
+    root = Path(authoritative_root).resolve()
+    payload = load_issued_approval_payload(
+        authoritative_root=root, authorisation=authorisation
+    )
+    record = load_issued_approval(
+        authoritative_root=root, authorisation=authorisation
+    )
+
+    from atestframework.adapt.amigent.physical_preflight import (
+        load_session_volatile_refresh,
+        validate_session_volatile_refresh_for_authorisation,
+    )
+
+    if authorisation.volatile_session_refresh_digest:
+        refresh = load_session_volatile_refresh(
+            authoritative_root=root, session_id=authorisation.session_id
+        )
+        validate_session_volatile_refresh_for_authorisation(
+            refresh,
+            authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
+            o5_daemon_tls_uncertainty_accepted=(
+                authorisation.o5_daemon_tls_uncertainty_accepted
+            ),
+        )
+
+    attestation = payload.get("operator_approval_attestation")
+    if require_attestation or attestation is not None:
+        if not isinstance(attestation, dict):
+            raise PermissionError(
+                "issued approval missing operator_approval_attestation for revalidation"
+            )
+        interpreter = runtime_interpreter or record.runtime_interpreter
+        xdg = dedicated_xdg_config_home or record.dedicated_xdg_config_home
+        from atestframework.adapt.amigent.physical_operator_approval import (
+            validate_complete_approved_contract,
+            validate_operator_approval_attestation,
+        )
+
+        proposal = validate_operator_approval_attestation(
+            attestation,
+            authorisation=authorisation,
+            runtime_interpreter=interpreter,
+            dedicated_xdg_config_home=xdg,
+            authoritative_root=root,
+        )
+        if proposal is None:
+            raise PermissionError(
+                "issued approval revalidation requires persisted proposal"
+            )
+        validate_complete_approved_contract(
+            authorisation=authorisation,
+            proposal=proposal,
+            runtime_interpreter=interpreter,
+            dedicated_xdg_config_home=xdg,
+        )
+        if payload.get("proposal_digest") != proposal.proposal_digest:
+            raise PermissionError(
+                "issued approval proposal_digest mismatch vs persisted proposal"
+            )
+    if runtime_interpreter is not None:
+        if Path(record.runtime_interpreter).expanduser().absolute() != Path(
+            runtime_interpreter
+        ).expanduser().absolute():
+            raise PermissionError(
+                "issued approval runtime_interpreter mismatch at revalidation"
+            )
+    if dedicated_xdg_config_home is not None:
+        if Path(record.dedicated_xdg_config_home).resolve() != Path(
+            dedicated_xdg_config_home
+        ).resolve():
+            raise PermissionError(
+                "issued approval dedicated_xdg_config_home mismatch at revalidation"
+            )
+    return record
+
+
 def require_issued_approval_for_nonfictional(
     *,
     authoritative_root: Path,
     authorisation: SessionAuthorisation,
+    runtime_interpreter: str | Path | None = None,
+    dedicated_xdg_config_home: str | Path | None = None,
 ) -> IssuedSessionApproval | None:
     """Require issued approval for non-fictional physical; optional otherwise.
 
     Independently refuses ``simulated_issuance=True`` records for real physical
-    admission, regardless of other matching fields.
+    admission, regardless of other matching fields. Revalidates approval
+    provenance and associated proposal / volatile refresh records.
     """
     if not requires_issued_approval(authorisation):
         return None
+    # Refuse simulated / nominal markers before deeper association revalidation
+    # so those dedicated refusals remain observable.
     record = load_issued_approval(
         authoritative_root=authoritative_root, authorisation=authorisation
     )
@@ -529,7 +700,13 @@ def require_issued_approval_for_nonfictional(
             "production admission refuses unit-test nominal approval records; "
             "nominal test helpers cannot admit real physical execution"
         )
-    return record
+    return revalidate_issued_approval_associations(
+        authoritative_root=authoritative_root,
+        authorisation=authorisation,
+        runtime_interpreter=runtime_interpreter,
+        dedicated_xdg_config_home=dedicated_xdg_config_home,
+        require_attestation=True,
+    )
 
 
 def mark_approval_claimed(
@@ -579,6 +756,8 @@ def mark_approval_claimed(
         "operator_approval_attestation",
         "proposal_digest",
         "proposal_id",
+        "volatile_session_refresh_digest",
+        "simulated_operator_approval",
     ):
         if key in prior:
             payload[key] = prior[key]
@@ -982,23 +1161,56 @@ def mark_provider_launch_consumed(
         raise PermissionError(
             f"claim status {claim.get('status')!r} cannot consume provider launch"
         )
-    if approval is not None:
-        if approval.contract_digest != authorisation.contract_digest():
-            raise PermissionError(
-                "provider launch consume refused: approval contract_digest mismatch"
-            )
-        if approval.authorisation_id != authorisation.authorisation_id:
-            raise PermissionError(
-                "provider launch consume refused: approval authorisation_id mismatch"
-            )
-        if approval.session_id != authorisation.session_id:
-            raise PermissionError(
-                "provider launch consume refused: approval session_id mismatch"
-            )
-        if approval.framework_target_id != authorisation.framework_target_id:
-            raise PermissionError(
-                "provider launch consume refused: approval framework_target_id mismatch"
-            )
+    if approval is not None or requires_issued_approval(authorisation):
+        # Lower-level launch revalidates canonical approval associations.
+        root = Path(authorisation.authoritative_root)
+        payload = load_issued_approval_payload(
+            authoritative_root=root, authorisation=authorisation
+        )
+        has_attestation = isinstance(
+            payload.get("operator_approval_attestation"), dict
+        )
+        revalidated = revalidate_issued_approval_associations(
+            authoritative_root=root,
+            authorisation=authorisation,
+            runtime_interpreter=(
+                approval.runtime_interpreter if approval is not None else None
+            ),
+            dedicated_xdg_config_home=(
+                approval.dedicated_xdg_config_home if approval is not None else None
+            ),
+            require_attestation=requires_issued_approval(authorisation)
+            or has_attestation,
+        )
+        if approval is not None:
+            if approval.contract_digest != revalidated.contract_digest:
+                raise PermissionError(
+                    "provider launch consume refused: approval contract_digest mismatch"
+                )
+            if approval.authorisation_id != authorisation.authorisation_id:
+                raise PermissionError(
+                    "provider launch consume refused: approval authorisation_id mismatch"
+                )
+            if approval.session_id != authorisation.session_id:
+                raise PermissionError(
+                    "provider launch consume refused: approval session_id mismatch"
+                )
+            if approval.framework_target_id != authorisation.framework_target_id:
+                raise PermissionError(
+                    "provider launch consume refused: approval framework_target_id mismatch"
+                )
+            if Path(approval.runtime_interpreter).expanduser().absolute() != Path(
+                revalidated.runtime_interpreter
+            ).expanduser().absolute():
+                raise PermissionError(
+                    "provider launch consume refused: approved interpreter mismatch"
+                )
+            if Path(approval.dedicated_xdg_config_home).resolve() != Path(
+                revalidated.dedicated_xdg_config_home
+            ).resolve():
+                raise PermissionError(
+                    "provider launch consume refused: approved XDG config mismatch"
+                )
     consume_path = provider_launch_consume_path(path)
     payload = {
         "authorisation_id": authorisation.authorisation_id,
@@ -1096,14 +1308,42 @@ def issue_real_session_approval(
         raise PermissionError("dedicated_xdg_config_home required for session approval")
 
     from atestframework.adapt.amigent.physical_operator_approval import (
+        validate_complete_approved_contract,
         validate_operator_approval_attestation,
     )
+    from atestframework.adapt.amigent.physical_preflight import (
+        load_session_volatile_refresh,
+        validate_session_volatile_refresh_for_authorisation,
+    )
 
-    validate_operator_approval_attestation(
+    # Attestation provenance first (refuse caller approved=True before other gates).
+    proposal = validate_operator_approval_attestation(
         operator_approval_attestation,
         authorisation=authorisation,
         runtime_interpreter=interpreter,
         dedicated_xdg_config_home=xdg,
+        authoritative_root=root,
+    )
+    if proposal is None:
+        raise PermissionError(
+            "real issuance requires the actual persisted session proposal"
+        )
+    validate_complete_approved_contract(
+        authorisation=authorisation,
+        proposal=proposal,
+        runtime_interpreter=interpreter,
+        dedicated_xdg_config_home=xdg,
+    )
+
+    refresh = load_session_volatile_refresh(
+        authoritative_root=root, session_id=authorisation.session_id
+    )
+    validate_session_volatile_refresh_for_authorisation(
+        refresh,
+        authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
+        o5_daemon_tls_uncertainty_accepted=(
+            authorisation.o5_daemon_tls_uncertainty_accepted
+        ),
     )
 
     path = approval_path(root, authorisation.authorisation_id)
@@ -1134,12 +1374,13 @@ def issue_real_session_approval(
     try:
         payload = record.to_dict()
         payload["issuance_kind"] = "real_operator"
-        payload["proposal_digest"] = operator_approval_attestation.get(
-            "proposal_digest"
-        )
-        payload["proposal_id"] = operator_approval_attestation.get("proposal_id")
+        payload["proposal_digest"] = proposal.proposal_digest
+        payload["proposal_id"] = proposal.proposal_id
         # Full attestation retained for provenance through claim transitions.
         payload["operator_approval_attestation"] = dict(operator_approval_attestation)
+        payload["volatile_session_refresh_digest"] = (
+            authorisation.volatile_session_refresh_digest
+        )
         os.write(fd, (json.dumps(payload, sort_keys=True) + "\n").encode())
         os.fsync(fd)
     finally:
@@ -1280,6 +1521,7 @@ __all__ = [
     "issue_real_session_approval",
     "issue_simulated_session_approval",
     "load_issued_approval",
+    "load_issued_approval_payload",
     "mark_approval_claimed",
     "mark_provider_launch_consumed",
     "mint_fictional_host_authorisation",
@@ -1289,6 +1531,7 @@ __all__ = [
     "registration_contract_digest",
     "require_issued_approval_for_nonfictional",
     "requires_issued_approval",
+    "revalidate_issued_approval_associations",
     "seal_admitted_execution_ownership",
     "validate_authorisation_id",
     "validate_session_id_for_claim",
