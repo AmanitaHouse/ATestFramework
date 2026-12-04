@@ -18,6 +18,9 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from atestframework.adapt.amigent.list_admission import assert_exact_list_contract_arguments
+from atestframework.adapt.amigent.screen_text_admission import (
+    assert_exact_screen_text_contract_arguments,
+)
 from atestframework.adapt.amigent.physical_authorisation import SessionAuthorisation
 from atestframework.persist import atomic_write_json
 
@@ -465,6 +468,11 @@ def validate_operator_approval_attestation(
             attestation.get("permitted_arguments"),
             label="attestation amiga_list",
         )
+    if authorisation.permitted_operation == "amiga_screen_text":
+        assert_exact_screen_text_contract_arguments(
+            attestation.get("permitted_arguments"),
+            label="attestation amiga_screen_text",
+        )
 
     proposal: SessionApprovalProposal | None = None
     if authoritative_root is not None:
@@ -586,6 +594,25 @@ def validate_complete_approved_contract(
         assert_exact_list_contract_arguments(
             proposal.permitted_arguments,
             label="approved contract proposal amiga_list",
+        )
+    if authorisation.permitted_operation == "amiga_screen_text":
+        if authorisation.operation_class != "readonly_discovery":
+            raise PermissionError(
+                "approved contract refuses amiga_screen_text without "
+                "readonly_discovery"
+            )
+        if proposal.operation_class != "readonly_discovery":
+            raise PermissionError(
+                "approved proposal refuses amiga_screen_text without "
+                "readonly_discovery"
+            )
+        assert_exact_screen_text_contract_arguments(
+            authorisation.permitted_arguments,
+            label="approved contract authorisation amiga_screen_text",
+        )
+        assert_exact_screen_text_contract_arguments(
+            proposal.permitted_arguments,
+            label="approved contract proposal amiga_screen_text",
         )
     if (
         authorisation.permitted_operation == "amiga_baseline"

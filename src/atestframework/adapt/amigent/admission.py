@@ -3,6 +3,7 @@
 Target-communicating allowlist:
 - ``amiga_baseline`` (no arguments beyond machine selector at the call site)
 - ``amiga_list`` only with exact ``path='RAM:'`` and ``recursive=False``
+- ``amiga_screen_text`` only with frozen defaults (empty filters / zero region)
 
 Other tools may be documented as future candidates but are not admitted merely
 because the server enumerates them. Unrestricted tool forwarding is not
@@ -18,9 +19,15 @@ from atestframework.adapt.amigent.list_admission import (
     ADMITTED_LIST_TOOL,
     assess_amiga_list_arguments,
 )
+from atestframework.adapt.amigent.screen_text_admission import (
+    ADMITTED_SCREEN_TEXT_TOOL,
+    assess_amiga_screen_text_arguments,
+)
 
 ADMITTED_BASELINE_TOOL = "amiga_baseline"
-ADMITTED_PROVIDER_TOOLS = frozenset({ADMITTED_BASELINE_TOOL, ADMITTED_LIST_TOOL})
+ADMITTED_PROVIDER_TOOLS = frozenset(
+    {ADMITTED_BASELINE_TOOL, ADMITTED_LIST_TOOL, ADMITTED_SCREEN_TEXT_TOOL}
+)
 
 # Documented future candidates from the pinned seven-tool combined
 # restricted/testing surface (excluding currently admitted tools).
@@ -28,7 +35,6 @@ ADMITTED_PROVIDER_TOOLS = frozenset({ADMITTED_BASELINE_TOOL, ADMITTED_LIST_TOOL}
 FUTURE_CANDIDATE_PROVIDER_TOOLS = frozenset({
     "amiga_loaded",
     "amiga_tasks",
-    "amiga_screen_text",
     "amiga_notes",
     "amiga_installs",
 })
@@ -98,6 +104,16 @@ def assess_operation_admission(
         )
     if name == ADMITTED_LIST_TOOL:
         decision = assess_amiga_list_arguments(
+            arguments, require_machine=require_machine
+        )
+        return AdmissionDecision(
+            admitted=decision.admitted,
+            operation=name,
+            reason=decision.reason,
+            normalised_arguments=decision.normalised_arguments,
+        )
+    if name == ADMITTED_SCREEN_TEXT_TOOL:
+        decision = assess_amiga_screen_text_arguments(
             arguments, require_machine=require_machine
         )
         return AdmissionDecision(

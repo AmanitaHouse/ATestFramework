@@ -2,9 +2,10 @@
 
 Uses newline-delimited JSON-RPC messages. Supports initialise, initialized
 notification, tools/list and restricted tools/call (``amiga_baseline`` and
-argument-gated ``amiga_list`` on ``RAM:``). Distinguishes JSON-RPC errors, MCP
-tool-result errors (isError) and transport interruption. Terminal session
-failure auto-holds the session.
+argument-gated ``amiga_list`` on ``RAM:`` and defaults-only
+``amiga_screen_text``). Distinguishes JSON-RPC errors, MCP tool-result errors
+(isError) and transport interruption. Terminal session failure auto-holds the
+session.
 """
 
 from __future__ import annotations
@@ -32,13 +33,20 @@ from .jsonrpc import (
     parse_response,
 )
 from .list_extract import ListExtraction, ListExtractionError, extract_list_or_error
+from .screen_text_extract import (
+    ScreenTextExtraction,
+    ScreenTextExtractionError,
+    extract_screen_text_or_error,
+)
 from .tool_hold import tool_error_requires_terminal_hold
 
 # Captured AmiGent negotiation reference (PR #10).
 VERIFIED_PROTOCOL_VERSION = "2025-06-18"
 CLIENT_INFO = {"name": "atestframework-restricted", "version": "0.1.0a4"}
 ADMITTED_TOOL = "amiga_baseline"  # legacy alias for baseline-only callers
-ADMITTED_TOOLS = frozenset({"amiga_baseline", "amiga_list"})
+ADMITTED_TOOLS = frozenset(
+    {"amiga_baseline", "amiga_list", "amiga_screen_text"}
+)
 
 
 class TransportBroken(Exception):
@@ -462,6 +470,10 @@ class RestrictedMcpSession:
                         extraction_err = extract_list_or_error(result)
                         err_text = extraction_err.error_text or "tool error without text"
                         raw_ev = extraction_err.raw_preserved
+                    elif name == "amiga_screen_text":
+                        extraction_err = extract_screen_text_or_error(result)
+                        err_text = extraction_err.error_text or "tool error without text"
+                        raw_ev = extraction_err.raw_preserved
                     else:
                         extraction = extract_baseline_or_error(result)
                         err_text = extraction.error_text or "tool error without text"
@@ -477,9 +489,15 @@ class RestrictedMcpSession:
                 # Successful envelope — validate extractability for ambiguity.
                 if name == "amiga_list":
                     extract_list_or_error(result)
+                elif name == "amiga_screen_text":
+                    extract_screen_text_or_error(result)
                 else:
                     extract_baseline_or_error(result)
-            except (BaselineExtractionError, ListExtractionError) as e:
+            except (
+                BaselineExtractionError,
+                ListExtractionError,
+                ScreenTextExtractionError,
+            ) as e:
                 self._enter_terminal(reason=str(e))
                 raise McpError(
                     f"ambiguous or malformed tool envelope: {e}",
@@ -502,6 +520,12 @@ class RestrictedMcpSession:
     ) -> ListExtraction:
         envelope = self.call_tool("amiga_list", arguments)
         return extract_list_or_error(envelope)
+
+    def call_screen_text(
+        self, arguments: dict[str, Any] | None = None
+    ) -> ScreenTextExtraction:
+        envelope = self.call_tool("amiga_screen_text", arguments)
+        return extract_screen_text_or_error(envelope)
 
     def close(self) -> None:
         """Safe process/stream shutdown. Not a target recovery action."""

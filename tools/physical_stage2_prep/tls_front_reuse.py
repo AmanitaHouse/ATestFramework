@@ -269,7 +269,23 @@ class KeyedFake(FakeAmiga):
             conn.close()
 
     def _channel(self, rd, cmd, arg, x, y, w, h):
-        if cmd in (TEXT, LOADED, TASKS):
+        if cmd == TEXT:
+            rd.read(x)
+            # Communications loss after TEXT was accepted (post-transmission drop).
+            if getattr(self, "drop_after_text", False):
+                raise OSError("injected communications loss after TEXT")
+            # Optional raw reply override for malformed-envelope rehearsals.
+            malformed = getattr(self, "malformed_text_reply", None)
+            if malformed is not None:
+                if isinstance(malformed, bytes):
+                    return malformed
+                return bytes(malformed)
+            # Optional TAB-separated I/W/L wire body for screen-text rehearsals.
+            body = getattr(self, "screen_text_wire", "")
+            if not isinstance(body, str):
+                body = ""
+            return self.text(body)
+        if cmd in (LOADED, TASKS):
             rd.read(x)
             return self.text("")
         return super()._channel(rd, cmd, arg, x, y, w, h)

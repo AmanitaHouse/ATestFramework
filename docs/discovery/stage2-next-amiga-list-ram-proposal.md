@@ -27,7 +27,8 @@
 | Observed physical telemetry | Prior `amiga_baseline` only (protocol, OS/CPU identity, memory/volumes summary). Retained; do **not** re-bootstrap solely to re-fetch. |
 | Host roster metadata | Target id / roster id / endpoint / TLS pin (host-side). |
 | Historical operator observations | O7/O8 and similar — timestamped, not current. |
-| Still unavailable | Daemon binary revision; live `T:` / Assign; Workbench vs CLI; verified operational baseline; `amiga_list` / tasks / loaded / screen_text on the physical target. |
+| Still unavailable | Daemon binary revision; live `T:` / Assign; Workbench vs CLI; verified operational baseline; tasks / loaded / screen_text on the physical target. |
+| Later Observed (separate milestone) | Non-recursive `amiga_list` on `RAM:` — see [`stage2-ram-list-closeout.md`](stage2-ram-list-closeout.md). |
 
 ## Implementation changes required
 
@@ -51,7 +52,7 @@ Where unchanged: TLS pin/registration, authoritative store, durable evidence lay
 
 ## Host enablement status
 
-Implemented on `feature/stage2-ram-inspection`: exact-argument admission, `readonly_discovery` autonomous policy (ADR-0011), adapter/list mapping, isolated FakeAmiga TLS rehearsal (`physical_list_verify.json`). Physical execution contract: [`stage2-ram-list-physical-contract-proposal.md`](stage2-ram-list-physical-contract-proposal.md).
+Implemented and merged via PR #19: exact-argument admission, `readonly_discovery` autonomous policy (ADR-0011), adapter/list mapping, isolated FakeAmiga TLS rehearsal (`physical_list_verify.json`). Physical execution contract: [`stage2-ram-list-physical-contract-proposal.md`](stage2-ram-list-physical-contract-proposal.md). **Physical Observed listing completed and closed** — [`stage2-ram-list-closeout.md`](stage2-ram-list-closeout.md).
 
 ## Explicit non-authorisation
 

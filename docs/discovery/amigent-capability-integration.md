@@ -49,7 +49,7 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | **Exposed on operator runtime** | Sibling `1.4.0` still lacks `amiga_baseline`. **Candidate** `f3990b6` editable runtime: seven-tool surface including `amiga_baseline` **Exposed** via `tools/list` under the recorded env |
 | **Physical observation** | **Yes (first session).** Run `44d9f78a-9d54-4207-80fe-9aabf564eee6` (2026-12-04): Observed `amiga_baseline` after offline host-mapping correction. Protocol **5**; OS ApolloOS / KS 51.51 / 68080; memory and volumes reported; daemon revision **unavailable**; `daemon.sysinfo.loaded` **unavailable**. Live `T:` / assignments **not_provided**. Host roster id/name/address remain host-side metadata. Actual numeric telemetry stays in local operational records. |
 | **Operator-assisted interim** | Historical O7/O8 console figures retained with timestamps but are **not** current Observed memory. Environment class and `T:` assign still not Observed. |
-| **Admission implication** | Baseline need not be repeated solely to re-obtain retained telemetry. Next ops require new single-use contracts; prefer protocol-5-safe tools (`DIR` / non-recursive `amiga_list`) before protocol-6-or-extension tools |
+| **Admission implication** | Baseline need not be repeated solely to re-obtain retained telemetry. Observed non-recursive `amiga_list` on `RAM:` is also retained (separate evidence tree). Further ops require new single-use contracts; next is defaults-only `amiga_screen_text` (host-enabled; physical not yet authorised). |
 
 ---
 
@@ -78,7 +78,7 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | Host-only preparation | Authorised path forward: simulated adapter + restricted MCP/stdio discovery ([`host-only-implementation-increment.md`](host-only-implementation-increment.md), [`restricted-stdio-integration.md`](restricted-stdio-integration.md)) |
 | Increment 3 actual candidate launch | Gate 1/2 delivered; actual launch withheld pending isolation ([`restricted-stdio-integration.md`](restricted-stdio-integration.md)) |
 | Increment 4 isolated actual path | **Accepted and merged** (PR #12): enforced `unshare -Urmn` boundary + sealed `open_isolated_amigent_stdio_exchange` against FakeAmiga ([`isolated-amigent-integration.md`](isolated-amigent-integration.md)). Still Simulated verification; not Observed; not physical Stage 2 |
-| Physical Stage 2 / restricted admission | PRs #14–#18 on `main`. First physical bootstrap discovery **Observed** (baseline). Target `apollo-v4-sa-phys-1` host-reconciled to admissible `CLEAN` (not verified operational baseline). Further contact still requires a new session contract. |
+| Physical Stage 2 / restricted admission | PRs #14–#19 on `main`. Observed baseline + Observed non-recursive `amiga_list` on `RAM:` (list close-out [`stage2-ram-list-closeout.md`](stage2-ram-list-closeout.md)). Target disposition **CLEAN** after list; authorisations consumed. Not a verified operational baseline. Further contact still requires a new session contract. |
 | Physical target / deployment | Physical contact only under explicit single-use authorisation; no production AmiGent/daemon changes; Area C parked |
 
 ---
@@ -87,8 +87,8 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 
 | Tool | Wire | Protocol-5 fit (this target) | Side effects / notes | Next-step posture |
 | --- | --- | --- | --- | --- |
-| `amiga_list` (non-recursive) | `DIR` | **Applicable** — `DIR` is on the restricted opcode set | Connect residuals (SYSINFO/COMPRESS) already characterised; recursive refused before wire; discloses directory names | **Host-enabled** on `feature/stage2-ram-inspection` (`readonly_discovery` + exact `path=RAM:` / `recursive=False`). Isolated FakeAmiga rehearsal. **Physical Observed listing not yet authorised.** |
-| `amiga_screen_text` | `TEXT` | **Likely** — SYSINFO `text=1` (not `NOTEXT`) | Depends on daemon text hooks; may return sensitive screen content | Deferred (useful later; not smallest filesystem step) |
+| `amiga_list` (non-recursive) | `DIR` | **Applicable** — `DIR` is on the restricted opcode set | Connect residuals (SYSINFO/COMPRESS) already characterised; recursive refused before wire; discloses directory names | **Observed** for exact `path=RAM:` / `recursive=False` under `readonly_discovery` (sanitised close-out [`stage2-ram-list-closeout.md`](stage2-ram-list-closeout.md)). Entry names remain local-only. Does **not** establish write usability, `T:` assign, or EXEC readiness. |
+| `amiga_screen_text` | `TEXT` | **Likely** — SYSINFO `text=1` (not `NOTEXT`) | Depends on daemon text hooks; may return sensitive screen content | **Host-enabled** defaults-only under `readonly_discovery` (isolated FakeAmiga rehearsal). Physical Observed capture not yet authorised — [`stage2-screen-text-physical-contract-proposal.md`](stage2-screen-text-physical-contract-proposal.md). Screen bodies local-only. |
 | `amiga_tasks` | `TASKS` / proto-5 map | **Uncertain / likely unavailable** — needs proto ≥6 or `tasklist=1`; `loaded` capability field unavailable on this daemon | Heuristic environment only | Deferred until extension evidence |
 | `amiga_loaded` | `LOADED` | **Uncertain / likely unavailable** — needs proto ≥6 or `modules=1`; `daemon.sysinfo.loaded` unavailable | `Forbid` while traversing Exec lists | Deferred until extension evidence |
 
@@ -96,7 +96,8 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 
 ## 6. Open follow-ups (not decided here)
 
-1. Approve the physical `amiga_list RAM:` session contract (host enablement + isolated FakeAmiga rehearsal complete on `feature/stage2-ram-inspection`) — no contact until that contract is approved.
+1. Approve the physical defaults-only `amiga_screen_text` session contract ([`stage2-screen-text-physical-contract-proposal.md`](stage2-screen-text-physical-contract-proposal.md)) after host-enablement review — no contact until that contract is approved.
 2. When (if ever) Area C returns from park — ATestFramework keeps EXEC blocked until C-REQ-3 is honestly satisfied.
 3. Operational mitigations for deferred host-hardening items 1–5 ([`deferred-host-hardening.md`](deferred-host-hardening.md)).
 4. Reassess `amiga_tasks` / `amiga_loaded` only if future baseline/SYSINFO advertises the required protocol-5 extensions (do not deploy a new daemon solely for this).
+5. Deferred R76 follow-ups (ordinary-baseline marker validation; offline exact-timestamp tooling) remain tracked; they do **not** block the screen-text assessment.

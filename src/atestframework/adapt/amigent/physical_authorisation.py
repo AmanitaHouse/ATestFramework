@@ -29,6 +29,11 @@ from atestframework.adapt.amigent.list_admission import (
     assert_exact_list_contract_arguments,
     canonical_list_contract_arguments,
 )
+from atestframework.adapt.amigent.screen_text_admission import (
+    ADMITTED_SCREEN_TEXT_TOOL,
+    assert_exact_screen_text_contract_arguments,
+    canonical_screen_text_contract_arguments,
+)
 from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
 from atestframework.adapt.amigent.physical_limits import (
     BASELINE_OPERATION_S,
@@ -47,7 +52,9 @@ OperationClass = Literal[
     "physical_intervention",
 ]
 PERMITTED_OPERATION = "amiga_baseline"  # legacy default for baseline contracts
-PERMITTED_OPERATIONS = frozenset({"amiga_baseline", "amiga_list"})
+PERMITTED_OPERATIONS = frozenset(
+    {"amiga_baseline", "amiga_list", "amiga_screen_text"}
+)
 SAFE_AUTH_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SAFE_SESSION = SAFE_AUTH_ID
 
@@ -122,6 +129,7 @@ class SessionAuthorisation:
     permitted_operation: str = PERMITTED_OPERATION
     # Exact tool arguments bound into the contract (excluding machine selector).
     # For amiga_baseline: empty. For amiga_list: path=RAM:, recursive=False.
+    # For amiga_screen_text: frozen defaults (empty filters / zero region).
     permitted_arguments: dict[str, Any] = field(default_factory=dict)
     process_wall_s: float = PROVIDER_PROCESS_WALL_S
     baseline_operation_s: float = BASELINE_OPERATION_S
@@ -190,6 +198,20 @@ class SessionAuthorisation:
             if self.operation_class != "readonly_discovery":
                 raise PermissionError(
                     "amiga_list physical contracts must use "
+                    "readonly_discovery operation_class "
+                    "(do not relabel as bootstrap_discovery)"
+                )
+        elif self.permitted_operation == ADMITTED_SCREEN_TEXT_TOOL:
+            expected = assert_exact_screen_text_contract_arguments(
+                self.permitted_arguments,
+                label="amiga_screen_text contract",
+            )
+            object.__setattr__(
+                self, "permitted_arguments", MappingProxyType(dict(expected))
+            )
+            if self.operation_class != "readonly_discovery":
+                raise PermissionError(
+                    "amiga_screen_text physical contracts must use "
                     "readonly_discovery operation_class "
                     "(do not relabel as bootstrap_discovery)"
                 )
