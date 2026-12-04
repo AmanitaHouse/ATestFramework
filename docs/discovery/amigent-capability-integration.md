@@ -49,7 +49,7 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | **Exposed on operator runtime** | Sibling `1.4.0` still lacks `amiga_baseline`. **Candidate** `f3990b6` editable runtime: seven-tool surface including `amiga_baseline` **Exposed** via `tools/list` under the recorded env |
 | **Physical observation** | **Yes (first session).** Run `44d9f78a-9d54-4207-80fe-9aabf564eee6` (2026-12-04): Observed `amiga_baseline` after offline host-mapping correction. Protocol **5**; OS ApolloOS / KS 51.51 / 68080; memory and volumes reported; daemon revision **unavailable**; `daemon.sysinfo.loaded` **unavailable**. Live `T:` / assignments **not_provided**. Host roster id/name/address remain host-side metadata. Actual numeric telemetry stays in local operational records. |
 | **Operator-assisted interim** | Historical O7/O8 console figures retained with timestamps but are **not** current Observed memory. Environment class and `T:` assign still not Observed. |
-| **Admission implication** | Baseline / RAM: list / screen-text need not be repeated solely to refresh retained telemetry (three independent Observed evidence trees). Further physical ops require new single-use contracts. `amiga_tasks` / `amiga_loaded` remain deferred. Host Phase 3 simulated observation is **accepted** ([`phase3-simulated-observation-acceptance.md`](phase3-simulated-observation-acceptance.md)); next assessed step is the isolated observation bridge ([`phase3-isolated-observation-bridge-assessment.md`](phase3-isolated-observation-bridge-assessment.md)). |
+| **Admission implication** | Baseline / RAM: list / screen-text need not be repeated solely to refresh retained telemetry (three independent Observed evidence trees). Further physical ops require new single-use contracts. `amiga_tasks` / `amiga_loaded` remain deferred. Host Phase 3 simulated and isolated formal observation are **accepted** ([`phase3-simulated-observation-acceptance.md`](phase3-simulated-observation-acceptance.md), [`phase3-isolated-observation-acceptance.md`](phase3-isolated-observation-acceptance.md)); next assessed step is first physical formal observation ([`phase3-physical-formal-observation-assessment.md`](phase3-physical-formal-observation-assessment.md)). |
 
 ---
 
@@ -96,7 +96,7 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 
 ## 6. Open follow-ups (not decided here)
 
-1. Review the assessed Phase 3 isolated AmiGent / FakeAmiga observation bridge ([`phase3-isolated-observation-bridge-assessment.md`](phase3-isolated-observation-bridge-assessment.md)) — no implementation until accepted; no physical contact implied.
+1. Review the assessed first physical formal directory observation ([`phase3-physical-formal-observation-assessment.md`](phase3-physical-formal-observation-assessment.md)) — design only until accepted; no physical contact implied.
 2. When (if ever) Area C returns from park — ATestFramework keeps EXEC blocked until C-REQ-3 is honestly satisfied.
 3. Operational mitigations for deferred host-hardening items 1–5 ([`deferred-host-hardening.md`](deferred-host-hardening.md)).
 4. Reassess `amiga_tasks` / `amiga_loaded` only if future baseline/SYSINFO advertises the required protocol-5 extensions (do not deploy a new daemon solely for this; do not re-run successful discovery merely to refresh evidence).
