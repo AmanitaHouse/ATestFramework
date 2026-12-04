@@ -1,0 +1,46 @@
+{
+  "actionable_ok": true,
+  "cases": [
+    {
+      "case": "require_tls_missing_pin",
+      "detail": "AMIGENT_REQUIRE_TLS is set, but no certificate is pinned for stage2-fictional-host (tls-<name>.pem in ~/.config/amigent/). Nothing was sent in the clear.",
+      "gap": false,
+      "ok": true
+    },
+    {
+      "case": "require_tls_with_tls_off",
+      "detail": "AMIGENT_REQUIRE_TLS is set and so is AMIGENT_TLS=off; nothing was sent. Drop one of the two.",
+      "gap": false,
+      "ok": true
+    },
+    {
+      "case": "amigactl_refused_under_require_tls",
+      "detail": "AMIGENT_REQUIRE_TLS is set and amigactld only speaks plain TCP; it was not contacted",
+      "gap": false,
+      "ok": true
+    },
+    {
+      "case": "safety_require_tls_true",
+      "detail": "require_tls()=True",
+      "gap": false,
+      "ok": true
+    },
+    {
+      "case": "authenticated_tls_simulated_amigentd",
+      "detail": "FakeAmiga speaks plain AMGT only; no in-tree TLS FakeAmiga. Authenticated handshake against a local simulated daemon is not verified here. Physical daemon TLS remains unknown.",
+      "gap": true,
+      "ok": false
+    }
+  ],
+  "gaps": [
+    {
+      "case": "authenticated_tls_simulated_amigentd",
+      "detail": "FakeAmiga speaks plain AMGT only; no in-tree TLS FakeAmiga. Authenticated handshake against a local simulated daemon is not verified here. Physical daemon TLS remains unknown.",
+      "gap": true,
+      "ok": false
+    }
+  ],
+  "note": "Host-side REQUIRE_TLS refusals are not physical daemon TLS compatibility. Pin mismatch / handshake success against amigentd require facilities beyond FakeAmiga or authorised physical observation.",
+  "physical_contact": false,
+  "production_secrets_used": false
+}

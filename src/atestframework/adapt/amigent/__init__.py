@@ -16,6 +16,7 @@ from .compatibility import (
     RuntimeCompatibilityAssertions,
     assess_restricted_compatibility,
 )
+from .physical_binding import PhysicalTargetBinding
 from .failures import (
     FailureClassification,
     FrameworkFailureKind,
@@ -32,6 +33,7 @@ __all__ = [
     "RestrictedAdapterError",
     "RestrictedAmiGentDiscovery",
     "RuntimeCompatibilityAssertions",
+    "PhysicalTargetBinding",
     "TargetBinding",
     "assess_operation_admission",
     "assess_restricted_compatibility",
