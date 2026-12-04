@@ -39,6 +39,15 @@ _EXPECTED_SCHEMA_TYPE = "object"
 _ALLOWED_OPTIONAL_PROPS = frozenset({"machine"})
 
 
+def _is_restricted_physical_exchange(exchange: McpExchange) -> bool:
+    # Lazy import avoids circular import via amigent ↔ mcp.physical_launch.
+    from atestframework.adapt.mcp.physical_launch import (
+        is_authorised_restricted_physical_exchange,
+    )
+
+    return is_authorised_restricted_physical_exchange(exchange)
+
+
 def _is_supported_exchange(exchange: McpExchange) -> bool:
     if isinstance(exchange, SimulatedMcpExchange):
         return True
@@ -46,7 +55,9 @@ def _is_supported_exchange(exchange: McpExchange) -> bool:
         return True
     if is_authorised_fixture_exchange(exchange):
         return True
-    return is_authorised_isolated_amigent_exchange(exchange)
+    if is_authorised_isolated_amigent_exchange(exchange):
+        return True
+    return _is_restricted_physical_exchange(exchange)
 
 
 @dataclass(frozen=True)
@@ -117,8 +128,9 @@ def assess_restricted_compatibility(
     if not _is_supported_exchange(exchange):
         raise TypeError(
             "compatibility assessment refuses exchange outside the supported "
-            "path (simulated, captured fixture, open_fixture_stdio_exchange, or "
-            "open_isolated_amigent_stdio_exchange); forged authorisation or "
+            "path (simulated, captured fixture, open_fixture_stdio_exchange, "
+            "open_isolated_amigent_stdio_exchange, or "
+            "open_restricted_physical_stdio_exchange); forged authorisation or "
             "arbitrary subprocess exchanges are not admitted"
         )
     is_simulated = isinstance(exchange, SimulatedMcpExchange)
@@ -126,7 +138,14 @@ def assess_restricted_compatibility(
         is_authorised_fixture_exchange(exchange)
     )
     is_isolated = is_authorised_isolated_amigent_exchange(exchange)
-    if not is_simulated and not is_fixture and not is_isolated and runtime_assertions is None:
+    is_physical = _is_restricted_physical_exchange(exchange)
+    if (
+        not is_simulated
+        and not is_fixture
+        and not is_isolated
+        and not is_physical
+        and runtime_assertions is None
+    ):
         raise TypeError(
             "non-simulated MCP exchange requires independently established "
             "RuntimeCompatibilityAssertions before initialize/list_tools/call_tool"
@@ -137,10 +156,17 @@ def assess_restricted_compatibility(
             "RuntimeCompatibilityAssertions (MCP metadata alone does not prove "
             "testing/read-only configuration)"
         )
+    if is_physical and runtime_assertions is None:
+        raise TypeError(
+            "restricted physical exchange requires independently established "
+            "RuntimeCompatibilityAssertions"
+        )
     # Fixture-derived claims remain simulated_verification regardless of caller tier.
     # Isolated path: MCP interface enumeration may use Exposed when assertions say
     # so; Observed is refused (FakeAmiga is not physical). Baseline/behavioural
     # evidence is forced to Simulated in the discovery adapter (R49).
+    # Physical path-verification is Simulated; real physical uses caller tier
+    # but Observed is never invented here from FakeAmiga evidence.
     if is_simulated or is_fixture:
         claim_tier = CapabilityTier.SIMULATED_VERIFICATION
     elif is_isolated:
@@ -152,6 +178,16 @@ def assess_restricted_compatibility(
         if requested is CapabilityTier.OBSERVED:
             claim_tier = CapabilityTier.SIMULATED_VERIFICATION
         else:
+            claim_tier = requested
+    elif is_physical:
+        if getattr(exchange, "path_verification", False):
+            claim_tier = CapabilityTier.SIMULATED_VERIFICATION
+        else:
+            requested = (
+                runtime_assertions.claim_tier
+                if runtime_assertions is not None
+                else CapabilityTier.SIMULATED_VERIFICATION
+            )
             claim_tier = requested
     elif runtime_assertions is not None:
         claim_tier = runtime_assertions.claim_tier

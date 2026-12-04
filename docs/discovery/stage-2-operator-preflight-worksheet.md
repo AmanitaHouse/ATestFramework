@@ -2,7 +2,7 @@
 
 > **Status:** Concise worksheet derived from O1–O11. **Do not execute physical commands yet.** Cursor prepares host evidence layout; the operator performs only indispensable physical observations when separately scheduled.
 >
-> Related: [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md), [`physical-stage2-readiness.md`](physical-stage2-readiness.md).
+> Related: [`physical-stage2-operator-preflight-instructions.md`](physical-stage2-operator-preflight-instructions.md), [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md), [`physical-stage2-readiness.md`](physical-stage2-readiness.md), ADR-0011.
 
 ## Who does what
 
@@ -39,9 +39,9 @@
 - [ ] TLS pin file present for selected identity
 - [ ] Session id + evidence path under authoritative root
 
-## Limits (when a session is later authorised)
+## Limits (when a session is later authorised — ADR-0011)
 
-Process 120s / connect+handshake covered by 60s baseline operation budget / no retry.
+Provider lifetime **120 s**; combined baseline operation **60 s** (includes connection + TLS handshake). Independent 10 s / 15 s TCP/TLS deadlines withdrawn for the initial supervised session. No automatic retry.
 
 ## Not this worksheet
 

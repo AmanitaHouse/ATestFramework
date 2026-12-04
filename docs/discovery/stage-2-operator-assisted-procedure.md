@@ -1,8 +1,8 @@
 # Stage 2 — Operator-Assisted Baseline Procedure
 
-> **Status:** Refined preflight for Physical Stage 2 preparation review ([`physical-stage2-readiness.md`](physical-stage2-readiness.md); R53). Establishes **operator-confirmed** baseline records without requiring MCP target calls.
+> **Status:** Operator-assisted preflight for Physical Stage 2 enablement ([`physical-stage2-readiness.md`](physical-stage2-readiness.md); ADR-0011). Practical review copy: [`physical-stage2-operator-preflight-instructions.md`](physical-stage2-operator-preflight-instructions.md). Establishes **operator-confirmed** baseline records without requiring MCP target calls.
 >
-> **Boundaries:** No physical target contact by an agent unless the operator explicitly authorises a listed step and performs or supervises it. No AmiGent deployment or production MCP changes by this procedure. No `tools/call` against the live target is required here. Area C / EXEC remain **blocked**. This procedure does **not** implement or enable physical admission.
+> **Boundaries:** No physical target contact by an agent unless the operator explicitly authorises a listed step and performs or supervises it. No AmiGent deployment or production MCP changes by this procedure. No `tools/call` against the live target is required here. Area C / EXEC remain **blocked**. Default physical contact remains prohibited; this procedure does **not** mint session authorisation.
 >
 > **Do not execute physical preflight commands until the operator accepts this procedure and separately schedules a preflight session.**
 
@@ -184,4 +184,4 @@ From [`physical-stage2-readiness.md`](physical-stage2-readiness.md) §8 — not 
 - No claim of physical TLS compatibility from host-only TlsFront assessment alone.
 - No implication that manually clearing a stale exclusion lock is sufficient recovery.
 
-After exit, the operator may separately authorise the first physical `amiga_baseline` session per the proposal in [`physical-stage2-readiness.md`](physical-stage2-readiness.md) §8 — that authorisation is **not** this procedure, and this preparation PR does not implement the admission seal.
+After exit, the operator may separately authorise the first physical `amiga_baseline` session per [`physical-stage2-first-session-proposal.md`](physical-stage2-first-session-proposal.md) — that authorisation is **not** this procedure, and enablement does not mint or execute it.
