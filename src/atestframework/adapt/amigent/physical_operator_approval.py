@@ -67,6 +67,7 @@ class SessionApprovalProposal:
     o5_daemon_tls_uncertainty_accepted: bool
     presented_at: str
     proposal_digest: str
+    operation_class: str = "supervised_session"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -89,6 +90,7 @@ class SessionApprovalProposal:
             "permitted_operation": self.permitted_operation,
             "process_wall_s": self.process_wall_s,
             "baseline_operation_s": self.baseline_operation_s,
+            "operation_class": self.operation_class,
             "operator_supervision_confirmed": self.operator_supervision_confirmed,
             "residual_host_egress_acknowledged": self.residual_host_egress_acknowledged,
             "o5_daemon_tls_uncertainty_accepted": self.o5_daemon_tls_uncertainty_accepted,
@@ -102,6 +104,7 @@ class SessionApprovalProposal:
             "EXACT PHYSICAL SESSION APPROVAL PROPOSAL",
             f"proposal_digest: {self.proposal_digest}",
             f"contract_digest: {self.contract_digest}",
+            f"operation_class: {self.operation_class}",
             f"authorisation_id: {self.authorisation_id}",
             f"session_id: {self.session_id}",
             f"framework_target_id: {self.framework_target_id}",
@@ -116,6 +119,7 @@ class SessionApprovalProposal:
             f"permitted_operation: {self.permitted_operation}",
             f"process_wall_s: {self.process_wall_s}",
             f"baseline_operation_s: {self.baseline_operation_s}",
+            f"operator_supervision_confirmed: {self.operator_supervision_confirmed}",
             f"o5_daemon_tls_uncertainty_accepted: {self.o5_daemon_tls_uncertainty_accepted}",
             "",
             "To approve, reply exactly:",
@@ -176,6 +180,7 @@ def build_session_approval_proposal(
         "permitted_operation": authorisation.permitted_operation,
         "process_wall_s": authorisation.process_wall_s,
         "baseline_operation_s": authorisation.baseline_operation_s,
+        "operation_class": authorisation.operation_class,
         "operator_supervision_confirmed": authorisation.operator_supervision_confirmed,
         "residual_host_egress_acknowledged": (
             authorisation.residual_host_egress_acknowledged
@@ -234,6 +239,7 @@ def _proposal_body_from_mapping(data: Mapping[str, Any]) -> dict[str, Any]:
         "permitted_operation",
         "process_wall_s",
         "baseline_operation_s",
+        "operation_class",
         "operator_supervision_confirmed",
         "residual_host_egress_acknowledged",
         "o5_daemon_tls_uncertainty_accepted",
@@ -265,6 +271,10 @@ def load_session_approval_proposal(
         raise PermissionError(f"session approval proposal unreadable: {e}") from e
     if not isinstance(data, dict):
         raise PermissionError("session approval proposal must be a JSON object")
+    if "operation_class" not in data:
+        # Pre-amendment proposals default to supervised_session.
+        data = dict(data)
+        data["operation_class"] = "supervised_session"
     body = _proposal_body_from_mapping(data)
     recomputed = _proposal_digest_payload(body)
     stored = data.get("proposal_digest")
@@ -301,10 +311,17 @@ def record_operator_approval_response(
             "operator response proposal digest mismatch "
             f"(got {match.group('digest')!r}, expected {proposal.proposal_digest!r})"
         )
-    _require_strict_true(
-        proposal.operator_supervision_confirmed,
-        field_name="proposal.operator_supervision_confirmed",
-    )
+    bootstrap = proposal.operation_class == "bootstrap_discovery"
+    if bootstrap:
+        if proposal.operator_supervision_confirmed is True:
+            raise PermissionError(
+                "bootstrap proposal must not claim continuous supervision"
+            )
+    else:
+        _require_strict_true(
+            proposal.operator_supervision_confirmed,
+            field_name="proposal.operator_supervision_confirmed",
+        )
     _require_strict_true(
         proposal.residual_host_egress_acknowledged,
         field_name="proposal.residual_host_egress_acknowledged",
@@ -328,7 +345,10 @@ def record_operator_approval_response(
         "runtime_interpreter": proposal.runtime_interpreter,
         "dedicated_xdg_config_home": proposal.dedicated_xdg_config_home,
         "runtime_identity_digest": proposal.runtime_identity_digest,
-        "operator_supervision_confirmed": True,
+        "operation_class": proposal.operation_class,
+        "operator_supervision_confirmed": bool(
+            proposal.operator_supervision_confirmed is True
+        ),
         "residual_host_egress_acknowledged": True,
         "o5_daemon_tls_uncertainty_accepted": True,
         "operator_response_text": operator_response_text.strip(),
@@ -375,8 +395,17 @@ def validate_operator_approval_attestation(
         raise PermissionError("attestation authorisation_id mismatch")
     if attestation.get("session_id") != authorisation.session_id:
         raise PermissionError("attestation session_id mismatch")
+    bootstrap = authorisation.is_bootstrap_discovery()
+    if bootstrap:
+        if attestation.get("operator_supervision_confirmed") is True:
+            raise PermissionError(
+                "bootstrap attestation must not claim continuous supervision"
+            )
+    elif attestation.get("operator_supervision_confirmed") is not True:
+        raise PermissionError(
+            "attestation.operator_supervision_confirmed must be Boolean True (strict)"
+        )
     for name in (
-        "operator_supervision_confirmed",
         "residual_host_egress_acknowledged",
         "o5_daemon_tls_uncertainty_accepted",
     ):
@@ -497,6 +526,8 @@ def validate_complete_approved_contract(
         )
     if proposal.permitted_operation != authorisation.permitted_operation:
         raise PermissionError("approved contract permitted_operation mismatch")
+    if proposal.operation_class != authorisation.operation_class:
+        raise PermissionError("approved contract operation_class mismatch")
     if float(proposal.process_wall_s) != float(authorisation.process_wall_s):
         raise PermissionError("approved contract process_wall_s mismatch")
     if float(proposal.baseline_operation_s) != float(

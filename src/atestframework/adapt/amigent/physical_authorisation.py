@@ -34,6 +34,11 @@ from atestframework.adapt.paths import validate_target_id
 from atestframework.persist import atomic_write_json
 
 ContactMode = Literal["host_simulated_tls", "physical"]
+OperationClass = Literal[
+    "bootstrap_discovery",
+    "supervised_session",
+    "physical_intervention",
+]
 PERMITTED_OPERATION = "amiga_baseline"
 SAFE_AUTH_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SAFE_SESSION = SAFE_AUTH_ID
@@ -106,12 +111,18 @@ class SessionAuthorisation:
     fictional: bool = True
     operator_supervision_confirmed: bool = False
     residual_host_egress_acknowledged: bool = False
-    # Non-fictional: digest of session-time volatile refresh + O5 uncertainty accept.
+    # Non-fictional: digest of session-time volatile refresh or bootstrap
+    # pre-telemetry uncertainty record + O5 uncertainty accept.
     volatile_session_refresh_digest: str = ""
     o5_daemon_tls_uncertainty_accepted: bool = False
+    # ADR-0011 operation class (amended): bootstrap is unattended discovery.
+    operation_class: OperationClass = "supervised_session"
     # Simulated exercise of the physical launch path (loopback FakeAmiga only).
     path_verification: bool = False
     secret: str = field(default_factory=lambda: secrets.token_hex(16))
+
+    def is_bootstrap_discovery(self) -> bool:
+        return self.operation_class == "bootstrap_discovery"
 
     def __post_init__(self) -> None:
         validate_authorisation_id(self.authorisation_id)
@@ -121,6 +132,14 @@ class SessionAuthorisation:
             raise PermissionError(
                 f"only {PERMITTED_OPERATION!r} may be authorised; "
                 f"got {self.permitted_operation!r}"
+            )
+        if self.operation_class not in {
+            "bootstrap_discovery",
+            "supervised_session",
+            "physical_intervention",
+        }:
+            raise PermissionError(
+                f"unsupported operation_class {self.operation_class!r}"
             )
         if self.path_verification:
             if not self.fictional:
@@ -143,11 +162,17 @@ class SessionAuthorisation:
                     "path_verification authorisation requires loopback endpoint"
                 )
         if self.contact_mode == "physical" and not self.fictional:
-            # Capable of representing a future non-fictional authorisation.
-            # This module still does not mint one in the close-out increment.
-            if self.operator_supervision_confirmed is not True:
+            bootstrap = self.is_bootstrap_discovery()
+            if bootstrap:
+                # Unattended bounded bootstrap: supervision not required.
+                if self.operator_supervision_confirmed is True:
+                    raise PermissionError(
+                        "bootstrap_discovery must not claim continuous "
+                        "operator_supervision_confirmed=True"
+                    )
+            elif self.operator_supervision_confirmed is not True:
                 raise PermissionError(
-                    "non-fictional physical authorisation requires "
+                    "non-bootstrap physical authorisation requires "
                     "operator_supervision_confirmed=True (strict Boolean)"
                 )
             if self.residual_host_egress_acknowledged is not True:
@@ -218,6 +243,7 @@ class SessionAuthorisation:
             "baseline_operation_s": self.baseline_operation_s,
             "fictional": self.fictional,
             "path_verification": self.path_verification,
+            "operation_class": self.operation_class,
             "operator_supervision_confirmed": self.operator_supervision_confirmed,
             "residual_host_egress_acknowledged": self.residual_host_egress_acknowledged,
             "volatile_session_refresh_digest": self.volatile_session_refresh_digest,
@@ -282,6 +308,7 @@ class SessionAuthorisation:
             "contract_digest": self.contract_digest(),
             "registration_contract_digest": self.registration_contract_digest,
             "fictional": self.fictional,
+            "operation_class": self.operation_class,
             "operator_supervision_confirmed": self.operator_supervision_confirmed,
             "residual_host_egress_acknowledged": self.residual_host_egress_acknowledged,
             "path_verification": self.path_verification,
@@ -447,25 +474,44 @@ def issue_simulated_session_approval(
                 "simulated path_verification attestation requires "
                 "volatile_session_refresh_digest on the authorisation"
             )
-        from atestframework.adapt.amigent.physical_preflight import (
-            load_session_volatile_refresh,
-            validate_session_volatile_refresh_for_authorisation,
-        )
         from atestframework.adapt.amigent.physical_operator_approval import (
             validate_complete_approved_contract,
             validate_operator_approval_attestation,
         )
 
-        refresh = load_session_volatile_refresh(
-            authoritative_root=root, session_id=authorisation.session_id
-        )
-        validate_session_volatile_refresh_for_authorisation(
-            refresh,
-            authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
-            o5_daemon_tls_uncertainty_accepted=(
-                authorisation.o5_daemon_tls_uncertainty_accepted
-            ),
-        )
+        if authorisation.is_bootstrap_discovery():
+            from atestframework.adapt.amigent.physical_preflight import (
+                load_bootstrap_pre_telemetry,
+                validate_bootstrap_pre_telemetry_for_authorisation,
+            )
+
+            boot = load_bootstrap_pre_telemetry(
+                authoritative_root=root, session_id=authorisation.session_id
+            )
+            validate_bootstrap_pre_telemetry_for_authorisation(
+                boot,
+                authorisation_volatile_digest=(
+                    authorisation.volatile_session_refresh_digest
+                ),
+            )
+        else:
+            from atestframework.adapt.amigent.physical_preflight import (
+                load_session_volatile_refresh,
+                validate_session_volatile_refresh_for_authorisation,
+            )
+
+            refresh = load_session_volatile_refresh(
+                authoritative_root=root, session_id=authorisation.session_id
+            )
+            validate_session_volatile_refresh_for_authorisation(
+                refresh,
+                authorisation_volatile_digest=(
+                    authorisation.volatile_session_refresh_digest
+                ),
+                o5_daemon_tls_uncertainty_accepted=(
+                    authorisation.o5_daemon_tls_uncertainty_accepted
+                ),
+            )
         proposal = validate_operator_approval_attestation(
             operator_approval_attestation,
             authorisation=authorisation,
@@ -602,22 +648,40 @@ def revalidate_issued_approval_associations(
         authoritative_root=root, authorisation=authorisation
     )
 
-    from atestframework.adapt.amigent.physical_preflight import (
-        load_session_volatile_refresh,
-        validate_session_volatile_refresh_for_authorisation,
-    )
-
     if authorisation.volatile_session_refresh_digest:
-        refresh = load_session_volatile_refresh(
-            authoritative_root=root, session_id=authorisation.session_id
-        )
-        validate_session_volatile_refresh_for_authorisation(
-            refresh,
-            authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
-            o5_daemon_tls_uncertainty_accepted=(
-                authorisation.o5_daemon_tls_uncertainty_accepted
-            ),
-        )
+        if authorisation.is_bootstrap_discovery():
+            from atestframework.adapt.amigent.physical_preflight import (
+                load_bootstrap_pre_telemetry,
+                validate_bootstrap_pre_telemetry_for_authorisation,
+            )
+
+            boot = load_bootstrap_pre_telemetry(
+                authoritative_root=root, session_id=authorisation.session_id
+            )
+            validate_bootstrap_pre_telemetry_for_authorisation(
+                boot,
+                authorisation_volatile_digest=(
+                    authorisation.volatile_session_refresh_digest
+                ),
+            )
+        else:
+            from atestframework.adapt.amigent.physical_preflight import (
+                load_session_volatile_refresh,
+                validate_session_volatile_refresh_for_authorisation,
+            )
+
+            refresh = load_session_volatile_refresh(
+                authoritative_root=root, session_id=authorisation.session_id
+            )
+            validate_session_volatile_refresh_for_authorisation(
+                refresh,
+                authorisation_volatile_digest=(
+                    authorisation.volatile_session_refresh_digest
+                ),
+                o5_daemon_tls_uncertainty_accepted=(
+                    authorisation.o5_daemon_tls_uncertainty_accepted
+                ),
+            )
 
     attestation = payload.get("operator_approval_attestation")
     if require_attestation or attestation is not None:
@@ -1282,7 +1346,12 @@ def issue_real_session_approval(
         raise PermissionError(
             "real issuance refuses fictional or path_verification authorisations"
         )
-    if authorisation.operator_supervision_confirmed is not True:
+    if authorisation.is_bootstrap_discovery():
+        if authorisation.operator_supervision_confirmed is True:
+            raise PermissionError(
+                "bootstrap issuance refuses continuous supervision claim"
+            )
+    elif authorisation.operator_supervision_confirmed is not True:
         raise PermissionError(
             "real issuance requires operator_supervision_confirmed=True (strict)"
         )
@@ -1311,10 +1380,6 @@ def issue_real_session_approval(
         validate_complete_approved_contract,
         validate_operator_approval_attestation,
     )
-    from atestframework.adapt.amigent.physical_preflight import (
-        load_session_volatile_refresh,
-        validate_session_volatile_refresh_for_authorisation,
-    )
 
     # Attestation provenance first (refuse caller approved=True before other gates).
     proposal = validate_operator_approval_attestation(
@@ -1335,16 +1400,35 @@ def issue_real_session_approval(
         dedicated_xdg_config_home=xdg,
     )
 
-    refresh = load_session_volatile_refresh(
-        authoritative_root=root, session_id=authorisation.session_id
-    )
-    validate_session_volatile_refresh_for_authorisation(
-        refresh,
-        authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
-        o5_daemon_tls_uncertainty_accepted=(
-            authorisation.o5_daemon_tls_uncertainty_accepted
-        ),
-    )
+    if authorisation.is_bootstrap_discovery():
+        from atestframework.adapt.amigent.physical_preflight import (
+            load_bootstrap_pre_telemetry,
+            validate_bootstrap_pre_telemetry_for_authorisation,
+        )
+
+        boot = load_bootstrap_pre_telemetry(
+            authoritative_root=root, session_id=authorisation.session_id
+        )
+        validate_bootstrap_pre_telemetry_for_authorisation(
+            boot,
+            authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
+        )
+    else:
+        from atestframework.adapt.amigent.physical_preflight import (
+            load_session_volatile_refresh,
+            validate_session_volatile_refresh_for_authorisation,
+        )
+
+        refresh = load_session_volatile_refresh(
+            authoritative_root=root, session_id=authorisation.session_id
+        )
+        validate_session_volatile_refresh_for_authorisation(
+            refresh,
+            authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
+            o5_daemon_tls_uncertainty_accepted=(
+                authorisation.o5_daemon_tls_uncertainty_accepted
+            ),
+        )
 
     path = approval_path(root, authorisation.authorisation_id)
     path.parent.mkdir(parents=True, exist_ok=True)
