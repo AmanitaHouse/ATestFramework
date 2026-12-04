@@ -45,6 +45,7 @@ __all__ = [
     "classify_provider_failure",
     "extract_marker",
     "extract_marker_tokens",
+    "host_baseline_processing_failure",
     "identity_uncertainty",
 ]
 
@@ -60,6 +61,7 @@ class FrameworkFailureKind(str, Enum):
     MALFORMED_MARKER = "malformed_marker"
     CONFLICTING_MARKERS = "conflicting_markers"
     IDENTITY_UNCERTAIN = "identity_uncertain"
+    HOST_PROCESSING_FAILED = "host_processing_failed"
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,28 @@ def identity_uncertainty(detail: str) -> FailureClassification:
         provider_marker=None,
         is_communications_loss=False,
         is_uncertain_target_state=True,
+        durable_disposition=TargetDisposition.UNKNOWN,
+        infrastructure=InfrastructureOutcome.SETUP_FAILED,
+        functional=FunctionalVerdict.NOT_EXECUTED,
+        cleanup=CleanupDisposition.UNCERTAIN,
+        refuse_further_ordinary_ops=True,
+        detail=detail,
+        error_kind=None,
+    )
+
+
+def host_baseline_processing_failure(detail: str) -> FailureClassification:
+    """Host-side baseline extraction/mapping defect — not target identity failure.
+
+    Distinguishes schema/provenance/processing errors from genuine missing,
+    malformed or mismatched target roster identity. Target state is not marked
+    uncertain solely because the host mapper refused the payload.
+    """
+    return FailureClassification(
+        kind=FrameworkFailureKind.HOST_PROCESSING_FAILED,
+        provider_marker=None,
+        is_communications_loss=False,
+        is_uncertain_target_state=False,
         durable_disposition=TargetDisposition.UNKNOWN,
         infrastructure=InfrastructureOutcome.SETUP_FAILED,
         functional=FunctionalVerdict.NOT_EXECUTED,
