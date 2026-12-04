@@ -1,7 +1,7 @@
 # Phase 3 — isolated AmiGent / FakeAmiga observation bridge (assessment)
 
-> **Status:** **Assessment only — not authorised for implementation until
-> operator acceptance.** Reuses the accepted simulated observation contract
+> **Status:** **Assessment accepted; implementation authorised** (operator
+> 2026-12-04). Reuses the accepted simulated observation contract
 > ([`phase3-simulated-observation-acceptance.md`](phase3-simulated-observation-acceptance.md))
 > against the pinned isolated AmiGent → FakeAmiga path
 > ([`isolated-amigent-integration.md`](isolated-amigent-integration.md)).
@@ -223,6 +223,6 @@ discovery.
 
 ## 14. Stop condition
 
-Stop at **assessment review**. Implementation proceeds only after operator
-acceptance of this document, as a host-isolated PR. No physical contact,
-operational mint, repeated discovery, daemon deployment, EXEC, or Area C.
+Assessment accepted. Implementation proceeds as a host-isolated PR. No physical
+contact, operational mint, repeated discovery, daemon deployment, EXEC, or
+Area C.
