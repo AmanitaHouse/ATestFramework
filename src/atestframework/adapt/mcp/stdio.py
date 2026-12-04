@@ -415,6 +415,31 @@ class StdioProcessTransport:
         except OSError:
             pass
 
+    def verify_terminated(self, *, wait_s: float | None = None) -> dict[str, Any]:
+        """Establish provider process exit by polling returncode (not merely close())."""
+        timeout = self.shutdown_timeout if wait_s is None else wait_s
+        if self._proc is None:
+            return {
+                "verified_exited": True,
+                "returncode": None,
+                "note": "no process object (never started or already cleared)",
+            }
+        try:
+            self._proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                self._proc.kill()
+                self._proc.wait(timeout=timeout)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        code = self._proc.poll()
+        return {
+            "verified_exited": code is not None,
+            "returncode": code,
+            "pid": self._proc.pid,
+            "note": "process-exit verified via wait/poll; not target recovery",
+        }
+
 
 @dataclass
 class StdioMcpExchange:

@@ -1,0 +1,318 @@
+"""Narrowly scoped session authorisation with durable single-use claims.
+
+Object-local ``consumed`` is not authoritative. A durable atomic claim under the
+authoritative disposition root is required before launch. Physical mode stays
+disabled for non-fictional minting.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+import secrets
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
+from atestframework.adapt.amigent.physical_limits import (
+    BASELINE_OPERATION_S,
+    PROVIDER_PROCESS_WALL_S,
+)
+from atestframework.adapt.amigent.physical_network import tls_fingerprint
+from atestframework.adapt.amigent.physical_preflight import OperatorPreflightRecord
+from atestframework.adapt.paths import validate_target_id
+from atestframework.persist import atomic_write_json
+
+ContactMode = Literal["host_simulated_tls", "physical"]
+PERMITTED_OPERATION = "amiga_baseline"
+SAFE_AUTH_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+SAFE_SESSION = SAFE_AUTH_ID
+
+
+def validate_authorisation_id(authorisation_id: str) -> str:
+    if not isinstance(authorisation_id, str) or not SAFE_AUTH_ID.match(authorisation_id):
+        raise ValueError(f"invalid authorisation_id {authorisation_id!r}")
+    return authorisation_id
+
+
+def validate_session_id_for_claim(session_id: str) -> str:
+    if not isinstance(session_id, str) or not SAFE_SESSION.match(session_id):
+        raise ValueError(f"invalid session_id {session_id!r}")
+    return session_id
+
+
+def registration_contract_digest(binding: PhysicalTargetBinding) -> str:
+    blob = json.dumps(
+        binding.to_dict(), sort_keys=True, separators=(",", ":")
+    ).encode()
+    return hashlib.sha256(blob).hexdigest()
+
+
+def _tls_fingerprint(material: bytes | str) -> str:
+    return tls_fingerprint(material)
+
+
+@dataclass(frozen=True)
+class SessionAuthorisation:
+    """Immutable one-shot authorisation bound to the full contract digests."""
+
+    authorisation_id: str
+    contact_mode: ContactMode
+    framework_target_id: str
+    amigent_roster_id: str
+    machine_selector: str
+    network_endpoint: str  # host:base_port (configured amigentd base)
+    tls_certificate_fingerprint: str  # sha256:... of pin material
+    operator_hardware_identity: str
+    runtime_identity_digest: str
+    runtime_package_file: str
+    runtime_package_version: str
+    runtime_mcp_version: str
+    authoritative_root: str
+    preflight_contract_digest: str
+    registration_contract_digest: str
+    session_id: str
+    permitted_operation: str = PERMITTED_OPERATION
+    process_wall_s: float = PROVIDER_PROCESS_WALL_S
+    baseline_operation_s: float = BASELINE_OPERATION_S
+    fictional: bool = True
+    secret: str = field(default_factory=lambda: secrets.token_hex(16))
+
+    def __post_init__(self) -> None:
+        validate_authorisation_id(self.authorisation_id)
+        validate_session_id_for_claim(self.session_id)
+        validate_target_id(self.framework_target_id)
+        if self.permitted_operation != PERMITTED_OPERATION:
+            raise PermissionError(
+                f"only {PERMITTED_OPERATION!r} may be authorised; "
+                f"got {self.permitted_operation!r}"
+            )
+        if self.contact_mode == "physical" and not self.fictional:
+            raise PermissionError(
+                "this increment does not mint non-fictional physical authorisation"
+            )
+        if not self.tls_certificate_fingerprint.startswith("sha256:"):
+            raise PermissionError(
+                "tls_certificate_fingerprint must be sha256:<hex> of pin material"
+            )
+        if ":" not in self.network_endpoint:
+            raise PermissionError(
+                "network_endpoint must include host:base_port (exact authorised endpoint)"
+            )
+        for name, value, maximum in (
+            ("process_wall_s", self.process_wall_s, PROVIDER_PROCESS_WALL_S),
+            ("baseline_operation_s", self.baseline_operation_s, BASELINE_OPERATION_S),
+        ):
+            if type(value) is not float and type(value) is not int:
+                raise PermissionError(f"{name} must be a finite positive number")
+            if not math.isfinite(float(value)) or float(value) <= 0:
+                raise PermissionError(f"{name} must be finite and positive")
+            # Shorter fictional/test limits OK; never silently exceed approved maxima.
+            if float(value) > float(maximum):
+                raise PermissionError(
+                    f"{name}={value} exceeds approved maximum {maximum}; "
+                    "refusing silent over-limit authorisation"
+                )
+
+    def contract_digest(self) -> str:
+        payload = {
+            "authorisation_id": self.authorisation_id,
+            "contact_mode": self.contact_mode,
+            "framework_target_id": self.framework_target_id,
+            "amigent_roster_id": self.amigent_roster_id,
+            "machine_selector": self.machine_selector,
+            "network_endpoint": self.network_endpoint,
+            "tls_certificate_fingerprint": self.tls_certificate_fingerprint,
+            "operator_hardware_identity": self.operator_hardware_identity,
+            "runtime_identity_digest": self.runtime_identity_digest,
+            "runtime_package_file": self.runtime_package_file,
+            "runtime_package_version": self.runtime_package_version,
+            "runtime_mcp_version": self.runtime_mcp_version,
+            "authoritative_root": str(Path(self.authoritative_root).resolve()),
+            "preflight_contract_digest": self.preflight_contract_digest,
+            "registration_contract_digest": self.registration_contract_digest,
+            "session_id": self.session_id,
+            "permitted_operation": self.permitted_operation,
+            "process_wall_s": self.process_wall_s,
+            "baseline_operation_s": self.baseline_operation_s,
+            "secret": self.secret,
+        }
+        blob = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(blob).hexdigest()
+
+    def assert_matches_binding(self, binding: PhysicalTargetBinding) -> None:
+        checks = (
+            ("framework_target_id", self.framework_target_id, binding.framework_target_id),
+            ("amigent_roster_id", self.amigent_roster_id, binding.amigent_roster_id),
+            ("machine_selector", self.machine_selector, binding.machine_selector),
+            ("network_endpoint", self.network_endpoint, binding.network_endpoint),
+            (
+                "tls_certificate_fingerprint",
+                self.tls_certificate_fingerprint,
+                binding.tls_peer_identity,
+            ),
+            (
+                "operator_hardware_identity",
+                self.operator_hardware_identity,
+                binding.operator_hardware_identity,
+            ),
+        )
+        for name, left, right in checks:
+            if left != right:
+                raise PermissionError(
+                    f"authorisation {name} mismatch: {left!r} != {right!r}"
+                )
+        digest = registration_contract_digest(binding)
+        if digest != self.registration_contract_digest:
+            raise PermissionError(
+                "authorisation registration_contract_digest mismatch "
+                "(full immutable registration binding required)"
+            )
+
+    def assert_matches_preflight(self, preflight: OperatorPreflightRecord) -> None:
+        if preflight.contract_digest() != self.preflight_contract_digest:
+            raise PermissionError(
+                "authorisation preflight_contract_digest mismatch "
+                "(full immutable preflight required, not record_id alone)"
+            )
+        if preflight.framework_target_id != self.framework_target_id:
+            raise PermissionError("authorisation/preflight target mismatch")
+        preflight.assert_admissible()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "authorisation_id": self.authorisation_id,
+            "contact_mode": self.contact_mode,
+            "framework_target_id": self.framework_target_id,
+            "session_id": self.session_id,
+            "network_endpoint": self.network_endpoint,
+            "tls_certificate_fingerprint": self.tls_certificate_fingerprint,
+            "permitted_operation": self.permitted_operation,
+            "contract_digest": self.contract_digest(),
+            "registration_contract_digest": self.registration_contract_digest,
+            "fictional": self.fictional,
+            "process_wall_s": self.process_wall_s,
+            "baseline_operation_s": self.baseline_operation_s,
+        }
+
+
+def claim_authorisation_durably(
+    *,
+    authoritative_root: Path,
+    authorisation: SessionAuthorisation,
+) -> Path:
+    """Atomically claim authorisation_id and session_id under the disposition root.
+
+    Validates identifiers before creating claim files or session directories.
+    """
+    validate_authorisation_id(authorisation.authorisation_id)
+    validate_session_id_for_claim(authorisation.session_id)
+    root = Path(authoritative_root).resolve()
+    if root != Path(authorisation.authoritative_root).resolve():
+        raise PermissionError("authorisation authoritative_root mismatch for claim")
+    claims = root / "auth_claims"
+    claims.mkdir(parents=True, exist_ok=True)
+    claim_path = claims / f"{authorisation.authorisation_id}.claimed"
+    session_dir = root / "sessions" / authorisation.session_id
+    if session_dir.exists():
+        raise PermissionError(
+            f"session {authorisation.session_id!r} evidence directory already exists; "
+            "silent reuse/overwrite refused"
+        )
+    payload = {
+        "authorisation_id": authorisation.authorisation_id,
+        "session_id": authorisation.session_id,
+        "contract_digest": authorisation.contract_digest(),
+        "status": "claimed",
+    }
+    try:
+        fd = os.open(str(claim_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError as e:
+        raise PermissionError(
+            f"authorisation {authorisation.authorisation_id!r} already claimed; "
+            "reuse across reconstruction/restart/concurrent admission refused"
+        ) from e
+    try:
+        os.write(fd, (json.dumps(payload, sort_keys=True) + "\n").encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    (root / "sessions").mkdir(parents=True, exist_ok=True)
+    try:
+        os.mkdir(session_dir)
+    except FileExistsError as e:
+        raise PermissionError(
+            f"session {authorisation.session_id!r} evidence directory already exists; "
+            "silent reuse/overwrite refused"
+        ) from e
+    marker = session_dir / ".session_claimed"
+    fd2 = os.open(str(marker), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    try:
+        os.write(fd2, (json.dumps(payload, sort_keys=True) + "\n").encode())
+        os.fsync(fd2)
+    finally:
+        os.close(fd2)
+    atomic_write_json(session_dir / "authorisation.json", authorisation.to_dict())
+    return claim_path
+
+
+def mint_fictional_host_authorisation(
+    *,
+    binding: PhysicalTargetBinding,
+    preflight: OperatorPreflightRecord,
+    runtime_identity: dict[str, Any],
+    authoritative_root: Path,
+    session_id: str,
+    authorisation_id: str = "fictional-auth-1",
+    tls_pin_material: bytes | str,
+    process_wall_s: float | None = None,
+    baseline_operation_s: float | None = None,
+) -> SessionAuthorisation:
+    """Mint a fictional host_simulated_tls authorisation for verification only."""
+    preflight.assert_admissible()
+    fp = _tls_fingerprint(tls_pin_material)
+    if binding.tls_peer_identity != fp:
+        raise PermissionError(
+            "binding.tls_peer_identity must equal sha256 fingerprint of pin material"
+        )
+    kwargs: dict[str, Any] = {}
+    if process_wall_s is not None:
+        kwargs["process_wall_s"] = float(process_wall_s)
+    if baseline_operation_s is not None:
+        kwargs["baseline_operation_s"] = float(baseline_operation_s)
+    return SessionAuthorisation(
+        authorisation_id=authorisation_id,
+        contact_mode="host_simulated_tls",
+        framework_target_id=binding.framework_target_id,
+        amigent_roster_id=binding.amigent_roster_id,
+        machine_selector=binding.machine_selector,
+        network_endpoint=binding.network_endpoint,
+        tls_certificate_fingerprint=fp,
+        operator_hardware_identity=binding.operator_hardware_identity,
+        runtime_identity_digest=str(runtime_identity["src_content_digest"]),
+        runtime_package_file=str(runtime_identity["package_file"]),
+        runtime_package_version=str(runtime_identity["package_version"]),
+        runtime_mcp_version=str(runtime_identity["mcp_version"]),
+        authoritative_root=str(Path(authoritative_root).resolve()),
+        preflight_contract_digest=preflight.contract_digest(),
+        registration_contract_digest=registration_contract_digest(binding),
+        session_id=session_id,
+        fictional=True,
+        **kwargs,
+    )
+
+
+__all__ = [
+    "PERMITTED_OPERATION",
+    "SessionAuthorisation",
+    "claim_authorisation_durably",
+    "mint_fictional_host_authorisation",
+    "registration_contract_digest",
+    "validate_authorisation_id",
+    "validate_session_id_for_claim",
+    "_tls_fingerprint",
+]

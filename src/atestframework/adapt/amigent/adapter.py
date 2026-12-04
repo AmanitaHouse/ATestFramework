@@ -109,6 +109,10 @@ class RestrictedAmiGentDiscovery:
     _all_durable_evidence_paths: list[str] = field(default_factory=list, repr=False)
     _run_evidence_truncated: bool = False
     _once_failed_kinds: set[str] = field(default_factory=set, repr=False)
+    # Physical admission may pre-acquire exclusion and defer completion until
+    # final disposition is established (R58). Ordinary discovery leaves these None/False.
+    owned_run_id: str | None = None
+    defer_completion: bool = False
 
     @property
     def target_id(self) -> str:
@@ -178,6 +182,15 @@ class RestrictedAmiGentDiscovery:
             )
         ok, reason = self.store.is_admissible(self.target_id)
         if not ok:
+            # Physical admission may hold discovery exclusion from open through
+            # final disposition; owned active runs remain admissible to this adapter.
+            if self.owned_run_id and "in-progress" in reason:
+                marker = self.store._read_marker(self.target_id) or {}
+                if (
+                    marker.get("run_id") == self.owned_run_id
+                    and self.store.marker_holder_state(self.target_id) == "active"
+                ):
+                    return
             self.ordinary_requests_after_hold += 1
             raise RestrictedAdapterError(
                 f"durable disposition refuses discovery: {reason}",
@@ -213,7 +226,16 @@ class RestrictedAmiGentDiscovery:
         if not admission.admitted:
             raise RestrictedAdapterError(admission.reason)
 
-        run_id = self.store.begin_execution(self.target_id, DISCOVERY_TEST_ID)
+        if self.owned_run_id:
+            run_id = self.owned_run_id
+            holder = self.store.marker_holder_state(self.target_id)
+            if holder != "active":
+                raise RestrictedAdapterError(
+                    f"owned physical-admission run {run_id!r} is not active "
+                    f"(holder={holder!r}); exclusive ownership required"
+                )
+        else:
+            run_id = self.store.begin_execution(self.target_id, DISCOVERY_TEST_ID)
         self._active_run_id = run_id
         self._run_durable_evidence_paths = []
         self._run_evidence_truncated = False
@@ -423,7 +445,11 @@ class RestrictedAmiGentDiscovery:
                 )
             result = RunResult(
                 run_id=run_id,
-                test_id=DISCOVERY_TEST_ID,
+                test_id=(
+                    "physical:restricted_admission"
+                    if self.owned_run_id
+                    else DISCOVERY_TEST_ID
+                ),
                 target_id=self.target_id,
                 functional=FunctionalVerdict.NOT_EXECUTED,
                 infrastructure=InfrastructureOutcome.COMPLETED,
@@ -455,6 +481,12 @@ class RestrictedAmiGentDiscovery:
                 f"result persistence failed; exclusion retained: {e}",
                 result=result,
             ) from e
+
+        if self.defer_completion:
+            # Physical admission retains exclusion until final disposition (R58).
+            self._active_run_id = run_id
+            self._last_result = result
+            return baseline
 
         try:
             self.store.complete_execution(self.target_id, run_id)
@@ -680,7 +712,10 @@ class RestrictedAmiGentDiscovery:
             self._note_host_persistence(result)
             retain_exclusion = True
 
-        if not retain_exclusion and not result.disposition_persist_failed:
+        if self.defer_completion:
+            # Physical admission owns completion across all outcome paths.
+            retain_exclusion = True
+        elif not retain_exclusion and not result.disposition_persist_failed:
             try:
                 if (self.store.runs / run_id / "result.json").exists():
                     self.store.complete_execution(self.target_id, run_id)
@@ -765,8 +800,8 @@ class RestrictedAmiGentDiscovery:
             if self.fail_result_persist:
                 raise OSError("injected result persistence failure")
             self._write_result(run_id, result)
-            if result.disposition_persist_failed:
-                # Evidence failed earlier — retain exclusion; do not complete.
+            if self.defer_completion or result.disposition_persist_failed:
+                # Physical admission owns completion; evidence failure retains exclusion.
                 self._active_run_id = run_id
             else:
                 self.store.complete_execution(self.target_id, run_id)

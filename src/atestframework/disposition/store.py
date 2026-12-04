@@ -285,16 +285,26 @@ class DispositionStore:
         else:
             atomic_write_json(run_marker, completed)
 
-        # Release exclusion only after completion record is persisted.
+        # Release exclusion only after completion record is persisted, and only
+        # for this run — never release another run's exclusion.
         meta = self._meta_path(target_id)
+        lock = self._lock_path(target_id)
         if meta.exists():
             data = json.loads(meta.read_text(encoding="utf-8"))
-            if data.get("run_id") == run_id:
-                meta.unlink()
-        lock = self._lock_path(target_id)
-        if lock.exists():
-            # Only release if meta matches or meta already gone for this run.
-            lock.unlink()
+            holder_run = data.get("run_id")
+            if holder_run != run_id:
+                raise RuntimeError(
+                    f"refuse to complete run {run_id}: exclusion belongs to "
+                    f"other run {holder_run!r}"
+                )
+            meta.unlink()
+            if lock.exists():
+                lock.unlink()
+        elif lock.exists():
+            raise RuntimeError(
+                f"refuse to complete run {run_id}: exclusion lock present without "
+                "matching meta for this run"
+            )
 
     def is_execution_fully_complete(self, target_id: str, run_id: str) -> bool:
         """True only when completion records and exclusion release both succeeded.
