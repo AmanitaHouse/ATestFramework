@@ -56,12 +56,15 @@ from .physical_operator_approval import (
     validate_operator_approval_attestation,
 )
 from .physical_preflight import (
+    BootstrapPreTelemetryRecord,
     OperatorPreflightRecord,
     SessionVolatileRefresh,
     VOLATILE_PREFLIGHT_FIELDS,
     build_operator_preflight_from_console_package,
     fictional_complete_preflight,
+    load_bootstrap_pre_telemetry,
     load_session_volatile_refresh,
+    persist_bootstrap_pre_telemetry,
     persist_session_volatile_refresh,
 )
 from .physical_registration import (
@@ -109,6 +112,7 @@ __all__ = [
     "TargetBinding",
     "assess_operation_admission",
     "assess_restricted_compatibility",
+    "BootstrapPreTelemetryRecord",
     "SessionApprovalProposal",
     "SessionVolatileRefresh",
     "VOLATILE_PREFLIGHT_FIELDS",
@@ -124,6 +128,7 @@ __all__ = [
     "inspect_before_session",
     "issue_real_session_approval",
     "issue_simulated_session_approval",
+    "load_bootstrap_pre_telemetry",
     "load_session_approval_proposal",
     "load_session_volatile_refresh",
     "mark_provider_launch_consumed",
@@ -131,6 +136,7 @@ __all__ = [
     "mint_simulated_physical_path_authorisation",
     "open_authoritative_store",
     "open_restricted_physical_admission_session",
+    "persist_bootstrap_pre_telemetry",
     "persist_session_approval_proposal",
     "persist_session_volatile_refresh",
     "record_operator_approval_response",

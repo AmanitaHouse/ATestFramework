@@ -415,11 +415,16 @@ class PhysicalAdmissionSession:
         )
         # Operator post-session operational baseline is never established here.
         operator_operational_baseline_confirmed = False
-        # Real physical sessions require independent operator confirmation before
-        # CLEAN / ordinary re-admission. Simulated / path-verification success
-        # behaviour remains immediate completion where appropriate.
+        # Bootstrap discovery may complete telemetry collection autonomously.
+        # Verified operational baseline is never implied by collection alone.
+        # Supervised / non-bootstrap physical sessions still pending confirmation.
+        bootstrap = bool(
+            getattr(self.authorisation, "is_bootstrap_discovery", lambda: False)()
+        )
         requires_pending_physical_confirmation = (
-            self.physical_contact_allowed() and successful_baseline_collection
+            self.physical_contact_allowed()
+            and successful_baseline_collection
+            and not bootstrap
         )
 
         success_eligible = successful_baseline_collection
@@ -461,10 +466,15 @@ class PhysicalAdmissionSession:
             ),
             "is_verified_operational_baseline": False,
             "physical_clean_disposition_from_collection_alone": False,
+            "operation_class": getattr(
+                self.authorisation, "operation_class", "supervised_session"
+            ),
+            "bootstrap_discovery": bootstrap,
             "note": (
                 "Successful baseline collection and provider exit do not establish "
-                "final physical CLEAN disposition or independently verified "
-                "operational baseline; operator post-session confirmation is separate."
+                "independently verified operational baseline. Bootstrap discovery "
+                "may complete telemetry disposition autonomously; supervised "
+                "sessions still require separate post-session confirmation before CLEAN."
             ),
         }
         if success_eligible and finalisation_error is None:
