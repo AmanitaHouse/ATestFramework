@@ -28,6 +28,7 @@ from .physical_authorisation import (
     AdmittedExecutionOwnership,
     IssuedSessionApproval,
     SessionAuthorisation,
+    associate_claim_with_run,
     claim_authorisation_durably,
     issue_simulated_session_approval,
     mint_fictional_host_authorisation,
@@ -35,6 +36,8 @@ from .physical_authorisation import (
     require_issued_approval_for_nonfictional,
     requires_issued_approval,
     seal_admitted_execution_ownership,
+    verify_admitted_execution_ownership,
+    write_nominal_physical_approval_for_unit_tests,
 )
 from .physical_binding import PhysicalTargetBinding
 from .physical_limits import LIMIT_CATALOG, ProviderLifetimeGuard, SessionDeadline
@@ -87,6 +90,7 @@ __all__ = [
     "TargetBinding",
     "assess_operation_admission",
     "assess_restricted_compatibility",
+    "associate_claim_with_run",
     "claim_authorisation_durably",
     "classify_provider_failure",
     "fictional_complete_preflight",
@@ -105,4 +109,6 @@ __all__ = [
     "requires_issued_approval",
     "seal_admitted_execution_ownership",
     "session_evidence_paths",
+    "verify_admitted_execution_ownership",
+    "write_nominal_physical_approval_for_unit_tests",
 ]

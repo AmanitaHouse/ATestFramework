@@ -66,58 +66,18 @@ def _require_admission_ownership(
     identity: Mapping[str, Any],
     expected_xdg_config_home: str | Path | None,
 ) -> None:
-    """Launcher gate: durable claim + exclusive ownership required."""
-    if admission_ownership is None:
-        raise PermissionError(
-            "restricted physical launch refused: admitted execution ownership "
-            "required (direct launcher invocation without admission claim / "
-            "exclusive ownership is not permitted)"
-        )
-    # Duck-type the sealed ownership without importing amigent (circular).
-    if getattr(admission_ownership, "authorisation_id", None) != getattr(
-        authorisation, "authorisation_id", None
-    ):
-        raise PermissionError(
-            "restricted physical launch refused: ownership authorisation_id mismatch"
-        )
-    if getattr(admission_ownership, "session_id", None) != getattr(
-        authorisation, "session_id", None
-    ):
-        raise PermissionError(
-            "restricted physical launch refused: ownership session_id mismatch"
-        )
-    if getattr(admission_ownership, "contract_digest", None) != authorisation.contract_digest():
-        raise PermissionError(
-            "restricted physical launch refused: ownership contract_digest mismatch"
-        )
-    claim = getattr(admission_ownership, "claim_path", None)
-    if not claim or not Path(str(claim)).is_file():
-        raise PermissionError(
-            "restricted physical launch refused: durable execution claim missing"
-        )
-    run_id = getattr(admission_ownership, "run_id", None)
-    if not isinstance(run_id, str) or not run_id.strip():
-        raise PermissionError(
-            "restricted physical launch refused: exclusive execution run_id missing"
-        )
-    bound_interp = getattr(admission_ownership, "runtime_interpreter", None)
-    exe = identity.get("executable") or identity.get("candidate_python")
-    if not bound_interp or not exe:
-        raise PermissionError(
-            "restricted physical launch refused: bound runtime interpreter missing"
-        )
-    if Path(str(bound_interp)).expanduser().absolute() != Path(str(exe)).expanduser().absolute():
-        raise PermissionError(
-            "restricted physical launch refused: interpreter does not match "
-            "approved session runtime"
-        )
-    bound_xdg = getattr(admission_ownership, "dedicated_xdg_config_home", None)
-    if expected_xdg_config_home is not None and bound_xdg:
-        if Path(str(bound_xdg)).resolve() != Path(expected_xdg_config_home).resolve():
-            raise PermissionError(
-                "restricted physical launch refused: XDG_CONFIG_HOME does not match "
-                "approved session configuration"
-            )
+    """Launcher gate: genuine sealed ownership + claim + exclusive exclusion."""
+    # Lazy import avoids circular amigent ↔ physical_launch import at module load.
+    from atestframework.adapt.amigent.physical_authorisation import (
+        verify_admitted_execution_ownership,
+    )
+
+    verify_admitted_execution_ownership(
+        authorisation=authorisation,
+        admission_ownership=admission_ownership,
+        identity=identity,
+        expected_xdg_config_home=expected_xdg_config_home,
+    )
 
 
 def validate_physical_launch(

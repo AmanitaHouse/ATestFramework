@@ -21,7 +21,7 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Mapping
 
 from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
 from atestframework.adapt.amigent.physical_limits import (
@@ -332,6 +332,7 @@ class AdmittedExecutionOwnership:
     contract_digest: str
     claim_path: str
     authoritative_root: str
+    framework_target_id: str
     runtime_interpreter: str
     dedicated_xdg_config_home: str
     approval_path: str
@@ -343,6 +344,9 @@ class AdmittedExecutionOwnership:
                 "AdmittedExecutionOwnership requires seal_admitted_execution_ownership; "
                 "forged construction refused"
             )
+
+    def is_genuine(self) -> bool:
+        return self._seal is _ADMISSION_OWNERSHIP_SEAL
 
 
 def requires_issued_approval(authorisation: SessionAuthorisation) -> bool:
@@ -363,12 +367,17 @@ def issue_simulated_session_approval(
 ) -> IssuedSessionApproval:
     """Trusted local issuance of a durable approval record (simulated only).
 
-    Does **not** mint a real physical authorisation. Writes an approval matching
-    the complete session contract and binds the dedicated runtime interpreter
-    and configuration. Distinct from the later single-use execution claim.
+    Refuses non-fictional physical authorisations. Does **not** mint a real
+    physical authorisation. Distinct from the later single-use execution claim.
     """
     validate_authorisation_id(authorisation.authorisation_id)
     validate_session_id_for_claim(authorisation.session_id)
+    if requires_issued_approval(authorisation):
+        raise PermissionError(
+            "simulated issuance refuses non-fictional physical authorisations; "
+            "real physical admission requires a separately authorised real "
+            "issuance procedure (not available in this increment)"
+        )
     root = Path(authoritative_root).resolve()
     if root != Path(authorisation.authoritative_root).resolve():
         raise PermissionError("authorisation authoritative_root mismatch for issuance")
@@ -458,12 +467,85 @@ def require_issued_approval_for_nonfictional(
     authoritative_root: Path,
     authorisation: SessionAuthorisation,
 ) -> IssuedSessionApproval | None:
-    """Require issued approval for non-fictional physical; optional otherwise."""
+    """Require issued approval for non-fictional physical; optional otherwise.
+
+    Independently refuses ``simulated_issuance=True`` records for real physical
+    admission, regardless of other matching fields.
+    """
     if not requires_issued_approval(authorisation):
         return None
-    return load_issued_approval(
+    record = load_issued_approval(
         authoritative_root=authoritative_root, authorisation=authorisation
     )
+    if record.simulated_issuance:
+        raise PermissionError(
+            "real physical admission refuses simulated issuance records; "
+            "a separately authorised real issuance procedure is required"
+        )
+    return record
+
+
+def write_nominal_physical_approval_for_unit_tests(
+    *,
+    authoritative_root: Path,
+    authorisation: SessionAuthorisation,
+    runtime_interpreter: str | Path,
+    dedicated_xdg_config_home: str | Path,
+) -> IssuedSessionApproval:
+    """Unit-test helper: durable non-simulated approval shape for fixtures only.
+
+    Does **not** establish operator issuance and must not be used as a real
+    physical authorisation mint. Exists so pending-confirmation / ownership
+    tests can exercise non-fictional shapes after simulated issuance refused them.
+    """
+    if not requires_issued_approval(authorisation):
+        raise PermissionError(
+            "nominal physical approval helper requires non-fictional physical "
+            "authorisation shape"
+        )
+    validate_authorisation_id(authorisation.authorisation_id)
+    validate_session_id_for_claim(authorisation.session_id)
+    root = Path(authoritative_root).resolve()
+    if root != Path(authorisation.authoritative_root).resolve():
+        raise PermissionError("authorisation authoritative_root mismatch for issuance")
+    interpreter = str(Path(runtime_interpreter).expanduser().absolute())
+    xdg = str(Path(dedicated_xdg_config_home).resolve())
+    path = approval_path(root, authorisation.authorisation_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = IssuedSessionApproval(
+        authorisation_id=authorisation.authorisation_id,
+        session_id=authorisation.session_id,
+        contract_digest=authorisation.contract_digest(),
+        framework_target_id=authorisation.framework_target_id,
+        contact_mode=authorisation.contact_mode,
+        fictional=authorisation.fictional,
+        path_verification=authorisation.path_verification,
+        runtime_interpreter=interpreter,
+        dedicated_xdg_config_home=xdg,
+        runtime_identity_digest=authorisation.runtime_identity_digest,
+        simulated_issuance=False,
+        issued_at=_now(),
+        status="issued",
+    )
+    try:
+        fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError as e:
+        raise PermissionError(
+            f"authorisation {authorisation.authorisation_id!r} already issued; "
+            "reuse of issued approval id refused"
+        ) from e
+    try:
+        payload = record.to_dict()
+        payload["unit_test_nominal_only"] = True
+        payload["note"] = (
+            "unit-test nominal approval; not real operator issuance; "
+            "physical execution remains unavailable without authorised real issuance"
+        )
+        os.write(fd, (json.dumps(payload, sort_keys=True) + "\n").encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return record
 
 
 def mark_approval_claimed(
@@ -545,11 +627,175 @@ def seal_admitted_execution_ownership(
         contract_digest=authorisation.contract_digest(),
         claim_path=str(Path(claim_path).resolve()),
         authoritative_root=str(Path(authorisation.authoritative_root).resolve()),
+        framework_target_id=authorisation.framework_target_id,
         runtime_interpreter=interpreter,
         dedicated_xdg_config_home=xdg,
         approval_path=approval_file,
         _seal=_ADMISSION_OWNERSHIP_SEAL,
     )
+
+
+def verify_admitted_execution_ownership(
+    *,
+    authorisation: SessionAuthorisation,
+    admission_ownership: Any,
+    identity: Mapping[str, Any] | None = None,
+    expected_xdg_config_home: str | Path | None = None,
+) -> AdmittedExecutionOwnership:
+    """Validate genuine sealed ownership, durable claim contents and exclusion.
+
+    Application-level enforcement: refuses forged duck-typed objects, unrelated
+    claim files, nonexistent/completed runs and mismatched exclusion holders.
+    """
+    if admission_ownership is None:
+        raise PermissionError(
+            "restricted physical launch refused: admitted execution ownership "
+            "required (direct launcher invocation without admission claim / "
+            "exclusive ownership is not permitted)"
+        )
+    if not isinstance(admission_ownership, AdmittedExecutionOwnership):
+        raise PermissionError(
+            "restricted physical launch refused: genuine AdmittedExecutionOwnership "
+            "required (forged or duck-typed ownership refused)"
+        )
+    if not admission_ownership.is_genuine():
+        raise PermissionError(
+            "restricted physical launch refused: forged AdmittedExecutionOwnership seal"
+        )
+    ownership = admission_ownership
+    if ownership.authorisation_id != authorisation.authorisation_id:
+        raise PermissionError(
+            "restricted physical launch refused: ownership authorisation_id mismatch"
+        )
+    if ownership.session_id != authorisation.session_id:
+        raise PermissionError(
+            "restricted physical launch refused: ownership session_id mismatch"
+        )
+    if ownership.framework_target_id != authorisation.framework_target_id:
+        raise PermissionError(
+            "restricted physical launch refused: ownership framework_target_id mismatch"
+        )
+    if ownership.contract_digest != authorisation.contract_digest():
+        raise PermissionError(
+            "restricted physical launch refused: ownership contract_digest mismatch"
+        )
+    if Path(ownership.authoritative_root).resolve() != Path(
+        authorisation.authoritative_root
+    ).resolve():
+        raise PermissionError(
+            "restricted physical launch refused: ownership authoritative_root mismatch"
+        )
+
+    claim_path = Path(ownership.claim_path)
+    if not claim_path.is_file():
+        raise PermissionError(
+            "restricted physical launch refused: durable execution claim missing"
+        )
+    try:
+        claim = json.loads(claim_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(
+            f"restricted physical launch refused: claim unreadable: {e}"
+        ) from e
+    if not isinstance(claim, dict):
+        raise PermissionError(
+            "restricted physical launch refused: claim must be a JSON object"
+        )
+    for key, expected in (
+        ("authorisation_id", authorisation.authorisation_id),
+        ("session_id", authorisation.session_id),
+        ("contract_digest", authorisation.contract_digest()),
+        ("status", "claimed"),
+        ("framework_target_id", authorisation.framework_target_id),
+        ("run_id", ownership.run_id),
+    ):
+        if claim.get(key) != expected:
+            raise PermissionError(
+                f"restricted physical launch refused: claim {key} mismatch "
+                f"(got {claim.get(key)!r}, expected {expected!r}); "
+                "a claim file alone does not establish exclusive ownership"
+            )
+
+    root = Path(ownership.authoritative_root).resolve()
+    from atestframework.disposition.store import DispositionStore
+
+    store = DispositionStore(root)
+    marker = store._read_marker(authorisation.framework_target_id)
+    if marker is None:
+        raise PermissionError(
+            "restricted physical launch refused: no exclusive exclusion for target; "
+            "a claim file alone does not establish exclusive ownership"
+        )
+    if marker.get("run_id") != ownership.run_id:
+        raise PermissionError(
+            "restricted physical launch refused: exclusion belongs to another run "
+            f"{marker.get('run_id')!r}"
+        )
+    if marker.get("target_id") != authorisation.framework_target_id:
+        raise PermissionError(
+            "restricted physical launch refused: exclusion target_id mismatch"
+        )
+    if marker.get("status") != "in_progress":
+        raise PermissionError(
+            f"restricted physical launch refused: exclusion status "
+            f"{marker.get('status')!r} is not in_progress"
+        )
+    holder = store.marker_holder_state(authorisation.framework_target_id)
+    if holder != "active":
+        raise PermissionError(
+            f"restricted physical launch refused: exclusion holder is {holder!r}, "
+            "not active"
+        )
+
+    run_marker_path = store.runs / ownership.run_id / "marker.json"
+    if not run_marker_path.is_file():
+        raise PermissionError(
+            "restricted physical launch refused: run marker missing "
+            "(nonexistent run cannot own execution)"
+        )
+    try:
+        run_marker = json.loads(run_marker_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(
+            f"restricted physical launch refused: run marker unreadable: {e}"
+        ) from e
+    run_status = run_marker.get("status")
+    if run_status != "in_progress":
+        raise PermissionError(
+            f"restricted physical launch refused: run status {run_status!r} "
+            "must be in_progress (completed/stale ownership refused)"
+        )
+    if run_marker.get("target_id") != authorisation.framework_target_id:
+        raise PermissionError(
+            "restricted physical launch refused: run marker target_id mismatch"
+        )
+    if run_marker.get("run_id") != ownership.run_id:
+        raise PermissionError(
+            "restricted physical launch refused: run marker run_id mismatch"
+        )
+
+    if identity is not None:
+        exe = identity.get("executable") or identity.get("candidate_python")
+        if not ownership.runtime_interpreter or not exe:
+            raise PermissionError(
+                "restricted physical launch refused: bound runtime interpreter missing"
+            )
+        if Path(ownership.runtime_interpreter).expanduser().absolute() != Path(
+            str(exe)
+        ).expanduser().absolute():
+            raise PermissionError(
+                "restricted physical launch refused: interpreter does not match "
+                "approved session runtime"
+            )
+    if expected_xdg_config_home is not None:
+        if Path(ownership.dedicated_xdg_config_home).resolve() != Path(
+            expected_xdg_config_home
+        ).resolve():
+            raise PermissionError(
+                "restricted physical launch refused: XDG_CONFIG_HOME does not match "
+                "approved session configuration"
+            )
+    return ownership
 
 
 def claim_authorisation_durably(
@@ -577,6 +823,10 @@ def claim_authorisation_durably(
             )
         if issued_approval.contract_digest != authorisation.contract_digest():
             raise PermissionError("issued approval contract_digest mismatch for claim")
+        if issued_approval.simulated_issuance:
+            raise PermissionError(
+                "non-fictional physical claim refuses simulated issuance records"
+            )
     claims = root / "auth_claims"
     claims.mkdir(parents=True, exist_ok=True)
     claim_path = claims / f"{authorisation.authorisation_id}.claimed"
@@ -590,8 +840,10 @@ def claim_authorisation_durably(
         "authorisation_id": authorisation.authorisation_id,
         "session_id": authorisation.session_id,
         "contract_digest": authorisation.contract_digest(),
+        "framework_target_id": authorisation.framework_target_id,
         "status": "claimed",
         "issued_approval_required": requires_issued_approval(authorisation),
+        "run_id": None,
     }
     try:
         fd = os.open(str(claim_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -628,6 +880,53 @@ def claim_authorisation_durably(
             claim_path=claim_path,
         )
     return claim_path
+
+
+def associate_claim_with_run(
+    *,
+    claim_path: Path,
+    authorisation: SessionAuthorisation,
+    run_id: str,
+) -> dict[str, Any]:
+    """Bind the durable claim to the exclusive run after begin_execution."""
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise PermissionError("run_id required to associate durable claim")
+    path = Path(claim_path)
+    if not path.is_file():
+        raise PermissionError("durable execution claim missing for run association")
+    try:
+        claim = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(f"durable claim unreadable: {e}") from e
+    if not isinstance(claim, dict):
+        raise PermissionError("durable claim must be a JSON object")
+    if claim.get("authorisation_id") != authorisation.authorisation_id:
+        raise PermissionError("claim authorisation_id mismatch for run association")
+    if claim.get("session_id") != authorisation.session_id:
+        raise PermissionError("claim session_id mismatch for run association")
+    if claim.get("contract_digest") != authorisation.contract_digest():
+        raise PermissionError("claim contract_digest mismatch for run association")
+    if claim.get("framework_target_id") != authorisation.framework_target_id:
+        raise PermissionError("claim framework_target_id mismatch for run association")
+    if claim.get("status") != "claimed":
+        raise PermissionError(f"claim status {claim.get('status')!r} cannot bind run")
+    if claim.get("run_id") not in (None, "", run_id):
+        raise PermissionError(
+            f"claim already associated with run {claim.get('run_id')!r}; "
+            "ordinary repeated launch association refused"
+        )
+    claim["run_id"] = run_id
+    claim["framework_target_id"] = authorisation.framework_target_id
+    atomic_write_json(path, claim)
+    session_marker = (
+        Path(authorisation.authoritative_root)
+        / "sessions"
+        / authorisation.session_id
+        / ".session_claimed"
+    )
+    if session_marker.is_file():
+        atomic_write_json(session_marker, claim)
+    return claim
 
 
 def mint_fictional_host_authorisation(
@@ -739,6 +1038,7 @@ __all__ = [
     "SessionAuthorisation",
     "approval_path",
     "claim_authorisation_durably",
+    "associate_claim_with_run",
     "issue_simulated_session_approval",
     "load_issued_approval",
     "mark_approval_claimed",
@@ -750,5 +1050,7 @@ __all__ = [
     "seal_admitted_execution_ownership",
     "validate_authorisation_id",
     "validate_session_id_for_claim",
+    "verify_admitted_execution_ownership",
+    "write_nominal_physical_approval_for_unit_tests",
     "_tls_fingerprint",
 ]

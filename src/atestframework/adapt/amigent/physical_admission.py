@@ -25,6 +25,7 @@ from atestframework.adapt.amigent.physical_authorisation import (
     AdmittedExecutionOwnership,
     IssuedSessionApproval,
     SessionAuthorisation,
+    associate_claim_with_run,
     claim_authorisation_durably,
     require_issued_approval_for_nonfictional,
     requires_issued_approval,
@@ -850,9 +851,18 @@ def open_restricted_physical_admission_session(
         run_id = disp.begin_execution(
             binding.framework_target_id, PHYSICAL_ADMISSION_TEST_ID
         )
+        claim_bound = associate_claim_with_run(
+            claim_path=claim_path,
+            authorisation=authorisation,
+            run_id=run_id,
+        )
         atomic_write_json(
             evidence / "execution_claim.json",
-            {"run_id": run_id, "test_id": PHYSICAL_ADMISSION_TEST_ID},
+            {
+                "run_id": run_id,
+                "test_id": PHYSICAL_ADMISSION_TEST_ID,
+                "claim": claim_bound,
+            },
         )
         admission_ownership = seal_admitted_execution_ownership(
             authorisation=authorisation,
@@ -868,6 +878,7 @@ def open_restricted_physical_admission_session(
                 "authorisation_id": admission_ownership.authorisation_id,
                 "session_id": admission_ownership.session_id,
                 "run_id": admission_ownership.run_id,
+                "framework_target_id": admission_ownership.framework_target_id,
                 "contract_digest": admission_ownership.contract_digest,
                 "claim_path": admission_ownership.claim_path,
                 "runtime_interpreter": admission_ownership.runtime_interpreter,
@@ -1016,6 +1027,10 @@ def finalize_physical_session_confirmation(
     assessments: list[dict[str, Any]] = []
     observations_ok = True
     reasons: list[str] = []
+    # Empty / token-only affirmative labels are not meaningful recorded observations.
+    _empty_affirmative = frozenset(
+        {"", "ok", "yes", "adequate", "affirmative", "pass", "good", "fine"}
+    )
     for name in POST_SESSION_OBSERVATION_NAMES:
         raw = observations[name]
         if not isinstance(raw, dict):
@@ -1042,6 +1057,9 @@ def finalize_physical_session_confirmation(
         elif assessment not in {"adequate", "yes", "ok", "affirmative"}:
             observations_ok = False
             reasons.append(f"{name}=unrecognised_assessment:{assessment}")
+        elif value.strip().lower() in _empty_affirmative or len(value.strip()) < 8:
+            observations_ok = False
+            reasons.append(f"{name}=empty_or_token_affirmative_label")
 
     reason = (
         "all required post-session observations affirmative"

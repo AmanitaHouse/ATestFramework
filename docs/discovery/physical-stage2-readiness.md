@@ -92,9 +92,9 @@ These decisions **do not** authorise physical contact. Unattended execution rema
 
 | Topic | Enforcement |
 | --- | --- |
-| Trusted issuance | Durable `auth_approvals/<id>.issued` via `issue_simulated_session_approval` (simulated only this increment); non-fictional physical refuses caller-constructed authorisation alone; issuance distinct from single-use execution claim |
-| Launcher ownership | `open_restricted_physical_stdio_exchange` requires sealed `AdmittedExecutionOwnership` (claim + exclusive run + bound interpreter/XDG) |
-| Pending confirmation | Real physical success → `PENDING_OPERATOR_CONFIRMATION`; `finalize_physical_session_confirmation` records observations; negative/unavailable retain hold; taint not cleared by favourable later observation |
+| Trusted issuance | Simulated issuance refuses non-fictional physical; real admission independently refuses `simulated_issuance=True`; caller-constructed authorisation alone refused; real issuance procedure not available this increment |
+| Launcher ownership | Genuine sealed `AdmittedExecutionOwnership`; durable claim contents (auth/session/target/run); active exclusion for that run; claim file alone insufficient |
+| Pending confirmation | Persist PENDING + run/session records before exclusion release; persist failure retains exclusion; meaningful observations required; taint not cleared by favourable later observation |
 | Expiry terminate | `_force_terminate_exchange` calls `force_terminate` promptly; does not wait on `close()` first |
 
 ### 4.1 Closed PR #14 qualifications

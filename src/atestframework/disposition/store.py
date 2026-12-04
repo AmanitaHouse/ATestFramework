@@ -109,6 +109,7 @@ class DispositionStore:
     # Test hooks (host harness only).
     fail_completion_record: bool = False
     fail_taint_persist: bool = False
+    fail_pending_disposition_persist: bool = False
 
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
@@ -325,11 +326,11 @@ class DispositionStore:
         session_id: str,
         authorisation_id: str,
     ) -> None:
-        """Release exclusion after successful physical collection, but hold CLEAN.
+        """Persist pending disposition before releasing exclusion.
 
-        Ordinary further operations remain refused via
-        ``PENDING_OPERATOR_CONFIRMATION`` until post-session observations are
-        recorded. Does not clear pre-existing taint.
+        Order: run/session pending records → durable PENDING disposition →
+        verify → release exclusion. Persistence failure retains exclusion.
+        Never leaves an intermediate admissible CLEAN state.
         """
         target_id = self._safe_id(target_id)
         rec = self.load_target(target_id)
@@ -342,6 +343,17 @@ class DispositionStore:
                 f"refuse pending-confirmation transition while disposition is "
                 f"{rec.disposition.value}: {rec.reason}"
             )
+        # Hold exclusion until pending disposition is durable.
+        holder = self.marker_holder_state(target_id)
+        if holder != "active":
+            raise PermissionError(
+                f"pending confirmation requires active exclusion holder; got {holder!r}"
+            )
+        meta = self._read_marker(target_id) or {}
+        if meta.get("run_id") != run_id:
+            raise PermissionError(
+                "pending confirmation exclusion run_id mismatch; refuse release"
+            )
         self._persist_run_status(
             target_id,
             run_id,
@@ -349,10 +361,12 @@ class DispositionStore:
             extra={
                 "session_id": session_id,
                 "authorisation_id": authorisation_id,
+                "framework_target_id": target_id,
                 "pending_operator_confirmation": True,
             },
         )
-        self._release_exclusion_for_run(target_id, run_id)
+        if self.fail_pending_disposition_persist:
+            raise OSError("injected pending disposition persistence failure")
         rec = self.load_target(target_id)
         rec.disposition = TargetDisposition.PENDING_OPERATOR_CONFIRMATION
         rec.reason = (
@@ -362,6 +376,32 @@ class DispositionStore:
         rec.operator_confirmed = False
         # Do not set recovery_verified — confirmation is not recovery clear_taint.
         self.save_target(rec)
+        # Re-read before release — no CLEAN intermediate.
+        stored = self.load_target(target_id)
+        if stored.disposition != TargetDisposition.PENDING_OPERATOR_CONFIRMATION:
+            raise OSError(
+                "pending disposition not durable before exclusion release; "
+                "exclusion retained"
+            )
+        run_marker = json.loads(
+            (self.runs / run_id / "marker.json").read_text(encoding="utf-8")
+        )
+        if run_marker.get("status") != "awaiting_physical_confirmation":
+            raise OSError(
+                "pending run status not durable before exclusion release; "
+                "exclusion retained"
+            )
+        if run_marker.get("session_id") != session_id:
+            raise OSError("pending run session_id mismatch; exclusion retained")
+        # Only now release exclusion — target remains non-admissible via PENDING.
+        self._release_exclusion_for_run(target_id, run_id)
+        # Post-release: still must not be CLEAN / admissible.
+        after = self.load_target(target_id)
+        if after.disposition != TargetDisposition.PENDING_OPERATOR_CONFIRMATION:
+            raise OSError(
+                "pending disposition lost after exclusion release; "
+                "fail closed — re-mark PENDING"
+            )
 
     def is_execution_fully_complete(self, target_id: str, run_id: str) -> bool:
         """True only when completion records and exclusion release both succeeded.
