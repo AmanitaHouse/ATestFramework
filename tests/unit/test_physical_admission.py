@@ -174,6 +174,8 @@ def test_physical_nonfictional_requires_supervision_and_egress_ack(tmp_path: Pat
         fictional=False,
         operator_supervision_confirmed=True,
         residual_host_egress_acknowledged=True,
+        o5_daemon_tls_uncertainty_accepted=True,
+        volatile_session_refresh_digest="a" * 64,
     )
     assert auth.contact_mode == "physical"
     assert DEFAULT_PHYSICAL_CONTACT_ALLOWED is False
@@ -353,7 +355,12 @@ def test_session_deadline_caps_and_expires() -> None:
 
 
 def test_provider_lifetime_guard_terminates_subprocess() -> None:
-    """Controlled short-duration subprocess — not merely SessionDeadline.expired()."""
+    """Controlled short-duration subprocess — not merely SessionDeadline.expired().
+
+    Distinguishes timer/sync races from a termination defect: force_terminate
+    signals completion via Event; the process must exit without weakening the
+    safety assertion.
+    """
     import subprocess
     import sys
 
@@ -361,25 +368,27 @@ def test_provider_lifetime_guard_terminates_subprocess() -> None:
         [sys.executable, "-c", "import time; time.sleep(30)"],
     )
     terminated = {"ok": False}
+    force_done = threading.Event()
 
     def force() -> None:
-        proc.terminate()
         try:
-            proc.wait(timeout=5)
-        except Exception:  # noqa: BLE001
-            proc.kill()
-            proc.wait(timeout=5)
-        terminated["ok"] = proc.poll() is not None
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except Exception:  # noqa: BLE001
+                proc.kill()
+                proc.wait(timeout=5)
+            terminated["ok"] = proc.poll() is not None
+        finally:
+            force_done.set()
 
     guard = ProviderLifetimeGuard(wall_seconds=0.2, force_terminate=force)
     guard.start()
-    deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline and proc.poll() is None:
-        time.sleep(0.05)
-    guard.stop()
+    assert force_done.wait(timeout=5.0), "force_terminate did not run (timer sync)"
     assert guard.fired is True
     assert terminated["ok"] is True
     assert proc.poll() is not None
+    guard.stop()
 
 
 def test_limit_catalog_ratified_initial_supervised_policy() -> None:
@@ -969,12 +978,25 @@ def _nonfictional_auth(tmp_path: Path, **kwargs):
     from atestframework.adapt.amigent.physical_authorisation import (
         registration_contract_digest,
     )
+    from atestframework.adapt.amigent.physical_preflight import SessionVolatileRefresh
 
     binding = kwargs.pop("binding", None) or _binding(
         network_endpoint="192.0.2.10:6801", notes=("shape-only",)
     )
     pre = _nonfictional_preflight(binding.framework_target_id)
     identity = _runtime_identity(tmp_path)
+    refresh = kwargs.pop("volatile_refresh", None) or SessionVolatileRefresh(
+        o7_memory_and_reserve=(
+            "chip_free=12036376 B; fast_free=962306760 B; total_free=974343136 B; "
+            "operator_reserve=adequate_for_single_baseline"
+        ),
+        o8_responsiveness_and_ram="responsive=yes; ram_usable=yes",
+        continued_supervision=True,
+        no_competing_clients=True,
+        stable_conditions_unchanged=True,
+        o5_daemon_tls_uncertainty_accepted=True,
+        recorded_at_utc="2026-12-04T04:00:00Z",
+    )
     auth = SessionAuthorisation(
         authorisation_id=kwargs.pop("authorisation_id", "phys-issued-1"),
         contact_mode="physical",
@@ -995,6 +1017,8 @@ def _nonfictional_auth(tmp_path: Path, **kwargs):
         fictional=False,
         operator_supervision_confirmed=True,
         residual_host_egress_acknowledged=True,
+        volatile_session_refresh_digest=refresh.contract_digest(),
+        o5_daemon_tls_uncertainty_accepted=True,
         **kwargs,
     )
     return auth, pre, binding, identity
@@ -1302,6 +1326,9 @@ def _success_session_harness(
     session_dir = tmp_path / "sessions" / auth.session_id
     evidence = session_dir / "evidence"
     evidence.mkdir(parents=True, exist_ok=True)
+    (session_dir / "authorisation.json").write_text(
+        json.dumps(auth.to_dict()), encoding="utf-8"
+    )
     store = DispositionStore(tmp_path)
     run_id = store.begin_execution(
         binding.framework_target_id, "physical:restricted_admission"

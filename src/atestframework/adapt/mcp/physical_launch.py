@@ -386,15 +386,35 @@ def open_restricted_physical_stdio_exchange(
         expected_xdg_config_home=xdg_config_home,
         admission_ownership=admission_ownership,
     )
-    # Single-use provider launch: consume ownership before process start.
-    from atestframework.adapt.amigent.physical_authorisation import (
-        mark_provider_launch_consumed,
+    # Verify dedicated config pin matches authorised fingerprint before launch.
+    from atestframework.adapt.amigent.physical_network import resolve_selected_tls_pin
+
+    resolve_selected_tls_pin(
+        xdg_config_home=Path(xdg_config_home),
+        machine_selector=str(authorisation.machine_selector),
+        roster_id=str(authorisation.amigent_roster_id),
+        host=host,
+        authorised_fingerprint=str(authorisation.tls_certificate_fingerprint),
     )
 
+    # Atomic single-use provider launch: consume before process start.
+    from atestframework.adapt.amigent.physical_authorisation import (
+        load_issued_approval,
+        mark_provider_launch_consumed,
+        requires_issued_approval,
+    )
+
+    approval = None
+    if requires_issued_approval(authorisation):
+        approval = load_issued_approval(
+            authoritative_root=Path(authorisation.authoritative_root),
+            authorisation=authorisation,
+        )
     mark_provider_launch_consumed(
         claim_path=Path(admission_ownership.claim_path),
         authorisation=authorisation,
         run_id=str(admission_ownership.run_id),
+        approval=approval,
     )
     transport = StdioProcessTransport(
         command=command,

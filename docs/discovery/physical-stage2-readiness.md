@@ -99,13 +99,14 @@ These decisions **do not** authorise physical contact. Unattended execution rema
 
 ### 4.0c Carry-forward (first-session preparation increment)
 
-Addressed in the first-physical-session-preparation increment (implementation + local operational records; **no** physical auth mint / contact in that PR):
+Addressed in the first-physical-session-preparation increment and R62–R66 close-out (**no** physical auth mint / contact):
 
-1. Genuine operator issuance procedure (`issue_real_session_approval` + attestation) replaces the PR #15 freeze gate — execution still refuses without separately issued real approval.
-2. Single-use provider launch ownership (`mark_provider_launch_consumed`).
-3. Canonical approval, claim, target, session and run associations under real issuance.
-4. Actual dedicated configuration and TLS pin binding (local XDG; sanitised docs only).
-5. Correctly associated independent post-session confirmation completing an eligible pending session (existing `finalize_physical_session_confirmation` / `PENDING_OPERATOR_CONFIRMATION`).
+1. Genuine operator issuance: Cursor presents exact proposal digest; `record_operator_approval_response` then `issue_real_session_approval` (caller `approved=True` alone refused; strict Booleans).
+2. Atomic single-use provider launch consume (`O_CREAT|O_EXCL` marker; no automatic reuse after failed launch).
+3. Canonical approval, claim, target, session and run associations; attestation provenance retained through claim.
+4. Dedicated configuration / TLS pin binding (local only); tracked proposal sanitised (R66).
+5. Post-session confirmation verifies associations before PENDING→CLEAN; refuses mismatched/stale overwrite.
+6. Non-fictional admission refuses fictional preflight; session-time volatile refresh + O5 uncertainty bound into the contract.
 
 ### 4.1 Closed PR #14 qualifications
 

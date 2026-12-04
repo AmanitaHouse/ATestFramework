@@ -46,8 +46,15 @@ from .physical_authorisation import (
 from .physical_binding import PhysicalTargetBinding
 from .physical_limits import LIMIT_CATALOG, ProviderLifetimeGuard, SessionDeadline
 from .physical_network import NetworkAdmissionContract
+from .physical_operator_approval import (
+    SessionApprovalProposal,
+    build_session_approval_proposal,
+    record_operator_approval_response,
+    validate_operator_approval_attestation,
+)
 from .physical_preflight import (
     OperatorPreflightRecord,
+    SessionVolatileRefresh,
     VOLATILE_PREFLIGHT_FIELDS,
     build_operator_preflight_from_console_package,
     fictional_complete_preflight,
@@ -97,10 +104,13 @@ __all__ = [
     "TargetBinding",
     "assess_operation_admission",
     "assess_restricted_compatibility",
+    "SessionApprovalProposal",
+    "SessionVolatileRefresh",
     "VOLATILE_PREFLIGHT_FIELDS",
     "associate_claim_with_run",
     "build_operator_approval_attestation",
     "build_operator_preflight_from_console_package",
+    "build_session_approval_proposal",
     "claim_authorisation_durably",
     "classify_provider_failure",
     "fictional_complete_preflight",
@@ -114,6 +124,7 @@ __all__ = [
     "mint_simulated_physical_path_authorisation",
     "open_authoritative_store",
     "open_restricted_physical_admission_session",
+    "record_operator_approval_response",
     "refuse_default_physical_admission",
     "refuse_fresh_dir_bypass",
     "refuse_frozen_real_physical_execution",
@@ -122,5 +133,6 @@ __all__ = [
     "requires_issued_approval",
     "seal_admitted_execution_ownership",
     "session_evidence_paths",
+    "validate_operator_approval_attestation",
     "verify_admitted_execution_ownership",
 ]

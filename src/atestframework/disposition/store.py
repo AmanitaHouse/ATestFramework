@@ -573,11 +573,25 @@ class DispositionStore:
         if not marker_path.is_file():
             raise PermissionError(f"run marker missing for {run_id}")
         marker = json.loads(marker_path.read_text(encoding="utf-8"))
+        if marker.get("target_id") != target_id:
+            raise PermissionError(
+                "pending confirmation refused: run marker target_id mismatch"
+            )
         if marker.get("session_id") != session_id:
             raise PermissionError("pending confirmation session_id mismatch")
         if marker.get("status") != "awaiting_physical_confirmation":
             raise PermissionError(
                 f"run status is {marker.get('status')!r}, not awaiting_physical_confirmation"
+            )
+        # Stale confirmation: another confirmation already recorded for a different run.
+        if (
+            rec.recovery_evidence_path
+            and observations_ok
+            and "post-session-" in str(rec.recovery_evidence_path)
+            and run_id not in str(rec.recovery_evidence_path)
+        ):
+            raise PermissionError(
+                "pending confirmation refused: stale confirmation evidence for another run"
             )
         if observations_ok:
             rec.disposition = TargetDisposition.CLEAN

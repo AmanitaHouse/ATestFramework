@@ -671,6 +671,10 @@ def open_restricted_physical_admission_session(
         validate_session_id(authorisation.session_id)
         authorisation.assert_matches_binding(binding)
         authorisation.assert_matches_preflight(preflight)
+        if requires_issued_approval(authorisation) and preflight.fictional is not False:
+            raise PermissionError(
+                "non-fictional physical admission refuses fictional preflight"
+            )
 
         if authorisation.contact_mode == "physical":
             if authorisation.path_verification:
@@ -1052,10 +1056,59 @@ def finalize_physical_session_confirmation(
         if observations_ok
         else "hold retained: " + "; ".join(reasons)
     )
+
+    # R65: verify target / run / session / authorisation associations before CLEAN.
+    marker_path = store.runs / run_id / "marker.json"
+    if not marker_path.is_file():
+        raise PermissionError(f"post-session confirmation refused: run {run_id!r} missing")
+    try:
+        run_marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(f"post-session confirmation run marker unreadable: {e}") from e
+    if run_marker.get("target_id") != framework_target_id:
+        raise PermissionError(
+            "post-session confirmation refused: run target_id mismatch "
+            f"(got {run_marker.get('target_id')!r})"
+        )
+    if run_marker.get("session_id") != session_id:
+        raise PermissionError(
+            "post-session confirmation refused: run session_id mismatch "
+            f"(got {run_marker.get('session_id')!r})"
+        )
+    authorisation_id = run_marker.get("authorisation_id")
+    session_auth_path = (
+        Path(store.root) / "sessions" / session_id / "authorisation.json"
+    )
+    if not session_auth_path.is_file():
+        raise PermissionError(
+            "post-session confirmation refused: session authorisation evidence missing"
+        )
+    try:
+        session_auth = json.loads(session_auth_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(
+            f"post-session confirmation session authorisation unreadable: {e}"
+        ) from e
+    if not isinstance(session_auth, dict):
+        raise PermissionError("session authorisation evidence must be an object")
+    if session_auth.get("session_id") != session_id:
+        raise PermissionError(
+            "post-session confirmation refused: authorisation session_id mismatch"
+        )
+    if session_auth.get("framework_target_id") != framework_target_id:
+        raise PermissionError(
+            "post-session confirmation refused: authorisation framework_target_id mismatch"
+        )
+    if authorisation_id and session_auth.get("authorisation_id") != authorisation_id:
+        raise PermissionError(
+            "post-session confirmation refused: authorisation_id mismatch vs run marker"
+        )
+
     payload = {
         "framework_target_id": framework_target_id,
         "session_id": session_id,
         "run_id": run_id,
+        "authorisation_id": session_auth.get("authorisation_id"),
         "observations": assessments,
         "observations_ok": observations_ok,
         "reason": reason,
@@ -1063,13 +1116,45 @@ def finalize_physical_session_confirmation(
     if evidence_dir is not None:
         out = Path(evidence_dir) / "post_session_confirmation.json"
         Path(evidence_dir).mkdir(parents=True, exist_ok=True)
+        # Refuse overwrite of another session's confirmation evidence.
+        if out.is_file():
+            try:
+                existing = json.loads(out.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as e:
+                raise PermissionError(
+                    f"existing post-session confirmation unreadable: {e}"
+                ) from e
+            if (
+                existing.get("session_id") != session_id
+                or existing.get("run_id") != run_id
+                or existing.get("framework_target_id") != framework_target_id
+            ):
+                raise PermissionError(
+                    "refuse overwrite of another session's post-session confirmation evidence"
+                )
         atomic_write_json(out, payload)
         evidence_path = str(out)
     else:
         evidence_path = str(
             store.recovery / f"post-session-{framework_target_id}-{run_id}.json"
         )
-        atomic_write_json(Path(evidence_path), payload)
+        out = Path(evidence_path)
+        if out.is_file():
+            try:
+                existing = json.loads(out.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as e:
+                raise PermissionError(
+                    f"existing post-session confirmation unreadable: {e}"
+                ) from e
+            if (
+                existing.get("session_id") != session_id
+                or existing.get("run_id") != run_id
+                or existing.get("framework_target_id") != framework_target_id
+            ):
+                raise PermissionError(
+                    "refuse overwrite of another session's post-session confirmation evidence"
+                )
+        atomic_write_json(out, payload)
 
     disposition = store.resolve_pending_operator_confirmation(
         framework_target_id,

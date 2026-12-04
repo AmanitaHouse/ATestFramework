@@ -247,6 +247,84 @@ VOLATILE_PREFLIGHT_FIELDS: tuple[str, ...] = (
 )
 
 
+@dataclass(frozen=True)
+class SessionVolatileRefresh:
+    """Session-time volatile observations bound into the eventual session contract.
+
+    Does not invent freshness thresholds. Values must be operator-supplied.
+    """
+
+    o7_memory_and_reserve: str
+    o8_responsiveness_and_ram: str
+    continued_supervision: bool
+    no_competing_clients: bool
+    stable_conditions_unchanged: bool
+    o5_daemon_tls_uncertainty_accepted: bool
+    recorded_at_utc: str = ""
+
+    def __post_init__(self) -> None:
+        if self.continued_supervision is not True:
+            raise PermissionError(
+                "continued_supervision must be Boolean True (strict)"
+            )
+        if self.no_competing_clients is not True:
+            raise PermissionError(
+                "no_competing_clients must be Boolean True (strict)"
+            )
+        if self.stable_conditions_unchanged is not True:
+            raise PermissionError(
+                "stable_conditions_unchanged must be Boolean True (strict)"
+            )
+        if self.o5_daemon_tls_uncertainty_accepted is not True:
+            raise PermissionError(
+                "o5_daemon_tls_uncertainty_accepted must be Boolean True (strict)"
+            )
+        if not self.o7_memory_and_reserve.strip():
+            raise PermissionError("o7_memory_and_reserve required")
+        if not self.o8_responsiveness_and_ram.strip():
+            raise PermissionError("o8_responsiveness_and_ram required")
+        o7 = PreflightField(
+            "O7_memory_and_reserve", "confirmed", self.o7_memory_and_reserve
+        )
+        o8 = PreflightField(
+            "O8_responsiveness_and_ram", "confirmed", self.o8_responsiveness_and_ram
+        )
+        # Reuse affirmative patterns without inventing thresholds.
+        _, o7_pat = _FIELD_SPEC["O7_memory_and_reserve"]
+        _, o8_pat = _FIELD_SPEC["O8_responsiveness_and_ram"]
+        assert o7_pat is not None and o8_pat is not None
+        if _NEGATIVE.search(o7.value) or not o7_pat.search(o7.value):
+            raise PermissionError("session O7 refresh lacks required affirmative form")
+        if _NEGATIVE.search(o8.value) or not o8_pat.search(o8.value):
+            raise PermissionError("session O8 refresh lacks required affirmative form")
+
+    def contract_digest(self) -> str:
+        payload = {
+            "o7_memory_and_reserve": self.o7_memory_and_reserve,
+            "o8_responsiveness_and_ram": self.o8_responsiveness_and_ram,
+            "continued_supervision": self.continued_supervision,
+            "no_competing_clients": self.no_competing_clients,
+            "stable_conditions_unchanged": self.stable_conditions_unchanged,
+            "o5_daemon_tls_uncertainty_accepted": self.o5_daemon_tls_uncertainty_accepted,
+            "recorded_at_utc": self.recorded_at_utc,
+        }
+        blob = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(blob).hexdigest()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "o7_memory_and_reserve": self.o7_memory_and_reserve,
+            "o8_responsiveness_and_ram": self.o8_responsiveness_and_ram,
+            "continued_supervision": self.continued_supervision,
+            "no_competing_clients": self.no_competing_clients,
+            "stable_conditions_unchanged": self.stable_conditions_unchanged,
+            "o5_daemon_tls_uncertainty_accepted": self.o5_daemon_tls_uncertainty_accepted,
+            "recorded_at_utc": self.recorded_at_utc,
+            "contract_digest": self.contract_digest(),
+            "epistemic_label": "operator-confirmed-session-refresh",
+        }
+
+
 def build_operator_preflight_from_console_package(
     *,
     framework_target_id: str,
@@ -317,6 +395,7 @@ __all__ = [
     "VOLATILE_PREFLIGHT_FIELDS",
     "OperatorPreflightRecord",
     "PreflightField",
+    "SessionVolatileRefresh",
     "build_operator_preflight_from_console_package",
     "fictional_complete_preflight",
 ]
