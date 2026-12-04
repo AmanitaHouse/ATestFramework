@@ -1,12 +1,12 @@
 # Phase 3 — first physical formal directory observation (design assessment)
 
-> **Status:** **Implementation complete — for review** (2026-12-04; design
-> accepted by operator 2026-12-04). Host-side implementation, offline matrix and
-> isolated FakeAmiga rehearsal: [`phase3-physical-formal-observation-implementation.md`](phase3-physical-formal-observation-implementation.md).
+> **Status:** **Design accepted**; host implementation **accepted and merged**
+> (PR #25 → `main` `694808d`; R89–R91). See
+> [`phase3-physical-formal-observation-acceptance.md`](phase3-physical-formal-observation-acceptance.md)
+> and [`phase3-physical-formal-observation-implementation.md`](phase3-physical-formal-observation-implementation.md).
 > **Does not authorise** operational mint, real physical contact, repeated
 > discovery, daemon deployment, EXEC, Area C, or verified operational baseline.
-> Operational approval remains a separate gate after implementation acceptance
-> and merge.
+> First physical smoke remains at operational proposal review.
 >
 > **Prerequisite accepted:** Isolated formal observation on `LifecycleRunner`
 > ([`phase3-isolated-observation-acceptance.md`](phase3-isolated-observation-acceptance.md)).
