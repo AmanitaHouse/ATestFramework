@@ -1,8 +1,11 @@
 # Stage 2 next-capability assessment — `amiga_screen_text`
 
-> **Host-only assessment.** No capability admission, operational mint, physical
-> contact, repeat baseline, repeat RAM: listing, daemon deployment, EXEC, or
-> Area C. Stop at review.
+> **Assessment accepted for host enablement.** Implementation proceeds on
+> `feature/stage2-screen-text-enablement`. This document remains the assessed
+> contract. Physical contact still requires a separate approved session
+> contract ([`stage2-screen-text-physical-contract-proposal.md`](stage2-screen-text-physical-contract-proposal.md)).
+> No operational mint, physical contact, repeat baseline/list, daemon deploy,
+> EXEC, or Area C from this file alone.
 
 ## Recommendation (exact operation)
 
@@ -104,6 +107,8 @@ Required implementation changes (host enablement only; not done in this assessme
 
 **Conclusion:** R76 follow-ups should stay tracked and may be addressed in parallel; they **do not** need resolution before assessing or preparing host enablement for `amiga_screen_text`. They also do not justify broadening the physical session to new evidence paths.
 
-## Explicit non-admission
+## Host enablement follow-through
 
-This document does **not** admit `amiga_screen_text`, mint authorisation, contact the target, or change the restricted adapter allowlist.
+Host admission for the exact defaults-only operation is implemented on the
+feature branch (unit + isolated FakeAmiga rehearsal). Physical Observed capture
+remains gated on a new single-use contract.

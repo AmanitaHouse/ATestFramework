@@ -214,6 +214,8 @@ class SimulatedScenario:
     baseline_payload: dict[str, Any] | None = None
     # Formatted amiga_list text (possibly empty) for simulated RAM: listing.
     list_payload: str | None = None
+    # Formatted amiga_screen_text body for simulated TEXT capture.
+    screen_text_payload: str | None = None
     baseline_error: str | None = None
     baseline_error_kind: McpErrorKind = McpErrorKind.TOOL_ERROR
     baseline_interrupted: bool = False
@@ -337,6 +339,32 @@ class SimulatedMcpExchange:
                 )
             return {
                 "content": [{"type": "text", "text": listing}],
+                "isError": False,
+            }
+        if name == "amiga_screen_text":
+            if self.scenario.require_machine_selector is not None:
+                machine = args.get("machine")
+                if not isinstance(machine, str) or not machine.strip():
+                    raise McpError(
+                        "amiga_screen_text requires explicit machine selector",
+                        error_kind=McpErrorKind.TOOL_ERROR,
+                    )
+                if machine != self.scenario.require_machine_selector:
+                    raise McpError(
+                        f"machine selector {machine!r} does not match bound "
+                        f"{self.scenario.require_machine_selector!r}",
+                        error_kind=McpErrorKind.TOOL_ERROR,
+                    )
+            body = getattr(self.scenario, "screen_text_payload", None)
+            if body is None:
+                body = ""
+            if not isinstance(body, str):
+                raise McpError(
+                    "simulated screen_text_payload must be a string",
+                    error_kind=McpErrorKind.PROTOCOL_ERROR,
+                )
+            return {
+                "content": [{"type": "text", "text": body}],
                 "isError": False,
             }
         if name != "amiga_baseline":

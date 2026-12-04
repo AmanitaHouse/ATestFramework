@@ -1,0 +1,225 @@
+{
+  "actionable_ok": true,
+  "cases": [
+    {
+      "case": "outer_gates",
+      "ok": true,
+      "outcome": {
+        "digest": "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c",
+        "net_ns": "net:[4026532206]"
+      }
+    },
+    {
+      "case": "refuse_find_filter",
+      "ok": true,
+      "outcome": {
+        "detail": "find filter refused"
+      }
+    },
+    {
+      "case": "refuse_hidden_true",
+      "ok": true,
+      "outcome": {
+        "detail": "hidden=True refused"
+      }
+    },
+    {
+      "case": "refuse_bool_as_int",
+      "ok": true,
+      "outcome": {
+        "detail": "bool-as-int refused"
+      }
+    },
+    {
+      "case": "empty_screen_text_success",
+      "ok": true,
+      "outcome": {
+        "collection_kind": "successful_empty",
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": false,
+          "fully_complete": true,
+          "is_verified_operational_baseline": false,
+          "permitted_operation": "amiga_screen_text",
+          "successful_baseline_collection": true
+        },
+        "empty_text": true,
+        "error": null,
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "empty_success",
+        "opcodes": {
+          "20": 1,
+          "30": 1,
+          "32": 1
+        },
+        "opcodes_ok": true,
+        "path_verification": true,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "public_summary": {
+          "char_count": 112,
+          "collection_kind": "successful_empty",
+          "contents_sensitivity": "operational_local_screen_text",
+          "empty_text": true,
+          "interpretation_limits": [
+            "hooked_front_screen_text_only",
+            "no_workbench_state_inference",
+            "no_os_identity_inference",
+            "no_volume_or_t_assign_inference",
+            "not_verified_operational_baseline",
+            "not_exec_or_area_c_readiness",
+            "custom_pixel_text_invisible",
+            "pre_daemon_windows_may_omit_text",
+            "behind_front_screens_unreadable"
+          ],
+          "note_line_count": 0,
+          "provenance_source": "restricted_physical_path_verification",
+          "provenance_tier": "simulated_verification",
+          "raw_text_redacted": true,
+          "row_line_count": 0,
+          "window_header_count": 0
+        },
+        "restricted_physical_exchange": true,
+        "text_seen": true
+      }
+    },
+    {
+      "case": "populated_screen_text_success",
+      "ok": true,
+      "outcome": {
+        "char_count": 204,
+        "collection_kind": "successful_non_empty",
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": false,
+          "fully_complete": true,
+          "is_verified_operational_baseline": false,
+          "permitted_operation": "amiga_screen_text",
+          "successful_baseline_collection": true
+        },
+        "empty_text": false,
+        "error": null,
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "populated",
+        "opcodes": {
+          "20": 1,
+          "30": 1,
+          "32": 1
+        },
+        "opcodes_ok": true,
+        "path_verification": true,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "public_summary": {
+          "char_count": 204,
+          "collection_kind": "successful_non_empty",
+          "contents_sensitivity": "operational_local_screen_text",
+          "empty_text": false,
+          "interpretation_limits": [
+            "hooked_front_screen_text_only",
+            "no_workbench_state_inference",
+            "no_os_identity_inference",
+            "no_volume_or_t_assign_inference",
+            "not_verified_operational_baseline",
+            "not_exec_or_area_c_readiness",
+            "custom_pixel_text_invisible",
+            "pre_daemon_windows_may_omit_text",
+            "behind_front_screens_unreadable"
+          ],
+          "note_line_count": 1,
+          "provenance_source": "restricted_physical_path_verification",
+          "provenance_tier": "simulated_verification",
+          "raw_text_redacted": true,
+          "row_line_count": 1,
+          "window_header_count": 1
+        },
+        "restricted_physical_exchange": true,
+        "row_line_count": 1,
+        "text_seen": true,
+        "window_header_count": 1
+      }
+    },
+    {
+      "case": "unsupported_screen_text_hold",
+      "ok": true,
+      "outcome": {
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "is_verified_operational_baseline": false,
+          "permitted_operation": "amiga_screen_text",
+          "successful_baseline_collection": false
+        },
+        "error": "RestrictedAdapterError: screen text unsupported or unavailable on target (NOTEXT / missing hooks / pre-1.3.0); not a successful Observed capture",
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "unsupported",
+        "opcodes": {
+          "20": 1,
+          "30": 1,
+          "32": 1
+        },
+        "opcodes_ok": true,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "text_seen": true
+      }
+    },
+    {
+      "case": "screen_text_connection_failure_hold",
+      "ok": true,
+      "outcome": {
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "is_verified_operational_baseline": false,
+          "permitted_operation": "amiga_screen_text",
+          "successful_baseline_collection": false
+        },
+        "error": "RestrictedAdapterError: Error executing tool amiga_screen_text: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:56819: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.",
+        "further_request_refused": true,
+        "handshakes": 0,
+        "label": "connection_failure",
+        "opcodes": {},
+        "opcodes_ok": false,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "text_seen": false
+      }
+    }
+  ],
+  "contact_mode": "physical",
+  "operation": "amiga_screen_text",
+  "path_verification": true,
+  "permitted_arguments": {
+    "find": "",
+    "height": 0,
+    "hidden": false,
+    "width": 0,
+    "window": "",
+    "x": 0,
+    "y": 0
+  },
+  "physical_contact": false,
+  "privacy": "screen_content_redacted_in_fixture"
+}

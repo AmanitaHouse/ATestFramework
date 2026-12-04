@@ -60,7 +60,8 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`deferred-host-hardening.md`](deferred-host-hardening.md) | Residual host-hardening items 1–5 retained before physical execution; live-admission residuals 6–8 resolved in Increment 3; Stage 2 baseline assessment. |
 | [`physical-stage2-readiness.md`](physical-stage2-readiness.md) | Physical Stage 2 preparation: proposed runtime, host TLS assessment, binding, procedure, checklist, first-session proposal (no physical contact; admission not enabled). |
 | [`stage2-ram-list-closeout.md`](stage2-ram-list-closeout.md) | Sanitised close-out of Observed non-recursive `amiga_list` on `RAM:` (associations, consumed auth, CLEAN; no directory names). |
-| [`stage2-next-amiga-screen-text-assessment.md`](stage2-next-amiga-screen-text-assessment.md) | Host-only next-capability assessment for `amiga_screen_text` (stop at review; not admitted). |
+| [`stage2-next-amiga-screen-text-assessment.md`](stage2-next-amiga-screen-text-assessment.md) | Accepted host-only assessment for defaults-only `amiga_screen_text`. |
+| [`stage2-screen-text-physical-contract-proposal.md`](stage2-screen-text-physical-contract-proposal.md) | Redacted physical session contract proposal for defaults-only screen text (privacy implications; not minted). |
 
 ---
 

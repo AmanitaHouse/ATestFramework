@@ -246,7 +246,14 @@ def test_refusal_of_non_allowlisted_operations(store: DispositionStore) -> None:
     assert not assess_operation_admission(
         "amiga_list", {"path": "RAM:", "recursive": True}
     ).admitted
-    assert ADMITTED_PROVIDER_TOOLS == frozenset({"amiga_baseline", "amiga_list"})
+    assert ADMITTED_PROVIDER_TOOLS == frozenset(
+        {"amiga_baseline", "amiga_list", "amiga_screen_text"}
+    )
+    # Defaults-only screen_text is admitted; bare name without args still gates.
+    assert assess_operation_admission("amiga_screen_text").admitted
+    assert not assess_operation_admission(
+        "amiga_screen_text", {"find": "x"}
+    ).admitted
     assert assess_operation_admission("amiga_tasks").future_candidate
     assert not assess_operation_admission("amiga_status").future_candidate
 

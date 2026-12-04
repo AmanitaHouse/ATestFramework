@@ -40,6 +40,16 @@ from atestframework.adapt.amigent.list_map import (
     ProviderIndependentListing,
     map_amiga_list,
 )
+from atestframework.adapt.amigent.screen_text_admission import (
+    ADMITTED_SCREEN_TEXT_ARGUMENTS,
+    ADMITTED_SCREEN_TEXT_TOOL,
+    assess_amiga_screen_text_arguments,
+)
+from atestframework.adapt.amigent.screen_text_map import (
+    ProviderIndependentScreenText,
+    ScreenTextMappingError,
+    map_amiga_screen_text,
+)
 from atestframework.adapt.mcp.baseline_extract import (
     BaselineExtractionError,
     extract_baseline_or_error,
@@ -47,6 +57,10 @@ from atestframework.adapt.mcp.baseline_extract import (
 from atestframework.adapt.mcp.list_extract import (
     ListExtractionError,
     extract_list_or_error,
+)
+from atestframework.adapt.mcp.screen_text_extract import (
+    ScreenTextExtractionError,
+    extract_screen_text_or_error,
 )
 from atestframework.adapt.mcp.captured import CapturedFixtureExchange
 from atestframework.adapt.mcp.evidence_limits import BoundedPayload, bound_jsonable
@@ -771,6 +785,285 @@ class RestrictedAmiGentDiscovery:
             if retain_exclusion:
                 self._active_run_id = run_id
 
+    def discover_screen_text(self) -> ProviderIndependentScreenText:
+        """Single admitted defaults-only ``amiga_screen_text`` capture."""
+        self._entry_guard(allow_metadata=False)
+        exchange = self._require_exchange()
+
+        screen_args = {
+            **self.binding.tool_arguments(),
+            **ADMITTED_SCREEN_TEXT_ARGUMENTS,
+        }
+        admission = assess_operation_admission(
+            ADMITTED_SCREEN_TEXT_TOOL,
+            screen_args,
+            require_machine=self.binding.machine_selector,
+        )
+        if not admission.admitted:
+            raise RestrictedAdapterError(admission.reason)
+
+        if self.owned_run_id:
+            run_id = self.owned_run_id
+            holder = self.store.marker_holder_state(self.target_id)
+            if holder != "active":
+                raise RestrictedAdapterError(
+                    f"owned physical-admission run {run_id!r} is not active "
+                    f"(holder={holder!r}); exclusive ownership required"
+                )
+        else:
+            run_id = self.store.begin_execution(self.target_id, DISCOVERY_TEST_ID)
+        self._active_run_id = run_id
+        self._run_durable_evidence_paths = []
+        self._run_evidence_truncated = False
+        evidence_root = self.store.runs / run_id / "discovery-evidence"
+        evidence_root.mkdir(parents=True, exist_ok=True)
+        retain_exclusion = False
+        provenance = self._provenance_tier()
+
+        try:
+            assessment = self._compatibility
+            if assessment is None:
+                try:
+                    assessment = assess_restricted_compatibility(
+                        exchange, runtime_assertions=self.runtime_assertions
+                    )
+                except McpError as e:
+                    raise self._handle_provider_failure(
+                        run_id,
+                        evidence_root,
+                        str(e),
+                        interrupted=e.interrupted,
+                        error_kind=e.error_kind,
+                        mcp_error=e,
+                        pre_operation_setup=True,
+                    ) from e
+                except TypeError as e:
+                    result = self._finish_blocked(
+                        run_id,
+                        evidence_root,
+                        self._brief(str(e)),
+                        infrastructure=InfrastructureOutcome.PREREQUISITE_BLOCKED,
+                    )
+                    raise RestrictedAdapterError(
+                        result.messages[0] if result.messages else str(e),
+                        result=result,
+                    ) from e
+                self._compatibility = assessment
+            try:
+                self._durable_preserve(
+                    run_id,
+                    evidence_root,
+                    {
+                        "kind": "compatibility_assessment",
+                        "assessment": assessment.to_dict(),
+                        "claim_tier": provenance.value,
+                        "binding": self.binding.to_dict(),
+                        "operation": ADMITTED_SCREEN_TEXT_TOOL,
+                    },
+                )
+            except OSError as e:
+                raise self._host_persist_error(run_id, e) from e
+            if not assessment.compatible:
+                result = self._finish_blocked(
+                    run_id,
+                    evidence_root,
+                    "compatibility contract not satisfied: "
+                    + "; ".join(assessment.refusal_reasons or ["unspecified"]),
+                    infrastructure=InfrastructureOutcome.PREREQUISITE_BLOCKED,
+                )
+                raise RestrictedAdapterError(
+                    result.messages[0] if result.messages else "incompatible",
+                    result=result,
+                )
+
+            gate = assess_amiga_screen_text_arguments(
+                screen_args, require_machine=self.binding.machine_selector
+            )
+            if not gate.admitted or gate.normalised_arguments is None:
+                result = self._finish_blocked(
+                    run_id,
+                    evidence_root,
+                    gate.reason,
+                    infrastructure=InfrastructureOutcome.PREREQUISITE_BLOCKED,
+                )
+                raise RestrictedAdapterError(gate.reason, result=result)
+            transmit_args = dict(gate.normalised_arguments)
+
+            try:
+                raw = exchange.call_tool(ADMITTED_SCREEN_TEXT_TOOL, transmit_args)
+            except McpError as e:
+                raise self._handle_provider_failure(
+                    run_id,
+                    evidence_root,
+                    str(e),
+                    interrupted=e.interrupted,
+                    error_kind=e.error_kind,
+                    mcp_error=e,
+                ) from e
+            except Exception as e:  # noqa: BLE001
+                raise self._handle_provider_failure(
+                    run_id,
+                    evidence_root,
+                    str(e) or type(e).__name__,
+                    interrupted=False,
+                    error_kind=McpErrorKind.PROTOCOL_ERROR,
+                ) from e
+
+            try:
+                extraction = extract_screen_text_or_error(raw)
+            except ScreenTextExtractionError as e:
+                try:
+                    self._durable_preserve(
+                        run_id,
+                        evidence_root,
+                        {
+                            "kind": "raw_screen_text_response",
+                            "raw": _safe_raw(raw),
+                            "extraction_error": str(e),
+                            "screen_content_redacted_from_error_path": True,
+                        },
+                    )
+                except OSError as persist_err:
+                    raise self._host_persist_error(run_id, persist_err) from persist_err
+                raise self._apply_classification(
+                    run_id,
+                    evidence_root,
+                    host_baseline_processing_failure(
+                        f"screen_text response malformed/ambiguous: {e}"
+                    ),
+                    retain_exclusion_on_taint_failure=True,
+                ) from e
+
+            if extraction.is_error:
+                raise self._handle_provider_failure(
+                    run_id,
+                    evidence_root,
+                    extraction.error_text or "tool error",
+                    interrupted=False,
+                    error_kind=McpErrorKind.TOOL_ERROR,
+                )
+
+            try:
+                # Local durable raw retention — bodies stay in evidence store.
+                self._durable_preserve(
+                    run_id,
+                    evidence_root,
+                    {
+                        "kind": "raw_screen_text_response",
+                        "raw": extraction.raw_preserved.to_dict(),
+                        "sources_used": list(extraction.sources_used),
+                        "empty_text": extraction.empty_text,
+                        "formatted_text_chars": len(extraction.formatted_text),
+                        "contents_sensitivity": "operational_local_screen_text",
+                    },
+                )
+            except OSError as e:
+                raise self._host_persist_error(run_id, e) from e
+
+            try:
+                capture = map_amiga_screen_text(
+                    extraction.formatted_text,
+                    provenance_tier=provenance,
+                    provenance_source=self._baseline_provenance_source(),
+                )
+            except ScreenTextMappingError as e:
+                raise self._apply_classification(
+                    run_id,
+                    evidence_root,
+                    host_baseline_processing_failure(
+                        f"screen_text mapping failed on host: {e}"
+                    ),
+                    retain_exclusion_on_taint_failure=True,
+                ) from e
+
+            if capture.collection_kind == "unsupported_unavailable":
+                try:
+                    self._durable_preserve(
+                        run_id,
+                        evidence_root,
+                        {
+                            "kind": "normalised_screen_text",
+                            "capture_public": capture.public_summary(),
+                            # Retain actual text locally only under explicit key.
+                            "capture_local": capture.to_dict(),
+                            "claim_tier": provenance.value,
+                        },
+                    )
+                except OSError as e:
+                    raise self._host_persist_error(run_id, e) from e
+                raise self._apply_classification(
+                    run_id,
+                    evidence_root,
+                    host_baseline_processing_failure(
+                        "screen text unsupported or unavailable on target "
+                        "(NOTEXT / missing hooks / pre-1.3.0); not a successful "
+                        "Observed capture"
+                    ),
+                    retain_exclusion_on_taint_failure=True,
+                )
+
+            if (
+                provenance is CapabilityTier.SIMULATED_VERIFICATION
+                and capture.provenance_tier
+                != CapabilityTier.SIMULATED_VERIFICATION.value
+            ):
+                raise RestrictedAdapterError(
+                    "simulated verification must not be recorded as Exposed or Observed"
+                )
+
+            try:
+                self._durable_preserve(
+                    run_id,
+                    evidence_root,
+                    {
+                        "kind": "normalised_screen_text",
+                        "capture_public": capture.public_summary(),
+                        "capture_local": capture.to_dict(),
+                        "claim_tier": provenance.value,
+                    },
+                )
+            except OSError as e:
+                raise self._host_persist_error(run_id, e) from e
+
+            completeness = (
+                EvidenceCompleteness.PARTIAL
+                if self._run_evidence_truncated
+                else EvidenceCompleteness.COMPLETE
+            )
+            messages = [
+                "restricted amiga_screen_text discovery completed (non-functional)",
+                "no_workbench_state_inference",
+                "no_os_identity_inference",
+                "not_verified_operational_baseline",
+                f"collection_kind={capture.collection_kind}",
+            ]
+            if capture.empty_text:
+                messages.append("successful_empty_screen_text")
+            if self._run_evidence_truncated:
+                messages.append(
+                    "raw provider evidence was truncated under bounded-retention policy; "
+                    "do not claim complete raw capture"
+                )
+            result = RunResult(
+                run_id=run_id,
+                test_id=(
+                    "physical:restricted_admission"
+                    if self.owned_run_id
+                    else DISCOVERY_TEST_ID
+                ),
+                target_id=self.target_id,
+                functional=FunctionalVerdict.NOT_EXECUTED,
+                infrastructure=InfrastructureOutcome.COMPLETED,
+                evidence_completeness=completeness,
+                messages=messages,
+            )
+            return self._finalize_screen_text_success(run_id, result, capture)
+        except RestrictedAdapterError:
+            raise
+        finally:
+            if retain_exclusion:
+                self._active_run_id = run_id
+
     def _finalize_list_success(
         self,
         run_id: str,
@@ -817,6 +1110,53 @@ class RestrictedAmiGentDiscovery:
         self._active_run_id = None
         self._last_result = result
         return listing
+
+    def _finalize_screen_text_success(
+        self,
+        run_id: str,
+        result: RunResult,
+        capture: ProviderIndependentScreenText,
+    ) -> ProviderIndependentScreenText:
+        try:
+            if self.fail_result_persist:
+                raise OSError("injected result persistence failure")
+            self._write_result(run_id, result)
+        except OSError as e:
+            self._mark_persistence_failure(result, f"result persistence failed: {e}")
+            self._active_run_id = run_id
+            self._last_result = result
+            raise RestrictedAdapterError(
+                f"result persistence failed; exclusion retained: {e}",
+                result=result,
+            ) from e
+
+        if self.defer_completion:
+            self._active_run_id = run_id
+            self._last_result = result
+            return capture
+
+        try:
+            self.store.complete_execution(self.target_id, run_id)
+        except OSError as e:
+            self._mark_persistence_failure(
+                result, f"completion-record persist failed: {e}"
+            )
+            try:
+                self._write_result(run_id, result)
+            except OSError as e2:
+                result.messages.append(
+                    f"could not amend result after completion failure: {e2}"
+                )
+            self._active_run_id = run_id
+            self._last_result = result
+            raise RestrictedAdapterError(
+                f"completion-record persistence failed; exclusion retained: {e}",
+                result=result,
+            ) from e
+
+        self._active_run_id = None
+        self._last_result = result
+        return capture
 
     def _finalize_success(
         self,
