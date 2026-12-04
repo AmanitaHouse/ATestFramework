@@ -35,12 +35,76 @@ from run_framework_e2e import (  # noqa: E402
 
 OP_DIR = 24
 PERMITTED_OBSERVATION_OPS = frozenset(PERMITTED_BASELINE_OPS | {OP_DIR})
+# Exact bounded counts from the committed PASS fixture (R87).
+EXPECTED_PASS_OPCODES = {20: 1, 24: 1, 30: 2, 31: 1, 34: 1}
+SENSITIVE_CANARIES = (
+    "ATEST_OBS_SENSITIVE_CANARY_9b2e4d1c",
+    "ATEST_OBS_PROVIDER_ERR_CANARY_4a8f01e7",
+    "CANARY_ENTRY_NAME_SECRET",
+    "CANARY_RAW_LISTING_SECRET",
+)
 
 
 def _opcode_ok(counts: dict[int, int]) -> bool:
     if any(op in counts for op in (OP_EXEC, OP_NOTE)):
         return False
-    return set(counts).issubset(PERMITTED_OBSERVATION_OPS)
+    if set(counts) != set(EXPECTED_PASS_OPCODES):
+        return False
+    return counts == EXPECTED_PASS_OPCODES
+
+
+def _provider_terminated(exchange: Any) -> dict[str, Any]:
+    """Require actual subprocess exit via poll()/verify_terminated (R87)."""
+    transport = getattr(exchange, "transport", None)
+    out: dict[str, Any] = {
+        "close_ok": False,
+        "verified_exited": False,
+        "poll_after_close": None,
+        "returncode": None,
+    }
+    if transport is None:
+        return out
+    try:
+        exchange.close()
+        out["close_ok"] = True
+    except Exception as e:  # noqa: BLE001
+        out["close_exception_type"] = type(e).__name__
+        return out
+    verify = getattr(transport, "verify_terminated", None)
+    if callable(verify):
+        try:
+            term = verify(wait_s=5.0)
+            out["verify_terminated"] = {
+                k: term.get(k)
+                for k in ("verified_exited", "returncode")
+                if isinstance(term, dict)
+            }
+            out["verified_exited"] = bool(
+                isinstance(term, dict) and term.get("verified_exited")
+            )
+            out["returncode"] = (
+                term.get("returncode") if isinstance(term, dict) else None
+            )
+        except Exception as e:  # noqa: BLE001
+            out["verify_exception_type"] = type(e).__name__
+    poll = getattr(transport, "poll", None)
+    if callable(poll):
+        code = poll()
+        out["poll_after_close"] = code
+        if code is not None:
+            out["verified_exited"] = True
+            if out["returncode"] is None:
+                out["returncode"] = code
+    return out
+
+
+def _public_blob_clean(payload: Any) -> bool:
+    blob = json.dumps(payload or {}, sort_keys=True)
+    if any(c in blob for c in SENSITIVE_CANARIES):
+        return False
+    if '"entry_names"' in blob or '"formatted_listing"' in blob or '"raw_listing"' in blob:
+        return False
+    return True
 
 
 def run_observation_pass(
@@ -83,6 +147,7 @@ def run_observation_pass(
     screen_port = fake.port
 
     disp = DispositionStore(out / "disp-obs")
+    # Deferred start: specification validation + durable disposition precede launch.
     exchange = open_isolated_amigent_stdio_exchange(
         identity_path=identity_path,
         isolation_path=isolation_path,
@@ -92,6 +157,7 @@ def run_observation_pass(
         key=KEY,
         startup_timeout=45.0,
         send_timeout=90.0,
+        start=False,
     )
     assertions = RuntimeCompatibilityAssertions(
         testing_comms_behaviour=True,
@@ -111,14 +177,18 @@ def run_observation_pass(
         runtime_assertions=assertions,
     )
     defn = load_test_file(example_path)
-    runner = LifecycleRunner(disp, adapter, target_id=binding.framework_target_id)
-    shutdown_ok = False
+    # Bind LifecycleRunner target ID to the adapter's TargetBinding (R85).
+    runner = LifecycleRunner(disp, adapter, target_id=adapter.framework_target_id)
+    shutdown: dict[str, Any] = {}
     try:
+        assert getattr(exchange, "_started", False) is False
         run = runner.run(defn)
         result["functional"] = run.functional.value
         result["infrastructure"] = run.infrastructure.value
         result["run_id"] = run.run_id
+        result["messages"] = list(run.messages)
         result["tool_calls"] = list(adapter.ops.tool_calls)
+        result["tool_call_args"] = list(adapter.ops.tool_call_args)
         result["ctl_knocks"] = ctl.knocks
         opcodes = {int(k): v for k, v in (getattr(fake, "counts", {}) or {}).items()}
         result["fake_opcode_counts"] = {str(k): v for k, v in sorted(opcodes.items())}
@@ -131,25 +201,32 @@ def run_observation_pass(
                 "payload"
             )
         result["observation"] = sanitise(obs_payload) if obs_payload else None
-        blob = json.dumps(obs_payload or {})
-        privacy_ok = (
-            '"entry_names"' not in blob
-            and '"formatted_listing"' not in blob
-            and '"raw_listing"' not in blob
-        )
+        evid_blob = {}
+        for path in evid_root.glob("*.json"):
+            evid_blob[path.name] = json.loads(path.read_text(encoding="utf-8"))
+        privacy_ok = _public_blob_clean(evid_blob) and _public_blob_clean(run.messages)
         result["privacy_ok"] = privacy_ok
-        provider_terminated = False
-        try:
-            exchange.close()
-            provider_terminated = True
-        except Exception as e:  # noqa: BLE001
-            result["close_error"] = str(e)
-        shutdown_ok = provider_terminated
+        expected_args = [
+            {"machine": FICTIONAL_NAME},
+            {"machine": FICTIONAL_NAME, "path": "RAM:", "recursive": False},
+        ]
+        args_ok = adapter.ops.tool_call_args == expected_args
+        order_ok = adapter.ops.tool_calls == ["amiga_baseline", "amiga_list"]
+        result["tool_args_ok"] = args_ok
+        result["tool_order_ok"] = order_ok
+        dir_once = opcodes.get(OP_DIR) == 1
+        result["dir_opcode_once"] = dir_once
+        shutdown = _provider_terminated(exchange)
+        result["provider_termination"] = shutdown
+        provider_terminated = bool(
+            shutdown.get("close_ok") and shutdown.get("verified_exited")
+        )
         result["provider_terminated"] = provider_terminated
         result["ok"] = bool(
             run.functional is FunctionalVerdict.PASS
             and run.infrastructure is InfrastructureOutcome.COMPLETED
-            and adapter.ops.tool_calls == ["amiga_baseline", "amiga_list"]
+            and order_ok
+            and args_ok
             and obs_payload
             and obs_payload.get("path") == "RAM:"
             and obs_payload.get("provenance_source")
@@ -159,18 +236,21 @@ def run_observation_pass(
             and privacy_ok
             and ctl.knocks == 0
             and _opcode_ok(opcodes)
-            and OP_DIR in opcodes
+            and dir_once
             and provider_terminated
+            and getattr(exchange, "_started", True) is True
         )
         if not result["ok"]:
             result["acceptance_failure"] = {
                 "functional": result["functional"],
                 "infrastructure": result["infrastructure"],
                 "tool_calls": result["tool_calls"],
+                "tool_call_args": result["tool_call_args"],
                 "observation": result["observation"],
                 "opcodes": result["fake_opcode_counts"],
                 "privacy_ok": privacy_ok,
                 "ctl_knocks": ctl.knocks,
+                "provider_termination": shutdown,
             }
     finally:
         ctl.close()
@@ -179,7 +259,7 @@ def run_observation_pass(
                 fake.close()
             except Exception:  # noqa: BLE001
                 pass
-        if not shutdown_ok:
+        if not shutdown.get("close_ok"):
             try:
                 exchange.close()
             except Exception:  # noqa: BLE001

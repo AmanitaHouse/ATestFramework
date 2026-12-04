@@ -79,6 +79,27 @@ class LifecycleRunner:
 
     def run(self, defn: TestDefinition, *, raw: dict | None = None) -> RunResult:
         validate_test_definition(defn, raw=raw)
+
+        # Adapter-specific scope / identity binding before disposition or contact (R85).
+        validate_scope = getattr(self.adapter, "validate_run_scope", None)
+        if callable(validate_scope):
+            try:
+                validate_scope(defn)
+            except Exception as e:  # noqa: BLE001 — map any scope refusal to blocked
+                return self._blocked_without_adapter(
+                    defn, str(e), test_specific=True
+                )
+        bound = getattr(self.adapter, "framework_target_id", None)
+        if isinstance(bound, str) and bound != self.target_id:
+            return self._blocked_without_adapter(
+                defn,
+                (
+                    f"LifecycleRunner target_id {self.target_id!r} does not match "
+                    f"adapter TargetBinding.framework_target_id {bound!r}"
+                ),
+                test_specific=True,
+            )
+
         self.store.detect_incomplete()
 
         # R22: disposition before ANY adapter contact.
@@ -610,6 +631,10 @@ class LifecycleRunner:
         result.functional = FunctionalVerdict.NOT_EXECUTED
         result.infrastructure = InfrastructureOutcome.SETUP_FAILED
         result.messages.append(detail)
+        # Preserve already-safe public observation failure categories (R86).
+        err_text = str(error)
+        if err_text.startswith("restricted directory observation failed:"):
+            result.messages.append(err_text)
         self._stage(result, stage, "failed", detail)
         for s in range(stage + 1, 9):
             if not any(st.stage == s for st in result.stages):
@@ -622,6 +647,13 @@ class LifecycleRunner:
             {
                 "detail": detail,
                 "observation_error": type(error).__name__,
+                **(
+                    {"public_failure_message": err_text}
+                    if err_text.startswith(
+                        "restricted directory observation failed:"
+                    )
+                    else {}
+                ),
             },
         )
         try:

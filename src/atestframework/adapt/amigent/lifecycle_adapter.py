@@ -15,6 +15,9 @@ from atestframework.adapt.amigent.lifecycle_bridge import (
     AdmittedLifecycleObservationOps,
     LifecycleBridgeError,
 )
+from atestframework.adapt.amigent.observation_privacy import (
+    public_observation_failure_message,
+)
 from atestframework.adapt.errors import (
     AdapterError,
     BaselineError,
@@ -29,7 +32,7 @@ from atestframework.adapt.protocol import (
     CapabilitySet,
     ResourceSnapshot,
 )
-from atestframework.model.types import Operation
+from atestframework.model.types import Operation, TestDefinition
 
 # Explicitly fictional stage-2 harness figures for this non-mutating slice.
 # Provider-derived baseline is captured later at stage 3 and validated honestly.
@@ -65,8 +68,48 @@ class IsolatedAmigentObservationAdapter:
             runtime_assertions=self.runtime_assertions,
         )
 
+    @property
+    def framework_target_id(self) -> str:
+        """LifecycleRunner must bind ``target_id`` to this TargetBinding id (R85)."""
+        return self.binding.framework_target_id
+
     def physical_contact_allowed(self) -> bool:
         return False
+
+    def validate_run_scope(self, defn: TestDefinition) -> None:
+        """Refuse adapter-incompatible specs before provider contact (R85).
+
+        Exact ``path=RAM:`` only — otherwise-valid simulated workspace paths such
+        as ``RAM:atest/...`` are refused here even when host validation admits them.
+        """
+        if defn.prepare:
+            raise LifecycleBridgeError(
+                "isolated observation adapter admits empty prepare only"
+            )
+        if defn.cleanup:
+            raise LifecycleBridgeError(
+                "isolated observation adapter admits empty cleanup only"
+            )
+        if len(defn.execute) != 1:
+            raise LifecycleBridgeError(
+                "isolated observation adapter requires exactly one execute operation"
+            )
+        op = defn.execute[0]
+        if op.op.lower() != "observe_directory_listing":
+            raise LifecycleBridgeError(
+                "isolated observation adapter requires observe_directory_listing"
+            )
+        path = op.args.get("path")
+        recursive = op.args.get("recursive")
+        if path != "RAM:":
+            raise ObservationError(
+                "isolated observation adapter admits path=RAM: only "
+                f"(refused {path!r})"
+            )
+        if recursive is not False:
+            raise ObservationError(
+                "isolated observation adapter admits recursive=false only"
+            )
 
     def probe_capabilities(self) -> CapabilitySet:
         self._contact(1)
@@ -97,17 +140,20 @@ class IsolatedAmigentObservationAdapter:
         except CommunicationsError:
             raise
         except LifecycleBridgeError as e:
-            raise BaselineError(str(e)) from e
+            raise BaselineError(str(e)) from None
         except BaselineError:
             raise
         except AdapterError as e:
-            raise BaselineError(str(e)) from e
+            raise BaselineError(
+                public_observation_failure_message("observation_setup_failed")
+                if not str(e).startswith("restricted directory observation failed:")
+                else str(e)
+            ) from None
         free = _total_free_bytes(provider)
         if free is None:
             raise BaselineError(
-                "provider baseline missing usable total_free memory; "
-                "refusing to fabricate telemetry"
-            )
+                public_observation_failure_message("observation_host_processing_failed")
+            ) from None
         snap = BaselineSnapshot(
             free_bytes=free,
             paths=(),
@@ -157,9 +203,13 @@ class IsolatedAmigentObservationAdapter:
         except ObservationError:
             raise
         except LifecycleBridgeError as e:
-            raise ObservationError(str(e)) from e
+            raise ObservationError(str(e)) from None
         except AdapterError as e:
-            raise ObservationError(str(e)) from e
+            raise ObservationError(
+                public_observation_failure_message("observation_setup_failed")
+                if not str(e).startswith("restricted directory observation failed:")
+                else str(e)
+            ) from None
         # Discard sensitive listing; retain public observation only.
         del _listing
         self.last_observation = dict(public)
@@ -217,18 +267,23 @@ class IsolatedAmigentObservationAdapter:
         return not self.result_write_fail
 
     def perform_recovery_checks(self) -> dict[str, Any]:
-        return {"ok": True}
+        """Recovery is not verified for this observation adapter (R86)."""
+        return {
+            "ok": False,
+            "verified": False,
+            "note": "recovery checks not verified for lifecycle observation adapter",
+        }
 
     def _contact(self, stage: int) -> None:
         self.contact_count += 1
         if self.comms_fail_stage is not None and stage == self.comms_fail_stage:
             raise CommunicationsError(
-                f"injected communications loss at stage {stage}"
+                public_observation_failure_message("observation_communications_loss")
             )
         if self.ops._held:
             self.ops.ordinary_requests_after_hold += 1
             raise CommunicationsError(
-                "communications-loss hold active; ordinary target operations refused"
+                public_observation_failure_message("observation_held")
             )
 
 
