@@ -1,0 +1,35 @@
+{
+  "af_vsock_residual": "AF_VSOCK sockets may remain creatable inside a netns; scanning common host ports does not establish that every possible communication path is blocked",
+  "confirmation_flag_only": false,
+  "enforced_non_loopback_block": true,
+  "feasibility_gate_result": "pass",
+  "gate_result": "pass",
+  "mechanism": {
+    "ephemeral_steps": [
+      "unshare -Urmn (user + root-map + mount + net)",
+      "ip link set lo up",
+      "mount -t binfmt_misc none /proc/sys/fs/binfmt_misc (clears WSLInterop in-ns only)",
+      "bind-mount empty tmpfs over /run/WSL and unset WSL_INTEROP",
+      "optional: bind-mount empty tmpfs over /mnt/c"
+    ],
+    "invocation": "unshare -Urmn",
+    "name": "linux_unprivileged_user_mount_net_namespaces",
+    "persistent_firewall_modified": false,
+    "privileged_root_on_host_required": false,
+    "shared_wsl_config_modified": false
+  },
+  "note": "Admission binds to runtime_boundary_check.net_ns of this process; historical feasibility JSON alone does not authorise launch",
+  "runtime_boundary_check": {
+    "af_vsock_residual": "AF_VSOCK sockets may remain creatable inside a netns; scanning common host ports does not establish that every possible communication path is blocked",
+    "confirmation_flag_only": false,
+    "env_flag_ATEST_ALREADY_ISOLATED": "1",
+    "ipv4_external_connect": "OSError:101",
+    "ipv6_external_connect": "socket_OSError:97",
+    "loopback_bind": true,
+    "net_ns": "net:[4026532207]",
+    "non_loopback_interfaces": [],
+    "ok": true,
+    "windows_cmd_blocked": true,
+    "windows_interop_evidence": "windows_pe_unavailable_binfmt_or_mnt_c_masked"
+  }
+}

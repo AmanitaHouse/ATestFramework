@@ -36,6 +36,9 @@ from atestframework.adapt.mcp.captured import CapturedFixtureExchange
 from atestframework.adapt.mcp.evidence_limits import BoundedPayload, bound_jsonable
 from atestframework.adapt.mcp.exchange import McpError, McpErrorKind, McpExchange
 from atestframework.adapt.mcp.simulated import SimulatedMcpExchange
+from atestframework.adapt.mcp.isolated_amigent import (
+    is_authorised_isolated_amigent_exchange,
+)
 from atestframework.adapt.mcp.stdio import is_authorised_fixture_exchange
 from atestframework.capability.baseline import ProviderIndependentBaseline
 from atestframework.capability.classification import CapabilityTier
@@ -119,9 +122,18 @@ class RestrictedAmiGentDiscovery:
             return True
         return is_authorised_fixture_exchange(self.exchange)
 
+    def _is_isolated_amigent_exchange(self) -> bool:
+        return is_authorised_isolated_amigent_exchange(self.exchange)
+
     def _provenance_tier(self) -> CapabilityTier:
-        # Fixture / simulated paths cannot elevate provenance via caller assertions.
+        # Fixture / simulated paths remain Simulated verification.
+        # Isolated AmiGent→FakeAmiga baseline/behavioural evidence is always
+        # Simulated verification (R49): caller claim_tier cannot elevate it to
+        # Exposed or Observed. MCP interface enumeration may separately record
+        # Exposed in compatibility assessment when configuration is verified.
         if isinstance(self.exchange, SimulatedMcpExchange) or self._is_fixture_exchange():
+            return CapabilityTier.SIMULATED_VERIFICATION
+        if self._is_isolated_amigent_exchange():
             return CapabilityTier.SIMULATED_VERIFICATION
         if self.runtime_assertions is not None:
             return self.runtime_assertions.claim_tier
@@ -134,10 +146,13 @@ class RestrictedAmiGentDiscovery:
             return self.exchange
         if is_authorised_fixture_exchange(self.exchange):
             return self.exchange
+        if is_authorised_isolated_amigent_exchange(self.exchange):
+            return self.exchange
         raise RestrictedAdapterError(
-            "exchange is not admitted by the Increment 3 execution boundary; "
-            "forged authorised_fixture flags or arbitrary subprocess commands do "
-            "not admit AmiGent or physical targets (use open_fixture_stdio_exchange)"
+            "exchange is not admitted by the restricted discovery execution "
+            "boundary; forged authorised flags or arbitrary subprocess commands "
+            "do not admit AmiGent or physical targets (use "
+            "open_fixture_stdio_exchange or open_isolated_amigent_stdio_exchange)"
         )
 
     @staticmethod
@@ -218,10 +233,11 @@ class RestrictedAmiGentDiscovery:
                     # Initialise / enumeration failure during discovery setup —
                     # structured infrastructure result; pre-operation (not
                     # uncertain target completion from a baseline call).
+                    # Pass the complete error text for classification; bound later.
                     raise self._handle_provider_failure(
                         run_id,
                         evidence_root,
-                        self._brief(str(e)),
+                        str(e),
                         interrupted=e.interrupted,
                         error_kind=e.error_kind,
                         mcp_error=e,
@@ -344,7 +360,11 @@ class RestrictedAmiGentDiscovery:
                     provenance_source=(
                         "offline_simulated_mcp"
                         if isinstance(self.exchange, SimulatedMcpExchange)
-                        else "restricted_mcp_exchange"
+                        else (
+                            "isolated_amigent_fakeamiga"
+                            if self._is_isolated_amigent_exchange()
+                            else "restricted_mcp_exchange"
+                        )
                     ),
                 )
             except BaselineMappingError as e:
@@ -520,8 +540,16 @@ class RestrictedAmiGentDiscovery:
         mcp_error: McpError | None = None,
         pre_operation_setup: bool = False,
     ) -> RestrictedAdapterError:
+        # Classify the complete provider response before any diagnostic truncation
+        # so later conflicting markers beyond the brief limit are not discarded.
+        from dataclasses import replace
+
         classification = classify_provider_failure(
-            self._brief(message), interrupted=interrupted, error_kind=error_kind
+            message, interrupted=interrupted, error_kind=error_kind
+        )
+        classification = replace(
+            classification,
+            detail=self._brief(classification.detail),
         )
         # Pre-operation initialise/enumeration failures are setup failures unless
         # already classified as interruption/comms-loss from the exchange.
@@ -532,8 +560,6 @@ class RestrictedAmiGentDiscovery:
             and classification.infrastructure
             != InfrastructureOutcome.HOST_PERSISTENCE_FAILED
         ):
-            from dataclasses import replace
-
             classification = replace(
                 classification,
                 infrastructure=InfrastructureOutcome.SETUP_FAILED,

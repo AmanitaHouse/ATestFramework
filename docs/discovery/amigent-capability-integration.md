@@ -76,7 +76,8 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | Area C | Incomplete; EXEC blocked; do not wait on AmiGent |
 | Stage 2 MCP target ops | Still require explicit operator authorisation, per-operation assessment, and communications-loss compatibility on the **actual** runtime |
 | Host-only preparation | Authorised path forward: simulated adapter + restricted MCP/stdio discovery ([`host-only-implementation-increment.md`](host-only-implementation-increment.md), [`restricted-stdio-integration.md`](restricted-stdio-integration.md)) |
-| Increment 3 actual candidate launch | **Withheld:** enforced non-loopback isolation not established ([`fixtures/isolated-runtime-f3990b6/isolation.json`](fixtures/isolated-runtime-f3990b6/isolation.json)); Gate 1/2 remain valid |
+| Increment 3 actual candidate launch | Gate 1/2 delivered; actual launch withheld pending isolation ([`restricted-stdio-integration.md`](restricted-stdio-integration.md)) |
+| Increment 4 isolated actual path | **Delivered under review:** enforced `unshare -Urmn` boundary + sealed `open_isolated_amigent_stdio_exchange` against FakeAmiga ([`isolated-amigent-integration.md`](isolated-amigent-integration.md)). Still Simulated verification; not Observed; not physical Stage 2 |
 | Physical target / deployment | **Out of scope** for this record |
 
 ---
@@ -87,4 +88,4 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 2. Whether operator-assisted Stage 2 recording proceeds before any MCP `tools/call` ([`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md)).
 3. When (if ever) Area C returns from park — ATestFramework keeps EXEC blocked until C-REQ-3 is honestly satisfied.
 4. Closing deferred host-hardening items 1–5 in [`deferred-host-hardening.md`](deferred-host-hardening.md) before physical execution (residuals 6–8 resolved in Increment 3).
-5. Establishing enforced non-loopback (or stronger) isolation evidence before routing the restricted stdio transport at an actual AmiGent candidate.
+5. Physical Stage 2 still requires TLS, live target identity, operator-assisted baseline, deferred hardening 1–5, and explicit authorisation — Increment 4's FakeAmiga isolation does not commence that stage.
