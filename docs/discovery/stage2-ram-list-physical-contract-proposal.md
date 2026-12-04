@@ -1,7 +1,12 @@
 # Physical Session Contract Proposal — `amiga_list` on `RAM:`
 
-> **Proposal only.** Does **not** mint authorisation or permit target contact.
-> Fill actual binding, runtime paths and TLS fingerprint only in **local** operational records.
+> **Status:** This contract was approved and executed once; the Observed listing
+> milestone is **closed** ([`stage2-ram-list-closeout.md`](stage2-ram-list-closeout.md)).
+> Retained here as the historical proposal text. Do **not** reuse the consumed
+> authorisation. Further contact requires a new session contract.
+>
+> Original proposal framing (pre-execution): did **not** mint authorisation by
+> itself. Binding, runtime paths and TLS fingerprint remain **local** only.
 
 ## Operation class
 
