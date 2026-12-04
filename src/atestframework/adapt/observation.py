@@ -24,17 +24,29 @@ PUBLIC_DIRECTORY_LISTING_FIELDS = frozenset(
     }
 )
 
-# Explicit public execute payload keys (no shallow scrubbing of unknown keys).
-PUBLIC_EXECUTE_FIELDS = frozenset(
+# Observation-only execute evidence: framework-owned metadata + observation.
+PUBLIC_OBSERVATION_EXECUTE_FIELDS = frozenset(
     {
         "phase",
-        "output",
+        "operation",
+        "observation",
+    }
+)
+
+PUBLIC_OBSERVATION_RETRIEVED_FIELDS = frozenset(
+    {
+        "directory_listing_observation",
+        "baseline",
+    }
+)
+
+PUBLIC_BASELINE_FIELDS = frozenset(
+    {
+        "free_bytes",
         "paths",
         "owned_paths",
-        "allocations",
-        "scratch_used_bytes",
-        "free_bytes",
-        "observation",
+        "environment",
+        "fictional",
     }
 )
 
@@ -195,81 +207,101 @@ def observation_supports_exact_count_assertions(observation: dict[str, Any]) -> 
     return validated["unparsed_line_count"] == 0
 
 
-def build_public_execute_payload(
-    *,
-    phase: str,
-    output: str,
-    paths: list[str],
-    owned_paths: list[str],
-    allocations: dict[str, int],
-    scratch_used_bytes: int,
-    free_bytes: int,
-    observation: dict[str, Any] | None = None,
+def build_observation_only_execute_evidence(
+    observation: dict[str, Any],
 ) -> dict[str, Any]:
-    """Construct an explicit public execute payload (no raw-key scrubbing)."""
-    if phase != "execute":
-        raise ObservationError("public execute payload phase must be 'execute'")
-    if not isinstance(output, str):
-        raise ObservationError("execute output must be str")
-    if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
-        raise ObservationError("execute paths must be a list of strings")
-    if not isinstance(owned_paths, list) or not all(
-        isinstance(p, str) for p in owned_paths
-    ):
-        raise ObservationError("execute owned_paths must be a list of strings")
-    if not isinstance(allocations, dict) or any(
-        not isinstance(k, str) or not isinstance(v, int) or isinstance(v, bool)
-        for k, v in allocations.items()
-    ):
-        raise ObservationError("execute allocations must map str→int")
-    if not isinstance(scratch_used_bytes, int) or isinstance(scratch_used_bytes, bool):
-        raise ObservationError("scratch_used_bytes must be int")
-    if not isinstance(free_bytes, int) or isinstance(free_bytes, bool):
-        raise ObservationError("free_bytes must be int")
-    payload: dict[str, Any] = {
+    """Stage-5 execute evidence for observation-only tests.
+
+    Uses the validated authoritative observation plus framework-owned metadata.
+    Does not retain generic adapter output strings or filesystem scratch fields.
+    """
+    payload = {
         "phase": "execute",
-        "output": output,
-        "paths": list(paths),
-        "owned_paths": list(owned_paths),
-        "allocations": dict(allocations),
-        "scratch_used_bytes": scratch_used_bytes,
-        "free_bytes": free_bytes,
+        "operation": "observe_directory_listing",
+        "observation": validate_public_directory_listing_observation(observation),
     }
-    if observation is not None:
-        payload["observation"] = validate_public_directory_listing_observation(
-            observation
-        )
-    unknown = set(payload) - PUBLIC_EXECUTE_FIELDS
+    unknown = set(payload) - PUBLIC_OBSERVATION_EXECUTE_FIELDS
     if unknown:
-        raise ObservationError(f"public execute payload unknown fields: {sorted(unknown)}")
+        raise ObservationError(
+            f"observation execute evidence unknown fields: {sorted(unknown)}"
+        )
     return payload
 
 
-def public_execute_payload_from_raw(
-    raw: Any,
+def build_public_baseline_payload(
     *,
-    observation: dict[str, Any] | None,
+    free_bytes: Any,
+    paths: Any,
+    owned_paths: Any,
+    environment: Any,
+    fictional: Any = True,
 ) -> dict[str, Any]:
-    """Build a public execute payload from adapter output + authoritative observation."""
-    if not isinstance(raw, dict):
-        raise ObservationError("execute result must be an object")
-    for key in (
-        "output",
-        "paths",
-        "owned_paths",
-        "allocations",
-        "scratch_used_bytes",
-        "free_bytes",
-    ):
-        if key not in raw:
-            raise ObservationError(f"execute result missing {key!r}")
-    return build_public_execute_payload(
-        phase="execute",
-        output=raw["output"],
-        paths=list(raw["paths"]),
-        owned_paths=list(raw["owned_paths"]),
-        allocations=dict(raw["allocations"]),
-        scratch_used_bytes=raw["scratch_used_bytes"],
-        free_bytes=raw["free_bytes"],
-        observation=observation,
-    )
+    """Validate and construct an explicitly permitted public baseline payload."""
+    if not isinstance(free_bytes, int) or isinstance(free_bytes, bool):
+        raise ObservationError("baseline free_bytes must be int")
+    if not isinstance(paths, tuple) and not isinstance(paths, list):
+        raise ObservationError("baseline paths must be a list or tuple")
+    if not isinstance(owned_paths, tuple) and not isinstance(owned_paths, list):
+        raise ObservationError("baseline owned_paths must be a list or tuple")
+    # Fail closed on element types — no list() coercion of a non-iterable string.
+    path_items = []
+    for p in paths:
+        if not isinstance(p, str):
+            raise ObservationError("baseline paths entries must be strings")
+        path_items.append(p)
+    owned_items = []
+    for p in owned_paths:
+        if not isinstance(p, str):
+            raise ObservationError("baseline owned_paths entries must be strings")
+        owned_items.append(p)
+    if not isinstance(environment, str) or not environment.strip():
+        raise ObservationError("baseline environment must be a non-empty string")
+    if fictional is not True:
+        raise ObservationError("baseline fictional must be true for simulated runs")
+    payload = {
+        "free_bytes": free_bytes,
+        "paths": path_items,
+        "owned_paths": owned_items,
+        "environment": environment,
+        "fictional": True,
+    }
+    unknown = set(payload) - PUBLIC_BASELINE_FIELDS
+    if unknown:
+        raise ObservationError(f"baseline payload unknown fields: {sorted(unknown)}")
+    return payload
+
+
+def build_observation_retrieved_evidence(
+    *,
+    observation: dict[str, Any],
+    baseline: dict[str, Any] | None,
+    include_observation: bool,
+    include_baseline: bool,
+) -> dict[str, Any]:
+    """Stage-7 retrieved evidence for observation-only tests.
+
+    Observation comes only from the authoritative snapshot. Baseline must be an
+    explicitly permitted payload (typically rebuilt from the stage-3 snapshot).
+    """
+    payload: dict[str, Any] = {}
+    if include_observation:
+        payload["directory_listing_observation"] = (
+            validate_public_directory_listing_observation(observation)
+        )
+    if include_baseline:
+        if baseline is None:
+            raise ObservationError("baseline evidence required but baseline missing")
+        # Re-validate permitted baseline shape; do not accept arbitrary dicts.
+        payload["baseline"] = build_public_baseline_payload(
+            free_bytes=baseline.get("free_bytes") if isinstance(baseline, dict) else None,
+            paths=baseline.get("paths") if isinstance(baseline, dict) else None,
+            owned_paths=baseline.get("owned_paths") if isinstance(baseline, dict) else None,
+            environment=baseline.get("environment") if isinstance(baseline, dict) else None,
+            fictional=baseline.get("fictional") if isinstance(baseline, dict) else None,
+        )
+    unknown = set(payload) - PUBLIC_OBSERVATION_RETRIEVED_FIELDS
+    if unknown:
+        raise ObservationError(
+            f"observation retrieved evidence unknown fields: {sorted(unknown)}"
+        )
+    return payload

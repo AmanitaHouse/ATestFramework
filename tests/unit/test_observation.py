@@ -7,6 +7,9 @@ import pytest
 from atestframework.adapt.observation import (
     ObservationError,
     bind_observation_to_request,
+    build_observation_only_execute_evidence,
+    build_observation_retrieved_evidence,
+    build_public_baseline_payload,
     public_directory_listing_observation,
     validate_public_directory_listing_observation,
 )
@@ -90,3 +93,59 @@ def test_observation_definition_requires_zero_scratch_and_evidence():
                 "evidence": [{"kind": "directory_listing_observation"}],
             }
         )
+
+
+def test_observation_only_execute_evidence_is_narrow():
+    obs = public_directory_listing_observation(
+        path="RAM:atest/fixture/",
+        recursive=False,
+        empty_directory=False,
+        entry_count=2,
+    )
+    payload = build_observation_only_execute_evidence(obs)
+    assert set(payload) == {"phase", "operation", "observation"}
+    assert payload["phase"] == "execute"
+    assert payload["operation"] == "observe_directory_listing"
+    assert "output" not in payload
+
+
+def test_baseline_payload_rejects_string_paths_without_list_coercion():
+    with pytest.raises(ObservationError, match="paths"):
+        build_public_baseline_payload(
+            free_bytes=1,
+            paths="RAM:not-a-list",
+            owned_paths=[],
+            environment="cli_without_workbench",
+            fictional=True,
+        )
+
+
+def test_retrieved_evidence_does_not_carry_arbitrary_baseline_keys():
+    obs = public_directory_listing_observation(
+        path="RAM:atest/fixture/",
+        recursive=False,
+        empty_directory=False,
+        entry_count=2,
+    )
+    payload = build_observation_retrieved_evidence(
+        observation=obs,
+        baseline={
+            "free_bytes": 1,
+            "paths": [],
+            "owned_paths": [],
+            "environment": "cli_without_workbench",
+            "fictional": True,
+            "extra_secret": "leak",
+        },
+        include_observation=True,
+        include_baseline=True,
+    )
+    assert set(payload) == {"directory_listing_observation", "baseline"}
+    assert "extra_secret" not in payload["baseline"]
+    assert set(payload["baseline"]) == {
+        "free_bytes",
+        "paths",
+        "owned_paths",
+        "environment",
+        "fictional",
+    }

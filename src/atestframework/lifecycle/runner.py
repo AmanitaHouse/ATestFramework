@@ -12,8 +12,10 @@ from atestframework.adapt.errors import (
 from atestframework.adapt.observation import (
     ObservationError,
     bind_observation_to_request,
+    build_observation_only_execute_evidence,
+    build_observation_retrieved_evidence,
+    build_public_baseline_payload,
     observation_supports_exact_count_assertions,
-    public_execute_payload_from_raw,
     validate_public_directory_listing_observation,
 )
 from atestframework.adapt.paths import is_path_under, validate_target_id
@@ -223,8 +225,10 @@ class LifecycleRunner:
                         run_observation = self._authoritative_observation_from_execute(
                             defn, exe,
                         )
-                        public_exec = public_execute_payload_from_raw(
-                            exe, observation=run_observation,
+                        # Observation-only: validated snapshot + framework metadata.
+                        # Do not retain generic adapter output / scratch fields.
+                        public_exec = build_observation_only_execute_evidence(
+                            run_observation,
                         )
                     except ObservationError as e:
                         return self._observation_integrity_failure(
@@ -387,16 +391,9 @@ class LifecycleRunner:
             try:
                 kinds = tuple(e.kind for e in defn.evidence) or ("stdout",)
                 if needs_observation:
-                    # Consolidate authoritative snapshot without recapture.
-                    fetch_kinds = tuple(
-                        k for k in kinds if k != "directory_listing_observation"
-                    )
-                    payload = self.adapter.fetch_evidence(fetch_kinds) if fetch_kinds else {}
-                    if not isinstance(payload, dict):
-                        payload = {}
-                    else:
-                        payload = dict(payload)
-                    payload.pop("directory_listing_observation", None)
+                    # Contact stage 7 for communications-loss semantics, but do not
+                    # merge arbitrary adapter fetch payloads into public evidence.
+                    self.adapter.signal_stage(7)
                     if run_observation is None:
                         return self._observation_integrity_failure(
                             result,
@@ -410,7 +407,42 @@ class LifecycleRunner:
                             detail="authoritative observation missing during consolidate",
                             error=ObservationError("missing run observation snapshot"),
                         )
-                    payload["directory_listing_observation"] = dict(run_observation)
+                    try:
+                        baseline_payload = None
+                        if "baseline" in kinds:
+                            if baseline is None:
+                                raise ObservationError(
+                                    "baseline evidence required but baseline missing"
+                                )
+                            # Reuse stage-3 snapshot via explicitly permitted shape.
+                            baseline_payload = build_public_baseline_payload(
+                                free_bytes=baseline.free_bytes,
+                                paths=baseline.paths,
+                                owned_paths=baseline.owned_paths,
+                                environment=baseline.environment,
+                                fictional=True,
+                            )
+                        payload = build_observation_retrieved_evidence(
+                            observation=run_observation,
+                            baseline=baseline_payload,
+                            include_observation=(
+                                "directory_listing_observation" in kinds
+                            ),
+                            include_baseline=("baseline" in kinds),
+                        )
+                    except ObservationError as e:
+                        return self._observation_integrity_failure(
+                            result,
+                            evidence,
+                            defn,
+                            baseline,
+                            run_id,
+                            durable_complete,
+                            mutated=mutated,
+                            stage=7,
+                            detail="observation integrity failure during evidence consolidate",
+                            error=e,
+                        )
                 else:
                     payload = self.adapter.fetch_evidence(kinds)
                 item = evidence.add_collected("retrieved", 7, payload)
