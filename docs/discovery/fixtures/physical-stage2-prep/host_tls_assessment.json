@@ -4,7 +4,9 @@
     "digest_patch_used": false,
     "fictional_boundary_hook_used": false,
     "live_isolation_required": true,
-    "live_src_digest_required": true
+    "live_src_digest_required": true,
+    "outer_gates_before_amigent_import": true,
+    "provider_exit_verified": true
   },
   "candidate_identity": {
     "amigent_src": "<CANDIDATE_SRC>",
@@ -13,6 +15,16 @@
     "expected_digest": "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c",
     "expected_pin": "f3990b6bcb1c08155da50701eea488d9ecf748ff",
     "expected_tree": "3e37e1706c217ed3ee941e4b5e873015d5978423",
+    "live_ok": true,
+    "live_probe": {
+      "live_isolation_required": true,
+      "live_src_digest_recomputed": true,
+      "mcp_version": "1.30.0",
+      "outer_net_ns": "net:[4026532206]",
+      "package_file": "<CANDIDATE_SRC>/src/amigent/__init__.py",
+      "package_version": "1.5.0",
+      "src_content_digest": "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c"
+    },
     "note": "Pin/tree/digest files are preliminary only; framework TLS path recomputes live src digest and probes the candidate interpreter",
     "ok": true,
     "pin_file": "f3990b6bcb1c08155da50701eea488d9ecf748ff",
@@ -45,19 +57,19 @@
     },
     {
       "case": "wrong_certificate",
-      "detail": "AmigaError: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at 127.0.0.1:28283: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.; accepted=1 no plaintext/control-channel knocks",
+      "detail": "AmigaError: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at 127.0.0.1:25285: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.; accepted=1 no plaintext/control-channel knocks",
       "gap": false,
       "ok": true
     },
     {
       "case": "plaintext_on_tls_port",
-      "detail": "AmigaError: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at 127.0.0.1:28934: [SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.; no plaintext/control-channel knocks",
+      "detail": "AmigaError: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at 127.0.0.1:27006: [SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.; no plaintext/control-channel knocks",
       "gap": false,
       "ok": true
     },
     {
       "case": "connection_handshake_failure",
-      "detail": "AmigaError: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at 127.0.0.1:30180: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.; no plaintext/control-channel knocks",
+      "detail": "AmigaError: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at 127.0.0.1:25772: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.; no plaintext/control-channel knocks",
       "gap": false,
       "ok": true
     },
@@ -69,13 +81,13 @@
     },
     {
       "case": "invalid_trust_material",
-      "detail": "AmigaError: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at 127.0.0.1:26952: [X509: NO_CERTIFICATE_OR_CRL_FOUND] no certificate or crl found (_ssl.c:4346). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.",
+      "detail": "AmigaError: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at 127.0.0.1:28626: [X509: NO_CERTIFICATE_OR_CRL_FOUND] no certificate or crl found (_ssl.c:4346). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.",
       "gap": false,
       "ok": true
     },
     {
       "case": "framework_baseline_over_tls_front",
-      "detail": "{\"admission_bypasses\": false, \"compatible\": true, \"expected_roster_id\": \"amiga-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"handshakes\": 1, \"live_digest\": \"26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c\", \"mcp_version\": \"1.30.0\", \"opcodes\": {\"20\": 1, \"30\": 2, \"31\": 1}, \"opcodes_permitted\": true, \"package_version\": \"1.5.0\", \"persisted_baseline\": true, \"provider_terminated\": true, \"recovery\": {\"fallback_transports\": 0, \"ordinary_requests_after_hold\": 0, \"post_loss_probes\": 0, \"reconnects\": 0, \"retries\": 0}, \"roster_id\": \"amiga-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"tripwires\": \"no plaintext/control-channel knocks\"}",
+      "detail": "{\"admission_bypasses\": false, \"compatible\": true, \"expected_roster_id\": \"amiga-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"handshakes\": 1, \"live_digest\": \"26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c\", \"mcp_version\": \"1.30.0\", \"opcodes\": {\"20\": 1, \"30\": 2, \"31\": 1}, \"opcodes_permitted\": true, \"package_version\": \"1.5.0\", \"persisted_baseline\": true, \"provider_terminated\": true, \"provider_termination\": {\"note\": \"process-exit verified via wait/poll; not target recovery\", \"pid\": 368, \"returncode\": 0, \"verified_exited\": true}, \"recovery\": {\"fallback_transports\": 0, \"ordinary_requests_after_hold\": 0, \"post_loss_probes\": 0, \"reconnects\": 0, \"retries\": 0}, \"roster_id\": \"amiga-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"tripwires\": \"no plaintext/control-channel knocks\"}",
       "gap": false,
       "ok": true
     }

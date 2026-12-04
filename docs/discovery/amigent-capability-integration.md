@@ -78,7 +78,7 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | Host-only preparation | Authorised path forward: simulated adapter + restricted MCP/stdio discovery ([`host-only-implementation-increment.md`](host-only-implementation-increment.md), [`restricted-stdio-integration.md`](restricted-stdio-integration.md)) |
 | Increment 3 actual candidate launch | Gate 1/2 delivered; actual launch withheld pending isolation ([`restricted-stdio-integration.md`](restricted-stdio-integration.md)) |
 | Increment 4 isolated actual path | **Accepted and merged** (PR #12): enforced `unshare -Urmn` boundary + sealed `open_isolated_amigent_stdio_exchange` against FakeAmiga ([`isolated-amigent-integration.md`](isolated-amigent-integration.md)). Still Simulated verification; not Observed; not physical Stage 2 |
-| Physical Stage 2 preparation | Host-only readiness ([`physical-stage2-readiness.md`](physical-stage2-readiness.md)): dedicated `f3990b6` runtime proposal, TlsFront reuse under isolation (physical daemon TLS still unknown), authoritative disposition layout, O1–O11 procedure, precise admission proposal. **Physical admission remains disabled**; no target contact |
+| Physical Stage 2 / restricted admission | Preparation merged (PR #13). Restricted admission seal implemented and verified on TLS FakeAmiga under isolation ([`physical-stage2-readiness.md`](physical-stage2-readiness.md)). **Default physical contact prohibited**; no physical target contact; physical daemon TLS unknown |
 | Physical target / deployment | **Out of scope** for live contact in this record |
 
 ---

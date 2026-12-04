@@ -1,0 +1,34 @@
+{
+  "actionable_ok": true,
+  "cases": [
+    {
+      "case": "outer_gates",
+      "detail": "net_ns=net:[4026532206] digest=26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c",
+      "ok": true
+    },
+    {
+      "case": "default_refused",
+      "detail": "physical admission refused by default: no session authorisation; DEFAULT_PHYSICAL_CONTACT_ALLOWED=False",
+      "ok": true
+    },
+    {
+      "case": "second_baseline_refused",
+      "detail": "single amiga_baseline already used; additional target requests require a separate authorisation",
+      "ok": true
+    },
+    {
+      "case": "authenticated_baseline_success",
+      "detail": "handshakes=1 tier=simulated_verification term={'verified_exited': True, 'returncode': 0, 'pid': 495, 'note': 'process-exit verified via wait/poll; not target recovery', 'is_target_recovery': False, 'is_verified_operational_baseline': False} opcodes={20: 1, 30: 2, 31: 1}",
+      "ok": true
+    },
+    {
+      "case": "wrong_certificate",
+      "detail": "AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:30762: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.",
+      "ok": true
+    }
+  ],
+  "contact_mode": "host_simulated_tls",
+  "expected_digest": "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c",
+  "physical_contact": false,
+  "pin": "f3990b6bcb1c08155da50701eea488d9ecf748ff"
+}

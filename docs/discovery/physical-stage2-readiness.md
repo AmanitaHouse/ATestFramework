@@ -1,24 +1,24 @@
 # Physical Stage 2 Preparation — Readiness Record
 
-> **Status:** Host-only preparation for review (R51–R53; TLS admission-integrity correction). **Does not authorise** physical target contact, enable physical admission in the framework, upgrade production AmiGent, or alter production MCP configuration.
+> **Status:** Restricted physical **admission path implemented** and verified against TLS FakeAmiga under Increment 4 isolation. **Default physical contact remains prohibited.** Real physical authorisation and operator preflight are **not** minted or executed in this increment.
 >
 > **Basis:** Merged Increment 4 on `main` (`b2d97092e9b56b3b6b75a5add53fab79a80badc3`, tree ≡ reviewed PR #12 head `2ef9d79…`). AmiGent Areas A/B reference `f3990b6bcb1c08155da50701eea488d9ecf748ff`. Area C remains parked.
 >
-> **Related:** [`amigent-capability-requirements.md`](amigent-capability-requirements.md), [`amigent-capability-integration.md`](amigent-capability-integration.md), [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md), [`isolated-amigent-integration.md`](isolated-amigent-integration.md), [`deferred-host-hardening.md`](deferred-host-hardening.md), [`physical_binding.py`](../../src/atestframework/adapt/amigent/physical_binding.py), [`physical_session.py`](../../src/atestframework/adapt/amigent/physical_session.py).
+> **Related:** [`amigent-capability-requirements.md`](amigent-capability-requirements.md), [`amigent-capability-integration.md`](amigent-capability-integration.md), [`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md), [`stage-2-operator-preflight-worksheet.md`](stage-2-operator-preflight-worksheet.md), [`isolated-amigent-integration.md`](isolated-amigent-integration.md), [`deferred-host-hardening.md`](deferred-host-hardening.md), [`physical_admission.py`](../../src/atestframework/adapt/amigent/physical_admission.py).
 
 ---
 
 ## 1. Objective and boundary
 
-Prepare a complete, reviewable admission procedure for a **separately authorised**, restricted, read-only physical ApolloOS discovery session whose **only** proposed framework operation is `amiga_baseline`.
+Implement and verify the narrowly constrained admission path for a **separately authorised**, supervised, read-only physical ApolloOS discovery session whose **only** permitted target operation is `amiga_baseline`.
 
 This increment:
 
-- assesses host runtime choice, TLS host-side behaviour (reusing AmiGent `TlsFront`), target identity binding, authoritative disposition across sessions, operator preflight, deferred hardening relevance, and stop conditions;
-- does **not** contact the physical target;
-- does **not** launch a provider process capable of reaching the physical daemon;
-- does **not** enable a physical-admission factory or seal in ATestFramework;
-- does **not** implement physical admission.
+- implements registration, disposition, authorisation, network contract, limits, preflight representation and the sealed single-op path;
+- verifies that path against TLS-enabled FakeAmiga under Increment 4 isolation (`host_simulated_tls`);
+- does **not** contact a physical target;
+- does **not** mint non-fictional physical authorisation;
+- keeps `DEFAULT_PHYSICAL_CONTACT_ALLOWED=False` and refuses `contact_mode=physical`.
 
 ---
 
@@ -241,29 +241,40 @@ Stop and refuse further ordinary ops on: communications loss / uncertain complet
 
 Unknown side effects or unresolved **indispensable** safety prerequisites **prevent admission**.
 
-### 8.1 Smallest subsequent implementation step (not this PR)
+### 8.1 Implementation status (this increment)
 
-After operator acceptance of this preparation:
+Implemented modules (default physical contact **off**):
 
-1. Implement a **physical-admission seal** gated off by default that (a) requires operator authorisation token/flag, (b) opens only against the authoritative disposition store after `inspect_before_session`, (c) launches the dedicated candidate with controlled env, (d) permits **only** `amiga_baseline`, (e) applies the time limits above.
-2. Verify that seal on host with TlsFront / FakeAmiga under isolation (no physical contact), then stop for separate physical authorisation.
+| Piece | Module / guarantee |
+| --- | --- |
+| Registration | `physical_registration.py` — persistent binding under authoritative root; identity change blocked while tainted |
+| Disposition | `physical_session.py` / `refuse_fresh_dir_bypass` — one store; nested session evidence |
+| Authorisation | `physical_authorisation.py` — single-use; bound to target/endpoint/TLS/runtime/preflight/session; physical mint of non-fictional auth refused |
+| Network | `physical_network.py` — authorised endpoint + TLS only; app-level; loopback netns **not** claimed as physical boundary; `contact_mode=physical` refused this increment |
+| Limits | `physical_limits.py` — hard wall 120s + baseline send_timeout 60s; TCP 10s / TLS 15s **not independently available** via AmiGent MCP (documented; covered by operation budget) |
+| Seal | `physical_admission.py` — `open_restricted_physical_admission_session`; single `amiga_baseline`; second call refused; provider exit verified via `verify_terminated` |
+| Preflight | `physical_preflight.py` + worksheet [`stage-2-operator-preflight-worksheet.md`](stage-2-operator-preflight-worksheet.md) |
+
+Host verification fixture: [`fixtures/physical-stage2-prep/physical_admission_verify.json`](fixtures/physical-stage2-prep/physical_admission_verify.json) (`host_simulated_tls` only).
 
 ---
 
 ## 9. Remaining blockers before physical contact
 
 1. Operator confirmation of dedicated runtime path and session config directory.
-2. Operator execution of the assisted preflight procedure (not started).
+2. Operator execution of the assisted preflight (worksheet); not started.
 3. Physical TLS compatibility observation (daemon AmiSSL / pin / TLSONLY).
-4. Explicit operator authorisation for the first baseline session (this proposal is not that authorisation).
-5. Implementation of the gated physical-admission seal (§8.1) — **out of scope for this PR**.
+4. Explicit non-fictional physical session authorisation (not minted here).
+5. Operator decision on **physical network boundary** (OS-level); application restrictions alone are not OS enforcement; Increment 4 loopback netns is for FakeAmiga verification only.
+6. Independent TCP/TLS deadline instrumentation (optional; currently covered by 60s operation budget — see §8 limits).
 
 ---
 
 ## 10. Verification notes
 
-- Ordinary CI remains independent of physical targets, production credentials, AmiGent installs, and privileged isolation (**retain prior regression baseline**; Stage 2 prep adds focused refusal tests).
-- Host TLS assessment runs **separately** from ordinary CI (`run_isolated_tls.sh`) under live Increment 4 isolation with intact admission (no digest patch / no fictional boundary).
-- Published TLS fixture paths are sanitised (`<CANDIDATE_SRC>`, `<CANDIDATE_PYTHON>`, …).
-- No fabricated physical observations.
+- Ordinary CI independent of physical targets, production credentials, AmiGent installs, privileged isolation.
+- Isolated TLS + physical-admission verification run separately (`run_isolated_tls.sh`, `run_isolated_physical_admission.sh`).
+- TLS outer gates (live isolation + live digest/probe) run **before** AmiGent import; provider exit verified by process poll/wait.
+- Published fixtures sanitise host paths.
+- No fabricated physical observations; fictional auth/preflight/registration only.
 - No merge without operator approval.

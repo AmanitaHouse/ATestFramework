@@ -274,6 +274,30 @@ def assess(
             "note": "Refused before AmiGent import: candidate identity failed",
         }
 
+    if atest_src is None:
+        return {
+            "physical_contact": False,
+            "production_secrets_used": False,
+            "candidate_identity": identity,
+            "cases": [
+                _result(
+                    "atest_src_required",
+                    False,
+                    "atest_src required so outer isolation/digest gates run before AmiGent import",
+                )
+            ],
+            "actionable_ok": False,
+            "gaps": [
+                _result(
+                    "physical_daemon_tls",
+                    False,
+                    "Physical daemon TLS compatibility remains unknown",
+                    gap=True,
+                )
+            ],
+            "note": "Refused before AmiGent import: atest_src missing",
+        }
+
     with tempfile.TemporaryDirectory(prefix="atest-stage2-tls-") as tmp:
         root = Path(tmp)
         xdg = root / "xdg"
@@ -288,6 +312,50 @@ def assess(
         os.environ["AMIGENT_NO_UPDATE_CHECK"] = "1"
         os.environ.pop("AMIGENT_TLS", None)
         os.environ.pop("ATEST_ALLOW_PRODUCTION_ROSTER", None)
+
+        # Outer gates: live isolation + live candidate identity BEFORE AmiGent import.
+        sys.path[:0] = [str(atest_src)]
+        try:
+            outer_boundary = require_tls_assessment_isolation()
+            live_probe = probe_candidate_for_tls_assessment(
+                candidate_python=candidate_python,
+                amigent_src=amigent_src,
+                xdg_config_home=xdg,
+                atest_src=atest_src,
+            )
+            identity["live_probe"] = {
+                "src_content_digest": live_probe.get("src_content_digest"),
+                "package_version": live_probe.get("package_version"),
+                "mcp_version": live_probe.get("mcp_version"),
+                "package_file": live_probe.get("package_file"),
+                "live_src_digest_recomputed": True,
+                "live_isolation_required": True,
+                "outer_net_ns": outer_boundary.get("net_ns"),
+            }
+            identity["live_ok"] = True
+        except Exception as e:  # noqa: BLE001
+            return {
+                "physical_contact": False,
+                "production_secrets_used": False,
+                "candidate_identity": identity,
+                "cases": [
+                    _result(
+                        "outer_isolation_or_identity",
+                        False,
+                        f"{type(e).__name__}: {e}",
+                    )
+                ],
+                "actionable_ok": False,
+                "gaps": [
+                    _result(
+                        "physical_daemon_tls",
+                        False,
+                        "Physical daemon TLS compatibility remains unknown",
+                        gap=True,
+                    )
+                ],
+                "note": "Refused before AmiGent import: outer isolation/identity failed",
+            }
 
         tools_dir = Path(__file__).resolve().parent
         sys.path[:0] = [
@@ -551,6 +619,8 @@ def assess(
             "fictional_boundary_hook_used": False,
             "live_isolation_required": True,
             "live_src_digest_required": True,
+            "outer_gates_before_amigent_import": True,
+            "provider_exit_verified": True,
         },
     }
 
@@ -695,8 +765,14 @@ def _framework_baseline_tls_case(
         ))
 
         exchange.close()
-        provider_closed = True
+        transport = getattr(exchange, "transport", None)
+        if transport is not None and hasattr(transport, "verify_terminated"):
+            term = transport.verify_terminated()
+        else:
+            code = transport.poll() if transport is not None else None
+            term = {"verified_exited": code is not None, "returncode": code}
         exchange = None
+        provider_exited = bool(term.get("verified_exited"))
 
         ok = (
             assessment.compatible
@@ -707,7 +783,7 @@ def _framework_baseline_tls_case(
             and roster_ok
             and persisted
             and no_recovery
-            and provider_closed
+            and provider_exited
             and adapter.physical_contact_allowed() is False
             and identity.get("live_src_digest_recomputed") is True
         )
@@ -720,7 +796,8 @@ def _framework_baseline_tls_case(
             "roster_id": baseline.target.target_id if baseline.target else None,
             "expected_roster_id": roster_id,
             "persisted_baseline": persisted,
-            "provider_terminated": provider_closed,
+            "provider_terminated": provider_exited,
+            "provider_termination": term,
             "recovery": recovery,
             "live_digest": identity.get("src_content_digest"),
             "package_version": identity.get("package_version"),

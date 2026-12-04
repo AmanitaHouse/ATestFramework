@@ -166,6 +166,9 @@ def test_tls_fixture_records_actual_tlsfront_outcomes() -> None:
     assert data["candidate_identity"]["ok"] is True
     assert data.get("admission_integrity", {}).get("digest_patch_used") is False
     assert data.get("admission_integrity", {}).get("fictional_boundary_hook_used") is False
+    assert data.get("admission_integrity", {}).get("outer_gates_before_amigent_import") is True
+    assert data.get("admission_integrity", {}).get("provider_exit_verified") is True
+    assert data.get("candidate_identity", {}).get("live_ok") is True
     cases = {c["case"]: c for c in data["cases"]}
     for name in (
         "authenticated_tls_success",
