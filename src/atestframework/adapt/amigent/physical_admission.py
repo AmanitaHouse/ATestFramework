@@ -1,8 +1,10 @@
 """Restricted physical admission seal (default: physical contact prohibited).
 
 Admits a single ``amiga_baseline`` under a durable session authorisation claim.
-This increment verifies the path against TLS-enabled FakeAmiga under Increment 4
-isolation (``host_simulated_tls``). ``contact_mode=physical`` remains refused.
+Host-simulated TLS verification uses FakeAmiga under Increment 4 isolation.
+Physical contact remains prohibited by default (ADR-0011 enablement path is
+capable of accepting a future valid authorisation but does not execute one
+while ``DEFAULT_PHYSICAL_CONTACT_ALLOWED`` is False).
 
 Application-level admission — not a comprehensive security sandbox.
 """
@@ -10,6 +12,7 @@ Application-level admission — not a comprehensive security sandbox.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -84,6 +87,8 @@ class PhysicalAdmissionSession:
     interrupt_reason: str | None = None
     # Test hook: inject finalisation evidence persistence failure (admission entry).
     fail_finalisation_persist: bool = False
+    _operation_timing: dict[str, Any] = field(default_factory=dict)
+    _shutdown_timing: dict[str, Any] = field(default_factory=dict)
 
     def physical_contact_allowed(self) -> bool:
         return (
@@ -119,9 +124,14 @@ class PhysicalAdmissionSession:
                 "conservative interrupt, hold, no retry"
             )
         self.deadline.raise_if_expired(phase="before_baseline")
+        # Remaining combined budget already accounts for elapsed setup
+        # (connection/handshake occur inside tools/call under AmiGent).
         op_budget = self.deadline.capped(float(self.authorisation.baseline_operation_s))
-        apply_operation_timeouts(exchange=self._exchange, operation_budget_s=op_budget)
+        applied = apply_operation_timeouts(
+            exchange=self._exchange, operation_budget_s=op_budget
+        )
         self._baseline_used = True
+        op_started = time.monotonic()
         try:
             baseline = self._adapter.discover_baseline()
         except TimeoutError:
@@ -133,14 +143,30 @@ class PhysicalAdmissionSession:
                     self.interrupt_reason or "provider_lifetime_expired_in_flight"
                 )
             raise
+        finally:
+            op_elapsed = time.monotonic() - op_started
+            self._operation_timing = {
+                "elapsed_operation_s": op_elapsed,
+                "enforced_budget_s": op_budget,
+                "authorised_baseline_operation_s": float(
+                    self.authorisation.baseline_operation_s
+                ),
+                "applied_timeouts": applied,
+                "setup_elapsed_before_operation_s": max(
+                    0.0, self.deadline.elapsed() - op_elapsed
+                ),
+            }
         atomic_write_json(
             self.evidence_dir / "baseline_result.json",
             {
                 "run_id": self.run_id,
+                "session_id": self.authorisation.session_id,
+                "framework_target_id": self.authorisation.framework_target_id,
                 "baseline": baseline.to_dict()
                 if hasattr(baseline, "to_dict")
                 else str(baseline),
                 "lifetime": self._lifetime.to_dict(),
+                "operation_timing": dict(self._operation_timing),
             },
         )
         return baseline
@@ -187,16 +213,91 @@ class PhysicalAdmissionSession:
         term["lifetime"] = self._lifetime.to_dict()
         return term
 
+    def _validate_persisted_associations(self) -> dict[str, Any]:
+        """Validate durable result/evidence payloads — not mere file presence."""
+        result_path = self.store.runs / self.run_id / "result.json"
+        if not result_path.is_file():
+            raise PermissionError("mandatory result.json missing")
+        try:
+            data = json.loads(result_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            raise PermissionError(f"result.json unreadable: {e}") from e
+        if not isinstance(data, dict):
+            raise PermissionError("result.json must be an object")
+        if data.get("run_id") != self.run_id:
+            raise PermissionError(
+                f"result.json run_id {data.get('run_id')!r} != session run {self.run_id!r}"
+            )
+        if data.get("target_id") != self.authorisation.framework_target_id:
+            raise PermissionError(
+                f"result.json target_id {data.get('target_id')!r} != "
+                f"{self.authorisation.framework_target_id!r}"
+            )
+        evidence_paths = list(self._adapter.durable_evidence_paths())
+        if not evidence_paths:
+            raise PermissionError("mandatory durable evidence paths missing")
+        for ep in evidence_paths:
+            p = Path(ep)
+            if not p.is_file():
+                raise PermissionError(f"durable evidence missing: {ep}")
+            try:
+                ev = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as e:
+                raise PermissionError(f"evidence unreadable {ep}: {e}") from e
+            if isinstance(ev, dict) and "run_id" in ev and ev.get("run_id") != self.run_id:
+                raise PermissionError(
+                    f"evidence run_id mismatch in {ep}: {ev.get('run_id')!r}"
+                )
+        baseline_path = self.evidence_dir / "baseline_result.json"
+        if baseline_path.is_file():
+            base = json.loads(baseline_path.read_text(encoding="utf-8"))
+            if base.get("session_id") != self.authorisation.session_id:
+                raise PermissionError("baseline_result session_id mismatch")
+            if base.get("framework_target_id") != self.authorisation.framework_target_id:
+                raise PermissionError("baseline_result framework_target_id mismatch")
+            if base.get("run_id") != self.run_id:
+                raise PermissionError("baseline_result run_id mismatch")
+        return {
+            "result_path": str(result_path),
+            "result_run_id": data.get("run_id"),
+            "result_target_id": data.get("target_id"),
+            "durable_evidence_paths": evidence_paths,
+            "validated": True,
+        }
+
     def close(self) -> dict[str, Any]:
         """Terminate provider and finalise as sole completion owner.
 
-        Does not complete merely because result.json exists. Not target recovery.
+        Lifetime watchdog stays armed until after termination. Does not complete
+        merely because result.json exists. Not target recovery.
         """
         if self._closed:
             return dict(self.provider_termination)
         self._closed = True
-        self._lifetime.stop()
+        shutdown_started = time.monotonic()
+        # Keep lifetime armed through provider termination.
         self.provider_termination = self._terminate_provider()
+        shutdown_elapsed = time.monotonic() - shutdown_started
+        self._lifetime.stop()
+        lifetime_elapsed = self._lifetime.elapsed()
+        enforced_deadline = float(self.authorisation.process_wall_s)
+        # Overrun past the enforced lifetime deadline (distinct from shutdown wait).
+        termination_overrun = max(0.0, lifetime_elapsed - enforced_deadline)
+        self._shutdown_timing = {
+            "shutdown_elapsed_s": shutdown_elapsed,
+            "enforced_deadline_s": enforced_deadline,
+            "termination_overrun_s": termination_overrun,
+            "lifetime_elapsed_s": lifetime_elapsed,
+            "lifetime_fired": bool(self._lifetime.fired),
+            "is_target_recovery": False,
+            "note": (
+                "shutdown_elapsed_s is host provider termination time; "
+                "enforced_deadline_s is the authorised lifetime; "
+                "termination_overrun_s is elapsed past that deadline. "
+                "None of these prove target activity ceased or that the "
+                "target recovered."
+            ),
+        }
         if self._lifetime.fired and not self.interrupt_reason:
             self.interrupt_reason = "provider_lifetime_expired"
 
@@ -207,6 +308,7 @@ class PhysicalAdmissionSession:
         retain = True
         fully_complete = False
         finalisation_error: str | None = None
+        association: dict[str, Any] | None = None
         classification: dict[str, Any] | None = None
         if last is not None:
             classification = {
@@ -219,11 +321,18 @@ class PhysicalAdmissionSession:
                 "disposition_persist_failed": bool(last.disposition_persist_failed),
             }
 
+        try:
+            association = self._validate_persisted_associations()
+            associations_ok = True
+        except PermissionError as e:
+            associations_ok = False
+            finalisation_error = str(e)
+
         success_eligible = (
             last is not None
             and not self.interrupt_reason
             and self.provider_termination.get("verified_exited") is True
-            and result_path.is_file()
+            and associations_ok
             and not last.tainted
             and not last.disposition_persist_failed
             and last.infrastructure == InfrastructureOutcome.COMPLETED
@@ -233,14 +342,18 @@ class PhysicalAdmissionSession:
             )
         )
 
-        # Persist session-finalisation evidence before any exclusion release.
+        # Persist all mandatory finalisation evidence BEFORE exclusion release.
         self._final_disposition = {
             "run_id": self.run_id,
+            "session_id": self.authorisation.session_id,
+            "framework_target_id": self.authorisation.framework_target_id,
+            "authorisation_id": self.authorisation.authorisation_id,
             "fully_complete": False,
             "interrupt_reason": self.interrupt_reason,
             "result_present": result_path.is_file(),
-            "result_associated": result_path.is_file() and last is not None,
-            "evidence_associated": bool(self._adapter.durable_evidence_paths()),
+            "result_associated": bool(association),
+            "evidence_associated": bool(association),
+            "association_validation": association,
             "durable_evidence_paths": list(self._adapter.durable_evidence_paths()),
             "classification": classification,
             "exclusion_holder_before": self.store.marker_holder_state(
@@ -251,7 +364,10 @@ class PhysicalAdmissionSession:
             "pin_selection": dict(self.pin_selection),
             "runtime_identity_digest": self.runtime_identity.get("src_content_digest"),
             "recovery_actions": self._adapter.automatic_recovery_action_counts(),
+            "operation_timing": dict(self._operation_timing),
+            "shutdown_timing": dict(self._shutdown_timing),
             "is_target_recovery": False,
+            "is_verified_operational_baseline": False,
         }
         try:
             if self.fail_finalisation_persist:
@@ -266,6 +382,12 @@ class PhysicalAdmissionSession:
                 / "final_disposition.json",
                 self._final_disposition,
             )
+            # Re-read to prove durability before release.
+            stored = json.loads(
+                (self.evidence_dir / "final_disposition.json").read_text(encoding="utf-8")
+            )
+            if stored.get("run_id") != self.run_id:
+                raise OSError("final_disposition.json association mismatch after write")
         except OSError as e:
             finalisation_error = str(e)
             retain = True
@@ -301,9 +423,14 @@ class PhysicalAdmissionSession:
                 )
         except OSError as e:
             self._final_disposition["finalisation_error"] = str(e)
-            # Exclusion already retained when persistence fails after attempted complete.
+            if fully_complete:
+                # Mandatory post-complete amend failed — exclusion already released;
+                # record failure (cannot re-acquire without new run).
+                pass
 
         self.provider_termination["final_disposition"] = dict(self._final_disposition)
+        self.provider_termination["shutdown_timing"] = dict(self._shutdown_timing)
+        self.provider_termination["operation_timing"] = dict(self._operation_timing)
         return dict(self.provider_termination)
 
     def to_dict(self) -> dict[str, Any]:
@@ -381,30 +508,57 @@ def open_restricted_physical_admission_session(
     claim_tier: CapabilityTier = CapabilityTier.SIMULATED_VERIFICATION,
     screen_port: int | None = None,
 ) -> PhysicalAdmissionSession:
-    """Seal and open a single-op session. Physical contact_mode is refused.
+    """Seal and open a single-op session under durable authorisation.
 
-    Requires the configured authoritative registration root. Resolves and verifies
-    the actual TLS pin AmiGent would select before launch. Durable claim and
-    exclusive ownership are established before target contact.
+    Physical contact remains prohibited by default. A future non-fictional
+    physical authorisation may be structurally accepted only when
+    ``DEFAULT_PHYSICAL_CONTACT_ALLOWED`` is explicitly enabled under operator
+    gate — this call still refuses physical execution while that flag is False.
+    Fictional authorisation cannot enable real physical contact.
     """
     exchange_holder: dict[str, Any] = {"exchange": None}
     lifetime: ProviderLifetimeGuard | None = None
 
     try:
-        if authorisation.contact_mode == "physical":
-            raise PermissionError(
-                "contact_mode=physical refused this increment; no physical target contact"
-            )
-        if authorisation.contact_mode != "host_simulated_tls":
-            raise PermissionError(
-                f"unsupported contact_mode {authorisation.contact_mode!r}"
-            )
-
         # Validate identifiers before any claim/evidence directory creation.
         validate_authorisation_id(authorisation.authorisation_id)
         validate_session_id(authorisation.session_id)
         authorisation.assert_matches_binding(binding)
         authorisation.assert_matches_preflight(preflight)
+
+        if authorisation.contact_mode == "physical":
+            if authorisation.fictional:
+                raise PermissionError(
+                    "fictional authorisation cannot enable real physical contact"
+                )
+            if preflight.fictional:
+                raise PermissionError(
+                    "physical contact requires non-fictional completed preflight"
+                )
+            if not authorisation.operator_supervision_confirmed:
+                raise PermissionError("operator supervision confirmation required")
+            if not authorisation.residual_host_egress_acknowledged:
+                raise PermissionError("residual host-egress acknowledgement required")
+            if not DEFAULT_PHYSICAL_CONTACT_ALLOWED:
+                raise PermissionError(
+                    "physical contact prohibited by default; "
+                    "DEFAULT_PHYSICAL_CONTACT_ALLOWED=False "
+                    "(enablement is capable of a future authorised session but "
+                    "does not execute physical contact in this increment)"
+                )
+            # Provenance for real physical must not be simulated.
+            if claim_tier == CapabilityTier.SIMULATED_VERIFICATION:
+                raise PermissionError(
+                    "physical contact must not claim simulated_verification provenance"
+                )
+        elif authorisation.contact_mode == "host_simulated_tls":
+            if claim_tier != CapabilityTier.SIMULATED_VERIFICATION:
+                # Host-simulated FakeAmiga evidence stays Simulated.
+                claim_tier = CapabilityTier.SIMULATED_VERIFICATION
+        else:
+            raise PermissionError(
+                f"unsupported contact_mode {authorisation.contact_mode!r}"
+            )
 
         if Path(authorisation.authoritative_root).resolve() != registration.root.resolve():
             raise PermissionError(

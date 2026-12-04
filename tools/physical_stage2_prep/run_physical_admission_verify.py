@@ -646,6 +646,99 @@ def main() -> int:
                     },
                 )
 
+            # Physical mode without enablement gate — refuse (no contact).
+            try:
+                from atestframework.adapt.amigent.physical_admission import (
+                    DEFAULT_PHYSICAL_CONTACT_ALLOWED,
+                )
+                from atestframework.adapt.amigent.physical_authorisation import (
+                    registration_contract_digest,
+                )
+                from atestframework.adapt.amigent.physical_preflight import (
+                    OperatorPreflightRecord,
+                )
+
+                assert DEFAULT_PHYSICAL_CONTACT_ALLOWED is False
+                phys_root = root / "phys-refuse-auth"
+                phys_reg = PhysicalRegistrationStore(phys_root)
+                phys_binding = PhysicalTargetBinding(
+                    framework_target_id="fictional-phys-gate",
+                    amigent_roster_id="amiga-ffffffffffffffffffffffffffffffff",
+                    machine_selector="PhysGate",
+                    network_endpoint="192.0.2.10:6801",
+                    tls_peer_identity=_fp(b"phys-gate-pin"),
+                    operator_hardware_identity="operator-label:phys-gate",
+                    status="draft",
+                    notes=("physical-gate-refuse",),
+                )
+                phys_reg.register(phys_binding)
+                pre_shape = fictional_complete_preflight(
+                    framework_target_id=phys_binding.framework_target_id
+                )
+                pre_nf = OperatorPreflightRecord(
+                    record_id=pre_shape.record_id,
+                    framework_target_id=pre_shape.framework_target_id,
+                    fields=pre_shape.fields,
+                    no_concurrent_amigents_confirmed=True,
+                    fictional=False,
+                )
+                phys_auth = SessionAuthorisation(
+                    authorisation_id="phys-gate-auth-1",
+                    contact_mode="physical",
+                    framework_target_id=phys_binding.framework_target_id,
+                    amigent_roster_id=phys_binding.amigent_roster_id,
+                    machine_selector=phys_binding.machine_selector,
+                    network_endpoint=phys_binding.network_endpoint,
+                    tls_certificate_fingerprint=phys_binding.tls_peer_identity,
+                    operator_hardware_identity=phys_binding.operator_hardware_identity,
+                    runtime_identity_digest=str(identity["src_content_digest"]),
+                    runtime_package_file=str(identity["package_file"]),
+                    runtime_package_version=str(identity["package_version"]),
+                    runtime_mcp_version=str(identity["mcp_version"]),
+                    authoritative_root=str(phys_root.resolve()),
+                    preflight_contract_digest=pre_nf.contract_digest(),
+                    registration_contract_digest=registration_contract_digest(
+                        phys_binding
+                    ),
+                    session_id="sess-phys-gate-refuse",
+                    fictional=False,
+                    operator_supervision_confirmed=True,
+                    residual_host_egress_acknowledged=True,
+                )
+                gate_id = phys_root / "identity-phys-gate.json"
+                gate_iso = phys_root / "isolation-phys-gate.json"
+                gate_id.write_text(json.dumps(identity), encoding="utf-8")
+                gate_iso.write_text(json.dumps({"gate_result": "unused"}), encoding="utf-8")
+                refused = False
+                detail = ""
+                try:
+                    open_restricted_physical_admission_session(
+                        registration=phys_reg,
+                        binding=phys_binding,
+                        authorisation=phys_auth,
+                        preflight=pre_nf,
+                        identity_path=gate_id,
+                        isolation_path=gate_iso,
+                        xdg_config_home=xdg,
+                        key=KEY,
+                        ctl_port=1,
+                    )
+                    detail = "physical open unexpectedly allowed"
+                except PermissionError as e:
+                    refused = True
+                    detail = str(e)
+                add(
+                    "physical_default_off_refused",
+                    refused and "DEFAULT_PHYSICAL" in detail,
+                    {"refused": refused, "detail": detail},
+                )
+            except Exception as e:  # noqa: BLE001
+                add(
+                    "physical_default_off_refused",
+                    False,
+                    {"error": f"{type(e).__name__}: {e}"},
+                )
+
             # Durable claim reuse
             try:
                 reg = PhysicalRegistrationStore(auth_root)

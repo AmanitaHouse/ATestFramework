@@ -167,11 +167,17 @@ class NetworkAdmissionContract:
                     "(Increment 4 FakeAmiga/TlsFront verification)"
                 )
         elif self.contact_mode == "physical":
-            raise PermissionError(
-                "physical network contact is not authorised in this increment; "
-                "loopback-only namespace is not a physical-network boundary. "
-                "Operator decision required for eventual physical network path."
-            )
+            # Exact authorised endpoint only. Admission still refuses physical
+            # execution while DEFAULT_PHYSICAL_CONTACT_ALLOWED is False.
+            # Loopback namespace is not a physical-network boundary; residual
+            # host-egress risk remains (ADR-0011).
+            if exp_host in {"127.0.0.1", "::1", "localhost"}:
+                raise PermissionError(
+                    "physical contact_mode refuses loopback endpoints "
+                    "(host_simulated_tls provenance must stay distinct)"
+                )
+        else:
+            raise PermissionError(f"unsupported contact_mode {self.contact_mode!r}")
         if tls_listen_port is not None and int(tls_listen_port) != amigent_tls_port(
             exp_base
         ):
@@ -253,11 +259,19 @@ class NetworkAdmissionContract:
             "require_tls": self.require_tls,
             "enforcement_class": "application_level",
             "loopback_namespace_suitable_for_physical": False,
+            "residual_host_egress_risk": True,
+            "residual_host_egress_policy": (
+                "ADR-0011: residual host-egress risk accepted for the initial "
+                "supervised physical session only; OS-level allow-list deferred "
+                "before unattended operation. Not a comprehensive sandbox."
+            ),
+            "os_level_network_allow_list": "deferred",
             "note": (
                 "AmiGent TLS dials base_port+1. Pin selected via tls-<alias>.pem "
                 "under dedicated XDG. Application restrictions refuse "
-                "plaintext/fallback/scan. OS-level physical network isolation is a "
-                "separate operator decision."
+                "plaintext/fallback/scan/rediscovery. No preliminary physical TLS "
+                "probe; TLS refusal during authorised baseline uses conservative "
+                "failure handling."
             ),
         }
 

@@ -80,6 +80,8 @@ class SessionAuthorisation:
     process_wall_s: float = PROVIDER_PROCESS_WALL_S
     baseline_operation_s: float = BASELINE_OPERATION_S
     fictional: bool = True
+    operator_supervision_confirmed: bool = False
+    residual_host_egress_acknowledged: bool = False
     secret: str = field(default_factory=lambda: secrets.token_hex(16))
 
     def __post_init__(self) -> None:
@@ -92,9 +94,18 @@ class SessionAuthorisation:
                 f"got {self.permitted_operation!r}"
             )
         if self.contact_mode == "physical" and not self.fictional:
-            raise PermissionError(
-                "this increment does not mint non-fictional physical authorisation"
-            )
+            # Capable of representing a future non-fictional authorisation.
+            # This module still does not mint one; admission remains default-off.
+            if not self.operator_supervision_confirmed:
+                raise PermissionError(
+                    "non-fictional physical authorisation requires "
+                    "operator_supervision_confirmed=True"
+                )
+            if not self.residual_host_egress_acknowledged:
+                raise PermissionError(
+                    "non-fictional physical authorisation requires explicit "
+                    "residual_host_egress_acknowledged=True (ADR-0011)"
+                )
         if not self.tls_certificate_fingerprint.startswith("sha256:"):
             raise PermissionError(
                 "tls_certificate_fingerprint must be sha256:<hex> of pin material"
@@ -195,6 +206,8 @@ class SessionAuthorisation:
             "contract_digest": self.contract_digest(),
             "registration_contract_digest": self.registration_contract_digest,
             "fictional": self.fictional,
+            "operator_supervision_confirmed": self.operator_supervision_confirmed,
+            "residual_host_egress_acknowledged": self.residual_host_egress_acknowledged,
             "process_wall_s": self.process_wall_s,
             "baseline_operation_s": self.baseline_operation_s,
         }

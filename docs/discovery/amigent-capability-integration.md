@@ -78,14 +78,14 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | Host-only preparation | Authorised path forward: simulated adapter + restricted MCP/stdio discovery ([`host-only-implementation-increment.md`](host-only-implementation-increment.md), [`restricted-stdio-integration.md`](restricted-stdio-integration.md)) |
 | Increment 3 actual candidate launch | Gate 1/2 delivered; actual launch withheld pending isolation ([`restricted-stdio-integration.md`](restricted-stdio-integration.md)) |
 | Increment 4 isolated actual path | **Accepted and merged** (PR #12): enforced `unshare -Urmn` boundary + sealed `open_isolated_amigent_stdio_exchange` against FakeAmiga ([`isolated-amigent-integration.md`](isolated-amigent-integration.md)). Still Simulated verification; not Observed; not physical Stage 2 |
-| Physical Stage 2 / restricted admission | Preparation merged (PR #13). Restricted admission seal implemented and verified on TLS FakeAmiga under isolation ([`physical-stage2-readiness.md`](physical-stage2-readiness.md)). **Default physical contact prohibited**; no physical target contact; physical daemon TLS unknown |
+| Physical Stage 2 / restricted admission | PR #14 admission merged; enablement under review ([`physical-stage2-readiness.md`](physical-stage2-readiness.md); ADR-0011 accepted for initial supervised session). **Default physical contact prohibited**; no physical authorisation minted; physical daemon TLS unknown until first authorised baseline |
 | Physical target / deployment | **Out of scope** for live contact in this record |
 
 ---
 
 ## 5. Open follow-ups (not decided here)
 
-1. Operator confirmation of the **dedicated** `f3990b6` physical-discovery install path (proposed in [`physical-stage2-readiness.md`](physical-stage2-readiness.md); sibling `1.4.0` remains insufficient for Areas A/B). Increment 4 FakeAmiga candidate is evidence, not automatic approval.
+1. Operator confirmation of the **dedicated** `f3990b6` physical-discovery install path and session config (see [`physical-stage2-readiness.md`](physical-stage2-readiness.md); sibling `1.4.0` remains insufficient for Areas A/B). Host-only runtime verify supports enablement; Increment 4 FakeAmiga candidate is evidence, not automatic physical approval.
 2. Operator-assisted Stage 2 recording before any MCP `tools/call` ([`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md)) — procedure refined; physical commands not yet requested.
 3. When (if ever) Area C returns from park — ATestFramework keeps EXEC blocked until C-REQ-3 is honestly satisfied.
 4. Operational mitigations for deferred host-hardening items 1–5 ([`deferred-host-hardening.md`](deferred-host-hardening.md)); no foundation reopen for restricted baseline.

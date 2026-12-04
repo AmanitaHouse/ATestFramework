@@ -134,7 +134,7 @@
           "functional": "NOT_EXECUTED",
           "infrastructure": "COMMUNICATIONS_LOST",
           "messages": [
-            "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:29667: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before furthe\u2026[detail truncated]"
+            "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:21530: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before furthe\u2026[detail truncated]"
           ],
           "tainted": true
         },
@@ -147,7 +147,7 @@
           "interrupt_reason": null,
           "result_present": true
         },
-        "error": "RestrictedAdapterError: Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:29667: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before furthe\u2026[detail truncated]",
+        "error": "RestrictedAdapterError: Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:21530: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before furthe\u2026[detail truncated]",
         "further_request_refused": true,
         "handshakes": 0,
         "label": "wrong_certificate",
@@ -176,7 +176,7 @@
           "functional": "NOT_EXECUTED",
           "infrastructure": "COMMUNICATIONS_LOST",
           "messages": [
-            "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:43939: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, redisc\u2026[detail truncated]"
+            "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:35611: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, redisc\u2026[detail truncated]"
           ],
           "tainted": true
         },
@@ -189,7 +189,7 @@
           "interrupt_reason": null,
           "result_present": true
         },
-        "error": "RestrictedAdapterError: Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:43939: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, redisc\u2026[detail truncated]",
+        "error": "RestrictedAdapterError: Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:35611: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, redisc\u2026[detail truncated]",
         "further_request_refused": true,
         "handshakes": 0,
         "label": "connection_failure",
@@ -342,7 +342,7 @@
           "interrupt_reason": null,
           "result_present": true
         },
-        "elapsed_s": 1.9022380609999345,
+        "elapsed_s": 1.993279713999982,
         "error": "RestrictedAdapterError: response timeout for tools/call id=3: stdio response timeout",
         "further_request_refused": true,
         "handshakes": 1,
@@ -366,6 +366,14 @@
           "retries": 0
         },
         "scenario_kind": "in_flight"
+      }
+    },
+    {
+      "case": "physical_default_off_refused",
+      "ok": true,
+      "outcome": {
+        "detail": "physical contact prohibited by default; DEFAULT_PHYSICAL_CONTACT_ALLOWED=False (enablement is capable of a future authorised session but does not execute physical contact in this increment)",
+        "refused": true
       }
     },
     {

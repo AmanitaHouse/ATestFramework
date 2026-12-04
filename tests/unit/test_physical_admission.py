@@ -130,8 +130,8 @@ def test_authorisation_binds_full_preflight_digest(tmp_path: Path) -> None:
         auth.assert_matches_preflight(other)
 
 
-def test_physical_contact_mode_cannot_be_minted_nonfictional(tmp_path: Path) -> None:
-    with pytest.raises(PermissionError, match="does not mint"):
+def test_physical_nonfictional_requires_supervision_and_egress_ack(tmp_path: Path) -> None:
+    with pytest.raises(PermissionError, match="operator_supervision"):
         SessionAuthorisation(
             authorisation_id="x",
             contact_mode="physical",
@@ -151,6 +151,29 @@ def test_physical_contact_mode_cannot_be_minted_nonfictional(tmp_path: Path) -> 
             session_id="s1",
             fictional=False,
         )
+    auth = SessionAuthorisation(
+        authorisation_id="phys-shape-1",
+        contact_mode="physical",
+        framework_target_id="fictional-v4-1",
+        amigent_roster_id="amiga-ffffffffffffffffffffffffffffffff",
+        machine_selector="FictionalBox",
+        network_endpoint="192.0.2.10:6801",
+        tls_certificate_fingerprint=FP,
+        operator_hardware_identity="hw",
+        runtime_identity_digest="d",
+        runtime_package_file="p",
+        runtime_package_version="1",
+        runtime_mcp_version="1",
+        authoritative_root=str(tmp_path),
+        preflight_contract_digest="p",
+        registration_contract_digest="r",
+        session_id="s1",
+        fictional=False,
+        operator_supervision_confirmed=True,
+        residual_host_egress_acknowledged=True,
+    )
+    assert auth.contact_mode == "physical"
+    assert DEFAULT_PHYSICAL_CONTACT_ALLOWED is False
 
 
 def test_frozen_authorisation_refuses_mutation(tmp_path: Path) -> None:
@@ -196,14 +219,25 @@ def test_network_refuses_non_loopback_for_simulated() -> None:
         contract.assert_endpoint_match(host="192.0.2.10", base_port=6801)
 
 
-def test_network_physical_mode_refused() -> None:
+def test_network_physical_mode_exact_endpoint_and_residual_egress() -> None:
     contract = NetworkAdmissionContract(
         contact_mode="physical",
         authorised_endpoint="192.0.2.10:6801",
         tls_certificate_fingerprint=FP,
     )
-    with pytest.raises(PermissionError, match="not authorised in this increment"):
-        contract.assert_endpoint_match(host="192.0.2.10", base_port=6801)
+    contract.assert_endpoint_match(host="192.0.2.10", base_port=6801, tls_listen_port=6802)
+    data = contract.to_dict()
+    assert data["residual_host_egress_risk"] is True
+    assert data["os_level_network_allow_list"] == "deferred"
+    assert data["enforcement_class"] == "application_level"
+    with pytest.raises(PermissionError, match="loopback"):
+        NetworkAdmissionContract(
+            contact_mode="physical",
+            authorised_endpoint="127.0.0.1:6801",
+            tls_certificate_fingerprint=FP,
+        ).assert_endpoint_match(host="127.0.0.1", base_port=6801)
+    with pytest.raises(PermissionError):
+        contract.assert_endpoint_match(host="192.0.2.11", base_port=6801)
 
 
 def test_network_distinguishes_tls_port() -> None:
@@ -345,12 +379,18 @@ def test_provider_lifetime_guard_terminates_subprocess() -> None:
     assert proc.poll() is not None
 
 
-def test_limit_catalog_does_not_claim_hard_until_verified() -> None:
+def test_limit_catalog_ratified_initial_supervised_policy() -> None:
     by_name = {s.name: s for s in LIMIT_CATALOG}
-    assert by_name["provider_process_wall"].enforcement == "intended_pending_verification"
-    assert by_name["baseline_operation"].enforcement == "intended_pending_verification"
-    assert by_name["tcp_connect"].enforcement == "not_independently_available"
-    assert by_name["tls_handshake"].enforcement == "not_independently_available"
+    assert by_name["provider_process_wall"].enforcement == "ratified_maximum"
+    assert by_name["baseline_operation"].enforcement == "ratified_maximum"
+    assert (
+        by_name["tcp_connect"].enforcement
+        == "withdrawn_for_initial_supervised_session"
+    )
+    assert (
+        by_name["tls_handshake"].enforcement
+        == "withdrawn_for_initial_supervised_session"
+    )
 
 
 def test_concurrent_execution_refused(tmp_path: Path) -> None:
@@ -456,9 +496,12 @@ def test_alternate_framework_identity_for_same_hardware_blocked(tmp_path: Path) 
     reg = PhysicalRegistrationStore(auth_root)
     first = _binding(framework_target_id="fictional-v4-1")
     reg.register(first)
-    DispositionStore(auth_root).mark_tainted("fictional-v4-1", "taint")
+    # Even when both would be clean — stable physical identity.
     second = _binding(framework_target_id="fictional-v4-alt")
-    with pytest.raises(PermissionError, match="alternate framework identity"):
+    with pytest.raises(PermissionError, match="duplicate registration|alternate"):
+        reg.register(second)
+    DispositionStore(auth_root).mark_tainted("fictional-v4-1", "taint")
+    with pytest.raises(PermissionError, match="duplicate registration|alternate"):
         reg.register(second)
 
 
@@ -540,7 +583,9 @@ def test_finalisation_persist_failure_retains_exclusion(tmp_path: Path) -> None:
             return None
 
     class _FakeAdapter:
-        def __init__(self, store: DispositionStore, run_id: str, target: str) -> None:
+        def __init__(
+            self, store: DispositionStore, run_id: str, target: str, evidence_dir: Path
+        ) -> None:
             self.store = store
             self._result = RunResult(
                 run_id=run_id,
@@ -556,12 +601,16 @@ def test_finalisation_persist_failure_retains_exclusion(tmp_path: Path) -> None:
             (self.store.runs / run_id / "result.json").write_text(
                 json.dumps(self._result.to_dict()), encoding="utf-8"
             )
+            self._ev = evidence_dir / "evidence-0001.json"
+            self._ev.write_text(
+                json.dumps({"run_id": run_id, "kind": "test"}), encoding="utf-8"
+            )
 
         def last_result(self):
             return self._result
 
         def durable_evidence_paths(self):
-            return ()
+            return (str(self._ev),)
 
         def automatic_recovery_action_counts(self):
             return {
@@ -594,7 +643,7 @@ def test_finalisation_persist_failure_retains_exclusion(tmp_path: Path) -> None:
         pin_selection={"tls_certificate_fingerprint": FP},
         runtime_identity=_runtime_identity(tmp_path),
         _exchange=_FakeExchange(),
-        _adapter=_FakeAdapter(store, run_id, binding.framework_target_id),
+        _adapter=_FakeAdapter(store, run_id, binding.framework_target_id, evidence),
         _lifetime=ProviderLifetimeGuard(
             wall_seconds=30.0, force_terminate=lambda: None
         ),
@@ -608,3 +657,333 @@ def test_finalisation_persist_failure_retains_exclusion(tmp_path: Path) -> None:
     assert "injected finalisation" in (
         term["final_disposition"].get("finalisation_error") or ""
     )
+    assert "shutdown_timing" in term
+    assert term["shutdown_timing"]["enforced_deadline_s"] == float(auth.process_wall_s)
+
+
+def test_association_mismatch_retains_exclusion(tmp_path: Path) -> None:
+    """Mandatory evidence association failure retains exclusion (admission entry)."""
+    from atestframework.adapt.amigent.physical_admission import PhysicalAdmissionSession
+    from atestframework.adapt.amigent.physical_limits import (
+        ProviderLifetimeGuard,
+        SessionDeadline,
+    )
+    from atestframework.adapt.amigent.physical_network import NetworkAdmissionContract
+    from atestframework.results.types import (
+        EvidenceCompleteness,
+        FunctionalVerdict,
+        InfrastructureOutcome,
+        RunResult,
+    )
+
+    class _FakeExchange:
+        def close(self) -> None:
+            return None
+
+        @property
+        def transport(self):
+            return self
+
+        def verify_terminated(self, *, wait_s=None):
+            return {"verified_exited": True, "returncode": 0}
+
+        def force_terminate(self) -> None:
+            return None
+
+    class _BadAssocAdapter:
+        def __init__(self, store: DispositionStore, run_id: str, target: str) -> None:
+            self._result = RunResult(
+                run_id=run_id,
+                test_id="physical:restricted_admission",
+                target_id=target,
+                functional=FunctionalVerdict.NOT_EXECUTED,
+                infrastructure=InfrastructureOutcome.COMPLETED,
+                evidence_completeness=EvidenceCompleteness.COMPLETE,
+                messages=["ok"],
+            )
+            self.store = store
+            self.store.runs.mkdir(parents=True, exist_ok=True)
+            (self.store.runs / run_id).mkdir(parents=True, exist_ok=True)
+            # Wrong run_id association inside result payload.
+            bad = self._result.to_dict()
+            bad["run_id"] = "wrong-run"
+            (self.store.runs / run_id / "result.json").write_text(
+                json.dumps(bad), encoding="utf-8"
+            )
+
+        def last_result(self):
+            return self._result
+
+        def durable_evidence_paths(self):
+            return ()
+
+        def automatic_recovery_action_counts(self):
+            return {
+                "retries": 0,
+                "reconnects": 0,
+                "fallback_transports": 0,
+                "post_loss_probes": 0,
+                "ordinary_requests_after_hold": 0,
+            }
+
+    auth, _pre, binding = _mint(tmp_path, session_id="sess-assoc")
+    claim_authorisation_durably(authoritative_root=tmp_path, authorisation=auth)
+    store = DispositionStore(tmp_path)
+    run_id = store.begin_execution(binding.framework_target_id, "physical:restricted_admission")
+    evidence = tmp_path / "sessions" / auth.session_id / "evidence"
+    evidence.mkdir(parents=True, exist_ok=True)
+    session = PhysicalAdmissionSession(
+        authorisation=auth,
+        binding=binding,
+        store=store,
+        evidence_dir=evidence,
+        network=NetworkAdmissionContract(
+            contact_mode="host_simulated_tls",
+            authorised_endpoint=binding.network_endpoint,
+            tls_certificate_fingerprint=FP,
+        ),
+        deadline=SessionDeadline(wall_seconds=30.0),
+        run_id=run_id,
+        pin_selection={"tls_certificate_fingerprint": FP},
+        runtime_identity=_runtime_identity(tmp_path),
+        _exchange=_FakeExchange(),
+        _adapter=_BadAssocAdapter(store, run_id, binding.framework_target_id),
+        _lifetime=ProviderLifetimeGuard(wall_seconds=30.0, force_terminate=lambda: None),
+    )
+    session._lifetime.start()
+    term = session.close()
+    assert term["final_disposition"]["exclusion_retained"] is True
+    assert term["final_disposition"]["fully_complete"] is False
+    assert "run_id" in (term["final_disposition"].get("finalisation_error") or "")
+    assert store.marker_holder_state(binding.framework_target_id) == "active"
+
+
+def test_lifetime_remains_armed_until_after_terminate(tmp_path: Path) -> None:
+    """Watchdog must not stop before provider termination during close()."""
+    from atestframework.adapt.amigent.physical_admission import PhysicalAdmissionSession
+    from atestframework.adapt.amigent.physical_limits import (
+        ProviderLifetimeGuard,
+        SessionDeadline,
+    )
+    from atestframework.adapt.amigent.physical_network import NetworkAdmissionContract
+    from atestframework.results.types import (
+        EvidenceCompleteness,
+        FunctionalVerdict,
+        InfrastructureOutcome,
+        RunResult,
+    )
+
+    order: list[str] = []
+
+    class _FakeExchange:
+        def close(self) -> None:
+            order.append("terminate")
+
+        @property
+        def transport(self):
+            return self
+
+        def verify_terminated(self, *, wait_s=None):
+            order.append("verified")
+            return {"verified_exited": True, "returncode": 0}
+
+        def force_terminate(self) -> None:
+            order.append("force")
+
+    class _Adapter:
+        def __init__(self, store: DispositionStore, run_id: str, target: str, ev: Path):
+            self._result = RunResult(
+                run_id=run_id,
+                test_id="physical:restricted_admission",
+                target_id=target,
+                functional=FunctionalVerdict.NOT_EXECUTED,
+                infrastructure=InfrastructureOutcome.COMPLETED,
+                evidence_completeness=EvidenceCompleteness.COMPLETE,
+                messages=["ok"],
+            )
+            store.runs.mkdir(parents=True, exist_ok=True)
+            (store.runs / run_id).mkdir(parents=True, exist_ok=True)
+            (store.runs / run_id / "result.json").write_text(
+                json.dumps(self._result.to_dict()), encoding="utf-8"
+            )
+            self._ev = ev / "evidence-0001.json"
+            self._ev.write_text(
+                json.dumps({"run_id": run_id, "kind": "test"}), encoding="utf-8"
+            )
+
+        def last_result(self):
+            return self._result
+
+        def durable_evidence_paths(self):
+            return (str(self._ev),)
+
+        def automatic_recovery_action_counts(self):
+            return {
+                "retries": 0,
+                "reconnects": 0,
+                "fallback_transports": 0,
+                "post_loss_probes": 0,
+                "ordinary_requests_after_hold": 0,
+            }
+
+    auth, _pre, binding = _mint(tmp_path, session_id="sess-life")
+    claim_authorisation_durably(authoritative_root=tmp_path, authorisation=auth)
+    store = DispositionStore(tmp_path)
+    run_id = store.begin_execution(binding.framework_target_id, "physical:restricted_admission")
+    evidence = tmp_path / "sessions" / auth.session_id / "evidence"
+    evidence.mkdir(parents=True, exist_ok=True)
+
+    lifetime = ProviderLifetimeGuard(wall_seconds=30.0, force_terminate=lambda: None)
+    real_stop = lifetime.stop
+
+    def tracking_stop() -> None:
+        order.append("lifetime_stop")
+        real_stop()
+
+    lifetime.stop = tracking_stop  # type: ignore[method-assign]
+    session = PhysicalAdmissionSession(
+        authorisation=auth,
+        binding=binding,
+        store=store,
+        evidence_dir=evidence,
+        network=NetworkAdmissionContract(
+            contact_mode="host_simulated_tls",
+            authorised_endpoint=binding.network_endpoint,
+            tls_certificate_fingerprint=FP,
+        ),
+        deadline=SessionDeadline(wall_seconds=30.0),
+        run_id=run_id,
+        pin_selection={"tls_certificate_fingerprint": FP},
+        runtime_identity=_runtime_identity(tmp_path),
+        _exchange=_FakeExchange(),
+        _adapter=_Adapter(store, run_id, binding.framework_target_id, evidence),
+        _lifetime=lifetime,
+    )
+    lifetime.start()
+    term = session.close()
+    assert order.index("terminate") < order.index("lifetime_stop")
+    assert order.index("verified") < order.index("lifetime_stop")
+    assert term["verified_exited"] is True
+    assert "operation_timing" in term or term.get("shutdown_timing")
+
+
+def test_physical_mode_refused_while_default_off(tmp_path: Path) -> None:
+    """Capable shape may exist; open still refuses while default contact is off."""
+    from atestframework.adapt.amigent.physical_admission import (
+        open_restricted_physical_admission_session,
+    )
+    from atestframework.adapt.amigent.physical_authorisation import (
+        registration_contract_digest,
+    )
+    from atestframework.adapt.amigent.physical_preflight import (
+        fictional_complete_preflight,
+    )
+    from atestframework.adapt.amigent.physical_registration import (
+        PhysicalRegistrationStore,
+    )
+
+    assert DEFAULT_PHYSICAL_CONTACT_ALLOWED is False
+    binding = _binding(
+        network_endpoint="192.0.2.10:6801",
+        notes=("physical-shape-only",),
+    )
+    pre = fictional_complete_preflight(framework_target_id=binding.framework_target_id)
+    # Non-fictional completed preflight shape for the physical gate.
+    pre = OperatorPreflightRecord(
+        record_id=pre.record_id,
+        framework_target_id=pre.framework_target_id,
+        fields=pre.fields,
+        no_concurrent_amigents_confirmed=True,
+        fictional=False,
+    )
+    auth_root = tmp_path / "auth"
+    reg = PhysicalRegistrationStore(auth_root)
+    reg.register(binding)
+    identity = _runtime_identity(tmp_path)
+    auth = SessionAuthorisation(
+        authorisation_id="phys-enable-shape-1",
+        contact_mode="physical",
+        framework_target_id=binding.framework_target_id,
+        amigent_roster_id=binding.amigent_roster_id,
+        machine_selector=binding.machine_selector,
+        network_endpoint=binding.network_endpoint,
+        tls_certificate_fingerprint=binding.tls_peer_identity,
+        operator_hardware_identity=binding.operator_hardware_identity,
+        runtime_identity_digest=str(identity["src_content_digest"]),
+        runtime_package_file=str(identity["package_file"]),
+        runtime_package_version=str(identity["package_version"]),
+        runtime_mcp_version=str(identity["mcp_version"]),
+        authoritative_root=str(auth_root.resolve()),
+        preflight_contract_digest=pre.contract_digest(),
+        registration_contract_digest=registration_contract_digest(binding),
+        session_id="sess-phys-refuse",
+        fictional=False,
+        operator_supervision_confirmed=True,
+        residual_host_egress_acknowledged=True,
+    )
+    identity_path = tmp_path / "identity.json"
+    identity_path.write_text(json.dumps(identity), encoding="utf-8")
+    with pytest.raises(PermissionError, match="prohibited by default|DEFAULT_PHYSICAL"):
+        open_restricted_physical_admission_session(
+            registration=reg,
+            binding=binding,
+            authorisation=auth,
+            preflight=pre,
+            identity_path=identity_path,
+            isolation_path=tmp_path / "isolation.json",
+            xdg_config_home=tmp_path / "xdg",
+            key="unused",
+            ctl_port=1,
+        )
+
+
+def test_fictional_cannot_enable_physical_contact(tmp_path: Path) -> None:
+    from atestframework.adapt.amigent.physical_admission import (
+        open_restricted_physical_admission_session,
+    )
+    from atestframework.adapt.amigent.physical_authorisation import (
+        registration_contract_digest,
+    )
+    from atestframework.adapt.amigent.physical_registration import (
+        PhysicalRegistrationStore,
+    )
+
+    binding = _binding(network_endpoint="192.0.2.10:6801")
+    pre = fictional_complete_preflight(framework_target_id=binding.framework_target_id)
+    auth_root = tmp_path / "auth"
+    reg = PhysicalRegistrationStore(auth_root)
+    reg.register(binding)
+    identity = _runtime_identity(tmp_path)
+    auth = SessionAuthorisation(
+        authorisation_id="fictional-phys-1",
+        contact_mode="physical",
+        framework_target_id=binding.framework_target_id,
+        amigent_roster_id=binding.amigent_roster_id,
+        machine_selector=binding.machine_selector,
+        network_endpoint=binding.network_endpoint,
+        tls_certificate_fingerprint=binding.tls_peer_identity,
+        operator_hardware_identity=binding.operator_hardware_identity,
+        runtime_identity_digest=str(identity["src_content_digest"]),
+        runtime_package_file=str(identity["package_file"]),
+        runtime_package_version=str(identity["package_version"]),
+        runtime_mcp_version=str(identity["mcp_version"]),
+        authoritative_root=str(auth_root.resolve()),
+        preflight_contract_digest=pre.contract_digest(),
+        registration_contract_digest=registration_contract_digest(binding),
+        session_id="sess-fictional-phys",
+        fictional=True,
+    )
+    identity_path = tmp_path / "identity.json"
+    identity_path.write_text(json.dumps(identity), encoding="utf-8")
+    with pytest.raises(PermissionError, match="fictional authorisation cannot enable"):
+        open_restricted_physical_admission_session(
+            registration=reg,
+            binding=binding,
+            authorisation=auth,
+            preflight=pre,
+            identity_path=identity_path,
+            isolation_path=tmp_path / "isolation.json",
+            xdg_config_home=tmp_path / "xdg",
+            key="unused",
+            ctl_port=1,
+        )
