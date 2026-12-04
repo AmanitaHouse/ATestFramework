@@ -1,44 +1,49 @@
 # First Supervised Physical Session — Authorisation Proposal
 
-> **This document is a proposal only.** It does **not** mint, constitute, or grant execution authorisation.
-> Physical contact remains prohibited until a separate operator authorisation is issued and `DEFAULT_PHYSICAL_CONTACT_ALLOWED` is explicitly gated under that authorisation.
+> **This document is a proposal template only.** It does **not** mint, constitute, or grant execution authorisation.
+> Fill actual binding, runtime paths, TLS fingerprint and preflight measurements only in **local** (gitignored) operational records — never commit those values here.
 >
 > Operating model: **ADR-0011** (accepted for the initial supervised session only).
 
-## Registered target identity (to be filled from operator-confirmed binding)
+## Registered target identity (placeholders)
 
 | Field | Proposal / placeholder |
 | --- | --- |
 | Framework target id | Operator-stable id (authoritative disposition key) |
-| Operator hardware identity | Console/label/serial — must not duplicate under another framework id |
+| Operator hardware identity | Particular site instance label — must not be the generic hardware model alone, and must not duplicate under another framework id |
 | AmiGent roster id / machine selector | Dedicated single-machine roster only |
 | Network endpoint | Exact `host:base_port` (amigentd base); TLS dial uses base+1 |
 | TLS peer identity | `sha256:` fingerprint of the selected dedicated `tls-<alias>.pem` |
 
-## Dedicated runtime identity
+## Dedicated runtime identity (placeholders)
 
 | Field | Value |
 | --- | --- |
-| Source pin | `f3990b6bcb1c08155da50701eea488d9ecf748ff` |
-| Source tree | `3e37e1706c217ed3ee941e4b5e873015d5978423` |
-| `src/` digest | `26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c` |
-| Package | `amigent==1.5.0` from that pin |
-| MCP | `mcp==1.30.0` |
+| Source pin | Dedicated Areas A/B candidate pin (see readiness) |
+| Source tree / `src/` digest | As verified on the dedicated candidate |
+| Package / MCP | Dedicated candidate package versions |
 | Interpreter | Dedicated candidate venv (≠ production MCP interpreter) |
-| Production | Sibling `1.4.0` and production MCP configuration **untouched** |
+| Dedicated `XDG_CONFIG_HOME` | Operator-confirmed session-specific directory (not production) |
+| Production | Production AmiGent / MCP configuration **untouched** |
+
+Intended env: `AMIGENT_TESTING=1`, `AMIGENT_READ_ONLY=1`, `AMIGENT_REQUIRE_TLS=1`, outbound-update suppression, exact seven-tool restricted/testing intersection.
 
 ## Preflight
 
 | Status | Items |
 | --- | --- |
-| Host-autonomous (enablement) | Disposition layout, runtime verify, evidence destination draft, binding draft, dedicated config path identification |
-| Outstanding (operator) | O2, O3, O7–O10, concurrent-client confirmation; O4/O5 may remain unavailable under baseline-only policy |
+| Console package | Operator-confirmed O1–O11 (O4/O5 may remain unavailable under baseline-only) |
+| Volatile | O7 memory/reserve and O8 responsiveness/`RAM:` — refresh immediately before the eventual session |
+| Session-time | Continued supervision, no competing clients, unchanged relevant stable conditions; O5 daemon TLS/identity uncertainty accepted for baseline-only |
 
 ## Permitted operation
 
 - **One** `amiga_baseline` request only.
-- No retries, reconnects, fallback transports, post-loss probes, scan, rediscovery, or unrelated target ops.
-- Automatic recovery **prohibited**.
+- Expected wire ops: CHANNEL (20), SYSINFO (30), VOLUMES (31), COMPRESS (34) as applicable.
+- **No** EXEC (21), **no** NOTE (37), no persistent target writes, no additional discovery.
+- Known effects: channel open; connect-time SYSINFO packing-rate learning; possible COMPRESS negotiation; not zero-effect.
+- No retries, reconnects, fallback, scan, rediscovery, post-loss probes, or automatic recovery.
+- No independent preliminary TLS probe — physical TLS compatibility is established during the authorised baseline exchange.
 
 ## Lifetime and operation budget (ADR-0011)
 
@@ -46,45 +51,28 @@
 | --- | --- |
 | Provider lifetime | **120 s** maximum |
 | Combined baseline operation | **60 s** including connection and TLS handshake |
-| Independent TCP/TLS deadlines | **Withdrawn** for this initial supervised session |
-
-## Expected opcodes / effects
-
-- CHANNEL (20), SYSINFO (30), VOLUMES (31), COMPRESS (34) as applicable.
-- **No** EXEC (21), **no** NOTE (37).
-- Known effects: channel open; connect-time SYSINFO packing-rate learning; possible COMPRESS negotiation; not zero-effect.
 
 ## Evidence destinations
 
-- Authoritative disposition root (registration + markers + runs).
-- Session evidence: `sessions/<session_id>/evidence/` including final_disposition, baseline_result, pin_selection, runtime identity.
-- Durable single-use authorisation claim under `auth_claims/`.
+- Authoritative disposition root (registration + markers + runs) — local operational path only.
+- Session evidence: `sessions/<session_id>/evidence/`
+- Durable approval under `auth_approvals/`; single-use claim under `auth_claims/`; atomic launch consume marker.
 
 ## Stop conditions
 
-Communications loss / uncertain completion; roster or binding mismatch; certificate mismatch or TLS refusal; indispensable preflight missing/negative; disposition unresolved; persistence/finalisation failure (retain exclusion); lifetime or operation budget expiry; any expansion beyond `amiga_baseline`; concurrent clients; fresh-dir bypass.
+Communications loss / uncertain completion; roster or binding mismatch; certificate mismatch or TLS refusal; indispensable preflight missing/negative; disposition unresolved; persistence/finalisation failure (retain exclusion); lifetime or operation budget expiry; any expansion beyond `amiga_baseline`; concurrent clients; fresh-dir bypass; repeated provider launch.
 
-## Supervision and recovery
+## Supervision, approval and recovery
 
 - Operator supervision **required** for the entire provider lifetime.
-- Residual host-egress risk **accepted for this initial supervised session only** (application-level admission; not an OS allow-list).
+- Residual host-egress risk **accepted for this initial supervised session only**.
+- Real issuance requires Cursor to present the **exact** session-contract proposal (digest) and record the operator's **explicit** affirmative response — a caller-constructed `approved=True` flag alone is not approval.
 - Target recovery: physical console only (ADR-0005). Provider termination ≠ target recovery ≠ verified operational baseline.
 
-## TLS compatibility
+## Post-session disposition
 
-Physical TLS compatibility is **established during** the first authorised baseline exchange. No preliminary physical TLS probe is required or authorised by this proposal.
-
-## Success vs verified operational baseline
-
-| Outcome | Meaning |
-| --- | --- |
-| Successful baseline collection | Compatible `amiga_baseline` result persisted with honest provenance and durable associations |
-| Independently verified operational baseline | Separate post-session judgement that the target remains usable/recoverable — **not** implied by provider exit alone |
-
-## Post-session physical observations (disposition)
-
-Operator confirms responsiveness, recovery path still available, and whether disposition may remain CLEAN vs TAINTED/UNKNOWN. Framework records durable disposition; no automatic clear via fresh directories.
+Successful collection + verified provider termination leaves the target **`PENDING_OPERATOR_CONFIRMATION`** until independent operator confirmation with meaningful observations and verified target/run/session/authorisation associations. Negative/uncertain/unavailable confirmation retains hold. Favourable confirmation does not clear pre-existing taint. Successful baseline collection is **not** itself a verified operational baseline.
 
 ## Explicit non-authorisation
 
-Filling or accepting this proposal does **not** enable physical contact, mint a session authorisation, or flip `DEFAULT_PHYSICAL_CONTACT_ALLOWED`.
+Accepting or updating this template does **not** mint a session authorisation, claim execution, launch a provider, or enable physical contact.

@@ -167,21 +167,18 @@ def validate_physical_launch(
                 "restricted physical path verification refused: non-loopback "
                 "target (simulated authorisation cannot contact non-loopback)"
             )
-        if not authorisation.fictional:
+        if authorisation.path_verification and not authorisation.fictional:
             raise PermissionError(
                 "path_verification authorisation must be fictional"
             )
     else:
-        # Real physical authorisation: frozen in PR #15 (real issuance unavailable).
-        from atestframework.adapt.amigent.physical_authorisation import (
-            refuse_frozen_real_physical_execution,
-        )
-
-        refuse_frozen_real_physical_execution(authorisation)
-        raise PermissionError(
-            "restricted physical launch refused: non-fictional physical execution "
-            "is frozen in this increment"
-        )
+        # Non-fictional physical: ownership + durable claim already verified.
+        # Real issuance gate is enforced at admission via IssuedSessionApproval.
+        if authorisation.contact_mode != "physical":
+            raise PermissionError(
+                "restricted physical launch refused: unexpected contact_mode "
+                f"{authorisation.contact_mode!r}"
+            )
 
     pythonpath = env.get("PYTHONPATH", "")
     pkg_path = Path(str(identity["package_file"])).resolve()
@@ -388,6 +385,36 @@ def open_restricted_physical_stdio_exchange(
         authorisation=authorisation,
         expected_xdg_config_home=xdg_config_home,
         admission_ownership=admission_ownership,
+    )
+    # Verify dedicated config pin matches authorised fingerprint before launch.
+    from atestframework.adapt.amigent.physical_network import resolve_selected_tls_pin
+
+    resolve_selected_tls_pin(
+        xdg_config_home=Path(xdg_config_home),
+        machine_selector=str(authorisation.machine_selector),
+        roster_id=str(authorisation.amigent_roster_id),
+        host=host,
+        authorised_fingerprint=str(authorisation.tls_certificate_fingerprint),
+    )
+
+    # Atomic single-use provider launch: consume before process start.
+    from atestframework.adapt.amigent.physical_authorisation import (
+        load_issued_approval,
+        mark_provider_launch_consumed,
+        requires_issued_approval,
+    )
+
+    approval = None
+    if requires_issued_approval(authorisation):
+        approval = load_issued_approval(
+            authoritative_root=Path(authorisation.authoritative_root),
+            authorisation=authorisation,
+        )
+    mark_provider_launch_consumed(
+        claim_path=Path(admission_ownership.claim_path),
+        authorisation=authorisation,
+        run_id=str(admission_ownership.run_id),
+        approval=approval,
     )
     transport = StdioProcessTransport(
         command=command,
