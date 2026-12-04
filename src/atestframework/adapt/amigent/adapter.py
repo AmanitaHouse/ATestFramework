@@ -129,15 +129,32 @@ class RestrictedAmiGentDiscovery:
     def _is_isolated_amigent_exchange(self) -> bool:
         return is_authorised_isolated_amigent_exchange(self.exchange)
 
+    def _is_restricted_physical_exchange(self) -> bool:
+        from atestframework.adapt.mcp.physical_launch import (
+            is_authorised_restricted_physical_exchange,
+        )
+
+        return is_authorised_restricted_physical_exchange(self.exchange)
+
     def _provenance_tier(self) -> CapabilityTier:
         # Fixture / simulated paths remain Simulated verification.
         # Isolated AmiGent→FakeAmiga baseline/behavioural evidence is always
         # Simulated verification (R49): caller claim_tier cannot elevate it to
         # Exposed or Observed. MCP interface enumeration may separately record
         # Exposed in compatibility assessment when configuration is verified.
+        # Restricted physical path-verification exchanges are Simulated.
+        # Real physical exchanges use the caller claim_tier (never auto-elevate
+        # to Observed solely from provider exit).
         if isinstance(self.exchange, SimulatedMcpExchange) or self._is_fixture_exchange():
             return CapabilityTier.SIMULATED_VERIFICATION
         if self._is_isolated_amigent_exchange():
+            return CapabilityTier.SIMULATED_VERIFICATION
+        if self._is_restricted_physical_exchange():
+            exch = self.exchange
+            if getattr(exch, "path_verification", False):
+                return CapabilityTier.SIMULATED_VERIFICATION
+            if self.runtime_assertions is not None:
+                return self.runtime_assertions.claim_tier
             return CapabilityTier.SIMULATED_VERIFICATION
         if self.runtime_assertions is not None:
             return self.runtime_assertions.claim_tier
@@ -152,11 +169,14 @@ class RestrictedAmiGentDiscovery:
             return self.exchange
         if is_authorised_isolated_amigent_exchange(self.exchange):
             return self.exchange
+        if self._is_restricted_physical_exchange():
+            return self.exchange
         raise RestrictedAdapterError(
             "exchange is not admitted by the restricted discovery execution "
             "boundary; forged authorised flags or arbitrary subprocess commands "
             "do not admit AmiGent or physical targets (use "
-            "open_fixture_stdio_exchange or open_isolated_amigent_stdio_exchange)"
+            "open_fixture_stdio_exchange, open_isolated_amigent_stdio_exchange, "
+            "or open_restricted_physical_stdio_exchange)"
         )
 
     @staticmethod

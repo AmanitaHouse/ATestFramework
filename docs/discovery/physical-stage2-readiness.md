@@ -80,6 +80,14 @@ These decisions **do not** authorise physical contact. Unattended execution rema
 
 ## 4. Enablement implementation
 
+### 4.0 Operational corrections (R59–R61)
+
+| Defect | Correction |
+| --- | --- |
+| R59 Physical launch | `open_restricted_physical_stdio_exchange` — ADR-0011 application-level launch; does not require Increment 4 isolation/loopback. Isolated launcher preserved unchanged. Path-verification simulated authorisations exercise the physical launcher on FakeAmiga under isolation (Simulated provenance). Enablement is the issued durable authorisation, not a Boolean flag. |
+| R60 Runtime verify | Prefers verified Linux candidate; live source vs pinned digest/archive; exact seven-tool MCP registry intersection; controlled XDG before import; no production inherit. |
+| R61 Finalisation | Mandatory baseline_result associations for successful collection; authoritative completion record before exclusion release; no mandatory post-release amend; collection ≠ operator operational baseline / CLEAN. Lifetime force-terminates promptly on expiry; armed through setup-failure terminate. |
+
 ### 4.1 Closed PR #14 qualifications
 
 | Topic | Enforcement |

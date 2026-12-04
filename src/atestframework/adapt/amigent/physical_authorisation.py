@@ -82,6 +82,8 @@ class SessionAuthorisation:
     fictional: bool = True
     operator_supervision_confirmed: bool = False
     residual_host_egress_acknowledged: bool = False
+    # Simulated exercise of the physical launch path (loopback FakeAmiga only).
+    path_verification: bool = False
     secret: str = field(default_factory=lambda: secrets.token_hex(16))
 
     def __post_init__(self) -> None:
@@ -93,9 +95,29 @@ class SessionAuthorisation:
                 f"only {PERMITTED_OPERATION!r} may be authorised; "
                 f"got {self.permitted_operation!r}"
             )
+        if self.path_verification:
+            if not self.fictional:
+                raise PermissionError(
+                    "path_verification authorisation must be fictional "
+                    "(does not enable real physical contact)"
+                )
+            if self.contact_mode != "physical":
+                raise PermissionError(
+                    "path_verification requires contact_mode='physical' "
+                    "(exercises the restricted physical launch path)"
+                )
+            host, _ = self.network_endpoint.split(":", 1) if "://" not in self.network_endpoint else ("", 0)
+            # Defer strict host parse to network helpers at launch; require loopback hint.
+            if not any(
+                self.network_endpoint.startswith(p)
+                for p in ("127.0.0.1:", "::1:", "localhost:")
+            ):
+                raise PermissionError(
+                    "path_verification authorisation requires loopback endpoint"
+                )
         if self.contact_mode == "physical" and not self.fictional:
             # Capable of representing a future non-fictional authorisation.
-            # This module still does not mint one; admission remains default-off.
+            # This module still does not mint one.
             if not self.operator_supervision_confirmed:
                 raise PermissionError(
                     "non-fictional physical authorisation requires "
@@ -105,6 +127,10 @@ class SessionAuthorisation:
                 raise PermissionError(
                     "non-fictional physical authorisation requires explicit "
                     "residual_host_egress_acknowledged=True (ADR-0011)"
+                )
+            if self.path_verification:
+                raise PermissionError(
+                    "non-fictional physical authorisation cannot be path_verification"
                 )
         if not self.tls_certificate_fingerprint.startswith("sha256:"):
             raise PermissionError(
@@ -150,6 +176,10 @@ class SessionAuthorisation:
             "permitted_operation": self.permitted_operation,
             "process_wall_s": self.process_wall_s,
             "baseline_operation_s": self.baseline_operation_s,
+            "fictional": self.fictional,
+            "path_verification": self.path_verification,
+            "operator_supervision_confirmed": self.operator_supervision_confirmed,
+            "residual_host_egress_acknowledged": self.residual_host_egress_acknowledged,
             "secret": self.secret,
         }
         blob = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
@@ -208,6 +238,7 @@ class SessionAuthorisation:
             "fictional": self.fictional,
             "operator_supervision_confirmed": self.operator_supervision_confirmed,
             "residual_host_egress_acknowledged": self.residual_host_egress_acknowledged,
+            "path_verification": self.path_verification,
             "process_wall_s": self.process_wall_s,
             "baseline_operation_s": self.baseline_operation_s,
         }
@@ -319,11 +350,68 @@ def mint_fictional_host_authorisation(
     )
 
 
+def mint_simulated_physical_path_authorisation(
+    *,
+    binding: PhysicalTargetBinding,
+    preflight: OperatorPreflightRecord,
+    runtime_identity: dict[str, Any],
+    authoritative_root: Path,
+    session_id: str,
+    authorisation_id: str = "fictional-phys-path-1",
+    tls_pin_material: bytes | str,
+    process_wall_s: float | None = None,
+    baseline_operation_s: float | None = None,
+) -> SessionAuthorisation:
+    """Mint a fictional path-verification authorisation for the physical launch path.
+
+    Loopback FakeAmiga only. Does **not** enable real physical contact and is not
+    a non-fictional session authorisation.
+    """
+    preflight.assert_admissible()
+    fp = _tls_fingerprint(tls_pin_material)
+    if binding.tls_peer_identity != fp:
+        raise PermissionError(
+            "binding.tls_peer_identity must equal sha256 fingerprint of pin material"
+        )
+    host, _ = binding.network_endpoint.split(":", 1)
+    if host not in {"127.0.0.1", "::1", "localhost"}:
+        raise PermissionError(
+            "simulated physical path authorisation requires loopback binding"
+        )
+    kwargs: dict[str, Any] = {}
+    if process_wall_s is not None:
+        kwargs["process_wall_s"] = float(process_wall_s)
+    if baseline_operation_s is not None:
+        kwargs["baseline_operation_s"] = float(baseline_operation_s)
+    return SessionAuthorisation(
+        authorisation_id=authorisation_id,
+        contact_mode="physical",
+        framework_target_id=binding.framework_target_id,
+        amigent_roster_id=binding.amigent_roster_id,
+        machine_selector=binding.machine_selector,
+        network_endpoint=binding.network_endpoint,
+        tls_certificate_fingerprint=fp,
+        operator_hardware_identity=binding.operator_hardware_identity,
+        runtime_identity_digest=str(runtime_identity["src_content_digest"]),
+        runtime_package_file=str(runtime_identity["package_file"]),
+        runtime_package_version=str(runtime_identity["package_version"]),
+        runtime_mcp_version=str(runtime_identity["mcp_version"]),
+        authoritative_root=str(Path(authoritative_root).resolve()),
+        preflight_contract_digest=preflight.contract_digest(),
+        registration_contract_digest=registration_contract_digest(binding),
+        session_id=session_id,
+        fictional=True,
+        path_verification=True,
+        **kwargs,
+    )
+
+
 __all__ = [
     "PERMITTED_OPERATION",
     "SessionAuthorisation",
     "claim_authorisation_durably",
     "mint_fictional_host_authorisation",
+    "mint_simulated_physical_path_authorisation",
     "registration_contract_digest",
     "validate_authorisation_id",
     "validate_session_id_for_claim",

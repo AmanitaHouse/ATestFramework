@@ -867,86 +867,22 @@ def test_lifetime_remains_armed_until_after_terminate(tmp_path: Path) -> None:
     assert "operation_timing" in term or term.get("shutdown_timing")
 
 
-def test_physical_mode_refused_while_default_off(tmp_path: Path) -> None:
-    """Capable shape may exist; open still refuses while default contact is off."""
+def test_unsigned_default_and_fictional_physical_refused(tmp_path: Path) -> None:
+    """Enablement is the issued authorisation — not a Boolean flag flip."""
     from atestframework.adapt.amigent.physical_admission import (
         open_restricted_physical_admission_session,
     )
     from atestframework.adapt.amigent.physical_authorisation import (
+        mint_simulated_physical_path_authorisation,
         registration_contract_digest,
-    )
-    from atestframework.adapt.amigent.physical_preflight import (
-        fictional_complete_preflight,
     )
     from atestframework.adapt.amigent.physical_registration import (
         PhysicalRegistrationStore,
     )
 
     assert DEFAULT_PHYSICAL_CONTACT_ALLOWED is False
-    binding = _binding(
-        network_endpoint="192.0.2.10:6801",
-        notes=("physical-shape-only",),
-    )
-    pre = fictional_complete_preflight(framework_target_id=binding.framework_target_id)
-    # Non-fictional completed preflight shape for the physical gate.
-    pre = OperatorPreflightRecord(
-        record_id=pre.record_id,
-        framework_target_id=pre.framework_target_id,
-        fields=pre.fields,
-        no_concurrent_amigents_confirmed=True,
-        fictional=False,
-    )
-    auth_root = tmp_path / "auth"
-    reg = PhysicalRegistrationStore(auth_root)
-    reg.register(binding)
-    identity = _runtime_identity(tmp_path)
-    auth = SessionAuthorisation(
-        authorisation_id="phys-enable-shape-1",
-        contact_mode="physical",
-        framework_target_id=binding.framework_target_id,
-        amigent_roster_id=binding.amigent_roster_id,
-        machine_selector=binding.machine_selector,
-        network_endpoint=binding.network_endpoint,
-        tls_certificate_fingerprint=binding.tls_peer_identity,
-        operator_hardware_identity=binding.operator_hardware_identity,
-        runtime_identity_digest=str(identity["src_content_digest"]),
-        runtime_package_file=str(identity["package_file"]),
-        runtime_package_version=str(identity["package_version"]),
-        runtime_mcp_version=str(identity["mcp_version"]),
-        authoritative_root=str(auth_root.resolve()),
-        preflight_contract_digest=pre.contract_digest(),
-        registration_contract_digest=registration_contract_digest(binding),
-        session_id="sess-phys-refuse",
-        fictional=False,
-        operator_supervision_confirmed=True,
-        residual_host_egress_acknowledged=True,
-    )
-    identity_path = tmp_path / "identity.json"
-    identity_path.write_text(json.dumps(identity), encoding="utf-8")
-    with pytest.raises(PermissionError, match="prohibited by default|DEFAULT_PHYSICAL"):
-        open_restricted_physical_admission_session(
-            registration=reg,
-            binding=binding,
-            authorisation=auth,
-            preflight=pre,
-            identity_path=identity_path,
-            isolation_path=tmp_path / "isolation.json",
-            xdg_config_home=tmp_path / "xdg",
-            key="unused",
-            ctl_port=1,
-        )
-
-
-def test_fictional_cannot_enable_physical_contact(tmp_path: Path) -> None:
-    from atestframework.adapt.amigent.physical_admission import (
-        open_restricted_physical_admission_session,
-    )
-    from atestframework.adapt.amigent.physical_authorisation import (
-        registration_contract_digest,
-    )
-    from atestframework.adapt.amigent.physical_registration import (
-        PhysicalRegistrationStore,
-    )
+    with pytest.raises(PermissionError, match="refused by default"):
+        refuse_default_physical_admission()
 
     binding = _binding(network_endpoint="192.0.2.10:6801")
     pre = fictional_complete_preflight(framework_target_id=binding.framework_target_id)
@@ -982,8 +918,33 @@ def test_fictional_cannot_enable_physical_contact(tmp_path: Path) -> None:
             authorisation=auth,
             preflight=pre,
             identity_path=identity_path,
-            isolation_path=tmp_path / "isolation.json",
             xdg_config_home=tmp_path / "xdg",
             key="unused",
             ctl_port=1,
         )
+
+    # Path-verification mint requires loopback binding.
+    loop = _binding()
+    path_auth = mint_simulated_physical_path_authorisation(
+        binding=loop,
+        preflight=fictional_complete_preflight(
+            framework_target_id=loop.framework_target_id
+        ),
+        runtime_identity=identity,
+        authoritative_root=tmp_path / "auth2",
+        session_id="sess-path-ver",
+        tls_pin_material=PIN_MATERIAL,
+    )
+    assert path_auth.path_verification is True
+    assert path_auth.fictional is True
+    assert path_auth.contact_mode == "physical"
+
+
+def test_network_path_verification_allows_loopback() -> None:
+    contract = NetworkAdmissionContract(
+        contact_mode="physical",
+        authorised_endpoint="127.0.0.1:6801",
+        tls_certificate_fingerprint=FP,
+        path_verification=True,
+    )
+    contract.assert_endpoint_match(host="127.0.0.1", base_port=6801, tls_listen_port=6802)

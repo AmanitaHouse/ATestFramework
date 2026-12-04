@@ -136,6 +136,8 @@ class NetworkAdmissionContract:
     allow_amigactld_fallback: bool = False
     allow_scan_or_rediscovery: bool = False
     allow_unrelated_targets: bool = False
+    # Simulated exercise of the physical launch path (loopback FakeAmiga only).
+    path_verification: bool = False
 
     def __post_init__(self) -> None:
         parse_endpoint(self.authorised_endpoint)
@@ -167,14 +169,17 @@ class NetworkAdmissionContract:
                     "(Increment 4 FakeAmiga/TlsFront verification)"
                 )
         elif self.contact_mode == "physical":
-            # Exact authorised endpoint only. Admission still refuses physical
-            # execution while DEFAULT_PHYSICAL_CONTACT_ALLOWED is False.
-            # Loopback namespace is not a physical-network boundary; residual
-            # host-egress risk remains (ADR-0011).
-            if exp_host in {"127.0.0.1", "::1", "localhost"}:
+            # Exact authorised endpoint only. Residual host-egress risk remains
+            # for real physical (ADR-0011). Path-verification uses loopback only.
+            if self.path_verification:
+                if exp_host not in {"127.0.0.1", "::1", "localhost"}:
+                    raise PermissionError(
+                        "physical path_verification requires loopback endpoint"
+                    )
+            elif exp_host in {"127.0.0.1", "::1", "localhost"}:
                 raise PermissionError(
                     "physical contact_mode refuses loopback endpoints "
-                    "(host_simulated_tls provenance must stay distinct)"
+                    "(host_simulated_tls / path_verification provenance distinct)"
                 )
         else:
             raise PermissionError(f"unsupported contact_mode {self.contact_mode!r}")
@@ -266,6 +271,7 @@ class NetworkAdmissionContract:
                 "before unattended operation. Not a comprehensive sandbox."
             ),
             "os_level_network_allow_list": "deferred",
+            "path_verification": self.path_verification,
             "note": (
                 "AmiGent TLS dials base_port+1. Pin selected via tls-<alias>.pem "
                 "under dedicated XDG. Application restrictions refuse "

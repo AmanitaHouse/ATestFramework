@@ -25,6 +25,7 @@ from .physical_admission import (
 from .physical_authorisation import (
     SessionAuthorisation,
     mint_fictional_host_authorisation,
+    mint_simulated_physical_path_authorisation,
 )
 from .physical_binding import PhysicalTargetBinding
 from .physical_limits import LIMIT_CATALOG, ProviderLifetimeGuard, SessionDeadline
@@ -79,6 +80,7 @@ __all__ = [
     "identity_uncertainty",
     "inspect_before_session",
     "mint_fictional_host_authorisation",
+    "mint_simulated_physical_path_authorisation",
     "open_authoritative_store",
     "open_restricted_physical_admission_session",
     "refuse_default_physical_admission",
