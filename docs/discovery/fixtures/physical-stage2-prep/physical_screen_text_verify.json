@@ -13,27 +13,28 @@
       "case": "refuse_find_filter",
       "ok": true,
       "outcome": {
-        "detail": "find filter refused"
+        "admission_refused": true
       }
     },
     {
       "case": "refuse_hidden_true",
       "ok": true,
       "outcome": {
-        "detail": "hidden=True refused"
+        "admission_refused": true
       }
     },
     {
       "case": "refuse_bool_as_int",
       "ok": true,
       "outcome": {
-        "detail": "bool-as-int refused"
+        "admission_refused": true
       }
     },
     {
       "case": "empty_screen_text_success",
       "ok": true,
       "outcome": {
+        "close_failed": false,
         "collection_kind": "successful_empty",
         "disposition": {
           "autonomous_discovery": true,
@@ -44,7 +45,6 @@
           "successful_baseline_collection": true
         },
         "empty_text": true,
-        "error": "<redacted>",
         "further_request_refused": true,
         "handshakes": 1,
         "label": "empty_success",
@@ -94,6 +94,7 @@
       "ok": true,
       "outcome": {
         "char_count": 238,
+        "close_failed": false,
         "collection_kind": "successful_non_empty",
         "disposition": {
           "autonomous_discovery": true,
@@ -104,7 +105,6 @@
           "successful_baseline_collection": true
         },
         "empty_text": false,
-        "error": "<redacted>",
         "further_request_refused": true,
         "handshakes": 1,
         "label": "populated",
@@ -155,6 +155,7 @@
       "case": "unsupported_screen_text_hold",
       "ok": true,
       "outcome": {
+        "close_failed": false,
         "disposition": {
           "autonomous_discovery": true,
           "exclusion_retained": true,
@@ -163,7 +164,8 @@
           "permitted_operation": "amiga_screen_text",
           "successful_baseline_collection": false
         },
-        "error": "<redacted>",
+        "failure_exception_type": "RestrictedAdapterError",
+        "failure_observed": true,
         "further_request_refused": true,
         "handshakes": 1,
         "label": "unsupported",
@@ -179,6 +181,8 @@
           "returncode": 0,
           "verified_exited": true
         },
+        "public_failure_category": "screen_text_host_processing_failed",
+        "public_failure_message": "restricted amiga_screen_text failed: screen_text_host_processing_failed (screen content redacted from ordinary diagnostics)",
         "text_seen": true
       }
     },
@@ -186,6 +190,7 @@
       "case": "screen_text_connection_failure_hold",
       "ok": true,
       "outcome": {
+        "close_failed": false,
         "disposition": {
           "autonomous_discovery": true,
           "exclusion_retained": true,
@@ -194,7 +199,8 @@
           "permitted_operation": "amiga_screen_text",
           "successful_baseline_collection": false
         },
-        "error": "<redacted>",
+        "failure_exception_type": "RestrictedAdapterError",
+        "failure_observed": true,
         "further_request_refused": true,
         "handshakes": 0,
         "label": "connection_failure",
@@ -206,6 +212,8 @@
           "returncode": 0,
           "verified_exited": true
         },
+        "public_failure_category": "screen_text_communications_loss",
+        "public_failure_message": "restricted amiga_screen_text failed: screen_text_communications_loss (screen content redacted from ordinary diagnostics)",
         "text_seen": false
       }
     },
@@ -213,6 +221,7 @@
       "case": "screen_text_post_text_communications_loss_hold",
       "ok": true,
       "outcome": {
+        "close_failed": false,
         "disposition": {
           "autonomous_discovery": true,
           "exclusion_retained": true,
@@ -221,7 +230,8 @@
           "permitted_operation": "amiga_screen_text",
           "successful_baseline_collection": false
         },
-        "error": "<redacted>",
+        "failure_exception_type": "RestrictedAdapterError",
+        "failure_observed": true,
         "further_request_refused": true,
         "handshakes": 1,
         "label": "post_text_drop",
@@ -237,6 +247,8 @@
           "returncode": 0,
           "verified_exited": true
         },
+        "public_failure_category": "screen_text_communications_loss",
+        "public_failure_message": "restricted amiga_screen_text failed: screen_text_communications_loss (screen content redacted from ordinary diagnostics)",
         "text_seen": true
       }
     },
@@ -244,6 +256,7 @@
       "case": "screen_text_malformed_response_hold",
       "ok": true,
       "outcome": {
+        "close_failed": false,
         "disposition": {
           "autonomous_discovery": true,
           "exclusion_retained": true,
@@ -252,7 +265,8 @@
           "permitted_operation": "amiga_screen_text",
           "successful_baseline_collection": false
         },
-        "error": "<redacted>",
+        "failure_exception_type": "RestrictedAdapterError",
+        "failure_observed": true,
         "further_request_refused": true,
         "handshakes": 1,
         "label": "malformed_text",
@@ -268,6 +282,8 @@
           "returncode": 0,
           "verified_exited": true
         },
+        "public_failure_category": "screen_text_communications_loss",
+        "public_failure_message": "restricted amiga_screen_text failed: screen_text_communications_loss (screen content redacted from ordinary diagnostics)",
         "text_seen": true
       }
     }

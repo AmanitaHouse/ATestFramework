@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import traceback
 
 import pytest
 
@@ -25,10 +26,13 @@ from atestframework.adapt.amigent.screen_text_map import (
 from atestframework.adapt.amigent.screen_text_privacy import (
     SCREEN_TEXT_SENSITIVE_CANARY,
     contains_screen_text_canary,
+    public_failure_category_from_classification,
     public_failure_message,
+    publish_screen_text_fixture_outcome,
     scrub_public_structure,
 )
 from atestframework.adapt.mcp.exchange import McpError, McpErrorKind
+from atestframework.adapt.mcp.failure_contract import MARKER_UNSUPPORTED
 from atestframework.adapt.mcp.screen_text_extract import (
     ScreenTextExtractionError,
     extract_screen_text_or_error,
@@ -36,6 +40,12 @@ from atestframework.adapt.mcp.screen_text_extract import (
 from atestframework.adapt.mcp.simulated import SimulatedMcpExchange, SimulatedScenario
 from atestframework.disposition.store import DispositionStore
 from atestframework.results.types import InfrastructureOutcome
+
+
+def _rendered_traceback(raised) -> str:
+    return "".join(
+        traceback.format_exception(raised.type, raised.value, raised.tb)
+    )
 
 
 def test_screen_text_argument_gate_defaults_only() -> None:
@@ -366,8 +376,9 @@ def test_adapter_unsupported_screen_text_holds(tmp_path) -> None:
 
 
 def test_screen_text_canary_stays_out_of_public_surfaces(tmp_path) -> None:
-    """R77: canaries must not escape public summaries / ordinary exceptions."""
+    """R77/R80: canaries must not escape public summaries or rendered tracebacks."""
     canary = SCREEN_TEXT_SENSITIVE_CANARY
+    short_secret = "pwdX9"
     binding = TargetBinding(
         framework_target_id="fictional-st-canary",
         machine_selector="Box",
@@ -413,7 +424,9 @@ def test_screen_text_canary_stays_out_of_public_surfaces(tmp_path) -> None:
     )
     with pytest.raises(RestrictedAdapterError) as tool_raised:
         err_adapter.discover_screen_text()
+    rendered = _rendered_traceback(tool_raised)
     assert canary not in str(tool_raised.value)
+    assert canary not in rendered
     assert "screen_text_" in str(tool_raised.value)
     assert not contains_screen_text_canary(err_adapter.last_result().to_dict())
 
@@ -434,7 +447,9 @@ def test_screen_text_canary_stays_out_of_public_surfaces(tmp_path) -> None:
     )
     with pytest.raises(RestrictedAdapterError) as mal_raised:
         mal_adapter.discover_screen_text()
+    rendered = _rendered_traceback(mal_raised)
     assert canary not in str(mal_raised.value)
+    assert canary not in rendered
     assert "screen_text_malformed_or_ambiguous" in str(mal_raised.value)
     assert not contains_screen_text_canary(mal_adapter.last_result().to_dict())
 
@@ -459,8 +474,10 @@ def test_screen_text_canary_stays_out_of_public_surfaces(tmp_path) -> None:
     )
     with pytest.raises(RestrictedAdapterError) as com_raised:
         com_adapter.discover_screen_text()
+    rendered = _rendered_traceback(com_raised)
     assert canary not in str(com_raised.value)
-    assert "screen_text_" in str(com_raised.value)
+    assert canary not in rendered
+    assert "screen_text_interrupted" in str(com_raised.value)
     result = com_adapter.last_result()
     assert result is not None
     assert not contains_screen_text_canary(result.messages)
@@ -468,6 +485,69 @@ def test_screen_text_canary_stays_out_of_public_surfaces(tmp_path) -> None:
     scrubbed = scrub_public_structure(result.to_dict())
     assert not contains_screen_text_canary(scrubbed)
     assert canary not in json.dumps(scrubbed)
+
+    # Public fixture publication is allowlist-based (short secrets / nested noise).
+    published = publish_screen_text_fixture_outcome(
+        {
+            "label": "nested",
+            "error": f"outer {short_secret}",
+            "close_error": f"close blew up {canary}",
+            "further_request_refused": f"PermissionError: {short_secret}",
+            "secret_nested": {"pwd": short_secret, "canary": canary},
+            "disposition": {"exclusion_retained": True, "secret": short_secret},
+            "public_failure_category": "screen_text_communications_loss",
+            "failure_observed": True,
+            "failure_exception_type": "RestrictedAdapterError",
+        }
+    )
+    blob = json.dumps(published, sort_keys=True)
+    assert short_secret not in blob
+    assert canary not in blob
+    assert "error" not in published
+    assert "close_error" not in published
+    assert published["further_request_refused"] is True
+    assert published["public_failure_category"] == "screen_text_communications_loss"
+    assert "secret" not in published.get("disposition", {})
+
+
+def test_screen_text_public_category_follows_classification(tmp_path) -> None:
+    """R80: MCP failures are categorised from underlying classification."""
+    binding = TargetBinding(
+        framework_target_id="fictional-st-cat",
+        machine_selector="Box",
+        expected_roster_id="id-box",
+    )
+
+    def _unsupported(_args):
+        return {
+            "content": [
+                {
+                    "type": "text",
+                    "text": f"{MARKER_UNSUPPORTED} AMIGENT_TESTING: refused",
+                }
+            ],
+            "isError": True,
+        }
+
+    adapter = RestrictedAmiGentDiscovery(
+        exchange=SimulatedMcpExchange(
+            SimulatedScenario(
+                require_machine_selector="Box",
+                call_handlers={"amiga_screen_text": _unsupported},
+            )
+        ),
+        store=DispositionStore(tmp_path / "cat-unsup"),
+        binding=binding,
+    )
+    with pytest.raises(RestrictedAdapterError) as raised:
+        adapter.discover_screen_text()
+    assert raised.value.classification is not None
+    assert (
+        public_failure_category_from_classification(raised.value.classification)
+        == "screen_text_provider_tool_error"
+    )
+    assert "screen_text_provider_tool_error" in str(raised.value)
+    assert "screen_text_communications_loss" not in str(raised.value)
 
 
 def test_adapter_status_phrases_in_window_text_succeed(tmp_path) -> None:
@@ -540,7 +620,10 @@ def test_adapter_malformed_and_post_transmit_comms_loss(tmp_path) -> None:
     with pytest.raises(RestrictedAdapterError) as drop_raised:
         drop.discover_screen_text()
     msg = str(drop_raised.value)
-    assert "screen_text_interrupted" in msg or "screen_text_communications_loss" in msg
-    assert public_failure_message("screen_text_interrupted") in msg or (
-        public_failure_message("screen_text_communications_loss") in msg
+    assert "screen_text_interrupted" in msg
+    assert public_failure_message("screen_text_interrupted") in msg
+    assert drop_raised.value.classification is not None
+    assert (
+        public_failure_category_from_classification(drop_raised.value.classification)
+        == "screen_text_interrupted"
     )

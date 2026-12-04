@@ -13,7 +13,6 @@ import json
 import os
 import sys
 import tempfile
-import traceback
 from pathlib import Path
 
 HOST = "127.0.0.1"
@@ -47,28 +46,60 @@ def _opcode_ok(counts: dict[int, int]) -> bool:
     return set(counts).issubset(PERMITTED_SCREEN_OPS) if counts else False
 
 
-def _redact_outcome(outcome: dict) -> dict:
-    """Strip screen-content bodies from committed fixture outcomes.
+def _harness_failure_outcome(exc: BaseException) -> dict:
+    """Safe structured fields when the rehearsal harness itself fails."""
+    return {
+        "case_harness_failed": True,
+        "failure_observed": True,
+        "failure_exception_type": type(exc).__name__,
+        "public_failure_category": "screen_text_unknown_failure",
+        "public_failure_message": (
+            "restricted amiga_screen_text failed: "
+            "screen_text_unknown_failure "
+            "(screen content redacted from ordinary diagnostics)"
+        ),
+    }
 
-    Uses structure-aware scrubbing (not truncation alone) so canaries and
-    free-form provider/screen text cannot remain in public fixture trees.
-    """
+
+def _public_failure_fields(exc: BaseException) -> dict:
+    """Explicit safe structured failure fields (no free-form provider text)."""
+    from atestframework.adapt.amigent.adapter import (  # noqa: PLC0415
+        RestrictedAdapterError,
+    )
     from atestframework.adapt.amigent.screen_text_privacy import (  # noqa: PLC0415
-        contains_screen_text_canary,
-        scrub_public_structure,
+        PUBLIC_FAILURE_CATEGORIES,
+        public_failure_category_from_classification,
+        public_failure_message,
     )
 
-    out = scrub_public_structure(dict(outcome))
-    if isinstance(out, dict) and "public_summary" in out and isinstance(
-        out["public_summary"], dict
-    ):
-        summary = dict(out["public_summary"])
-        summary.pop("raw_text", None)
-        summary["raw_text_redacted"] = True
-        out["public_summary"] = summary
+    category = "screen_text_unknown_failure"
+    if isinstance(exc, RestrictedAdapterError) and exc.classification is not None:
+        category = public_failure_category_from_classification(exc.classification)
+    elif isinstance(exc, RestrictedAdapterError):
+        text = str(exc)
+        for candidate in PUBLIC_FAILURE_CATEGORIES:
+            if candidate in text:
+                category = candidate
+                break
+    return {
+        "failure_observed": True,
+        "failure_exception_type": type(exc).__name__,
+        "public_failure_category": category,
+        "public_failure_message": public_failure_message(category),
+    }
+
+
+def _redact_outcome(outcome: dict) -> dict:
+    """Publish only explicitly allowlisted safe structured fields (R80)."""
+    from atestframework.adapt.amigent.screen_text_privacy import (  # noqa: PLC0415
+        contains_screen_text_canary,
+        publish_screen_text_fixture_outcome,
+    )
+
+    out = publish_screen_text_fixture_outcome(outcome)
     if contains_screen_text_canary(out):
         raise RuntimeError(
-            "screen-text canary escaped into public fixture outcome after scrub"
+            "screen-text canary escaped into public fixture outcome after publish"
         )
     return out
 
@@ -150,7 +181,7 @@ def main() -> int:
                 },
             )
         except Exception as e:  # noqa: BLE001
-            add("outer_gates", False, {"error": f"{type(e).__name__}: {e}"})
+            add("outer_gates", False, _harness_failure_outcome(e))
             report["actionable_ok"] = False
             args.out.write_text(
                 json.dumps(sanitise_tls_report(report), indent=2, sort_keys=True) + "\n",
@@ -194,7 +225,7 @@ def main() -> int:
             not assess_amiga_screen_text_arguments(
                 {**canonical_screen_text_contract_arguments(), "find": "x", "machine": "PhysST"}
             ).admitted,
-            {"detail": "find filter refused"},
+            {"admission_refused": True},
         )
         add(
             "refuse_hidden_true",
@@ -205,7 +236,7 @@ def main() -> int:
                     "machine": "PhysST",
                 }
             ).admitted,
-            {"detail": "hidden=True refused"},
+            {"admission_refused": True},
         )
         add(
             "refuse_bool_as_int",
@@ -216,7 +247,7 @@ def main() -> int:
                     "machine": "PhysST",
                 }
             ).admitted,
-            {"detail": "bool-as-int refused"},
+            {"admission_refused": True},
         )
 
         def _prepare_xdg(cert: bytes, roster_id: str, name: str = "PhysST") -> None:
@@ -306,13 +337,18 @@ def main() -> int:
             )
             return session, world, binding, auth
 
-        def _close_outcome(session, world, *, error=None, label=None) -> dict:
+        def _close_outcome(session, world, *, failure_fields=None, label=None) -> dict:
             term = {}
+            close_failed = False
+            close_exception_type = None
             if session is not None and not session._closed:
                 try:
                     term = session.close()
                 except Exception as e:  # noqa: BLE001
-                    term = {"close_error": f"{type(e).__name__}: {e}"}
+                    # Type only — never embed close exception text in public trees.
+                    close_failed = True
+                    close_exception_type = type(e).__name__
+                    term = dict(getattr(session, "provider_termination", {}) or {})
             elif session is not None:
                 term = dict(session.provider_termination)
             further_refused = None
@@ -322,16 +358,15 @@ def main() -> int:
                     further_refused = False
                 except PermissionError:
                     further_refused = True
-                except Exception as e:  # noqa: BLE001
-                    further_refused = f"{type(e).__name__}: {e}"
+                except Exception:  # noqa: BLE001
+                    further_refused = True
             fd = term.get("final_disposition") or {}
             opcodes = {
                 int(k): v
                 for k, v in (getattr(world.get("fake"), "counts", {}) or {}).items()
             }
-            return {
+            outcome = {
                 "label": label,
-                "error": error,
                 "disposition": {
                     "fully_complete": fd.get("fully_complete"),
                     "exclusion_retained": fd.get("exclusion_retained"),
@@ -355,7 +390,13 @@ def main() -> int:
                     "is_target_recovery": term.get("is_target_recovery"),
                 },
                 "further_request_refused": further_refused,
+                "close_failed": close_failed,
             }
+            if close_exception_type is not None:
+                outcome["close_exception_type"] = close_exception_type
+            if failure_fields:
+                outcome.update(failure_fields)
+            return outcome
 
         roster_id = "amiga-" + "f" * 32
         rich_info = {
@@ -427,11 +468,14 @@ def main() -> int:
                 add(
                     "empty_screen_text_success",
                     False,
-                    _close_outcome(
-                        session,
-                        world if "world" in locals() else {},
-                        error=f"{type(e).__name__}: {e}\n{traceback.format_exc()[-500:]}",
-                    ),
+                    {
+                        **_close_outcome(
+                            session,
+                            world if "world" in locals() else {},
+                            label="empty_success",
+                        ),
+                        **_harness_failure_outcome(e),
+                    },
                 )
 
             # --- Populated TEXT ---
@@ -498,7 +542,7 @@ def main() -> int:
                 add(
                     "populated_screen_text_success",
                     False,
-                    {"error": f"{type(e).__name__}: {e}\n{traceback.format_exc()[-500:]}"},
+                    _harness_failure_outcome(e),
                 )
 
             # --- Unsupported / empty wire (NOTEXT-equivalent) holds ---
@@ -517,28 +561,36 @@ def main() -> int:
                     authorisation_id="auth-st-unsup",
                     cert=world_u["certificate"],
                 )
-                err = None
+                failure_fields = None
+                unexpected_success = False
                 try:
                     session_u.discover_screen_text_once()
-                    err = "unexpected success"
+                    unexpected_success = True
                 except Exception as exc:  # noqa: BLE001
-                    err = f"{type(exc).__name__}: {exc}"
+                    failure_fields = _public_failure_fields(exc)
                 outcome = _close_outcome(
-                    session_u, world_u, error=err, label="unsupported"
+                    session_u,
+                    world_u,
+                    failure_fields=failure_fields,
+                    label="unsupported",
                 )
+                if unexpected_success:
+                    outcome["unexpected_success"] = True
                 add(
                     "unsupported_screen_text_hold",
-                    err is not None
-                    and "unexpected" not in err
-                    and outcome["provider_termination"]["verified_exited"] is True
-                    and outcome["disposition"].get("exclusion_retained") is True,
+                    bool(
+                        failure_fields
+                        and not unexpected_success
+                        and outcome["provider_termination"]["verified_exited"] is True
+                        and outcome["disposition"].get("exclusion_retained") is True
+                    ),
                     outcome,
                 )
             except Exception as e:  # noqa: BLE001
                 add(
                     "unsupported_screen_text_hold",
                     False,
-                    {"error": f"{type(e).__name__}: {e}"},
+                    _harness_failure_outcome(e),
                 )
 
             # --- Communications failure retains hold ---
@@ -569,21 +621,31 @@ def main() -> int:
                         authorisation_id="auth-st-connfail",
                         cert=world_c["certificate"],
                     )
-                    err = None
+                    failure_fields = None
+                    unexpected_success = False
                     try:
                         sess_c.discover_screen_text_once()
-                        err = "unexpected success"
+                        unexpected_success = True
                     except Exception as exc:  # noqa: BLE001
-                        err = f"{type(exc).__name__}: {exc}"
+                        failure_fields = _public_failure_fields(exc)
                     outcome = _close_outcome(
-                        sess_c, fake_world, error=err, label="connection_failure"
+                        sess_c,
+                        fake_world,
+                        failure_fields=failure_fields,
+                        label="connection_failure",
                     )
+                    if unexpected_success:
+                        outcome["unexpected_success"] = True
                     add(
                         "screen_text_connection_failure_hold",
-                        err is not None
-                        and "unexpected" not in err
-                        and outcome["provider_termination"]["verified_exited"] is True
-                        and outcome["disposition"].get("exclusion_retained") is True,
+                        bool(
+                            failure_fields
+                            and not unexpected_success
+                            and outcome["provider_termination"]["verified_exited"]
+                            is True
+                            and outcome["disposition"].get("exclusion_retained")
+                            is True
+                        ),
                         outcome,
                     )
                 finally:
@@ -593,7 +655,7 @@ def main() -> int:
                 add(
                     "screen_text_connection_failure_hold",
                     False,
-                    {"error": f"{type(e).__name__}: {e}"},
+                    _harness_failure_outcome(e),
                 )
 
             # --- Communications loss after TEXT transmission ---
@@ -613,31 +675,39 @@ def main() -> int:
                     authorisation_id="auth-st-posttext-drop",
                     cert=world_d["certificate"],
                 )
-                err = None
+                failure_fields = None
+                unexpected_success = False
                 try:
                     session_drop.discover_screen_text_once()
-                    err = "unexpected success"
+                    unexpected_success = True
                 except Exception as exc:  # noqa: BLE001
-                    err = f"{type(exc).__name__}: {exc}"
+                    failure_fields = _public_failure_fields(exc)
                 outcome = _close_outcome(
-                    session_drop, world_d, error=err, label="post_text_drop"
+                    session_drop,
+                    world_d,
+                    failure_fields=failure_fields,
+                    label="post_text_drop",
                 )
-                public_err_ok = SCREEN_TEXT_CANARY not in (err or "")
+                if unexpected_success:
+                    outcome["unexpected_success"] = True
                 add(
                     "screen_text_post_text_communications_loss_hold",
-                    err is not None
-                    and "unexpected" not in err
-                    and public_err_ok
-                    and outcome.get("text_seen") is True
-                    and outcome["provider_termination"]["verified_exited"] is True
-                    and outcome["disposition"].get("exclusion_retained") is True,
+                    bool(
+                        failure_fields
+                        and not unexpected_success
+                        and SCREEN_TEXT_CANARY
+                        not in json.dumps(outcome, sort_keys=True)
+                        and outcome.get("text_seen") is True
+                        and outcome["provider_termination"]["verified_exited"] is True
+                        and outcome["disposition"].get("exclusion_retained") is True
+                    ),
                     outcome,
                 )
             except Exception as e:  # noqa: BLE001
                 add(
                     "screen_text_post_text_communications_loss_hold",
                     False,
-                    {"error": f"{type(e).__name__}: {e}"},
+                    _harness_failure_outcome(e),
                 )
 
             # --- Malformed TEXT reply after transmission ---
@@ -659,31 +729,39 @@ def main() -> int:
                     authorisation_id="auth-st-malformed",
                     cert=world_m["certificate"],
                 )
-                err = None
+                failure_fields = None
+                unexpected_success = False
                 try:
                     session_m.discover_screen_text_once()
-                    err = "unexpected success"
+                    unexpected_success = True
                 except Exception as exc:  # noqa: BLE001
-                    err = f"{type(exc).__name__}: {exc}"
+                    failure_fields = _public_failure_fields(exc)
                 outcome = _close_outcome(
-                    session_m, world_m, error=err, label="malformed_text"
+                    session_m,
+                    world_m,
+                    failure_fields=failure_fields,
+                    label="malformed_text",
                 )
+                if unexpected_success:
+                    outcome["unexpected_success"] = True
                 add(
                     "screen_text_malformed_response_hold",
-                    err is not None
-                    and "unexpected" not in err
-                    and SCREEN_TEXT_CANARY not in (err or "")
-                    and SCREEN_TEXT_CANARY not in json.dumps(outcome, sort_keys=True)
-                    and outcome.get("text_seen") is True
-                    and outcome["provider_termination"]["verified_exited"] is True
-                    and outcome["disposition"].get("exclusion_retained") is True,
+                    bool(
+                        failure_fields
+                        and not unexpected_success
+                        and SCREEN_TEXT_CANARY
+                        not in json.dumps(outcome, sort_keys=True)
+                        and outcome.get("text_seen") is True
+                        and outcome["provider_termination"]["verified_exited"] is True
+                        and outcome["disposition"].get("exclusion_retained") is True
+                    ),
                     outcome,
                 )
             except Exception as e:  # noqa: BLE001
                 add(
                     "screen_text_malformed_response_hold",
                     False,
-                    {"error": f"{type(e).__name__}: {e}"},
+                    _harness_failure_outcome(e),
                 )
 
         report["actionable_ok"] = all(c["ok"] for c in report["cases"])

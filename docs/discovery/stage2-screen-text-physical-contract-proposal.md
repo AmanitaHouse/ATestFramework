@@ -45,7 +45,7 @@ Screen text may contain Shell output, requester messages, personal labels or sec
 | Local authoritative evidence | Full raw / normalised text and local diagnostics retained under operational sensitivity |
 | Public fixtures / CI / docs / ordinary result messages / exception summaries | Structured failure categories, counts, emptiness, collection kind, provenance — **no text bodies** and **no free-form provider dumps** |
 
-Failure paths classify on the full provider response but expose only safe public categories (not truncation or key-name redaction alone). Communications-loss classification and conservative hold behaviour are preserved. Synthetic canaries must not appear in public summaries, fixture outcomes or ordinary exception rendering.
+Failure paths classify on the full provider response but expose only safe public categories derived from that classification (not a blanket communications-loss label, and not truncation alone). Sensitive provider exceptions are suppressed from ordinary rendered traceback chaining while local diagnostics are retained. Public fixtures publish an explicit safe-field allowlist. Communications-loss hold behaviour is preserved. Synthetic canaries must not appear in public summaries, fixture outcomes or ordinary exception rendering.
 
 Operators approving this contract accept local retention of screen content for the authorised run only.
 

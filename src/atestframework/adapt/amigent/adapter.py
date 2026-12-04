@@ -51,7 +51,7 @@ from atestframework.adapt.amigent.screen_text_map import (
     map_amiga_screen_text,
 )
 from atestframework.adapt.amigent.screen_text_privacy import (
-    public_failure_category,
+    public_failure_category_from_classification,
     public_failure_message,
 )
 from atestframework.adapt.mcp.baseline_extract import (
@@ -833,6 +833,8 @@ class RestrictedAmiGentDiscovery:
                     )
                 except McpError as e:
                     # Classify full provider text; expose only the public category.
+                    # Suppress chaining so provider text cannot appear in ordinary
+                    # rendered tracebacks (diagnostics retained locally).
                     raise self._handle_provider_failure(
                         run_id,
                         evidence_root,
@@ -841,19 +843,9 @@ class RestrictedAmiGentDiscovery:
                         error_kind=e.error_kind,
                         mcp_error=e,
                         pre_operation_setup=True,
-                        public_detail=public_failure_message(
-                            public_failure_category(
-                                framework_kind=(
-                                    "interrupted"
-                                    if e.interrupted
-                                    else "not_attempted"
-                                ),
-                                is_communications_loss=True,
-                                interrupted=e.interrupted,
-                            )
-                        ),
                         local_diagnostic=str(e),
-                    ) from e
+                        screen_text_privacy=True,
+                    ) from None
                 except TypeError as e:
                     pub = public_failure_message("screen_text_setup_failed")
                     result = self._finish_blocked(
@@ -867,7 +859,7 @@ class RestrictedAmiGentDiscovery:
                             "text": self._brief(str(e)),
                         },
                     )
-                    raise RestrictedAdapterError(pub, result=result) from e
+                    raise RestrictedAdapterError(pub, result=result) from None
                 self._compatibility = assessment
             try:
                 self._durable_preserve(
@@ -924,14 +916,9 @@ class RestrictedAmiGentDiscovery:
                     interrupted=e.interrupted,
                     error_kind=e.error_kind,
                     mcp_error=e,
-                    public_detail=public_failure_message(
-                        public_failure_category(
-                            is_communications_loss=True,
-                            interrupted=e.interrupted,
-                        )
-                    ),
                     local_diagnostic=str(e),
-                ) from e
+                    screen_text_privacy=True,
+                ) from None
             except Exception as e:  # noqa: BLE001
                 raise self._handle_provider_failure(
                     run_id,
@@ -939,11 +926,9 @@ class RestrictedAmiGentDiscovery:
                     str(e) or type(e).__name__,
                     interrupted=False,
                     error_kind=McpErrorKind.PROTOCOL_ERROR,
-                    public_detail=public_failure_message(
-                        "screen_text_communications_loss"
-                    ),
                     local_diagnostic=str(e) or type(e).__name__,
-                ) from e
+                    screen_text_privacy=True,
+                ) from None
 
             try:
                 extraction = extract_screen_text_or_error(raw)
@@ -965,7 +950,7 @@ class RestrictedAmiGentDiscovery:
                         },
                     )
                 except OSError as persist_err:
-                    raise self._host_persist_error(run_id, persist_err) from persist_err
+                    raise self._host_persist_error(run_id, persist_err) from None
                 raise self._apply_classification(
                     run_id,
                     evidence_root,
@@ -979,7 +964,7 @@ class RestrictedAmiGentDiscovery:
                             "extraction_error": self._brief(str(e), limit=2000),
                         }
                     },
-                ) from e
+                ) from None
 
             if extraction.is_error:
                 err_text = extraction.error_text or "tool error"
@@ -989,11 +974,9 @@ class RestrictedAmiGentDiscovery:
                     err_text,
                     interrupted=False,
                     error_kind=McpErrorKind.TOOL_ERROR,
-                    public_detail=public_failure_message(
-                        public_failure_category(framework_kind="unsupported")
-                    ),
                     local_diagnostic=err_text,
-                )
+                    screen_text_privacy=True,
+                ) from None
 
             try:
                 # Local durable raw retention — bodies stay in evidence store.
@@ -1010,7 +993,7 @@ class RestrictedAmiGentDiscovery:
                     },
                 )
             except OSError as e:
-                raise self._host_persist_error(run_id, e) from e
+                raise self._host_persist_error(run_id, e) from None
 
             try:
                 capture = map_amiga_screen_text(
@@ -1032,7 +1015,7 @@ class RestrictedAmiGentDiscovery:
                             "mapping_error": self._brief(str(e), limit=2000),
                         }
                     },
-                ) from e
+                ) from None
 
             if capture.collection_kind == "unsupported_unavailable":
                 try:
@@ -1048,7 +1031,7 @@ class RestrictedAmiGentDiscovery:
                         },
                     )
                 except OSError as e:
-                    raise self._host_persist_error(run_id, e) from e
+                    raise self._host_persist_error(run_id, e) from None
                 raise self._apply_classification(
                     run_id,
                     evidence_root,
@@ -1064,7 +1047,7 @@ class RestrictedAmiGentDiscovery:
                             "collection_kind": "unsupported_unavailable",
                         }
                     },
-                )
+                ) from None
 
             if (
                 provenance is CapabilityTier.SIMULATED_VERIFICATION
@@ -1332,6 +1315,7 @@ class RestrictedAmiGentDiscovery:
         pre_operation_setup: bool = False,
         public_detail: str | None = None,
         local_diagnostic: str | None = None,
+        screen_text_privacy: bool = False,
     ) -> RestrictedAdapterError:
         # Classify the complete provider response before any diagnostic truncation
         # so later conflicting markers beyond the brief limit are not discarded.
@@ -1340,17 +1324,9 @@ class RestrictedAmiGentDiscovery:
         classification = classify_provider_failure(
             message, interrupted=interrupted, error_kind=error_kind
         )
-        if public_detail is not None:
-            # Keep kind/comms classification from the full message; expose only
-            # the safe public detail in ordinary result / exception text.
-            classification = replace(classification, detail=public_detail)
-        else:
-            classification = replace(
-                classification,
-                detail=self._brief(classification.detail),
-            )
         # Pre-operation initialise/enumeration failures are setup failures unless
         # already classified as interruption/comms-loss from the exchange.
+        setup_remapped = False
         if (
             pre_operation_setup
             and classification.infrastructure
@@ -1358,18 +1334,37 @@ class RestrictedAmiGentDiscovery:
             and classification.infrastructure
             != InfrastructureOutcome.HOST_PERSISTENCE_FAILED
         ):
-            setup_detail = (
-                public_detail
-                if public_detail is not None
-                else self._brief(
-                    f"pre-operation setup failed before baseline call: "
-                    f"{classification.detail}"
-                )
-            )
+            setup_remapped = True
             classification = replace(
                 classification,
                 infrastructure=InfrastructureOutcome.SETUP_FAILED,
-                detail=setup_detail,
+            )
+
+        if screen_text_privacy:
+            # Public category follows the underlying classification (not a blanket
+            # communications-loss label). Setup remaps use the setup category.
+            if setup_remapped:
+                category = "screen_text_setup_failed"
+            else:
+                category = public_failure_category_from_classification(classification)
+            public_detail = public_failure_message(category)
+
+        if public_detail is not None:
+            # Keep kind/comms classification from the full message; expose only
+            # the safe public detail in ordinary result / exception text.
+            classification = replace(classification, detail=public_detail)
+        elif setup_remapped:
+            classification = replace(
+                classification,
+                detail=self._brief(
+                    f"pre-operation setup failed before baseline call: "
+                    f"{classification.detail}"
+                ),
+            )
+        else:
+            classification = replace(
+                classification,
+                detail=self._brief(classification.detail),
             )
         extra: dict[str, Any] = {}
         if local_diagnostic is not None:

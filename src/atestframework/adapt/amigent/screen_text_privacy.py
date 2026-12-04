@@ -9,7 +9,7 @@ text that may embed them.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Mapping
 
 # Synthetic canary used in unit/isolated tests. Must never appear in public
 # summaries, fixture outcomes or ordinary exception rendering.
@@ -30,6 +30,76 @@ PUBLIC_FAILURE_CATEGORIES = frozenset(
     }
 )
 
+# Explicit allowlist for committed public fixture outcomes (R80).
+# Anything outside this tree is dropped — no heuristic retention of free-form
+# diagnostic strings.
+_PUBLIC_FIXTURE_TOP_KEYS = frozenset(
+    {
+        "label",
+        "collection_kind",
+        "empty_text",
+        "window_header_count",
+        "row_line_count",
+        "char_count",
+        "note_line_count",
+        "opcodes",
+        "opcodes_ok",
+        "text_seen",
+        "handshakes",
+        "plaintext_knocks",
+        "path_verification",
+        "restricted_physical_exchange",
+        "disposition",
+        "provider_termination",
+        "public_summary",
+        "further_request_refused",
+        "failure_observed",
+        "failure_exception_type",
+        "public_failure_category",
+        "public_failure_message",
+        "case_harness_failed",
+        "close_failed",
+        "close_exception_type",
+        # Host isolation / admission-gate metadata (never provider/screen text).
+        "net_ns",
+        "digest",
+        "admission_refused",
+        "unexpected_success",
+    }
+)
+_PUBLIC_DISPOSITION_KEYS = frozenset(
+    {
+        "fully_complete",
+        "exclusion_retained",
+        "successful_baseline_collection",
+        "autonomous_discovery",
+        "is_verified_operational_baseline",
+        "permitted_operation",
+    }
+)
+_PUBLIC_PROVIDER_TERMINATION_KEYS = frozenset(
+    {
+        "verified_exited",
+        "returncode",
+        "is_target_recovery",
+    }
+)
+_PUBLIC_SUMMARY_KEYS = frozenset(
+    {
+        "collection_kind",
+        "empty_text",
+        "window_header_count",
+        "row_line_count",
+        "char_count",
+        "note_line_count",
+        "provenance_tier",
+        "provenance_source",
+        "interpretation_limits",
+        "contents_sensitivity",
+        "raw_text_redacted",
+    }
+)
+
 
 def public_failure_category(
     *,
@@ -46,12 +116,6 @@ def public_failure_category(
         return "screen_text_malformed_or_ambiguous"
     if interrupted or framework_kind == "interrupted":
         return "screen_text_interrupted"
-    if is_communications_loss or framework_kind in {
-        "uncertain_completion",
-        "not_attempted",
-        "held",
-    }:
-        return "screen_text_communications_loss"
     if framework_kind == "unsupported":
         return "screen_text_provider_tool_error"
     if framework_kind == "ordinary_refusal":
@@ -60,7 +124,28 @@ def public_failure_category(
         return "screen_text_host_processing_failed"
     if framework_kind in {"identity_uncertain"}:
         return "screen_text_setup_failed"
+    if framework_kind in {"malformed_marker", "conflicting_markers"}:
+        return "screen_text_malformed_or_ambiguous"
+    if is_communications_loss or framework_kind in {
+        "uncertain_completion",
+        "not_attempted",
+        "held",
+    }:
+        return "screen_text_communications_loss"
     return "screen_text_unknown_failure"
+
+
+def public_failure_category_from_classification(classification: Any) -> str:
+    """Derive the public category from an actual FailureClassification."""
+    kind = getattr(classification, "kind", None)
+    kind_value = kind.value if hasattr(kind, "value") else (str(kind) if kind else None)
+    return public_failure_category(
+        framework_kind=kind_value,
+        is_communications_loss=bool(
+            getattr(classification, "is_communications_loss", False)
+        ),
+        interrupted=kind_value == "interrupted",
+    )
 
 
 def public_failure_message(category: str) -> str:
@@ -86,12 +171,98 @@ def contains_screen_text_canary(value: Any) -> bool:
     return False
 
 
-def scrub_public_structure(value: Any) -> Any:
-    """Deep-copy scrubber for public fixture / summary trees.
+def publish_screen_text_fixture_outcome(outcome: Mapping[str, Any]) -> dict[str, Any]:
+    """Build a public fixture outcome from an explicit safe-field allowlist.
 
-    Removes known local-only keys and replaces any string that looks like it
-    carries screen content (canary, window rows, or long free-form bodies) with
-    a redaction token. Does not rely on truncation alone.
+    Free-form diagnostic strings (``error``, ``close_error``, tracebacks,
+    nested exception text, short arbitrary secrets) are dropped rather than
+    heuristically scrubbed.
+    """
+    src = dict(outcome)
+    out: dict[str, Any] = {}
+
+    for key in (
+        "label",
+        "collection_kind",
+        "empty_text",
+        "window_header_count",
+        "row_line_count",
+        "char_count",
+        "note_line_count",
+        "opcodes_ok",
+        "text_seen",
+        "handshakes",
+        "plaintext_knocks",
+        "path_verification",
+        "restricted_physical_exchange",
+        "failure_observed",
+        "case_harness_failed",
+        "close_failed",
+        "admission_refused",
+        "unexpected_success",
+        "net_ns",
+        "digest",
+    ):
+        if key in src:
+            out[key] = src[key]
+
+    if "opcodes" in src and isinstance(src["opcodes"], dict):
+        out["opcodes"] = {
+            str(k): int(v) for k, v in sorted(src["opcodes"].items(), key=lambda kv: str(kv[0]))
+        }
+
+    if "disposition" in src and isinstance(src["disposition"], dict):
+        out["disposition"] = {
+            k: src["disposition"][k]
+            for k in _PUBLIC_DISPOSITION_KEYS
+            if k in src["disposition"]
+        }
+
+    if "provider_termination" in src and isinstance(src["provider_termination"], dict):
+        out["provider_termination"] = {
+            k: src["provider_termination"][k]
+            for k in _PUBLIC_PROVIDER_TERMINATION_KEYS
+            if k in src["provider_termination"]
+        }
+
+    if "public_summary" in src and isinstance(src["public_summary"], dict):
+        summary = {
+            k: src["public_summary"][k]
+            for k in _PUBLIC_SUMMARY_KEYS
+            if k in src["public_summary"]
+        }
+        summary.pop("raw_text", None)
+        summary["raw_text_redacted"] = True
+        out["public_summary"] = summary
+
+    # Bool-only: never publish exception strings for further-request probes.
+    if "further_request_refused" in src:
+        val = src["further_request_refused"]
+        out["further_request_refused"] = val if isinstance(val, bool) else bool(val)
+
+    # Type names only (no messages).
+    for key in ("failure_exception_type", "close_exception_type"):
+        if key in src and isinstance(src[key], str):
+            out[key] = src[key]
+
+    cat = src.get("public_failure_category")
+    if isinstance(cat, str) and cat in PUBLIC_FAILURE_CATEGORIES:
+        out["public_failure_category"] = cat
+        msg = src.get("public_failure_message")
+        if isinstance(msg, str) and msg.startswith("restricted amiga_screen_text failed:"):
+            out["public_failure_message"] = msg
+        else:
+            out["public_failure_message"] = public_failure_message(cat)
+
+    # Defence: never emit keys outside the allowlist.
+    return {k: v for k, v in out.items() if k in _PUBLIC_FIXTURE_TOP_KEYS}
+
+
+def scrub_public_structure(value: Any) -> Any:
+    """Legacy deep scrubber retained for unit-test helpers.
+
+    Public fixture publication must use ``publish_screen_text_fixture_outcome``
+    (allowlist). This scrubber is not the fixture publication boundary.
     """
     drop_keys = {
         "raw_text",
@@ -101,7 +272,8 @@ def scrub_public_structure(value: Any) -> Any:
         "capture_local",
         "local_diagnostic",
         "sample_text",
-        "error",  # free-form exception strings may embed provider/screen text
+        "error",
+        "close_error",
     }
 
     def _scrub(obj: Any) -> Any:
@@ -114,7 +286,9 @@ def scrub_public_structure(value: Any) -> Any:
                 if k in {"detail", "messages"} and isinstance(v, str):
                     out[k] = _scrub_message(v)
                 elif k == "messages" and isinstance(v, list):
-                    out[k] = [_scrub_message(x) if isinstance(x, str) else _scrub(x) for x in v]
+                    out[k] = [
+                        _scrub_message(x) if isinstance(x, str) else _scrub(x) for x in v
+                    ]
                 else:
                     out[k] = _scrub(v)
             return out
@@ -132,14 +306,12 @@ def scrub_public_structure(value: Any) -> Any:
 def _scrub_message(text: str) -> str:
     if SCREEN_TEXT_SENSITIVE_CANARY in text:
         return public_failure_message("screen_text_unknown_failure")
-    # Window-row layout or long free-form bodies are not ordinary public detail.
     if text.startswith("window ") or "\n  (" in text or "\n  " in text:
         return public_failure_message("screen_text_unknown_failure")
     if text.startswith("restricted amiga_screen_text failed:"):
         return text
     if any(text == c or text.endswith(c) for c in PUBLIC_FAILURE_CATEGORIES):
         return text
-    # Provider/status dumps and other free-form text stay out of public views.
     if len(text) > 160 or "amigentd" in text.lower() or "NOTEXT" in text:
         return public_failure_message("screen_text_unknown_failure")
     return text
