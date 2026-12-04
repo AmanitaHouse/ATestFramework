@@ -12,6 +12,11 @@ from atestframework.adapt.errors import (
     CommunicationsError,
     ResourceBreach,
 )
+from atestframework.adapt.observation import (
+    ObservationError,
+    public_directory_listing_observation,
+    validate_public_directory_listing_observation,
+)
 from atestframework.adapt.paths import WORKSPACE_PREFIX, is_path_under, path_in_workspace
 from atestframework.model.types import Operation
 
@@ -28,6 +33,15 @@ __all__ = [
     "SimulatedFault",
     "path_in_workspace",
 ]
+
+# Fictional fixture — deliberately not the physical Observed RAM: entry count.
+DEFAULT_DIRECTORY_LISTING_FIXTURES: dict[str, dict[str, Any]] = {
+    "RAM:atest/fixture/": {
+        "empty_directory": False,
+        "entry_count": 2,
+        "unparsed_line_count": 0,
+    },
+}
 
 
 class SimulatedFault(str, Enum):
@@ -50,6 +64,8 @@ class SimulatedFault(str, Enum):
     CLEANUP_UNSAFE = "cleanup_unsafe"
     LOSE_EVIDENCE_ON_REBOOT = "lose_evidence_on_reboot"
     RESULT_WRITE_FAIL = "result_write_fail"
+    OBSERVATION_MISSING = "observation_missing"
+    OBSERVATION_MALFORMED = "observation_malformed"
 
 
 def _norm_dir(path: str) -> str:
@@ -62,7 +78,11 @@ class SimulatedAdapter:
 
     environment: str = "cli_without_workbench"
     capabilities: frozenset[str] = field(default_factory=lambda: frozenset({
-        "sim.echo", "sim.filesystem", "sim.baseline", "sim.cleanup",
+        "sim.echo",
+        "sim.filesystem",
+        "sim.baseline",
+        "sim.cleanup",
+        "obs.directory_listing",
     }))
     free_bytes: int = 8 * 1024 * 1024
     reserve_bytes: int = 1 * 1024 * 1024
@@ -77,6 +97,11 @@ class SimulatedAdapter:
     # Exact allocation size for every owned object.
     allocations: dict[str, int] = field(default_factory=dict)
     last_output: str = ""
+    # Run-scoped structured observation (cleared at each execute).
+    last_observation: dict[str, Any] | None = None
+    directory_listing_fixtures: dict[str, dict[str, Any]] = field(
+        default_factory=lambda: dict(DEFAULT_DIRECTORY_LISTING_FIXTURES)
+    )
     baseline: BaselineSnapshot | None = None
     contact_count: int = 0
     transfer_calls: int = 0
@@ -155,6 +180,8 @@ class SimulatedAdapter:
         return self._run_ops(ops, phase="prepare", max_scratch_bytes=max_scratch_bytes)
 
     def execute(self, ops: tuple[Operation, ...], *, max_scratch_bytes: int) -> dict[str, Any]:
+        # Prevent stale observations from a prior run satisfying new assertions.
+        self.last_observation = None
         self._contact(5)
         if SimulatedFault.RESOURCE_BREACH_EXECUTE in self.faults:
             self.free_bytes = max(0, self.reserve_bytes - 1)
@@ -178,6 +205,13 @@ class SimulatedAdapter:
                 }
             elif kind == "paths":
                 out[kind] = sorted(self.paths)
+            elif kind == "directory_listing_observation":
+                # Consolidate the run-scoped observation; do not re-observe.
+                if self.last_observation is None:
+                    raise ObservationError(
+                        "directory_listing_observation evidence missing for this run"
+                    )
+                out[kind] = dict(self.last_observation)
         return out
 
     def cleanup_safe(self) -> tuple[bool, str]:
@@ -430,11 +464,49 @@ class SimulatedAdapter:
                 # Track as anonymous owned allocation key.
                 key = f"__scratch__/{phase}/{len(self.allocations)}"
                 self._allocate(key, amount, max_scratch_bytes)
+            elif name == "observe_directory_listing":
+                if cleanup_mode or phase != "execute":
+                    raise AdapterError(
+                        "observe_directory_listing is only admitted during execute"
+                    )
+                if SimulatedFault.OBSERVATION_MISSING in self.faults:
+                    # Leave last_observation cleared — runner must not invent a verdict.
+                    continue
+                if SimulatedFault.OBSERVATION_MALFORMED in self.faults:
+                    self.last_observation = {
+                        "observation_kind": "directory_listing",
+                        "path": str(op.args.get("path", "")),
+                        "entry_names": ["secret-entry"],  # non-public; invalid
+                        "raw_listing": "DIR secret-entry",
+                    }
+                    continue
+                path = str(op.args["path"])
+                recursive = op.args["recursive"]
+                if not isinstance(recursive, bool):
+                    raise TypeError("observe_directory_listing recursive must be bool")
+                key = path if path in self.directory_listing_fixtures else _norm_dir(path)
+                fixture = self.directory_listing_fixtures.get(key)
+                if fixture is None:
+                    raise AdapterError(
+                        f"no simulated directory listing fixture for {path!r}"
+                    )
+                observation = public_directory_listing_observation(
+                    path=path,
+                    recursive=recursive,
+                    empty_directory=bool(fixture["empty_directory"]),
+                    entry_count=int(fixture["entry_count"]),
+                    unparsed_line_count=int(fixture.get("unparsed_line_count", 0)),
+                    provenance_tier="simulated",
+                    provenance_source="simulated_adapter",
+                )
+                self.last_observation = validate_public_directory_listing_observation(
+                    observation
+                )
             else:
                 raise ValueError(f"unsupported simulated op {op.op!r}")
         if outputs:
             self.last_output = outputs[-1]
-        return {
+        result: dict[str, Any] = {
             "phase": phase,
             "output": self.last_output,
             "paths": sorted(self.paths),
@@ -443,6 +515,10 @@ class SimulatedAdapter:
             "scratch_used_bytes": self.scratch_used_bytes,
             "free_bytes": self.free_bytes,
         }
+        if self.last_observation is not None:
+            # Persist only the public summary on the execute evidence path.
+            result["observation"] = dict(self.last_observation)
+        return result
 
 
 _ = socket

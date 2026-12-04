@@ -9,6 +9,10 @@ from atestframework.adapt.errors import (
     CommunicationsError,
     ResourceBreach,
 )
+from atestframework.adapt.observation import (
+    ObservationError,
+    validate_public_directory_listing_observation,
+)
 from atestframework.adapt.paths import is_path_under, validate_target_id
 from atestframework.adapt.protocol import BaselineSnapshot, TargetAdapter
 from atestframework.admit.gates import (
@@ -33,7 +37,11 @@ from atestframework.results.types import (
     RunResult,
     StageRecord,
 )
-from atestframework.validate.validate import MUTATING_OPS, validate_test_definition
+from atestframework.validate.validate import (
+    MUTATING_OPS,
+    OBSERVATION_ASSERTIONS,
+    validate_test_definition,
+)
 
 STAGE_NAMES = {
     1: "capability_and_prerequisite_checks",
@@ -198,26 +206,43 @@ class LifecycleRunner:
                 return self._finish(result, evidence, run_id, durable_complete)
 
             # ---- Stage 5 ----
+            execute_mutates = _ops_mutate(defn.execute)
             try:
                 exe = self.adapter.execute(defn.execute, max_scratch_bytes=max_scratch)
-                mutated = mutated or _ops_mutate(defn.execute)
-                item = evidence.add_collected("execute", 5, exe)
+                mutated = mutated or execute_mutates
+                # Persist execute payload without sensitive raw listing bodies.
+                public_exec = self._public_execute_payload(exe)
+                item = evidence.add_collected("execute", 5, public_exec)
                 if not self._persist_item(result, evidence, item, stage=5):
                     self._halt_after_evidence_fail(
-                        result, evidence, defn, mutated=True, baseline=baseline,
+                        result, evidence, defn, mutated=mutated, baseline=baseline,
                     )
                     return self._finish(result, evidence, run_id, durable_complete)
+                # Progressive observation evidence (same public summary).
+                if any(e.kind == "directory_listing_observation" for e in defn.evidence):
+                    obs = public_exec.get("observation")
+                    obs_item = evidence.add_collected(
+                        "directory_listing_observation", 5, obs,
+                    )
+                    if not self._persist_item(result, evidence, obs_item, stage=5):
+                        self._halt_after_evidence_fail(
+                            result, evidence, defn, mutated=mutated, baseline=baseline,
+                        )
+                        return self._finish(result, evidence, run_id, durable_complete)
                 self._stage(result, 5, "completed")
             except CommunicationsError as e:
-                self._comms_mid(result, evidence, 5, str(e), mutated=True)
+                self._comms_mid(
+                    result, evidence, 5, str(e), mutated=mutated or execute_mutates,
+                )
                 return self._finish(result, evidence, run_id, durable_complete)
             except ResourceBreach as e:
                 result.infrastructure = InfrastructureOutcome.RESOURCE_BREACH
                 result.messages.append(str(e))
                 self._stage(result, 5, "failed", str(e))
+                mutated = mutated or execute_mutates
                 self._taint(result, "resource breach during execution")
                 self._attempt_cleanup(
-                    result, evidence, defn, baseline, mutated=True,
+                    result, evidence, defn, baseline, mutated=mutated,
                     skip_if_unpersisted=True,
                 )
                 return self._finish(result, evidence, run_id, durable_complete)
@@ -226,7 +251,39 @@ class LifecycleRunner:
             try:
                 self.adapter.signal_stage(6)
                 view = self.adapter.state_view()
-                passed, detail = self._evaluate(defn, view.last_output, view)
+                observation = getattr(self.adapter, "last_observation", None)
+                needs_observation = any(
+                    a.kind in OBSERVATION_ASSERTIONS for a in defn.assertions
+                )
+                if needs_observation:
+                    try:
+                        observation = validate_public_directory_listing_observation(
+                            observation
+                        )
+                    except ObservationError as e:
+                        # Do not fabricate PASS/FAIL when observation is absent/malformed.
+                        result.functional = FunctionalVerdict.NOT_EXECUTED
+                        result.infrastructure = InfrastructureOutcome.SETUP_FAILED
+                        detail = "observation unavailable for structured assertions"
+                        result.messages.append(detail)
+                        self._stage(result, 6, "failed", detail)
+                        item = evidence.add_collected(
+                            "assertions",
+                            6,
+                            {
+                                "passed": False,
+                                "detail": detail,
+                                "observation_error": type(e).__name__,
+                            },
+                        )
+                        self._persist_item(result, evidence, item, stage=6)
+                        self._attempt_cleanup(
+                            result, evidence, defn, baseline, mutated=mutated,
+                        )
+                        return self._finish(result, evidence, run_id, durable_complete)
+                passed, detail = self._evaluate(
+                    defn, view.last_output, view, observation=observation,
+                )
                 assertions_done = True
                 result.functional = (
                     FunctionalVerdict.PASS if passed else FunctionalVerdict.FAIL
@@ -343,7 +400,27 @@ class LifecycleRunner:
             mutated=mutated, skip_if_unpersisted=True,
         )
 
-    def _evaluate(self, defn, output: str, view) -> tuple[bool, str]:
+    def _public_execute_payload(self, exe: dict) -> dict:
+        """Strip any accidental raw listing fields from execute evidence."""
+        if not isinstance(exe, dict):
+            return {"phase": "execute"}
+        out = dict(exe)
+        out.pop("raw_listing", None)
+        out.pop("formatted_listing", None)
+        out.pop("entries", None)
+        out.pop("entry_names", None)
+        obs = out.get("observation")
+        if isinstance(obs, dict):
+            try:
+                out["observation"] = validate_public_directory_listing_observation(obs)
+            except ObservationError:
+                # Leave absence explicit; stage 6 refuses fabricated verdicts.
+                out.pop("observation", None)
+        return out
+
+    def _evaluate(
+        self, defn, output: str, view, *, observation: dict | None = None,
+    ) -> tuple[bool, str]:
         if not defn.assertions:
             return True, "no assertions"
         for a in defn.assertions:
@@ -367,6 +444,24 @@ class LifecycleRunner:
                 path = str(a.args.get("path", ""))
                 if path not in view.paths and (path.rstrip("/") + "/") not in view.paths:
                     return False, f"path_present: {path} missing"
+            elif a.kind in OBSERVATION_ASSERTIONS:
+                if observation is None:
+                    return False, "observation assertion without observation"
+                field_map = {
+                    "observation_entry_count_equals": "entry_count",
+                    "observation_empty_directory_equals": "empty_directory",
+                    "observation_path_equals": "path",
+                    "observation_recursive_equals": "recursive",
+                }
+                field = field_map[a.kind]
+                actual = observation.get(field)
+                expected = a.args.get("value")
+                if actual != expected:
+                    # Public mismatch detail only — never dump observation bodies.
+                    return False, (
+                        f"{a.kind}: field {field} mismatch "
+                        f"(expected {expected!r}, got {actual!r})"
+                    )
         return True, "assertions satisfied"
 
     def _attempt_cleanup(

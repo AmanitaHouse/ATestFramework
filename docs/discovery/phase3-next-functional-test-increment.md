@@ -1,7 +1,9 @@
 # Phase 3 — next functional-test increment (assessment)
 
-> **Assessment only.** No implementation in this document. No physical contact,
-> operational mint, discovery re-capture, daemon deploy, EXEC, or Area C work.
+> **Assessment accepted; first increment implementing.** Simulated
+> `observe_directory_listing` on the existing `LifecycleRunner` spine (fictional
+> fixture counts; public summaries only). No physical contact, operational mint,
+> discovery re-capture, daemon deploy, EXEC, or Area C work.
 
 ## 1. Current host spine (reusable)
 

@@ -12,7 +12,7 @@ This roadmap outlines the phased progression of ATestFramework from foundational
 | --- | --- | --- | --- |
 | **Phase 1** | Foundational Design | **Complete** | Charter, design principles (`DP-01`–`DP-15`), conceptual architecture, terminology, roadmap, capability discovery methodology, and accepted ADRs (`ADR-0001`–`ADR-0009`) |
 | **Phase 2** | Discovery, Capability Audit & Specification Design | **In progress (Observed baseline + RAM: list + screen_text; tasks/loaded deferred)** | Three independent Observed discovery trees retained; Stage 2 inventory not fully verified; no verified operational baseline |
-| **Phase 3** | Technology Selection & Vertical-Slice Prototype | **Partially underway** | Stack + simulated runner accepted ([`ADR-0010`](adr/0010-initial-implementation-technology-stack.md)); next assessed increment is simulated read-only observation in `LifecycleRunner`; physical vertical slice still gated (Area C / `T:` / hardening) |
+| **Phase 3** | Technology Selection & Vertical-Slice Prototype | **Partially underway** | Stack + simulated runner accepted ([`ADR-0010`](adr/0010-initial-implementation-technology-stack.md)); first structured observation op (`observe_directory_listing`) on `LifecycleRunner` (simulated); physical vertical slice still gated (Area C / `T:` / hardening) |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | Proposed | Expand tests across CLI, Workbench, applications, and cross-cutting services; support human, model-assisted, automated, and exploratory modes |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | Add AmigaOS target profile and capability mapping; generalise platform assumptions; evaluate additional compatible environments |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred (Unscheduled) | Remote power control, independent video capture, unattended recovery, controlled persistent-storage testing, non-MCP adapters, concurrent/parallel orchestration |
@@ -59,7 +59,7 @@ This roadmap outlines the phased progression of ATestFramework from foundational
 **Goals (remaining):**
 - **Deferred Stage 2 tools:** `amiga_tasks` / `amiga_loaded` remain deferred pending protocol-5 extension evidence — do not re-run baseline/list/screen_text merely to refresh evidence.
 - **Staged discovery Stages 2–4:** Stage 2 partially complete for three read-only ops; Stage 3 remains blocked on Area C hard bounds and live `T:` policy.
-- **Phase 3 host increment (assessed):** simulated read-only observation slice in `LifecycleRunner` — [`discovery/phase3-next-functional-test-increment.md`](discovery/phase3-next-functional-test-increment.md).
+- **Phase 3 host increment (in progress):** simulated `observe_directory_listing` with structured observation assertions in `LifecycleRunner` — [`discovery/phase3-next-functional-test-increment.md`](discovery/phase3-next-functional-test-increment.md); example `examples/tests/observe_directory_listing_pass.json`.
 - **ApolloOS Baseline Documentation:** Physical hardware, memory, OS version, Workbench baseline, clean-state checks (operator-assisted and/or Observed).
 - **Implicit Persistent-Write Audit:** Classify installed applications / Prefs / utilities for non-persistent testing.
 - **Capability Abstraction Contract:** Host–target interface behind an adapter boundary ([`ADR-0001`](adr/0001-amigent-independence-and-mcp-abstraction.md)).

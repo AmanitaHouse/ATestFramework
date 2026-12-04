@@ -2,7 +2,7 @@
 
 **ATestFramework** is an AmanitaHouse project establishing a reproducible methodology and framework for functional, integration, compatibility, stability, and regression testing of Amiga-compatible operating systems and their applications.
 
-> **Project status:** Phase 1 **Complete**. Phase 2 Stage 1 **Complete** (with limitations). Stage 2 MCP target interrogation **not** started. Host-only Increments 1–2 are **accepted and merged**. ADR-0010 and host CI are on `main`. An isolated AmiGent `f3990b6` candidate runtime was verified host-side ([`docs/discovery/isolated-amigent-runtime-verification.md`](docs/discovery/isolated-amigent-runtime-verification.md)); the sibling `1.4.0` install is unchanged and physical Observed behaviour remains untested. Area C is **parked** and general physical EXEC remains blocked. Physical capability verification and any live framework MCP transport still require separate operator authorisation.
+> **Project status:** Phase 1 **Complete**. Phase 2 Stage 1 **Complete** (with limitations). Physical Stage 2 has completed Observed `amiga_baseline`, Observed non-recursive `amiga_list` on `RAM:`, and Observed defaults-only `amiga_screen_text` (sanitised close-outs under [`docs/discovery/`](docs/discovery/)); verified operational baseline is **not** claimed. Host-only Increments 1–4 are **accepted**; Phase 3 adds a simulated structured directory-listing observation path in `LifecycleRunner` ([`docs/discovery/phase3-next-functional-test-increment.md`](docs/discovery/phase3-next-functional-test-increment.md)). Area C is **parked** and general physical EXEC remains blocked. Further physical contact still requires a new session contract.
 
 ## Overview
 
@@ -22,10 +22,11 @@ Initial stack: Python 3.11+, stdlib-first core, `pyproject.toml`, JSON definitio
 python -m pip install -e ".[dev]"
 python -m pytest
 python -m atestframework.cli examples/tests/echo_pass.json
+python -m atestframework.cli examples/tests/observe_directory_listing_pass.json
 # evidence defaults to .atestframework/host-state/runs/<run_id>/
 ```
 
-This exercises the **simulated** adapter only. It does not contact physical targets or AmiGent. Provisional CLI exits: `0` entirely successful; `2` assertion FAIL with clean infra/cleanup; `1` infrastructure, taint, cleanup failure, or blocked.
+This exercises the **simulated** adapter only. It does not contact physical targets or AmiGent. The observation example asserts on public directory-listing summaries (fictional fixture counts; no entry names). Provisional CLI exits: `0` entirely successful; `2` assertion FAIL with clean infra/cleanup; `1` infrastructure, taint, cleanup failure, or blocked.
 
 Deferred host-hardening items that must be reconsidered before physical execution are listed in [`docs/discovery/deferred-host-hardening.md`](docs/discovery/deferred-host-hardening.md).
 

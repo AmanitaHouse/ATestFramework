@@ -29,6 +29,12 @@ KNOWN_OPS = frozenset({
     "echo",
     "noop",
     "consume_memory",
+    "observe_directory_listing",
+})
+
+# Read-only structured observation ops (never mutate target scratch).
+OBSERVATION_OPS = frozenset({
+    "observe_directory_listing",
 })
 
 KNOWN_ASSERTIONS = frozenset({
@@ -38,12 +44,17 @@ KNOWN_ASSERTIONS = frozenset({
     "path_present",
     "always_pass",
     "always_fail",
+    "observation_entry_count_equals",
+    "observation_empty_directory_equals",
+    "observation_path_equals",
+    "observation_recursive_equals",
 })
 
 KNOWN_EVIDENCE = frozenset({
     "stdout",
     "baseline",
     "paths",
+    "directory_listing_observation",
 })
 
 KNOWN_CLEANUP_VERIFY = frozenset({

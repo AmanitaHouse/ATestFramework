@@ -64,7 +64,7 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`stage2-screen-text-physical-contract-proposal.md`](stage2-screen-text-physical-contract-proposal.md) | Redacted physical session contract proposal for defaults-only screen text (executed; see close-out). |
 | [`stage2-screen-text-closeout.md`](stage2-screen-text-closeout.md) | Sanitised close-out of Observed defaults-only `amiga_screen_text` (associations, consumed auth, CLEAN; no screen bodies). |
 | [`stage2-discovery-review.md`](stage2-discovery-review.md) | Bounded Stage 2 discovery review: established capabilities, timings, exit-criteria status (no verified operational baseline). |
-| [`phase3-next-functional-test-increment.md`](phase3-next-functional-test-increment.md) | Assessed next host-only Phase 3 increment: simulated read-only observation in `LifecycleRunner`. |
+| [`phase3-next-functional-test-increment.md`](phase3-next-functional-test-increment.md) | Phase 3 host-only increment: simulated structured `observe_directory_listing` in `LifecycleRunner` (public summaries; fictional fixtures). |
 
 ---
 
