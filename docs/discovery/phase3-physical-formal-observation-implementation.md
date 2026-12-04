@@ -11,10 +11,10 @@
 | Item | Value |
 | --- | --- |
 | Branch | `feature/phase3-physical-formal-observation` (from `main` `27478fb`) |
-| Pull request | PR_URL_PLACEHOLDER |
-| Implementation HEAD | HEAD_PLACEHOLDER |
+| Pull request | [AmanitaHouse/ATestFramework#25](https://github.com/AmanitaHouse/ATestFramework/pull/25) |
+| Implementation HEAD | `4241643` (this note's follow-up commit only fills in these fields) |
 | Full pytest (Windows, Python 3.13) | **461 passed** (410 pre-existing unchanged + 51 new) |
-| Host CI | CI_PLACEHOLDER |
+| Host CI on `4241643` | **green**: Ubuntu + Windows × Python 3.11 / 3.15 (push and PR runs) |
 | Offline rehearsal | **11 / 11** cases OK |
 | Isolated FakeAmiga rehearsal (WSL namespace) | **4 / 4** cases OK |
 
