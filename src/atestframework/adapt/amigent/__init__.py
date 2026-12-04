@@ -16,6 +16,14 @@ from .compatibility import (
     RuntimeCompatibilityAssertions,
     assess_restricted_compatibility,
 )
+from .physical_binding import PhysicalTargetBinding
+from .physical_session import (
+    PhysicalSessionLayout,
+    inspect_before_session,
+    open_authoritative_store,
+    refuse_fresh_dir_bypass,
+    session_evidence_paths,
+)
 from .failures import (
     FailureClassification,
     FrameworkFailureKind,
@@ -32,7 +40,13 @@ __all__ = [
     "RestrictedAdapterError",
     "RestrictedAmiGentDiscovery",
     "RuntimeCompatibilityAssertions",
+    "PhysicalSessionLayout",
+    "PhysicalTargetBinding",
     "TargetBinding",
+    "inspect_before_session",
+    "open_authoritative_store",
+    "refuse_fresh_dir_bypass",
+    "session_evidence_paths",
     "assess_operation_admission",
     "assess_restricted_compatibility",
     "classify_provider_failure",
