@@ -55,7 +55,8 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`host-only-implementation-increment.md`](host-only-implementation-increment.md) | Host-only Increment 1 (accepted): simulated adapter, lifecycle, admission, disposition, evidence, independent results, sequential orchestration. |
 | [`restricted-amigent-adapter.md`](restricted-amigent-adapter.md) | Host-only Increment 2: optional restricted AmiGent adapter, capability contracts, offline simulated MCP, allowlist and failure mapping (no physical discovery). |
 | [`isolated-amigent-runtime-verification.md`](isolated-amigent-runtime-verification.md) | Isolated `f3990b6` candidate runtime: MCP metadata (Exposed for that candidate) + FakeAmiga baseline exchanges (Simulated verification); no physical contact. |
-| [`deferred-host-hardening.md`](deferred-host-hardening.md) | Residual host-hardening items retained as a gate discussion before physical execution (includes post–PR #9 live-admission residuals). |
+| [`restricted-stdio-integration.md`](restricted-stdio-integration.md) | Host-only Increment 3: restricted MCP protocol + stdio transport; Gate 1 fixtures; Gate 2 deterministic subprocess; AmiGent launch blocked on isolation. |
+| [`deferred-host-hardening.md`](deferred-host-hardening.md) | Residual host-hardening items 1–5 retained before physical execution; live-admission residuals 6–8 resolved in Increment 3. |
 
 ---
 

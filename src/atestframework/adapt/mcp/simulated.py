@@ -200,7 +200,7 @@ class SimulatedScenario:
 
     server_name: str = "amigent"
     server_version: str = "sim-area-b"
-    protocol_version: str = "2024-11-05"
+    protocol_version: str = "2025-06-18"
     testing_mode: bool | None = True
     read_only_mode: bool | None = True
     instructions: str = (
