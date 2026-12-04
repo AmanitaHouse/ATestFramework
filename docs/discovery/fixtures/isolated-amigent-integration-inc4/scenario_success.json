@@ -90,7 +90,7 @@
         "attn_flags"
       ]
     },
-    "provenance_source": "restricted_mcp_exchange",
+    "provenance_source": "isolated_amigent_fakeamiga",
     "provenance_tier": "simulated_verification",
     "side_effects_documented": [
       "Wire scope for this tool: command-channel open (hello/auth/CMD_CHANNEL), optional connect-time SYSINFO for packing-rate learning (policy.learn), SYSINFO and VOLUMES for the report, and COMPRESS when the host packing level changes (_sync_packing). No EXEC, NOTE, DIR, screen client, agent scans or update checks.",
@@ -102,7 +102,7 @@
       "address": "127.0.0.1",
       "name": "SimBox",
       "note": "Roster id/name/address are host-side; they are not OS or daemon identity.",
-      "target_id": "amiga-c5ded2fee4f440f2ac0541fb49dfd002",
+      "target_id": "amiga-ceef3296db2b4ab284bffa335b519446",
       "unavailable": [],
       "uptime_seconds": 120
     },
@@ -255,8 +255,8 @@
       "independent_runtime_assertions": {
         "claim_tier": "simulated_verification",
         "evidence": [
-          "/mnt/d/Development/per/ATestFramework/.atestframework/candidate-runtime/inc4-e2e-dbg/runtime_identity.local.json",
-          "/mnt/d/Development/per/ATestFramework/.atestframework/candidate-runtime/inc4-e2e-dbg/isolation_evidence.json"
+          "<HOST>/.atestframework/candidate-runtime/inc4-e2e-r47/runtime_identity.local.json",
+          "<HOST>/.atestframework/candidate-runtime/inc4-e2e-r47/isolation_evidence.json"
         ],
         "note": "Independently established; not fields of the MCP initialise response",
         "restricted_profile": true,
@@ -302,7 +302,9 @@
     },
     "testing_comms_behaviour_established": true
   },
+  "controlled_shutdown": true,
   "ctl_knocks": 0,
+  "disposition_reason": "",
   "disposition_still_admissible_after_success": true,
   "fake_opcode_counts": {
     "20": 1,
@@ -327,8 +329,8 @@
     "independent_runtime_assertions": {
       "claim_tier": "simulated_verification",
       "evidence": [
-        "/mnt/d/Development/per/ATestFramework/.atestframework/candidate-runtime/inc4-e2e-dbg/runtime_identity.local.json",
-        "/mnt/d/Development/per/ATestFramework/.atestframework/candidate-runtime/inc4-e2e-dbg/isolation_evidence.json"
+        "<HOST>/.atestframework/candidate-runtime/inc4-e2e-r47/runtime_identity.local.json",
+        "<HOST>/.atestframework/candidate-runtime/inc4-e2e-r47/isolation_evidence.json"
       ],
       "note": "Independently established; not fields of the MCP initialise response",
       "restricted_profile": true,
@@ -344,5 +346,11 @@
   "mode": "success",
   "ok": true,
   "ordinary_requests_after_hold": 0,
+  "persisted_evidence": true,
+  "persisted_result": true,
+  "provenance_tier": "simulated_verification",
+  "reconstruction_admissible": true,
+  "roster_id": "amiga-ceef3296db2b4ab284bffa335b519446",
+  "run_dirs": 1,
   "scenario": "success"
 }

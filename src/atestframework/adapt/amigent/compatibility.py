@@ -138,10 +138,21 @@ def assess_restricted_compatibility(
             "testing/read-only configuration)"
         )
     # Fixture-derived claims remain simulated_verification regardless of caller tier.
-    # Isolated FakeAmiga paths also remain Simulated verification unless assertions
-    # explicitly record a different (still non-Observed) claim.
+    # Isolated path: MCP interface enumeration may use Exposed when assertions say
+    # so; Observed is refused (FakeAmiga is not physical). Baseline/behavioural
+    # evidence is forced to Simulated in the discovery adapter (R49).
     if is_simulated or is_fixture:
         claim_tier = CapabilityTier.SIMULATED_VERIFICATION
+    elif is_isolated:
+        requested = (
+            runtime_assertions.claim_tier
+            if runtime_assertions is not None
+            else CapabilityTier.SIMULATED_VERIFICATION
+        )
+        if requested is CapabilityTier.OBSERVED:
+            claim_tier = CapabilityTier.SIMULATED_VERIFICATION
+        else:
+            claim_tier = requested
     elif runtime_assertions is not None:
         claim_tier = runtime_assertions.claim_tier
 

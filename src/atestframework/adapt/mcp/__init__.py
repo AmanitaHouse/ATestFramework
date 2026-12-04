@@ -25,12 +25,19 @@ from .failure_contract import (
 )
 from .isolated_amigent import (
     AuthorisedIsolatedAmiGentExchange,
+    EXPECTED_INTERSECTION_TOOLS,
     PINNED_CANDIDATE_REVISION,
+    PINNED_CANDIDATE_SRC_DIGEST,
+    PINNED_CANDIDATE_TREE,
     is_authorised_isolated_amigent_exchange,
     open_isolated_amigent_stdio_exchange,
     validate_candidate_identity,
     validate_isolation_evidence,
     validate_isolated_amigent_launch,
+)
+from .isolation_boundary import (
+    assess_runtime_isolation_boundary,
+    require_current_isolation,
 )
 from .stdio import (
     AuthorisedFixtureStdioExchange,
@@ -62,10 +69,14 @@ __all__ = [
     "SimulatedScenario",
     "AuthorisedFixtureStdioExchange",
     "AuthorisedIsolatedAmiGentExchange",
+    "EXPECTED_INTERSECTION_TOOLS",
     "PINNED_CANDIDATE_REVISION",
+    "PINNED_CANDIDATE_SRC_DIGEST",
+    "PINNED_CANDIDATE_TREE",
     "StdioMcpExchange",
     "StdioProcessTransport",
     "VERIFIED_PROTOCOL_VERSION",
+    "assess_runtime_isolation_boundary",
     "bound_jsonable",
     "bound_raw_text",
     "extract_baseline_or_error",
@@ -74,6 +85,7 @@ __all__ = [
     "is_authorised_isolated_amigent_exchange",
     "open_fixture_stdio_exchange",
     "open_isolated_amigent_stdio_exchange",
+    "require_current_isolation",
     "tool_error_requires_terminal_hold",
     "validate_candidate_identity",
     "validate_fixture_launch",

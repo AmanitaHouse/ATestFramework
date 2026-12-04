@@ -500,6 +500,9 @@ class StdioMcpExchange:
     def is_terminal(self) -> bool:
         return bool(self.session and self.session.is_terminal())
 
+    def is_held(self) -> bool:
+        return bool(self.session and self.session.is_held())
+
     def close(self) -> None:
         """Safe shutdown of the child process. Not target recovery."""
         if self.session is not None:

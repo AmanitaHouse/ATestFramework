@@ -8,7 +8,7 @@
   },
   "classification": {
     "cleanup": "CLEANUP_WITHHELD",
-    "detail": "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-65a5d35f07c14bdd8f4f52829d4169b8:41181: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, redisc\u2026[detail truncated]",
+    "detail": "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-d8fc71c1f7984fdaacad6ed1483bae94:42875: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, redisc\u2026[detail truncated]",
     "durable_disposition": "TAINTED",
     "error_kind": "tool_error",
     "forbids_automatic_recovery_actions": true,
@@ -20,10 +20,12 @@
     "provider_marker": "AMIGENT_TESTING_ERR=not_attempted",
     "refuse_further_ordinary_ops": true
   },
+  "controlled_shutdown": true,
+  "disposition_admissible_after_failure": false,
+  "held_on_adapter": true,
   "mode": "connection_failure",
   "ok": true,
   "ordinary_requests_after_hold": 1,
-  "refuse_further": true,
   "scenario": "connection_failure",
   "second_call": "refused",
   "second_classification": {
@@ -39,5 +41,6 @@
     "kind": "held",
     "provider_marker": "AMIGENT_TESTING_ERR=held",
     "refuse_further_ordinary_ops": true
-  }
+  },
+  "session_held": true
 }

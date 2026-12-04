@@ -20,6 +20,8 @@
     "provider_marker": null,
     "refuse_further_ordinary_ops": true
   },
+  "controlled_shutdown": true,
+  "disposition_admissible_after_failure": false,
   "mode": "interrupt",
   "ok": true,
   "ordinary_requests_after_hold": 1,

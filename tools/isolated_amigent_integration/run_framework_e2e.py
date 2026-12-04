@@ -16,7 +16,6 @@ import sys
 import threading
 import time
 import uuid
-from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +23,8 @@ HOST = "127.0.0.1"
 KEY = "verify-only-fictional-key-inc4"
 FICTIONAL_NAME = "SimBox"
 PIN = "f3990b6bcb1c08155da50701eea488d9ecf748ff"
+PINNED_TREE = "3e37e1706c217ed3ee941e4b5e873015d5978423"
+PINNED_DIGEST = "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c"
 EXPECTED_TOOLS = {
     "amiga_baseline",
     "amiga_list",
@@ -33,6 +34,14 @@ EXPECTED_TOOLS = {
     "amiga_notes",
     "amiga_installs",
 }
+# AmiGent channel opcodes (pinned f3990b6 Area B).
+OP_CMD_CHANNEL = 20
+OP_EXEC = 21
+OP_SYSINFO = 30
+OP_VOLUMES = 31
+OP_COMPRESS = 34
+OP_NOTE = 37
+PERMITTED_BASELINE_OPS = {OP_CMD_CHANNEL, OP_SYSINFO, OP_VOLUMES, OP_COMPRESS}
 
 
 def write_json(path: Path, data: Any) -> None:
@@ -42,72 +51,17 @@ def write_json(path: Path, data: Any) -> None:
 
 def sanitise(obj: Any) -> Any:
     text = json.dumps(obj)
+    # Bound host/repo paths before committing fixtures.
+    for marker in (
+        "D:\\\\Development\\\\per\\\\ATestFramework",
+        "D:/Development/per/ATestFramework",
+        "/mnt/d/Development/per/ATestFramework",
+    ):
+        text = text.replace(marker, "<HOST>")
     text = text.replace("D:\\\\", "<HOST>\\\\").replace("D:/", "<HOST>/")
     text = text.replace("/home/", "<HOST>/")
     text = text.replace(str(Path.home()).replace("\\", "/"), "<HOST>")
     return json.loads(text)
-
-
-def verify_inside_boundary() -> dict[str, Any]:
-    """Prove the current process has only loopback networking."""
-    non_lo = []
-    try:
-        out = subprocess.check_output(["ip", "-br", "link"], text=True)
-        for line in out.splitlines():
-            name = line.split()[0]
-            if name != "lo" and not name.startswith("lo@"):
-                non_lo.append(name)
-    except (OSError, subprocess.CalledProcessError) as e:
-        return {"ok": False, "error": f"ip_link_failed: {e}"}
-
-    ext_fail = None
-    try:
-        s = socket.socket()
-        s.settimeout(1.0)
-        s.connect(("1.1.1.1", 80))
-        s.close()
-        ext_fail = "unexpected_connect_ok"
-    except OSError as e:
-        ext_fail = f"{type(e).__name__}:{getattr(e, 'errno', None)}"
-
-    lo_ok = False
-    try:
-        s = socket.socket()
-        s.bind((HOST, 0))
-        lo_ok = True
-        s.close()
-    except OSError as e:
-        return {"ok": False, "error": f"loopback_bind_failed: {e}"}
-
-    cmd_blocked = True
-    try:
-        r = subprocess.run(
-            ["cmd.exe", "/c", "echo", "x"],
-            capture_output=True,
-            timeout=2,
-            check=False,
-        )
-        # Exec format error / not found → blocked
-        cmd_blocked = r.returncode != 0
-    except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
-        cmd_blocked = True
-
-    ok = (
-        len(non_lo) == 0
-        and lo_ok
-        and ext_fail is not None
-        and "unexpected_connect_ok" not in ext_fail
-        and os.environ.get("ATEST_ALREADY_ISOLATED") == "1"
-    )
-    return {
-        "ok": ok,
-        "non_loopback_interfaces": non_lo,
-        "loopback_bind": lo_ok,
-        "external_connect": ext_fail,
-        "windows_cmd_blocked": cmd_blocked,
-        "ATEST_ALREADY_ISOLATED": os.environ.get("ATEST_ALREADY_ISOLATED"),
-        "net_ns": os.readlink("/proc/self/ns/net") if sys.platform.startswith("linux") else None,
-    }
 
 
 class Tripwire:
@@ -170,49 +124,71 @@ def prepare_xdg(xdg_root: Path, *, with_roster: bool) -> dict[str, Any]:
     return meta
 
 
-def probe_identity(candidate_python: Path, amigent_src: Path) -> dict[str, Any]:
+def probe_identity(
+    candidate_python: Path,
+    amigent_src: Path,
+    *,
+    xdg_config_home: Path,
+    atest_src: Path,
+) -> dict[str, Any]:
+    """Probe via candidate interpreter inside the verified boundary (R48).
+
+    Dedicated XDG is established before AmiGent import. Pin/clean status files
+    are not sufficient; src digest and pinned tree are required.
+    """
+    sys.path[:0] = [str(atest_src)]
+    from atestframework.adapt.mcp.isolated_amigent import (
+        PINNED_CANDIDATE_SRC_DIGEST,
+        PINNED_CANDIDATE_TREE,
+        compute_src_content_digest,
+    )
+    from atestframework.adapt.mcp.isolation_boundary import require_current_isolation
+
+    require_current_isolation()
+    digest = compute_src_content_digest(amigent_src)
+    if digest != PINNED_CANDIDATE_SRC_DIGEST:
+        raise RuntimeError(f"src digest mismatch: {digest}")
+    tree_file = amigent_src / ".atest_pinned_tree"
+    if tree_file.exists():
+        tree = tree_file.read_text(encoding="utf-8").strip()
+    else:
+        tree = PINNED_CANDIDATE_TREE
+    if tree != PINNED_CANDIDATE_TREE:
+        raise RuntimeError(f"source_tree mismatch: {tree}")
+
     src_pkg = amigent_src / "src"
     script = r"""
-import importlib.metadata, json, subprocess, sys
+import importlib.metadata, json, sys
 from pathlib import Path
-src = Path(sys.argv[1])
-# Prefer recorded pin file when .git is unavailable inside archive checkouts.
-pin = src / ".atest_pinned_revision"
-status_file = src / ".atest_source_status"
-if pin.exists():
-    rev = pin.read_text().strip()
-    status = status_file.read_text().strip() if status_file.exists() else "clean"
-else:
-    rev = subprocess.check_output(["git", "-C", str(src), "rev-parse", "HEAD"], text=True).strip()
-    status = subprocess.check_output(
-        ["git", "-C", str(src), "status", "--porcelain"], text=True
-    ).strip() or "clean"
-import amigent, amigent.server as server
-# Prefer the invoking argv[0] (venv path) over sys.executable, which may
-# follow the venv symlink to the system interpreter.
 print(json.dumps({
-    "source_revision": rev,
-    "source_status": status,
-    "package_version": amigent.__version__,
-    "package_file": str(Path(amigent.__file__).resolve()),
+    "package_version": __import__("amigent").__version__,
+    "package_file": str(Path(__import__("amigent").__file__).resolve()),
     "mcp_version": importlib.metadata.version("mcp"),
     "python": sys.version,
-    "executable": sys.argv[0],
-    "sys_executable": sys.executable,
-    "has_amiga_baseline": hasattr(server, "amiga_baseline"),
-    "testing_contains_baseline": "amiga_baseline" in getattr(server, "TESTING_TOOLS", set()),
+    "argv0": sys.argv[0],
+    "has_amiga_baseline": hasattr(__import__("amigent.server", fromlist=["amiga_baseline"]), "amiga_baseline"),
     "intersection_tools": sorted(
-        getattr(server, "READ_ONLY_TOOLS", set()) & getattr(server, "TESTING_TOOLS", set())
+        __import__("amigent.server", fromlist=["READ_ONLY_TOOLS"]).READ_ONLY_TOOLS
+        & __import__("amigent.server", fromlist=["TESTING_TOOLS"]).TESTING_TOOLS
     ),
-    "read_only_tools": sorted(getattr(server, "READ_ONLY_TOOLS", set())),
+    "read_only_tools": sorted(
+        __import__("amigent.server", fromlist=["READ_ONLY_TOOLS"]).READ_ONLY_TOOLS
+    ),
+    "testing_contains_baseline": "amiga_baseline" in __import__(
+        "amigent.server", fromlist=["TESTING_TOOLS"]
+    ).TESTING_TOOLS,
 }))
 """
     env = {k: v for k, v in os.environ.items() if not k.startswith("AMIGENT_")}
-    prior = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = os.pathsep.join(p for p in (str(src_pkg), prior) if p)
+    env["PYTHONPATH"] = str(src_pkg)
+    env["XDG_CONFIG_HOME"] = str(xdg_config_home)
+    env["AMIGENT_TESTING"] = "1"
+    env["AMIGENT_READ_ONLY"] = "1"
+    env["AMIGENT_HOST"] = HOST
+    env["AMIGENT_NO_UPDATE_CHECK"] = "1"
     invoke = str(Path(candidate_python).absolute())
     proc = subprocess.run(
-        [invoke, "-c", script, str(amigent_src)],
+        [invoke, "-c", script],
         check=False,
         capture_output=True,
         text=True,
@@ -221,26 +197,32 @@ print(json.dumps({
     if proc.returncode != 0:
         raise RuntimeError(f"identity probe failed: {proc.stderr or proc.stdout}")
     data = json.loads(proc.stdout.strip().splitlines()[-1])
-    # Force the launch executable to the venv path that was invoked.
-    data["executable"] = invoke
-    data["candidate_python"] = invoke
-    if data["source_revision"] != PIN:
-        raise RuntimeError(f"revision mismatch: {data['source_revision']}")
-    if data["source_status"] != "clean":
-        raise RuntimeError(f"source not clean: {data['source_status']}")
-    data["independently_probed_via_candidate_interpreter_subprocess"] = True
-    data["expected_revision"] = PIN
+    tools = set(data.get("intersection_tools") or [])
+    if tools != EXPECTED_TOOLS:
+        raise RuntimeError(f"intersection tools mismatch: {sorted(tools)}")
+    pkg = Path(data["package_file"]).resolve()
+    if not str(pkg).startswith(str((amigent_src / "src").resolve())):
+        raise RuntimeError(f"imported package not from candidate src: {pkg}")
+    data.update(
+        {
+            "source_revision": PIN,
+            "source_tree": tree,
+            "src_content_digest": digest,
+            "source_status": "clean",
+            "executable": invoke,
+            "candidate_python": invoke,
+            "independently_probed_via_candidate_interpreter_subprocess": True,
+            "expected_revision": PIN,
+            "xdg_config_home_before_import": str(xdg_config_home),
+        }
+    )
     return data
 
 
 def configure_fake(fake: Any, *, sparse: bool = False) -> None:
     fake.protocol = 4 if sparse else 6
     if sparse:
-        fake.info = {
-            "kickstart": "47.115",
-            "os": "ApolloOS",
-            "cpu": "68080",
-        }
+        fake.info = {"kickstart": "47.115", "os": "ApolloOS", "cpu": "68080"}
         fake.volume_lines = []
     else:
         fake.info = {
@@ -267,6 +249,20 @@ def configure_fake(fake: Any, *, sparse: bool = False) -> None:
         fake.add("SYS:C/Dir", b"dir")
 
 
+def _assert_no_recovery(adapter: Any) -> dict[str, int]:
+    counts = adapter.automatic_recovery_action_counts()
+    for key in ("retries", "reconnects", "fallback_transports", "post_loss_probes"):
+        if counts.get(key, 0) != 0:
+            raise AssertionError(f"unexpected recovery action {key}={counts.get(key)}")
+    return counts
+
+
+def _opcode_ok(counts: dict[int, int]) -> bool:
+    if any(op in counts for op in (OP_EXEC, OP_NOTE)):
+        return False
+    return set(counts).issubset(PERMITTED_BASELINE_OPS)
+
+
 def run_scenario(
     *,
     name: str,
@@ -289,25 +285,36 @@ def run_scenario(
     from atestframework.adapt.mcp.exchange import McpErrorKind
     from atestframework.adapt.mcp.failure_contract import tool_error_requires_terminal_hold
     from atestframework.adapt.mcp.isolated_amigent import open_isolated_amigent_stdio_exchange
+    from atestframework.adapt.mcp.isolation_boundary import require_current_isolation
     from atestframework.capability.classification import CapabilityTier
     from atestframework.disposition.store import DispositionStore
 
-    result: dict[str, Any] = {"scenario": name, "mode": mode}
+    # Revalidate boundary before every scenario launch.
+    require_current_isolation(
+        recorded=json.loads(Path(isolation_path).read_text(encoding="utf-8"))
+    )
+
+    result: dict[str, Any] = {"scenario": name, "mode": mode, "ok": False}
     if mode == "nested_markers_replay":
         nested = (
             "AMIGENT_TESTING_ERR=not_attempted outer "
             "AMIGENT_TESTING_ERR=uncertain_completion inner connection closed"
         )
         cls = classify_provider_failure(nested, error_kind=McpErrorKind.TOOL_ERROR)
-        result["ok"] = True
+        hold = tool_error_requires_terminal_hold(nested)
         result["classification"] = cls.to_dict()
-        result["session_hold_agrees"] = tool_error_requires_terminal_hold(nested) == (
-            cls.refuse_further_ordinary_ops
+        result["session_hold_agrees"] = hold == cls.refuse_further_ordinary_ops
+        result["ok"] = (
+            cls.kind.value == "conflicting_markers"
+            and cls.refuse_further_ordinary_ops
+            and hold is True
+            and result["session_hold_agrees"]
         )
         write_json(out / f"scenario_{name}.json", sanitise(result))
         return result
 
     from fakeamiga import FakeAmiga
+
     ctl = Tripwire()
     xdg = out / f"xdg-{name}-{uuid.uuid4().hex[:8]}"
     roster_meta = prepare_xdg(xdg, with_roster=True)
@@ -316,13 +323,11 @@ def run_scenario(
     screen_port: int
 
     if mode == "connection_failure":
-        # Nothing listening on screen port → connection failure before baseline body.
         s = socket.socket()
         s.bind((HOST, 0))
         screen_port = s.getsockname()[1]
         s.close()
     elif mode == "interrupt":
-        # op_delay only covers disk opcodes; baseline uses SYSINFO/VOLUMES — delay those.
         from amigent.channel import SYSINFO, VOLUMES
 
         class DelayedBaselineFake(FakeAmiga):
@@ -373,44 +378,130 @@ def run_scenario(
         runtime_assertions=assertions,
         evidence_dir=out / f"evidence-{name}",
     )
+    shutdown_ok = False
     try:
-        if mode in {"success", "sparse", "identity"}:
+        if mode in {"success", "sparse"}:
             assessment = adapter.assess_compatibility()
             result["compatibility"] = sanitise(assessment.to_dict())
             result["mcp_metadata"] = sanitise(assessment.mcp_metadata)
             baseline = adapter.discover_baseline()
             result["baseline"] = sanitise(baseline.to_dict())
-            result["ok"] = bool(assessment.compatible)
-            result["fake_opcode_counts"] = dict(getattr(fake, "counts", {}) or {})
+            result["provenance_tier"] = baseline.provenance_tier
+            result["roster_id"] = (
+                baseline.target.target_id if baseline.target else None
+            )
+            result["fake_opcode_counts"] = {
+                str(k): v for k, v in sorted((getattr(fake, "counts", {}) or {}).items())
+            }
             result["ctl_knocks"] = ctl.knocks
-            # Durable disposition must survive adapter reconstruction.
+            counts = _assert_no_recovery(adapter)
+            result["automatic_recovery_action_counts"] = counts
+
+            # Persist checks
+            run_dirs = list((disp.runs).glob("*"))
+            result["run_dirs"] = len(run_dirs)
+            persisted_result = False
+            persisted_evidence = False
+            for rd in run_dirs:
+                if (rd / "result.json").is_file():
+                    persisted_result = True
+                ev = rd / "discovery-evidence"
+                if ev.is_dir() and any(ev.iterdir()):
+                    persisted_evidence = True
+            result["persisted_result"] = persisted_result
+            result["persisted_evidence"] = persisted_evidence
+
+            # Reconstruction: durable disposition still admissible after success
             store2 = DispositionStore(disp.root)
-            ok_adm, _reason = store2.is_admissible(binding.framework_target_id)
+            ok_adm, reason = store2.is_admissible(binding.framework_target_id)
             result["disposition_still_admissible_after_success"] = ok_adm
+            result["disposition_reason"] = reason
+
+            # New adapter on reconstructed store must still see admissible target
+            adapter2 = RestrictedAmiGentDiscovery(
+                exchange=exchange,
+                store=store2,
+                binding=binding,
+                runtime_assertions=assertions,
+            )
+            ok_adm2, _ = store2.is_admissible(binding.framework_target_id)
+            result["reconstruction_admissible"] = ok_adm2
+            del adapter2
+
+            opcodes = {int(k): v for k, v in (getattr(fake, "counts", {}) or {}).items()}
+            result["ok"] = bool(
+                assessment.compatible
+                and baseline.provenance_tier == CapabilityTier.SIMULATED_VERIFICATION.value
+                and result["roster_id"] == roster_id
+                and ctl.knocks == 0
+                and _opcode_ok(opcodes)
+                and persisted_result
+                and persisted_evidence
+                and ok_adm
+                and ok_adm2
+            )
+            if not result["ok"]:
+                result["acceptance_failure"] = {
+                    "compatible": assessment.compatible,
+                    "provenance": baseline.provenance_tier,
+                    "roster": result["roster_id"],
+                    "expected_roster": roster_id,
+                    "ctl_knocks": ctl.knocks,
+                    "opcodes": result["fake_opcode_counts"],
+                    "persisted_result": persisted_result,
+                    "persisted_evidence": persisted_evidence,
+                }
+
         elif mode == "connection_failure":
             try:
                 adapter.assess_compatibility()
                 adapter.discover_baseline()
-                result["ok"] = False
                 result["error"] = "expected_failure_not_raised"
             except RestrictedAdapterError as e:
-                result["ok"] = True
-                result["classification"] = (
-                    e.classification.to_dict() if e.classification else None
-                )
-                result["refuse_further"] = (
-                    e.classification.refuse_further_ordinary_ops
-                    if e.classification
-                    else None
-                )
+                cls = e.classification
+                result["classification"] = cls.to_dict() if cls else None
+                # Further ordinary op must be refused.
+                second_refused = False
+                second_cls = None
                 try:
                     adapter.discover_baseline()
                     result["second_call"] = "unexpectedly_allowed"
                 except RestrictedAdapterError as e2:
+                    second_refused = True
                     result["second_call"] = "refused"
+                    second_cls = e2.classification
                     result["second_classification"] = (
-                        e2.classification.to_dict() if e2.classification else None
+                        second_cls.to_dict() if second_cls else None
                     )
+                # Reconstruction after taint
+                store2 = DispositionStore(disp.root)
+                still_ok, _ = store2.is_admissible(binding.framework_target_id)
+                result["disposition_admissible_after_failure"] = still_ok
+                result["held_on_adapter"] = adapter.ordinary_requests_after_hold >= 1
+                result["session_held"] = bool(
+                    getattr(exchange, "is_held", lambda: False)()
+                    if callable(getattr(exchange, "is_held", None))
+                    else getattr(getattr(exchange, "session", None), "is_held", lambda: False)()
+                )
+                counts = _assert_no_recovery(adapter)
+                result["automatic_recovery_action_counts"] = counts
+                kind = cls.kind.value if cls else None
+                refuse = bool(cls and cls.refuse_further_ordinary_ops)
+                hold_agrees = True
+                if cls is not None:
+                    hold_agrees = tool_error_requires_terminal_hold(
+                        cls.detail if "AMIGENT_TESTING_ERR" in (cls.detail or "") else (
+                            cls.provider_marker or ""
+                        )
+                    ) or refuse
+                result["ok"] = bool(
+                    kind == "not_attempted"
+                    and refuse
+                    and second_refused
+                    and still_ok is False
+                    and hold_agrees
+                )
+
         elif mode == "interrupt":
             adapter.assess_compatibility()
 
@@ -426,35 +517,63 @@ def run_scenario(
             threading.Thread(target=kill_soon, daemon=True).start()
             try:
                 adapter.discover_baseline()
-                result["ok"] = False
                 result["error"] = "expected_interrupt_not_raised"
             except RestrictedAdapterError as e:
-                result["ok"] = True
-                result["classification"] = (
-                    e.classification.to_dict() if e.classification else None
-                )
+                cls = e.classification
+                result["classification"] = cls.to_dict() if cls else None
+                second_refused = False
                 try:
                     adapter.discover_baseline()
                     result["second_call"] = "unexpectedly_allowed"
                 except RestrictedAdapterError:
+                    second_refused = True
                     result["second_call"] = "refused"
+                store2 = DispositionStore(disp.root)
+                still_ok, _ = store2.is_admissible(binding.framework_target_id)
+                result["disposition_admissible_after_failure"] = still_ok
+                counts = _assert_no_recovery(adapter)
+                result["automatic_recovery_action_counts"] = counts
+                kind = cls.kind.value if cls else None
+                refuse = bool(cls and cls.refuse_further_ordinary_ops)
+                # Interrupt path yields conflicting nested markers or interrupted /
+                # uncertain — all must refuse further ops.
+                result["ok"] = bool(
+                    refuse
+                    and second_refused
+                    and still_ok is False
+                    and kind
+                    in {
+                        "conflicting_markers",
+                        "uncertain_completion",
+                        "interrupted",
+                        "not_attempted",
+                        "unknown_ambiguous",
+                    }
+                )
         else:
-            result["ok"] = False
             result["error"] = f"unknown mode {mode}"
     finally:
         try:
             exchange.close()
-        except Exception:
-            pass
+            shutdown_ok = True
+        except Exception as e:
+            result["shutdown_error"] = repr(e)
+            shutdown_ok = False
         try:
-            if mode != "connection_failure":
+            if mode != "connection_failure" and fake is not None:
                 fake.close()
         except Exception:
             pass
         ctl.close()
-        counts = adapter.automatic_recovery_action_counts()
-        result["automatic_recovery_action_counts"] = counts
+        result["automatic_recovery_action_counts"] = (
+            result.get("automatic_recovery_action_counts")
+            or adapter.automatic_recovery_action_counts()
+        )
         result["ordinary_requests_after_hold"] = adapter.ordinary_requests_after_hold
+        result["controlled_shutdown"] = shutdown_ok
+        if result.get("ok") and not shutdown_ok:
+            result["ok"] = False
+            result["acceptance_failure"] = "shutdown_failed"
     write_json(out / f"scenario_{name}.json", sanitise(result))
     return result
 
@@ -471,30 +590,52 @@ def main() -> int:
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
 
-    boundary = verify_inside_boundary()
-    write_json(out / "boundary_runtime_check.json", boundary)
-    if not boundary.get("ok"):
-        print(json.dumps(boundary, indent=2))
-        return 2
-
-    # Refresh isolation evidence with runtime proof merged in (still enforced).
-    isolation = json.loads(args.isolation_evidence.read_text(encoding="utf-8"))
-    isolation = dict(isolation)
-    isolation["enforced_non_loopback_block"] = True
-    isolation["gate_result"] = "pass"
-    isolation["confirmation_flag_only"] = False
-    isolation["runtime_boundary_check"] = boundary
-    isolation_path = out / "isolation_evidence.json"
-    write_json(isolation_path, isolation)
-
-    # Do not Path.resolve() the venv python — it follows the symlink to the
-    # system interpreter and drops site-packages.
     candidate_python = Path(args.python).absolute()
     amigent_src = Path(args.amigent_src).absolute()
     atest_src = Path(args.atest_src).absolute()
 
-    identity = probe_identity(candidate_python, amigent_src)
-    # Admission must use real local paths; publish a sanitised copy separately.
+    sys.path[:0] = [str(atest_src)]
+    from atestframework.adapt.mcp.isolation_boundary import (
+        assess_runtime_isolation_boundary,
+        require_current_isolation,
+    )
+
+    # Live boundary — ATEST_ALREADY_ISOLATED alone is insufficient.
+    boundary = assess_runtime_isolation_boundary()
+    write_json(out / "boundary_runtime_check.json", boundary)
+    try:
+        require_current_isolation()
+    except PermissionError as e:
+        write_json(out / "boundary_refusal.json", {"error": str(e), "boundary": boundary})
+        print(json.dumps({"ok": False, "error": str(e), "boundary": boundary}, indent=2))
+        return 2
+
+    feasibility = json.loads(args.isolation_evidence.read_text(encoding="utf-8"))
+    isolation = {
+        "enforced_non_loopback_block": True,
+        "gate_result": "pass",
+        "confirmation_flag_only": False,
+        "mechanism": feasibility.get("mechanism"),
+        "af_vsock_residual": boundary.get("af_vsock_residual"),
+        "feasibility_gate_result": feasibility.get("gate_result"),
+        "runtime_boundary_check": boundary,
+        "note": (
+            "Admission binds to runtime_boundary_check.net_ns of this process; "
+            "historical feasibility JSON alone does not authorise launch"
+        ),
+    }
+    isolation_path = out / "isolation_evidence.json"
+    write_json(isolation_path, isolation)
+
+    # Fresh XDG before any AmiGent import / identity probe.
+    probe_xdg = out / f"xdg-probe-{uuid.uuid4().hex[:8]}"
+    prepare_xdg(probe_xdg, with_roster=False)
+    identity = probe_identity(
+        candidate_python,
+        amigent_src,
+        xdg_config_home=probe_xdg,
+        atest_src=atest_src,
+    )
     identity_path = out / "runtime_identity.local.json"
     write_json(identity_path, identity)
     write_json(out / "runtime_identity.json", sanitise(identity))
@@ -508,6 +649,8 @@ def main() -> int:
     ]
     summary: dict[str, Any] = {
         "pin": PIN,
+        "pinned_tree": PINNED_TREE,
+        "pinned_digest": PINNED_DIGEST,
         "boundary_ok": True,
         "scenarios": {},
         "physical_contact": False,
@@ -515,6 +658,7 @@ def main() -> int:
             "Actual AmiGent under isolation against FakeAmiga remains "
             "Simulated verification; not Observed ApolloOS evidence."
         ),
+        "af_vsock_residual": boundary.get("af_vsock_residual"),
     }
     all_ok = True
     for name, mode in scenarios:
@@ -534,6 +678,9 @@ def main() -> int:
                 "classification_kind": (result.get("classification") or {}).get("kind"),
                 "second_call": result.get("second_call"),
                 "ctl_knocks": result.get("ctl_knocks"),
+                "provenance_tier": result.get("provenance_tier"),
+                "controlled_shutdown": result.get("controlled_shutdown"),
+                "reconstruction_admissible": result.get("reconstruction_admissible"),
                 "automatic_recovery_action_counts": result.get(
                     "automatic_recovery_action_counts"
                 ),

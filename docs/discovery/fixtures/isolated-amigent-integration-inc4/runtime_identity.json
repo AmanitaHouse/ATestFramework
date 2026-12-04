@@ -1,4 +1,5 @@
 {
+  "argv0": "-c",
   "candidate_python": "<HOST>/ami/atestframework-inc4-venv/bin/python",
   "executable": "<HOST>/ami/atestframework-inc4-venv/bin/python",
   "expected_revision": "f3990b6bcb1c08155da50701eea488d9ecf748ff",
@@ -28,6 +29,8 @@
   ],
   "source_revision": "f3990b6bcb1c08155da50701eea488d9ecf748ff",
   "source_status": "clean",
-  "sys_executable": "<HOST>/ami/atestframework-inc4-venv/bin/python",
-  "testing_contains_baseline": true
+  "source_tree": "3e37e1706c217ed3ee941e4b5e873015d5978423",
+  "src_content_digest": "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c",
+  "testing_contains_baseline": true,
+  "xdg_config_home_before_import": "<HOST>/.atestframework/candidate-runtime/inc4-e2e-r47/xdg-probe-sanitised"
 }

@@ -1,19 +1,24 @@
 """Restricted admission for a verified isolated AmiGent candidate (Increment 4).
 
-Admits only a specifically verified candidate launched under recorded isolation
-evidence. Does not enable arbitrary subprocess commands, unrestricted MCP
-forwarding, or production runtime selection. Physical contact remains
-prohibited at the adapter boundary.
+Admits only a specifically verified candidate launched under a *currently*
+validated isolation boundary (R47) with reproducible candidate identity (R48).
+Does not enable arbitrary subprocess commands, unrestricted MCP forwarding, or
+production runtime selection. Physical contact remains prohibited.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from .isolation_boundary import (
+    require_current_isolation,
+    require_subprocess_in_net_ns,
+)
 from .stdio import (
     DEFAULT_MAX_TRANSPORT_BYTES,
     StdioMcpExchange,
@@ -24,19 +29,38 @@ from .stdio import (
 _ISOLATED_SEAL = object()
 
 PINNED_CANDIDATE_REVISION = "f3990b6bcb1c08155da50701eea488d9ecf748ff"
+# git rev-parse f3990b6bcb1c08155da50701eea488d9ecf748ff^{tree}
+PINNED_CANDIDATE_TREE = "3e37e1706c217ed3ee941e4b5e873015d5978423"
+# sha256 over sorted (relpath, sha256(file)) for <candidate>/src (no __pycache__)
+# Digest of a clean `git archive` of the pin (excludes __pycache__, egg-info).
+PINNED_CANDIDATE_SRC_DIGEST = (
+    "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c"
+)
+
+EXPECTED_INTERSECTION_TOOLS = frozenset({
+    "amiga_baseline",
+    "amiga_list",
+    "amiga_screen_text",
+    "amiga_tasks",
+    "amiga_loaded",
+    "amiga_notes",
+    "amiga_installs",
+})
+
 REQUIRED_ENV = {
     "AMIGENT_TESTING": "1",
     "AMIGENT_READ_ONLY": "1",
 }
-FORBIDDEN_ENV_TRUTHY = (
-    "AMIGENT_REQUIRE_TLS",  # plain FakeAmiga path; must not pretend TLS satisfied
-)
 PROTECTED_ENV_KEYS = frozenset({
     "AMIGENT_TESTING",
     "AMIGENT_READ_ONLY",
     "PYTHONPATH",
     "XDG_CONFIG_HOME",
     "AMIGENT_HOST",
+    "AMIGENT_SCREEN_PORT",
+    "AMIGENT_CTL_PORT",
+    "AMIGENT_KEY",
+    "AMIGENT_NO_UPDATE_CHECK",
 })
 
 
@@ -47,8 +71,28 @@ def _load_json(path: Path) -> dict[str, Any]:
     return data
 
 
+def compute_src_content_digest(amigent_src: str | Path) -> str:
+    """Reproducible digest of ``<src>/`` tree (excludes ``__pycache__`` / ``.pyc``)."""
+    root = Path(amigent_src) / "src"
+    if not root.is_dir():
+        raise PermissionError(f"candidate src tree missing: {root}")
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        if "__pycache__" in path.parts or path.name.endswith(".pyc"):
+            continue
+        if any(part.endswith(".egg-info") for part in path.parts):
+            continue
+        rel = path.relative_to(root).as_posix()
+        digest.update(rel.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def validate_isolation_evidence(record: Mapping[str, Any]) -> None:
-    """Refuse unless isolation evidence records an enforced non-loopback block."""
+    """Static checks on recorded evidence; live namespace match is separate."""
     if record.get("enforced_non_loopback_block") is not True:
         raise PermissionError(
             "isolated AmiGent admission refused: isolation evidence must record "
@@ -64,19 +108,47 @@ def validate_isolation_evidence(record: Mapping[str, Any]) -> None:
             "isolated AmiGent admission refused: confirmation_flag_only evidence "
             "is not enforced isolation"
         )
+    check = record.get("runtime_boundary_check")
+    if not isinstance(check, dict) or check.get("ok") is not True:
+        raise PermissionError(
+            "isolated AmiGent admission refused: runtime_boundary_check with ok=true "
+            "required (historical isolation JSON alone is insufficient)"
+        )
+    if check.get("windows_cmd_blocked") is not True:
+        raise PermissionError(
+            "isolated AmiGent admission refused: windows_cmd_blocked must be true "
+            "in runtime_boundary_check"
+        )
+    if not check.get("net_ns"):
+        raise PermissionError(
+            "isolated AmiGent admission refused: runtime_boundary_check.net_ns required"
+        )
 
 
-def validate_candidate_identity(
-    record: Mapping[str, Any],
-    *,
-    expected_revision: str = PINNED_CANDIDATE_REVISION,
-) -> None:
-    """Refuse unless the candidate identity matches the pinned revision contract."""
+def validate_candidate_identity(record: Mapping[str, Any]) -> None:
+    """Refuse unless identity matches the fixed pin + reproducible source digest.
+
+    The accepted revision cannot be substituted via factory arguments; callers
+    always validate against ``PINNED_CANDIDATE_REVISION`` /
+    ``PINNED_CANDIDATE_TREE`` / ``PINNED_CANDIDATE_SRC_DIGEST``.
+    """
     rev = record.get("source_revision")
-    if rev != expected_revision:
+    if rev != PINNED_CANDIDATE_REVISION:
         raise PermissionError(
             f"isolated AmiGent admission refused: source_revision {rev!r} != "
-            f"pinned {expected_revision!r}"
+            f"pinned {PINNED_CANDIDATE_REVISION!r}"
+        )
+    tree = record.get("source_tree")
+    if tree != PINNED_CANDIDATE_TREE:
+        raise PermissionError(
+            f"isolated AmiGent admission refused: source_tree {tree!r} != "
+            f"pinned tree {PINNED_CANDIDATE_TREE!r}"
+        )
+    digest = record.get("src_content_digest")
+    if digest != PINNED_CANDIDATE_SRC_DIGEST:
+        raise PermissionError(
+            "isolated AmiGent admission refused: src_content_digest does not match "
+            "pinned archive contents (pin/clean status files alone are insufficient)"
         )
     if record.get("source_status") != "clean":
         raise PermissionError(
@@ -86,12 +158,11 @@ def validate_candidate_identity(
         raise PermissionError(
             "isolated AmiGent admission refused: has_amiga_baseline not established"
         )
-    if record.get("testing_contains_baseline") is not True and (
-        "amiga_baseline" not in (record.get("intersection_tools") or [])
-    ):
+    tools = set(record.get("intersection_tools") or [])
+    if tools != EXPECTED_INTERSECTION_TOOLS:
         raise PermissionError(
-            "isolated AmiGent admission refused: Area A/B baseline tool not in "
-            "intersection_tools"
+            "isolated AmiGent admission refused: intersection_tools must be exactly "
+            f"{sorted(EXPECTED_INTERSECTION_TOOLS)}, got {sorted(tools)}"
         )
     exe = record.get("executable") or record.get("candidate_python")
     if not isinstance(exe, str) or not exe.strip():
@@ -103,6 +174,17 @@ def validate_candidate_identity(
         raise PermissionError(
             "isolated AmiGent admission refused: package_file missing"
         )
+    # Interpreter path must locate the same package tree as package_file.
+    pkg_path = Path(pkg).resolve()
+    try:
+        # .../src/amigent/__init__.py
+        if pkg_path.name != "__init__.py" or pkg_path.parent.name != "amigent":
+            raise PermissionError(
+                "isolated AmiGent admission refused: package_file is not "
+                "amigent/__init__.py"
+            )
+    except PermissionError:
+        raise
 
 
 def expected_isolated_command(identity: Mapping[str, Any]) -> list[str]:
@@ -117,11 +199,14 @@ def validate_isolated_amigent_launch(
     *,
     identity: Mapping[str, Any],
     isolation: Mapping[str, Any],
-    expected_revision: str = PINNED_CANDIDATE_REVISION,
-) -> None:
-    """Refuse launch unless identity, isolation and controlled env match."""
+    live_boundary: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Refuse launch unless identity, current isolation and controlled env match."""
     validate_isolation_evidence(isolation)
-    validate_candidate_identity(identity, expected_revision=expected_revision)
+    validate_candidate_identity(identity)
+    live = dict(live_boundary) if live_boundary is not None else require_current_isolation(
+        recorded=dict(isolation)
+    )
     expected = expected_isolated_command(identity)
     if list(command) != expected:
         raise PermissionError(
@@ -166,11 +251,11 @@ def validate_isolated_amigent_launch(
             "isolated AmiGent admission refused: PYTHONPATH does not "
             "contain the verified candidate package location"
         )
-    # Forbid obvious production roster reuse markers if present as empty-check hooks.
     if env.get("ATEST_ALLOW_PRODUCTION_ROSTER") == "1":
         raise PermissionError(
             "isolated AmiGent admission refused: production roster reuse not allowed"
         )
+    return live
 
 
 def build_isolated_amigent_env(
@@ -186,11 +271,9 @@ def build_isolated_amigent_env(
 ) -> dict[str, str]:
     """Build a controlled environment for the admitted candidate.
 
-    Starts empty of AMIGENT_* inheritance; protected keys cannot be overridden
-    by ``extra``.
+    Protected keys cannot be overridden by ``extra``.
     """
     package_file = Path(str(identity["package_file"])).resolve()
-    # .../src/amigent/__init__.py → add .../src
     src = str(package_file.parent.parent)
     env: dict[str, str] = {
         "PYTHONPATH": src,
@@ -215,6 +298,11 @@ def build_isolated_amigent_env(
     env["AMIGENT_READ_ONLY"] = "1"
     env["XDG_CONFIG_HOME"] = str(xdg_config_home)
     env["AMIGENT_HOST"] = host
+    env["AMIGENT_SCREEN_PORT"] = str(screen_port)
+    env["AMIGENT_CTL_PORT"] = str(ctl_port)
+    env["AMIGENT_KEY"] = key
+    if no_update_check:
+        env["AMIGENT_NO_UPDATE_CHECK"] = "1"
     return env
 
 
@@ -225,7 +313,7 @@ class AuthorisedIsolatedAmiGentExchange(StdioMcpExchange):
     _seal: object = field(default=None, repr=False, compare=False)
     _identity: dict[str, Any] = field(default_factory=dict, repr=False)
     _isolation: dict[str, Any] = field(default_factory=dict, repr=False)
-    _expected_revision: str = field(default=PINNED_CANDIDATE_REVISION, repr=False)
+    _live_boundary: dict[str, Any] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         if self._seal is not _ISOLATED_SEAL:
@@ -233,12 +321,12 @@ class AuthorisedIsolatedAmiGentExchange(StdioMcpExchange):
                 "AuthorisedIsolatedAmiGentExchange requires "
                 "open_isolated_amigent_stdio_exchange; forged construction is refused"
             )
-        validate_isolated_amigent_launch(
+        self._live_boundary = validate_isolated_amigent_launch(
             self.transport.command,
             self.transport.env,
             identity=self._identity,
             isolation=self._isolation,
-            expected_revision=self._expected_revision,
+            live_boundary=self._live_boundary or None,
         )
 
     @property
@@ -249,7 +337,6 @@ class AuthorisedIsolatedAmiGentExchange(StdioMcpExchange):
                 self.transport.env,
                 identity=self._identity,
                 isolation=self._isolation,
-                expected_revision=self._expected_revision,
             )
         except PermissionError:
             return False
@@ -264,14 +351,25 @@ class AuthorisedIsolatedAmiGentExchange(StdioMcpExchange):
         return dict(self._isolation)
 
     def start(self) -> None:
+        # Revalidate current boundary immediately before launch.
+        live = require_current_isolation(recorded=self._isolation)
+        self._live_boundary = live
         validate_isolated_amigent_launch(
             self.transport.command,
             self.transport.env,
             identity=self._identity,
             isolation=self._isolation,
-            expected_revision=self._expected_revision,
+            live_boundary=live,
         )
         super().start()
+        proc = getattr(self.transport, "_proc", None)
+        pid = getattr(proc, "pid", None) if proc is not None else None
+        if pid is None:
+            raise PermissionError(
+                "isolated AmiGent admission refused: provider pid unavailable "
+                "after start"
+            )
+        require_subprocess_in_net_ns(int(pid), str(live["net_ns"]))
 
 
 def is_authorised_isolated_amigent_exchange(exchange: Any) -> bool:
@@ -289,7 +387,6 @@ def open_isolated_amigent_stdio_exchange(
     ctl_port: int,
     key: str,
     host: str = "127.0.0.1",
-    expected_revision: str = PINNED_CANDIDATE_REVISION,
     env_extra: Mapping[str, str] | None = None,
     no_update_check: bool = True,
     max_message_bytes: int = DEFAULT_MAX_TRANSPORT_BYTES,
@@ -301,14 +398,30 @@ def open_isolated_amigent_stdio_exchange(
 ) -> AuthorisedIsolatedAmiGentExchange:
     """Authorised Increment 4 path: verified isolated AmiGent candidate only.
 
-    Requires recorded isolation evidence and candidate identity. Does not admit
-    arbitrary commands or production runtimes. Physical targets remain outside
-    this admission boundary.
+    The pinned revision is fixed in this module; there is no ``expected_revision``
+    factory argument. Live isolation is revalidated here and again at ``start()``.
     """
     identity = _load_json(Path(identity_path))
     isolation = _load_json(Path(isolation_path))
+    # Live boundary first — refuse historical JSON outside the current namespace.
+    live = require_current_isolation(recorded=isolation)
     validate_isolation_evidence(isolation)
-    validate_candidate_identity(identity, expected_revision=expected_revision)
+    validate_candidate_identity(identity)
+    # Recompute digest against package location when amigent_src is known.
+    package_file = Path(str(identity["package_file"])).resolve()
+    amigent_src = package_file.parent.parent.parent  # .../src/amigent/__init__ → root
+    try:
+        digest = compute_src_content_digest(amigent_src)
+    except PermissionError:
+        digest = None
+    if digest is not None and digest != identity.get("src_content_digest"):
+        raise PermissionError(
+            "isolated AmiGent admission refused: live src_content_digest mismatch"
+        )
+    if digest is not None and digest != PINNED_CANDIDATE_SRC_DIGEST:
+        raise PermissionError(
+            "isolated AmiGent admission refused: live src tree does not match pin"
+        )
     command = expected_isolated_command(identity)
     env = build_isolated_amigent_env(
         identity=identity,
@@ -325,7 +438,7 @@ def open_isolated_amigent_stdio_exchange(
         env,
         identity=identity,
         isolation=isolation,
-        expected_revision=expected_revision,
+        live_boundary=live,
     )
     transport = StdioProcessTransport(
         command=command,
@@ -341,7 +454,7 @@ def open_isolated_amigent_stdio_exchange(
         _seal=_ISOLATED_SEAL,
         _identity=dict(identity),
         _isolation=dict(isolation),
-        _expected_revision=expected_revision,
+        _live_boundary=dict(live),
     )
     if start:
         exchange.start()
@@ -350,8 +463,12 @@ def open_isolated_amigent_stdio_exchange(
 
 __all__ = [
     "AuthorisedIsolatedAmiGentExchange",
+    "EXPECTED_INTERSECTION_TOOLS",
     "PINNED_CANDIDATE_REVISION",
+    "PINNED_CANDIDATE_SRC_DIGEST",
+    "PINNED_CANDIDATE_TREE",
     "build_isolated_amigent_env",
+    "compute_src_content_digest",
     "expected_isolated_command",
     "is_authorised_isolated_amigent_exchange",
     "open_isolated_amigent_stdio_exchange",

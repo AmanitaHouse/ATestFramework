@@ -126,13 +126,14 @@ class RestrictedAmiGentDiscovery:
         return is_authorised_isolated_amigent_exchange(self.exchange)
 
     def _provenance_tier(self) -> CapabilityTier:
-        # Fixture / simulated / FakeAmiga-isolated paths remain Simulated verification.
-        # Actual AmiGent execution against FakeAmiga does not produce Observed evidence.
+        # Fixture / simulated paths remain Simulated verification.
+        # Isolated AmiGent→FakeAmiga baseline/behavioural evidence is always
+        # Simulated verification (R49): caller claim_tier cannot elevate it to
+        # Exposed or Observed. MCP interface enumeration may separately record
+        # Exposed in compatibility assessment when configuration is verified.
         if isinstance(self.exchange, SimulatedMcpExchange) or self._is_fixture_exchange():
             return CapabilityTier.SIMULATED_VERIFICATION
         if self._is_isolated_amigent_exchange():
-            if self.runtime_assertions is not None:
-                return self.runtime_assertions.claim_tier
             return CapabilityTier.SIMULATED_VERIFICATION
         if self.runtime_assertions is not None:
             return self.runtime_assertions.claim_tier
@@ -359,7 +360,11 @@ class RestrictedAmiGentDiscovery:
                     provenance_source=(
                         "offline_simulated_mcp"
                         if isinstance(self.exchange, SimulatedMcpExchange)
-                        else "restricted_mcp_exchange"
+                        else (
+                            "isolated_amigent_fakeamiga"
+                            if self._is_isolated_amigent_exchange()
+                            else "restricted_mcp_exchange"
+                        )
                     ),
                 )
             except BaselineMappingError as e:

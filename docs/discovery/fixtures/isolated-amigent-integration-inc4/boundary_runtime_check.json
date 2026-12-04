@@ -1,9 +1,13 @@
 {
-  "ATEST_ALREADY_ISOLATED": "1",
-  "external_connect": "OSError:101",
+  "af_vsock_residual": "AF_VSOCK sockets may remain creatable inside a netns; scanning common host ports does not establish that every possible communication path is blocked",
+  "confirmation_flag_only": false,
+  "env_flag_ATEST_ALREADY_ISOLATED": "1",
+  "ipv4_external_connect": "OSError:101",
+  "ipv6_external_connect": "socket_OSError:97",
   "loopback_bind": true,
-  "net_ns": "net:[4026532201]",
+  "net_ns": "net:[4026532206]",
   "non_loopback_interfaces": [],
   "ok": true,
-  "windows_cmd_blocked": true
+  "windows_cmd_blocked": true,
+  "windows_interop_evidence": "windows_pe_unavailable_binfmt_or_mnt_c_masked"
 }
