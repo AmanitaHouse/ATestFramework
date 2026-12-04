@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .evidence_limits import BoundedPayload, bound_jsonable
+from .jsonrpc import JsonRpcError, _reject_duplicate_keys
 
 
 class BaselineExtractionError(ValueError):
@@ -36,6 +37,20 @@ class BaselineExtraction:
         }
 
 
+def _loads_object(raw: str, *, field: str) -> dict[str, Any]:
+    try:
+        parsed = json.loads(raw, object_pairs_hook=_reject_duplicate_keys)
+    except JsonRpcError as e:
+        raise BaselineExtractionError(f"{field}: {e}") from e
+    except json.JSONDecodeError as e:
+        raise BaselineExtractionError(f"{field} is not valid JSON: {e}") from e
+    if not isinstance(parsed, dict):
+        raise BaselineExtractionError(
+            f"{field} JSON root must be an object, got {type(parsed).__name__}"
+        )
+    return parsed
+
+
 def _content_text(envelope: dict[str, Any]) -> str | None:
     content = envelope.get("content")
     if content is None:
@@ -54,6 +69,11 @@ def _content_text(envelope: dict[str, Any]) -> str | None:
         raise BaselineExtractionError("content[0].text missing")
     if not isinstance(text, str):
         raise BaselineExtractionError("content[0].text must be a string")
+    # Additional content items must not be silently ignored when present.
+    if len(content) > 1:
+        raise BaselineExtractionError(
+            f"ambiguous content: expected a single text item, got {len(content)} items"
+        )
     return text
 
 
@@ -76,15 +96,7 @@ def _structured_result(envelope: dict[str, Any]) -> str | dict[str, Any] | None:
 
 
 def _parse_json_object(raw: str, *, field: str) -> dict[str, Any]:
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError as e:
-        raise BaselineExtractionError(f"{field} is not valid JSON: {e}") from e
-    if not isinstance(parsed, dict):
-        raise BaselineExtractionError(
-            f"{field} JSON root must be an object, got {type(parsed).__name__}"
-        )
-    return parsed
+    return _loads_object(raw, field=field)
 
 
 def _normalise_candidate(value: str | dict[str, Any], *, field: str) -> dict[str, Any]:
@@ -97,6 +109,17 @@ def _canonical(obj: dict[str, Any]) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"))
 
 
+def _require_is_error_bool(envelope: dict[str, Any]) -> bool:
+    if "isError" not in envelope:
+        return False
+    value = envelope["isError"]
+    if type(value) is not bool:  # noqa: E721
+        raise BaselineExtractionError(
+            f"isError must be a Boolean when supplied, got {type(value).__name__}"
+        )
+    return value
+
+
 def extract_tool_result_envelope(envelope: Any) -> BaselineExtraction:
     """Extract baseline from a tools/call result envelope or raise."""
     if not isinstance(envelope, dict):
@@ -105,13 +128,26 @@ def extract_tool_result_envelope(envelope: Any) -> BaselineExtraction:
         )
 
     raw_preserved = bound_jsonable(envelope)
-    is_error = bool(envelope.get("isError"))
+    is_error = _require_is_error_bool(envelope)
     text = _content_text(envelope)
     structured = _structured_result(envelope)
 
     if is_error:
         if text is None:
             raise BaselineExtractionError("error envelope missing content[0].text")
+        # Structured content on an error envelope must not silently contradict text
+        # or invent an alternate payload that looks like a harmless refusal.
+        if structured is not None:
+            if isinstance(structured, dict):
+                raise BaselineExtractionError(
+                    "error envelope structuredContent.result object makes the "
+                    "refusal ambiguous; refusing conservative interpretation"
+                )
+            if structured != text:
+                raise BaselineExtractionError(
+                    "error envelope content[0].text and structuredContent.result "
+                    "contradict each other"
+                )
         return BaselineExtraction(
             payload={},
             raw_preserved=raw_preserved,

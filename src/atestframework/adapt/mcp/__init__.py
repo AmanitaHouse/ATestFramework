@@ -19,7 +19,11 @@ from .simulated import (
     SimulatedMcpExchange,
     SimulatedScenario,
 )
-from .stdio import StdioMcpExchange, StdioProcessTransport
+from .stdio import (
+    StdioMcpExchange,
+    StdioProcessTransport,
+    open_fixture_stdio_exchange,
+)
 
 __all__ = [
     "COMBINED_RESTRICTED_TESTING_TOOLS",
@@ -46,4 +50,5 @@ __all__ = [
     "bound_jsonable",
     "bound_raw_text",
     "extract_baseline_or_error",
+    "open_fixture_stdio_exchange",
 ]

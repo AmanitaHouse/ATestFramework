@@ -11,12 +11,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from atestframework.adapt.mcp.captured import CapturedFixtureExchange
 from atestframework.adapt.mcp.exchange import McpExchange, McpToolDescriptor
 from atestframework.adapt.mcp.protocol import VERIFIED_PROTOCOL_VERSION
 from atestframework.adapt.mcp.simulated import (
     COMBINED_RESTRICTED_TESTING_TOOLS,
     SimulatedMcpExchange,
 )
+from atestframework.adapt.mcp.stdio import StdioMcpExchange
 from atestframework.capability.classification import (
     CapabilityClaim,
     CapabilityKind,
@@ -100,12 +102,17 @@ def assess_restricted_compatibility(
     ``runtime_assertions`` — those properties are never invented into MCP metadata.
     """
     is_simulated = isinstance(exchange, SimulatedMcpExchange)
-    if not is_simulated and runtime_assertions is None:
+    is_fixture = isinstance(exchange, CapturedFixtureExchange) or (
+        isinstance(exchange, StdioMcpExchange)
+        and getattr(exchange, "authorised_fixture", False)
+    )
+    if not is_simulated and not is_fixture and runtime_assertions is None:
         raise TypeError(
             "non-simulated MCP exchange requires independently established "
             "RuntimeCompatibilityAssertions before initialize/list_tools/call_tool"
         )
-    if is_simulated:
+    # Fixture-derived claims remain simulated_verification regardless of caller tier.
+    if is_simulated or is_fixture:
         claim_tier = CapabilityTier.SIMULATED_VERIFICATION
     elif runtime_assertions is not None:
         claim_tier = runtime_assertions.claim_tier

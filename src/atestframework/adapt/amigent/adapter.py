@@ -32,9 +32,11 @@ from atestframework.adapt.mcp.baseline_extract import (
     BaselineExtractionError,
     extract_baseline_or_error,
 )
-from atestframework.adapt.mcp.evidence_limits import bound_jsonable
+from atestframework.adapt.mcp.captured import CapturedFixtureExchange
+from atestframework.adapt.mcp.evidence_limits import BoundedPayload, bound_jsonable
 from atestframework.adapt.mcp.exchange import McpError, McpErrorKind, McpExchange
 from atestframework.adapt.mcp.simulated import SimulatedMcpExchange
+from atestframework.adapt.mcp.stdio import StdioMcpExchange
 from atestframework.capability.baseline import ProviderIndependentBaseline
 from atestframework.capability.classification import CapabilityTier
 from atestframework.capability.contracts import CompatibilityAssessment
@@ -84,6 +86,10 @@ class RestrictedAmiGentDiscovery:
     evidence_dir: Path | None = None
     # Test hooks (host harness only).
     fail_evidence_persist: bool = False
+    # Fail evidence writes whose kind is in this set (R46 blocked-path coverage).
+    fail_evidence_persist_kinds: tuple[str, ...] = ()
+    # Fail the first matching kind once, then allow subsequent persistence.
+    fail_evidence_persist_kinds_once: tuple[str, ...] = ()
     fail_result_persist: bool = False
     retry_attempts: int = 0
     reconnect_attempts: int = 0
@@ -99,6 +105,7 @@ class RestrictedAmiGentDiscovery:
     _run_durable_evidence_paths: list[str] = field(default_factory=list, repr=False)
     _all_durable_evidence_paths: list[str] = field(default_factory=list, repr=False)
     _run_evidence_truncated: bool = False
+    _once_failed_kinds: set[str] = field(default_factory=set, repr=False)
 
     @property
     def target_id(self) -> str:
@@ -107,8 +114,16 @@ class RestrictedAmiGentDiscovery:
     def physical_contact_allowed(self) -> bool:
         return False
 
+    def _is_fixture_exchange(self) -> bool:
+        if isinstance(self.exchange, CapturedFixtureExchange):
+            return True
+        if isinstance(self.exchange, StdioMcpExchange):
+            return bool(getattr(self.exchange, "authorised_fixture", False))
+        return False
+
     def _provenance_tier(self) -> CapabilityTier:
-        if isinstance(self.exchange, SimulatedMcpExchange):
+        # Fixture / simulated paths cannot elevate provenance via caller assertions.
+        if isinstance(self.exchange, SimulatedMcpExchange) or self._is_fixture_exchange():
             return CapabilityTier.SIMULATED_VERIFICATION
         if self.runtime_assertions is not None:
             return self.runtime_assertions.claim_tier
@@ -117,12 +132,21 @@ class RestrictedAmiGentDiscovery:
     def _require_exchange(self) -> McpExchange:
         if isinstance(self.exchange, SimulatedMcpExchange):
             return self.exchange
-        if self.runtime_assertions is None:
-            raise RestrictedAdapterError(
-                "non-simulated exchange requires independently established "
-                "RuntimeCompatibilityAssertions"
-            )
-        return self.exchange
+        if isinstance(self.exchange, CapturedFixtureExchange):
+            return self.exchange
+        if isinstance(self.exchange, StdioMcpExchange):
+            if not getattr(self.exchange, "authorised_fixture", False):
+                raise RestrictedAdapterError(
+                    "stdio exchange is not an authorised Increment 3 fixture path; "
+                    "arbitrary subprocess commands do not admit AmiGent or physical "
+                    "targets (use open_fixture_stdio_exchange)"
+                )
+            return self.exchange
+        raise RestrictedAdapterError(
+            "exchange type is not admitted by the Increment 3 execution boundary; "
+            "caller-supplied compatibility assertions do not authorise AmiGent "
+            "launch or physical contact"
+        )
 
     def _entry_guard(self, *, allow_metadata: bool) -> None:
         del allow_metadata
@@ -227,6 +251,7 @@ class RestrictedAmiGentDiscovery:
                     str(e),
                     interrupted=e.interrupted,
                     error_kind=e.error_kind,
+                    mcp_error=e,
                 ) from e
             except Exception as e:  # noqa: BLE001
                 raise self._handle_provider_failure(
@@ -467,15 +492,38 @@ class RestrictedAmiGentDiscovery:
         *,
         interrupted: bool,
         error_kind: McpErrorKind | str | None,
+        mcp_error: McpError | None = None,
     ) -> RestrictedAdapterError:
         classification = classify_provider_failure(
             message, interrupted=interrupted, error_kind=error_kind
         )
+        extra: dict[str, Any] = {}
+        if mcp_error is not None:
+            if mcp_error.raw_evidence is not None:
+                if isinstance(mcp_error.raw_evidence, BoundedPayload):
+                    extra["raw"] = mcp_error.raw_evidence.to_dict()
+                    if mcp_error.raw_evidence.truncated:
+                        self._run_evidence_truncated = True
+                else:
+                    extra["raw"] = mcp_error.raw_evidence
+            if mcp_error.stderr_diagnostics is not None:
+                extra["stderr_diagnostics"] = mcp_error.stderr_diagnostics.to_dict()
+                if mcp_error.stderr_diagnostics.truncated:
+                    self._run_evidence_truncated = True
+            if mcp_error.unavailable_material:
+                extra["unavailable_material"] = list(mcp_error.unavailable_material)
+                self._run_evidence_truncated = True
+            extra["mcp_error"] = {
+                "error_kind": mcp_error.error_kind.value,
+                "code": mcp_error.code,
+                "interrupted": mcp_error.interrupted,
+            }
         return self._apply_classification(
             run_id,
             evidence_root,
             classification,
             retain_exclusion_on_taint_failure=True,
+            extra_evidence=extra or None,
         )
 
     def _apply_classification(
@@ -485,6 +533,7 @@ class RestrictedAmiGentDiscovery:
         classification: FailureClassification,
         *,
         retain_exclusion_on_taint_failure: bool,
+        extra_evidence: dict[str, Any] | None = None,
     ) -> RestrictedAdapterError:
         result = RunResult(
             run_id=run_id,
@@ -495,7 +544,7 @@ class RestrictedAmiGentDiscovery:
             cleanup=classification.cleanup,
             evidence_completeness=(
                 EvidenceCompleteness.PARTIAL
-                if self._run_durable_evidence_paths
+                if self._run_durable_evidence_paths or self._run_evidence_truncated
                 else EvidenceCompleteness.UNVERIFIED
             ),
             messages=[classification.detail],
@@ -506,6 +555,12 @@ class RestrictedAmiGentDiscovery:
                 else ""
             ),
         )
+        if self._run_evidence_truncated:
+            result.messages.append(
+                "raw provider evidence truncated or incomplete; "
+                "do not claim complete evidence"
+            )
+            result.evidence_completeness = EvidenceCompleteness.PARTIAL
 
         retain_exclusion = False
         if classification.refuse_further_ordinary_ops:
@@ -531,16 +586,15 @@ class RestrictedAmiGentDiscovery:
                     if retain_exclusion_on_taint_failure:
                         retain_exclusion = True
 
+        failure_record: dict[str, Any] = {
+            "kind": "provider_failure",
+            "classification": classification.to_dict(),
+            "result": result.to_dict(),
+        }
+        if extra_evidence:
+            failure_record.update(extra_evidence)
         try:
-            self._durable_preserve(
-                run_id,
-                evidence_root,
-                {
-                    "kind": "provider_failure",
-                    "classification": classification.to_dict(),
-                    "result": result.to_dict(),
-                },
-            )
+            self._durable_preserve(run_id, evidence_root, failure_record)
         except OSError as e:
             result.messages.append(f"evidence persistence failed: {e}")
             self._note_host_persistence(result)
@@ -634,16 +688,18 @@ class RestrictedAmiGentDiscovery:
         except OSError as e:
             result.messages.append(f"evidence persistence failed: {e}")
             self._note_host_persistence(result)
-            self._active_run_id = run_id
-            self._last_result = result
-            return result
+            # Continue to result persistence; exclusion remains retained.
 
         try:
             if self.fail_result_persist:
                 raise OSError("injected result persistence failure")
             self._write_result(run_id, result)
-            self.store.complete_execution(self.target_id, run_id)
-            self._active_run_id = None
+            if result.disposition_persist_failed:
+                # Evidence failed earlier — retain exclusion; do not complete.
+                self._active_run_id = run_id
+            else:
+                self.store.complete_execution(self.target_id, run_id)
+                self._active_run_id = None
         except OSError as e:
             result.messages.append(f"result/completion persistence failed: {e}")
             self._note_host_persistence(result)
@@ -726,8 +782,19 @@ class RestrictedAmiGentDiscovery:
         record["durable"] = False
         record["run_id"] = run_id
         self._preserved_evidence.append(record)
+        kind = str(record.get("kind") or "")
         if self.fail_evidence_persist:
             raise OSError("injected evidence persistence failure")
+        if kind in self.fail_evidence_persist_kinds:
+            raise OSError(f"injected evidence persistence failure for kind={kind}")
+        if (
+            kind in self.fail_evidence_persist_kinds_once
+            and kind not in self._once_failed_kinds
+        ):
+            self._once_failed_kinds.add(kind)
+            raise OSError(
+                f"injected transient evidence persistence failure for kind={kind}"
+            )
         evidence_root.mkdir(parents=True, exist_ok=True)
         seq = len(self._run_durable_evidence_paths) + 1
         path = evidence_root / f"evidence-{seq:04d}.json"

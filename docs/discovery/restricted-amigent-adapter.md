@@ -19,7 +19,7 @@
 
 **Interface decision:** Baseline discovery is a small read-only `TargetDiscovery` contract beside `TargetAdapter`. Forcing SYSINFO/VOLUMES-style inspection through `prepare`/`execute`/`cleanup` would conflate discovery with the simulated volatile mutation lifecycle. Disposition, evidence preservation, and infrastructure/functional result dimensions are reused where their semantics fit.
 
-Physical contact remains prohibited (`physical_contact_allowed() -> False`). General MCP client features beyond the restricted discovery subset are not implemented.
+Physical contact remains prohibited (`physical_contact_allowed() -> False`). General MCP client features beyond the restricted discovery subset are not implemented. The Increment 3 adapter admits only simulated, captured-fixture, and `open_fixture_stdio_exchange` paths; session-level transmission is limited to `amiga_baseline` with an explicit machine selector ([`restricted-stdio-integration.md`](restricted-stdio-integration.md)).
 
 ---
 

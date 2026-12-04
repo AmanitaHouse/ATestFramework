@@ -1,8 +1,8 @@
 # Restricted MCP / Stdio Integration — Host-Only Increment 3
 
-> **Status:** Implemented on `feature/restricted-stdio-integration` (awaiting operator review). Gate 1 (offline fixtures) and Gate 2 (deterministic subprocess) are delivered. Conditional actual AmiGent/FakeAmiga launch was **not attempted** — isolation blocker recorded below.
+> **Status:** Implemented on `feature/restricted-stdio-integration` (PR #11; awaiting operator approval to merge). Gate 1 (offline fixtures) and Gate 2 (deterministic subprocess) are delivered. R41–R46 review corrections are included. Conditional actual AmiGent/FakeAmiga launch was **not attempted** — isolation blocker recorded below.
 >
-> **Does not claim:** Physical Stage 2, production AmiGent upgrade, enforced non-loopback isolation, Observed ApolloOS behaviour, or unrestricted MCP client functionality.
+> **Does not claim:** Physical Stage 2, production AmiGent upgrade, enforced non-loopback isolation, Observed ApolloOS behaviour, or a general MCP client / security sandbox.
 >
 > **Independence:** Protocol and transport live under optional `atestframework.adapt.mcp`. Framework core and Increment 1 simulator remain free of MCP SDK / AmiGent / AI provider dependencies ([`ADR-0001`](../adr/0001-amigent-independence-and-mcp-abstraction.md)).
 
@@ -14,43 +14,56 @@ Related: [`restricted-amigent-adapter.md`](restricted-amigent-adapter.md), [`iso
 
 | Layer | Role |
 | --- | --- |
-| `adapt/mcp/jsonrpc.py` | JSON-RPC 2.0 request/response validation and id correlation |
-| `adapt/mcp/baseline_extract.py` | Conservative baseline extraction from MCP tool envelopes |
-| `adapt/mcp/protocol.py` | Restricted session: initialise, initialized, tools/list, tools/call |
-| `adapt/mcp/stdio.py` | Optional NDJSON stdio process transport (stderr drain, bounded messages) |
+| `adapt/mcp/jsonrpc.py` | JSON-RPC 2.0 validation, typed id correlation, duplicate-key refusal |
+| `adapt/mcp/baseline_extract.py` | Conservative baseline extraction; Boolean `isError`; no ignored extra content |
+| `adapt/mcp/protocol.py` | Restricted session; terminal auto-hold; `amiga_baseline` + machine only |
+| `adapt/mcp/stdio.py` | Bounded NDJSON transport; `open_fixture_stdio_exchange` authorised path |
 | `adapt/mcp/captured.py` | Offline exchange replaying committed PR #10 captures (Gate 1) |
 | `adapt/mcp/fixture_server.py` | Deterministic local subprocess MCP fixture (Gate 2; no network, no AmiGent) |
-| `adapt/mcp/evidence_limits.py` | Bounded raw-evidence retention with explicit truncation notes |
-| `adapt/amigent/adapter.py` | Discovery adapter over any injectable exchange + independent assertions |
+| `adapt/mcp/evidence_limits.py` | Bounded raw-evidence / stderr retention with explicit truncation notes |
+| `adapt/amigent/adapter.py` | Discovery adapter; Increment 3 exchange admission; durable disposition |
 
-Transport dependencies stay optional and outside the framework core runner. There are **no** automatic retries, reconnects, subprocess restarts, fallback transports, or post-loss probes. A timeout is an interruption, not proof of non-execution. Process termination is not target recovery.
+Transport dependencies stay optional and outside the framework core runner. There are **no** automatic retries, reconnects, subprocess restarts, fallback transports, or post-loss probes. A timeout is an interruption, not proof of non-execution. Process termination / `close()` is safe shutdown, **not** target recovery.
 
 ---
 
-## 2. Supported MCP exchange subset
+## 2. Verified implementation guarantees (R41–R46)
 
-Verified compatibility reference protocol version: **`2025-06-18`** (captured AmiGent negotiation).
+These are enforced in code and covered by automated tests:
+
+| ID | Guarantee |
+| --- | --- |
+| **R41** | Supported adapter path admits only `SimulatedMcpExchange`, `CapturedFixtureExchange`, and `open_fixture_stdio_exchange` (`authorised_fixture=True`). Arbitrary stdio commands and alien exchanges are refused before use. Caller-supplied `RuntimeCompatibilityAssertions` / claim tiers **do not** authorise AmiGent launch or physical contact. Session transmits only `amiga_baseline` with a non-empty machine selector. Fixture-derived claims remain `simulated_verification`. |
+| **R42** | Message size enforced **during** stdout accumulation (not after unlimited `readline`). Pending stdout queue, stderr retention, send time, response wait, and shutdown are bounded. `env=None` inherits; `env={}` is a controlled empty environment (does not silently become production `os.environ`). `startup_timeout` bounds time to first send after spawn. |
+| **R43** | JSON-RPC ids must be string or true integer (not bool/float); correlation is type-exact. Initialise requires `protocolVersion` / `serverInfo.name` and verified protocol `2025-06-18` before `initialized`. Duplicate JSON keys, malformed tools, non-Boolean `isError`, extra `content` items, and contradictory error `structuredContent` are refused. |
+| **R44** | Transport interruption, protocol corruption, JSON-RPC errors, and ambiguous envelopes auto-enter a **terminal** session state (no manual `mark_held`). Further protocol requests including metadata reassessment are refused. Adapter records infrastructure outcomes and durable exclusion where applicable. |
+| **R45** | Bounded raw material for success, tool-error, JSON-RPC error, and partial/malformed fragments (when available) plus stderr diagnostics is carried on `McpError` and persisted; truncation / unavailable material is recorded; completeness is not overclaimed. |
+| **R46** | Blocked-result evidence persistence failures (including transient once-failures) retain exclusion and classify host persistence failure after a successful prior compatibility evidence write. |
+
+---
+
+## 3. Supported MCP exchange subset
+
+Verified compatibility reference protocol version: **`2025-06-18`**.
 
 Supported methods only:
 
-1. `initialize` → result; `serverInfo.version` is **not** AmiGent package identity.
-2. `notifications/initialized` (notification; no response id).
-3. `tools/list`
-4. `tools/call` for the admitted tool `amiga_baseline` only at the adapter admission layer.
-
-Distinguished failure classes:
+1. `initialize` → validated result; `serverInfo.version` is **not** AmiGent package identity.
+2. `notifications/initialized` (after successful validation only).
+3. `tools/list` (duplicate names / malformed descriptors refused).
+4. `tools/call` for **`amiga_baseline` only**, with explicit machine selector (session admission).
 
 | Class | Representation | Framework treatment |
 | --- | --- | --- |
-| JSON-RPC error | `error` object on the response | `PROTOCOL_ERROR` → conservative / not ordinary refusal |
-| MCP tool error | `result.isError` envelope | `TOOL_ERROR` → Area A marker classification |
-| Transport interruption | EOF, timeout, process exit, malformed/oversized line | `INTERRUPTED` → refuse further ordinary ops |
+| JSON-RPC error | `error` object on the response | `PROTOCOL_ERROR` → terminal; not ordinary refusal |
+| MCP tool error | `result.isError === true` envelope | `TOOL_ERROR` → Area A marker classification |
+| Transport interruption | EOF, timeout, process exit, oversized/unterminated line | `INTERRUPTED` → terminal |
 
-Newline-delimited JSON-RPC matches the captured AmiGent stdio exchange.
+Authorised launcher: `open_fixture_stdio_exchange(...)`. Low-level `StdioProcessTransport` remains reusable internally but is **not** an admission path for AmiGent or physical targets.
 
 ---
 
-## 3. Captured response formats (baseline)
+## 4. Captured response formats (baseline)
 
 Successful and sparse AmiGent captures place identical baseline JSON strings in:
 
@@ -61,29 +74,15 @@ Extraction validates both when present and **refuses contradiction**. Assessed a
 
 ---
 
-## 4. Runtime compatibility contract
-
-Separated concerns:
-
-1. **Actual MCP initialise metadata** — protocol, serverInfo, instructions, capabilities. Never invents `testing_mode` / `read_only_mode` into this metadata.
-2. **Enumerated tools and schemas** — pinned seven-tool combined restricted/testing surface.
-3. **Independently established runtime identity** — `RuntimeCompatibilityAssertions` (not MCP fields).
-4. **Effective runtime configuration** — recorded outside initialise (see PR #10 fixtures).
-5. **Verified communications behaviour** — independent assertion required before target-communicating ops on non-simulated exchanges.
-6. **Simulated verification** — offline fixtures and deterministic subprocess only claim this tier here.
-
-Non-simulated exchanges require `RuntimeCompatibilityAssertions` before initialise/list/call. Explicit `TargetBinding` machine selector and expected roster identity remain mandatory. No generic unrestricted `tools/call` forwarding.
-
----
-
 ## 5. Evidence retention
 
-| Limit | Value | Behaviour |
+| Limit | Default | Behaviour |
 | --- | --- | --- |
 | Soft raw evidence cap | 64 000 characters | Truncate with explicit note; completeness → `PARTIAL` |
-| Transport message hard cap | 256 000 bytes | Oversized inbound/outbound → interruption |
+| Transport message hard cap | 256 000 bytes | Oversized / unterminated → interruption + terminal |
+| Stderr diagnostic cap | 64 000 bytes | Truncation indicator `[STDERR_TRUNCATED]` |
 
-Do **not** claim complete evidence when mandatory material was truncated or could not be persisted. DispositionStore exclusion is retained on blocked-path persistence failures (residuals 6–8 addressed at this boundary; items 1–5 of deferred hardening remain open).
+Do **not** claim complete evidence when mandatory material was truncated or could not be persisted.
 
 ---
 
@@ -92,53 +91,38 @@ Do **not** claim complete evidence when mandatory material was truncated or coul
 ### Gate 1 — Offline captured fixtures
 
 - Replay of `docs/discovery/fixtures/isolated-runtime-f3990b6/`.
-- Successful / sparse baseline extraction with dual-representation consistency.
-- Classifications: connection failure → `not_attempted`; held after connection failure → `held`; nested interrupt markers → `conflicting_markers`; held after interruption → `held`; READ_ONLY outside-surface → `ordinary_refusal`.
-- JSON-RPC / transport failures with familiar marker text do **not** become harmless tool refusals.
+- Dual-representation consistency; Area A / refusal classifications as previously recorded.
 
 ### Gate 2 — Deterministic subprocess
 
-- `fixture_server` exercises initialise, tools/list, success/sparse envelopes, captured-style errors, wrong/missing ids, invalid JSON, contradictory content/structuredContent, oversized messages, response timeout, unexpected exit, force-terminate interruption, stderr drain, controlled shutdown, and refusal after uncertainty.
+- `fixture_server` via `open_fixture_stdio_exchange` only.
 - No network connections; AmiGent is not launched.
 
 ### Conditional actual AmiGent / FakeAmiga — **not attempted**
 
-Committed isolation evidence (`fixtures/isolated-runtime-f3990b6/isolation.json`) records:
+Committed isolation evidence (`fixtures/isolated-runtime-f3990b6/isolation.json`):
 
 - `enforced_non_loopback_block`: **false**
 - `enforced_non_loopback_block_established`: **false**
-- Method: loopback-only FakeAmiga **configuration** + dedicated XDG tree — **not** enforced network isolation.
 
-Per Increment 3 rules, the previous harness confirmation flag is an assertion of external isolation, not enforcement. No false isolation assurance was manufactured. Shared networking was not modified. Gate 1 and deterministic Gate 2 remain valid deliverables.
-
-**Blocker to lift later:** independently establish and evidence a boundary preventing non-loopback target communication; then re-verify candidate revision `f3990b6…`, fresh dedicated config, controlled env/import paths, fictional loopback identities only, and sanitised captures before any actual candidate launch.
+No false isolation assurance. Shared networking was not modified.
 
 ---
 
-## 7. Post–PR #9 residuals resolved here
+## 7. Remaining prerequisites (not implementation guarantees)
 
-| # | Residual | Resolution |
-| --- | --- | --- |
-| 6 | Wholly malformed baseline → identity uncertainty | `BaselineExtractionError` / mapping failure → `identity_uncertainty` hold; further ordinary requests refused |
-| 7 | Persistence failures on blocked paths | Retain exclusion; classify `HOST_PERSISTENCE_FAILED` without inventing recovery |
-| 8 | Long raw provider responses | Explicit bounded retention + truncation recorded; completeness not overclaimed |
-
-Deferred hardening items 1–5 are **unchanged** and still apply before physical execution.
+1. Enforced non-loopback (or stronger) isolation evidence before any actual AmiGent candidate launch.
+2. TLS / update-check prerequisites for physical Stage 2.
+3. Deferred host hardening items 1–5 ([`deferred-host-hardening.md`](deferred-host-hardening.md)).
+4. Area C / EXEC remains blocked.
+5. Operator authorisation for physical Stage 2 and production MCP configuration changes.
+6. This Increment 3 path is an **application admission boundary**, not a sandbox against arbitrary in-process Python.
 
 ---
 
 ## 8. Verification
 
-- Prior **118**-test regression retained; Increment 3 adds focused Gate 1/2 coverage (suite total **150** collected tests at delivery).
-- Ordinary CI must not require AmiGent install, physical targets, credentials, or external connectivity (`.github/workflows/host-ci.yml` unchanged in intent).
-- Tests: `tests/unit/test_mcp_protocol_gate1.py`, `tests/unit/test_mcp_stdio_gate2.py`, plus existing restricted-adapter suite.
-
----
-
-## 9. Remaining admission requirements
-
-1. Enforced non-loopback (or stronger) isolation evidence before actual AmiGent candidate launch.
-2. TLS / update-check prerequisites still unmet for physical Stage 2.
-3. Deferred host hardening 1–5.
-4. Area C / EXEC remains blocked.
-5. Operator authorisation for physical Stage 2 and any production MCP configuration change.
+- Prior **150**-test Increment 3 baseline retained; R41–R46 adds focused corrections (suite total **165** collected tests at this close-out).
+- Ordinary CI must not require AmiGent install, physical targets, credentials, or external connectivity.
+- Tests: `test_mcp_protocol_gate1.py`, `test_mcp_stdio_gate2.py`, `test_mcp_corrections_r41_r46.py`, plus restricted-adapter suite.
+- Host CI: Linux + Windows × Python 3.11 + 3.15.

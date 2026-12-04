@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import os
-import sys
 import time
-from pathlib import Path
 
 import pytest
 
@@ -19,46 +16,11 @@ from atestframework.adapt.amigent import (
 from atestframework.adapt.amigent.failures import FrameworkFailureKind
 from atestframework.adapt.mcp.baseline_extract import BaselineExtractionError, extract_baseline_or_error
 from atestframework.adapt.mcp.exchange import McpError, McpErrorKind
-from atestframework.adapt.mcp.stdio import StdioMcpExchange, StdioProcessTransport
+from atestframework.adapt.mcp.stdio import StdioMcpExchange, open_fixture_stdio_exchange
 from atestframework.adapt.mcp.simulated import COMBINED_RESTRICTED_TESTING_TOOLS
 from atestframework.capability.classification import CapabilityTier
 from atestframework.disposition.store import DispositionStore
 from atestframework.results.types import InfrastructureOutcome
-
-
-def _fixture_command(*, mode: str, delay: str = "0", stderr: str = "") -> list[str]:
-    env_prefix = []
-    del env_prefix
-    return [
-        sys.executable,
-        "-c",
-        (
-            "from atestframework.adapt.mcp.fixture_server import main; "
-            "raise SystemExit(main())"
-        ),
-    ]
-
-
-def _env(mode: str, *, delay: str = "0", stderr: str = "") -> dict[str, str]:
-    env = {
-        "PATH": os.environ.get("PATH", ""),
-        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
-        "PYTHONPATH": os.environ.get("PYTHONPATH", ""),
-        "PYTHONUNBUFFERED": "1",
-        "ATEST_FIXTURE_MODE": mode,
-        "ATEST_FIXTURE_DELAY": delay,
-    }
-    if stderr:
-        env["ATEST_FIXTURE_STDERR"] = stderr
-    # Preserve Windows / venv essentials without inheriting secrets-heavy env.
-    for key in ("PYTHONHOME", "VIRTUAL_ENV", "PATHEXT", "USERPROFILE", "HOME"):
-        if key in os.environ:
-            env[key] = os.environ[key]
-    # Ensure the package is importable.
-    src = str(Path(__file__).resolve().parents[2] / "src")
-    existing = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = src if not existing else src + os.pathsep + existing
-    return env
 
 
 def _assertions() -> RuntimeCompatibilityAssertions:
@@ -91,14 +53,13 @@ def _open_exchange(
     stderr: str = "",
     max_message_bytes: int = 256_000,
 ) -> StdioMcpExchange:
-    transport = StdioProcessTransport(
-        command=_fixture_command(mode=mode),
-        env=_env(mode, delay=delay, stderr=stderr),
+    return open_fixture_stdio_exchange(
+        mode=mode,
+        delay=delay,
+        stderr=stderr,
         max_message_bytes=max_message_bytes,
+        startup_timeout=30.0,
     )
-    exchange = StdioMcpExchange(transport=transport)
-    exchange.start()
-    return exchange
 
 
 def test_stdio_initialize_and_tools_list() -> None:
@@ -180,7 +141,7 @@ def test_stdio_interrupt_nested_conflicting(store: DispositionStore) -> None:
         exchange.close()
 
 
-def test_stdio_contradictory_content_identity_hold(store: DispositionStore) -> None:
+def test_stdio_contradictory_content_terminal_hold(store: DispositionStore) -> None:
     exchange = _open_exchange(mode="contradictory")
     try:
         adapter = RestrictedAmiGentDiscovery(
@@ -192,7 +153,9 @@ def test_stdio_contradictory_content_identity_hold(store: DispositionStore) -> N
         with pytest.raises(RestrictedAdapterError) as exc:
             adapter.discover_baseline()
         assert exc.value.classification is not None
-        assert exc.value.classification.kind is FrameworkFailureKind.IDENTITY_UNCERTAIN
+        # Session rejects ambiguous envelopes as protocol corruption (terminal).
+        assert exc.value.classification.refuse_further_ordinary_ops
+        assert exchange.is_terminal()
         with pytest.raises(RestrictedAdapterError):
             adapter.discover_baseline()
     finally:
@@ -240,6 +203,7 @@ def test_stdio_oversized_message() -> None:
 
 
 def test_stdio_response_timeout(store: DispositionStore) -> None:
+    del store
     exchange = _open_exchange(mode="success", delay="2.5")
     try:
         session = exchange._require()
@@ -250,16 +214,9 @@ def test_stdio_response_timeout(store: DispositionStore) -> None:
             exchange.call_tool("amiga_baseline", {"machine": "Box"})
         assert exc.value.error_kind is McpErrorKind.INTERRUPTED
         assert "timeout" in str(exc.value).lower()
-        adapter = RestrictedAmiGentDiscovery(
-            exchange=exchange,
-            store=store,
-            binding=_binding(),
-            runtime_assertions=_assertions(),
-        )
-        # After uncertainty, ordinary ops must be refused once held by adapter path.
-        # Mark held explicitly: timeout already interrupted the exchange.
-        exchange.mark_held()
-        with pytest.raises(McpError, match="held"):
+        # R44: terminal hold is automatic — no manual mark_held.
+        assert exchange.is_terminal()
+        with pytest.raises(McpError, match="terminal|held"):
             exchange.call_tool("amiga_baseline", {"machine": "Box"})
     finally:
         exchange.close()

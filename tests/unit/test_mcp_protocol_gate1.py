@@ -345,12 +345,16 @@ def test_raw_evidence_truncation_recorded(store: DispositionStore) -> None:
     assert any("truncated" in m.lower() for m in result.messages)
 
 
-def test_non_simulated_requires_runtime_assertions(store: DispositionStore) -> None:
+def test_captured_fixture_without_assertions_is_incompatible(
+    store: DispositionStore,
+) -> None:
+    # Captured fixtures are admitted by the Increment 3 boundary, but without
+    # independent testing/profile assertions compatibility remains unmet.
     adapter = RestrictedAmiGentDiscovery(
         exchange=CapturedFixtureExchange(),
         store=store,
         binding=_binding(),
         runtime_assertions=None,
     )
-    with pytest.raises(RestrictedAdapterError, match="RuntimeCompatibilityAssertions"):
-        adapter.assess_compatibility()
+    assessment = adapter.assess_compatibility()
+    assert not assessment.compatible

@@ -1,6 +1,7 @@
 """JSON-RPC 2.0 message validation for restricted MCP exchanges.
 
 No network I/O. Distinguishes malformed JSON, invalid envelopes and id mismatch.
+Rejects ambiguous duplicate keys and non-exact identifier correlation.
 """
 
 from __future__ import annotations
@@ -13,10 +14,18 @@ from typing import Any
 class JsonRpcError(Exception):
     """Invalid JSON-RPC envelope or correlation failure."""
 
-    def __init__(self, message: str, *, code: int | None = None, data: Any = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: int | None = None,
+        data: Any = None,
+        raw_fragment: bytes | str | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.data = data
+        self.raw_fragment = raw_fragment
 
 
 @dataclass(frozen=True)
@@ -49,31 +58,74 @@ class JsonRpcResponse:
         return self.error is None
 
 
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    seen: set[str] = set()
+    out: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in seen:
+            raise JsonRpcError(
+                f"ambiguous JSON: duplicate key {key!r}",
+                code=-32700,
+            )
+        seen.add(key)
+        out[key] = value
+    return out
+
+
+def is_valid_jsonrpc_id(value: Any) -> bool:
+    """JSON-RPC ids must be string or integer; bool/float are not integers."""
+    if isinstance(value, str):
+        return True
+    if type(value) is int:  # noqa: E721 — reject bool (bool subclasses int)
+        return True
+    return False
+
+
+def ids_exactly_equal(expected: Any, got: Any) -> bool:
+    """Exact request/response id correlation (type and value)."""
+    if type(expected) is not type(got):
+        return False
+    return expected == got
+
+
 def parse_json_line(raw: bytes | str, *, max_bytes: int) -> Any:
     if isinstance(raw, bytes):
         if len(raw) > max_bytes:
             raise JsonRpcError(
                 f"message exceeds max_bytes={max_bytes}",
                 code=-32700,
+                raw_fragment=raw[: max_bytes + 1],
             )
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError as e:
-            raise JsonRpcError(f"invalid utf-8: {e}", code=-32700) from e
+            raise JsonRpcError(
+                f"invalid utf-8: {e}",
+                code=-32700,
+                raw_fragment=raw[: min(len(raw), max_bytes)],
+            ) from e
     else:
-        if len(raw.encode("utf-8")) > max_bytes:
+        encoded = raw.encode("utf-8")
+        if len(encoded) > max_bytes:
             raise JsonRpcError(
                 f"message exceeds max_bytes={max_bytes}",
                 code=-32700,
+                raw_fragment=raw[:max_bytes],
             )
         text = raw
     text = text.strip()
     if not text:
-        raise JsonRpcError("empty JSON-RPC line", code=-32700)
+        raise JsonRpcError("empty JSON-RPC line", code=-32700, raw_fragment=raw)
     try:
-        return json.loads(text)
+        return json.loads(text, object_pairs_hook=_reject_duplicate_keys)
+    except JsonRpcError:
+        raise
     except json.JSONDecodeError as e:
-        raise JsonRpcError(f"invalid JSON: {e}", code=-32700) from e
+        raise JsonRpcError(
+            f"invalid JSON: {e}",
+            code=-32700,
+            raw_fragment=text[:max_bytes],
+        ) from e
 
 
 def parse_response(obj: Any, *, expected_id: int | str | None) -> JsonRpcResponse:
@@ -84,9 +136,16 @@ def parse_response(obj: Any, *, expected_id: int | str | None) -> JsonRpcRespons
     if "id" not in obj:
         raise JsonRpcError("JSON-RPC response missing id", code=-32600)
     got_id = obj["id"]
-    if expected_id is not None and got_id != expected_id:
+    if got_id is not None and not is_valid_jsonrpc_id(got_id):
         raise JsonRpcError(
-            f"response id {got_id!r} does not match request id {expected_id!r}",
+            f"JSON-RPC response id has invalid type {type(got_id).__name__}",
+            code=-32600,
+            data={"got": got_id},
+        )
+    if expected_id is not None and not ids_exactly_equal(expected_id, got_id):
+        raise JsonRpcError(
+            f"response id {got_id!r} ({type(got_id).__name__}) does not match "
+            f"request id {expected_id!r} ({type(expected_id).__name__})",
             code=-32600,
             data={"expected": expected_id, "got": got_id},
         )
@@ -118,6 +177,10 @@ def build_request(
         raise JsonRpcError("notifications must not carry an id")
     if not notification and request_id is None:
         raise JsonRpcError("requests require an id")
+    if not notification and not is_valid_jsonrpc_id(request_id):
+        raise JsonRpcError(
+            f"request id has invalid type {type(request_id).__name__}"
+        )
     return JsonRpcRequest(
         method=method,
         id=None if notification else request_id,
