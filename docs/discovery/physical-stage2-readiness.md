@@ -92,10 +92,20 @@ These decisions **do not** authorise physical contact. Unattended execution rema
 
 | Topic | Enforcement |
 | --- | --- |
-| Trusted issuance | Simulated issuance refuses non-fictional physical; real admission independently refuses `simulated_issuance=True`; caller-constructed authorisation alone refused; real issuance procedure not available this increment |
-| Launcher ownership | Genuine sealed `AdmittedExecutionOwnership`; durable claim contents (auth/session/target/run); active exclusion for that run; claim file alone insufficient |
+| Trusted issuance | Simulated issuance refuses non-fictional physical; real admission refuses `simulated_issuance=True` and `unit_test_nominal_only`; **non-fictional physical execution frozen** (`REAL_PHYSICAL_EXECUTION_AVAILABLE=False`) |
+| Launcher ownership | Genuine sealed `AdmittedExecutionOwnership`; durable claim contents (auth/session/target/run); active exclusion for that run; claim file alone insufficient; non-fictional launch frozen |
 | Pending confirmation | Persist PENDING + run/session records before exclusion release; persist failure retains exclusion; meaningful observations required; taint not cleared by favourable later observation |
 | Expiry terminate | `_force_terminate_exchange` calls `force_terminate` promptly; does not wait on `close()` first |
+
+### 4.0c Carry-forward (later real-issuance / first-session increment)
+
+Do **not** reopen in PR #15. Recorded requirements for the later operational increment after actual preflight is collected and reviewed:
+
+1. Genuine operator issuance (replace the PR #15 freeze / `REAL_PHYSICAL_EXECUTION_AVAILABLE` gate).
+2. Single-use provider launch ownership (not merely reusable active-run ownership).
+3. Canonical approval, claim, target, session and run associations under that real issuance.
+4. Actual dedicated configuration and TLS pin binding for the authorised endpoint.
+5. Correctly associated independent post-session confirmation completing an eligible pending session.
 
 ### 4.1 Closed PR #14 qualifications
 

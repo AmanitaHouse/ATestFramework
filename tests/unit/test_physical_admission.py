@@ -1000,12 +1000,13 @@ def _nonfictional_auth(tmp_path: Path, **kwargs):
     return auth, pre, binding, identity
 
 
-def test_nonfictional_without_issued_approval_refused(tmp_path: Path) -> None:
-    """Caller-constructed non-fictional authorisation alone does not admit."""
+def test_nonfictional_physical_execution_frozen(tmp_path: Path) -> None:
+    """Non-fictional physical admission is frozen while real issuance is unavailable."""
     from atestframework.adapt.amigent.physical_admission import (
         open_restricted_physical_admission_session,
     )
     from atestframework.adapt.amigent.physical_authorisation import (
+        REAL_PHYSICAL_EXECUTION_AVAILABLE,
         requires_issued_approval,
     )
     from atestframework.adapt.amigent.physical_registration import (
@@ -1013,6 +1014,7 @@ def test_nonfictional_without_issued_approval_refused(tmp_path: Path) -> None:
     )
     from atestframework.capability.classification import CapabilityTier
 
+    assert REAL_PHYSICAL_EXECUTION_AVAILABLE is False
     auth_root = tmp_path / "auth"
     auth, pre, binding, identity = _nonfictional_auth(auth_root)
     assert requires_issued_approval(auth) is True
@@ -1020,7 +1022,7 @@ def test_nonfictional_without_issued_approval_refused(tmp_path: Path) -> None:
     reg.register(binding)
     identity_path = tmp_path / "identity.json"
     identity_path.write_text(json.dumps(identity), encoding="utf-8")
-    with pytest.raises(PermissionError, match="no durable issued approval|issued approval"):
+    with pytest.raises(PermissionError, match="frozen|real operator issuance"):
         open_restricted_physical_admission_session(
             registration=reg,
             binding=binding,
@@ -1067,12 +1069,11 @@ def test_direct_launcher_without_admission_ownership_refused(tmp_path: Path) -> 
 
 def test_simulated_issuance_refuses_nonfictional_physical(tmp_path: Path) -> None:
     from atestframework.adapt.amigent.physical_authorisation import (
+        IssuedSessionApproval,
+        approval_path,
         issue_simulated_session_approval,
         require_issued_approval_for_nonfictional,
-        approval_path,
     )
-    from atestframework.adapt.amigent.physical_authorisation import IssuedSessionApproval
-    import json as _json
 
     auth, _pre, _binding, identity = _nonfictional_auth(tmp_path)
     exe = identity["executable"]
@@ -1085,7 +1086,7 @@ def test_simulated_issuance_refuses_nonfictional_physical(tmp_path: Path) -> Non
             runtime_interpreter=exe,
             dedicated_xdg_config_home=xdg,
         )
-    # Even a planted simulated record is refused by real admission independently.
+    # Planted simulated record refused independently of freeze.
     path = approval_path(tmp_path, auth.authorisation_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     planted = IssuedSessionApproval(
@@ -1103,28 +1104,101 @@ def test_simulated_issuance_refuses_nonfictional_physical(tmp_path: Path) -> Non
         issued_at="2026-01-01T00:00:00+00:00",
         status="issued",
     )
-    path.write_text(_json.dumps(planted.to_dict()), encoding="utf-8")
+    path.write_text(json.dumps(planted.to_dict()), encoding="utf-8")
     with pytest.raises(PermissionError, match="refuses simulated issuance"):
         require_issued_approval_for_nonfictional(
             authoritative_root=tmp_path, authorisation=auth
         )
 
 
-def test_issued_authorisation_reuse_refused(tmp_path: Path) -> None:
+def test_nominal_test_approval_cannot_admit_real_physical(tmp_path: Path) -> None:
+    """Tests-only nominal approval records are refused by production admission."""
+    from atestframework.adapt.amigent.physical_admission import (
+        open_restricted_physical_admission_session,
+    )
     from atestframework.adapt.amigent.physical_authorisation import (
         claim_authorisation_durably,
-        load_issued_approval,
-        write_nominal_physical_approval_for_unit_tests,
+        require_issued_approval_for_nonfictional,
     )
+    from atestframework.adapt.amigent.physical_registration import (
+        PhysicalRegistrationStore,
+    )
+    from atestframework.capability.classification import CapabilityTier
+    from tests.unit._physical_approval_testutil import plant_nominal_test_approval_record
 
-    auth, _pre, _binding, identity = _nonfictional_auth(tmp_path)
-    exe = identity["executable"]
+    auth_root = tmp_path / "auth"
+    auth, pre, binding, identity = _nonfictional_auth(auth_root)
     xdg = tmp_path / "xdg"
     xdg.mkdir()
-    issued = write_nominal_physical_approval_for_unit_tests(
+    planted = plant_nominal_test_approval_record(
+        authoritative_root=auth_root,
+        authorisation=auth,
+        runtime_interpreter=identity["executable"],
+        dedicated_xdg_config_home=xdg,
+    )
+    assert planted.unit_test_nominal_only is True
+    assert planted.simulated_issuance is False
+    with pytest.raises(
+        PermissionError, match="unit-test nominal|frozen|real operator issuance"
+    ):
+        require_issued_approval_for_nonfictional(
+            authoritative_root=auth_root, authorisation=auth
+        )
+    with pytest.raises(
+        PermissionError, match="unit-test nominal|frozen|real operator issuance"
+    ):
+        claim_authorisation_durably(
+            authoritative_root=auth_root,
+            authorisation=auth,
+            issued_approval=planted,
+        )
+    reg = PhysicalRegistrationStore(auth_root)
+    reg.register(binding)
+    identity_path = tmp_path / "identity.json"
+    identity_path.write_text(json.dumps(identity), encoding="utf-8")
+    with pytest.raises(PermissionError, match="frozen|unit-test nominal|real operator"):
+        open_restricted_physical_admission_session(
+            registration=reg,
+            binding=binding,
+            authorisation=auth,
+            preflight=pre,
+            identity_path=identity_path,
+            xdg_config_home=xdg,
+            key="unused",
+            ctl_port=1,
+            claim_tier=CapabilityTier.OBSERVED,
+        )
+
+
+def test_issued_authorisation_reuse_refused(tmp_path: Path) -> None:
+    """Simulated (fictional) issuance/claim reuse is refused."""
+    from atestframework.adapt.amigent.physical_authorisation import (
+        claim_authorisation_durably,
+        issue_simulated_session_approval,
+        load_issued_approval,
+        mint_simulated_physical_path_authorisation,
+        registration_contract_digest,
+    )
+
+    binding = _binding()
+    pre = fictional_complete_preflight(framework_target_id=binding.framework_target_id)
+    identity = _runtime_identity(tmp_path)
+    auth = mint_simulated_physical_path_authorisation(
+        binding=binding,
+        preflight=pre,
+        runtime_identity=identity,
+        authoritative_root=tmp_path,
+        session_id="sess-reuse-sim",
+        authorisation_id="auth-reuse-sim",
+        tls_pin_material=PIN_MATERIAL,
+    )
+    assert registration_contract_digest(binding) == auth.registration_contract_digest
+    xdg = tmp_path / "xdg"
+    xdg.mkdir()
+    issued = issue_simulated_session_approval(
         authoritative_root=tmp_path,
         authorisation=auth,
-        runtime_interpreter=exe,
+        runtime_interpreter=identity["executable"],
         dedicated_xdg_config_home=xdg,
     )
     claim_authorisation_durably(
@@ -1133,10 +1207,10 @@ def test_issued_authorisation_reuse_refused(tmp_path: Path) -> None:
         issued_approval=issued,
     )
     with pytest.raises(PermissionError, match="already issued"):
-        write_nominal_physical_approval_for_unit_tests(
+        issue_simulated_session_approval(
             authoritative_root=tmp_path,
             authorisation=auth,
-            runtime_interpreter=exe,
+            runtime_interpreter=identity["executable"],
             dedicated_xdg_config_home=xdg,
         )
     with pytest.raises(PermissionError, match="already claimed|already exists"):
@@ -1156,14 +1230,12 @@ def _success_session_harness(
     binding: PhysicalTargetBinding,
     write_baseline: bool = True,
 ):
+    """Unit harness for pending-confirmation / finalisation without real launch.
+
+    Does not call production claim/issuance for non-fictional shapes (frozen).
+    Constructs ``PhysicalAdmissionSession`` directly to exercise close() logic.
+    """
     from atestframework.adapt.amigent.physical_admission import PhysicalAdmissionSession
-    from atestframework.adapt.amigent.physical_authorisation import (
-        associate_claim_with_run,
-        claim_authorisation_durably,
-        load_issued_approval,
-        requires_issued_approval,
-        write_nominal_physical_approval_for_unit_tests,
-    )
     from atestframework.adapt.amigent.physical_limits import (
         ProviderLifetimeGuard,
         SessionDeadline,
@@ -1226,32 +1298,14 @@ def _success_session_harness(
             }
 
     identity = _runtime_identity(tmp_path)
-    xdg = tmp_path / "xdg"
-    xdg.mkdir(parents=True, exist_ok=True)
-    issued = None
-    if requires_issued_approval(auth):
-        write_nominal_physical_approval_for_unit_tests(
-            authoritative_root=tmp_path,
-            authorisation=auth,
-            runtime_interpreter=identity["executable"],
-            dedicated_xdg_config_home=xdg,
-        )
-        issued = load_issued_approval(
-            authoritative_root=tmp_path, authorisation=auth
-        )
-        assert issued.simulated_issuance is False
-    claim_path = claim_authorisation_durably(
-        authoritative_root=tmp_path, authorisation=auth, issued_approval=issued
-    )
+    # Session evidence dirs only — no production approval/claim for frozen shapes.
+    session_dir = tmp_path / "sessions" / auth.session_id
+    evidence = session_dir / "evidence"
+    evidence.mkdir(parents=True, exist_ok=True)
     store = DispositionStore(tmp_path)
     run_id = store.begin_execution(
         binding.framework_target_id, "physical:restricted_admission"
     )
-    associate_claim_with_run(
-        claim_path=claim_path, authorisation=auth, run_id=run_id
-    )
-    evidence = tmp_path / "sessions" / auth.session_id / "evidence"
-    evidence.mkdir(parents=True, exist_ok=True)
     if write_baseline:
         (evidence / "baseline_result.json").write_text(
             json.dumps(
@@ -1403,23 +1457,43 @@ def test_negative_post_session_confirmation_retains_hold(tmp_path: Path) -> None
         )
 
 
+def _path_verification_auth(tmp_path: Path, **kwargs):
+    from atestframework.adapt.amigent.physical_authorisation import (
+        mint_simulated_physical_path_authorisation,
+    )
+
+    binding = kwargs.pop("binding", None) or _binding()
+    pre = fictional_complete_preflight(framework_target_id=binding.framework_target_id)
+    identity = _runtime_identity(tmp_path)
+    auth = mint_simulated_physical_path_authorisation(
+        binding=binding,
+        preflight=pre,
+        runtime_identity=identity,
+        authoritative_root=tmp_path,
+        session_id=kwargs.pop("session_id", "sess-path-own"),
+        authorisation_id=kwargs.pop("authorisation_id", "auth-path-own"),
+        tls_pin_material=PIN_MATERIAL,
+        **kwargs,
+    )
+    return auth, pre, binding, identity
+
+
 def test_forged_or_stale_ownership_cannot_launch(tmp_path: Path) -> None:
     from atestframework.adapt.amigent.physical_authorisation import (
-        AdmittedExecutionOwnership,
         associate_claim_with_run,
         claim_authorisation_durably,
+        issue_simulated_session_approval,
         seal_admitted_execution_ownership,
         verify_admitted_execution_ownership,
-        write_nominal_physical_approval_for_unit_tests,
     )
     from atestframework.adapt.mcp.physical_launch import validate_physical_launch
 
-    auth, _pre, binding, identity = _nonfictional_auth(
+    auth, _pre, binding, identity = _path_verification_auth(
         tmp_path, session_id="sess-forge-1", authorisation_id="auth-forge-1"
     )
     xdg = tmp_path / "xdg"
     xdg.mkdir()
-    issued = write_nominal_physical_approval_for_unit_tests(
+    issued = issue_simulated_session_approval(
         authoritative_root=tmp_path,
         authorisation=auth,
         runtime_interpreter=identity["executable"],
@@ -1496,16 +1570,16 @@ def test_forged_or_stale_ownership_cannot_launch(tmp_path: Path) -> None:
 def test_claim_file_alone_does_not_establish_ownership(tmp_path: Path) -> None:
     from atestframework.adapt.amigent.physical_authorisation import (
         claim_authorisation_durably,
+        issue_simulated_session_approval,
         verify_admitted_execution_ownership,
-        write_nominal_physical_approval_for_unit_tests,
     )
 
-    auth, _pre, _binding, identity = _nonfictional_auth(
+    auth, _pre, _binding, identity = _path_verification_auth(
         tmp_path, session_id="sess-claim-only", authorisation_id="auth-claim-only"
     )
     xdg = tmp_path / "xdg"
     xdg.mkdir()
-    issued = write_nominal_physical_approval_for_unit_tests(
+    issued = issue_simulated_session_approval(
         authoritative_root=tmp_path,
         authorisation=auth,
         runtime_interpreter=identity["executable"],

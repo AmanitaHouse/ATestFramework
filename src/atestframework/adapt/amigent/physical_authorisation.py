@@ -38,6 +38,10 @@ PERMITTED_OPERATION = "amiga_baseline"
 SAFE_AUTH_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SAFE_SESSION = SAFE_AUTH_ID
 
+# PR #15: real operator issuance is intentionally unavailable. Non-fictional
+# physical execution stays frozen until a later operational increment.
+REAL_PHYSICAL_EXECUTION_AVAILABLE = False
+
 # Private seal for admitted execution ownership (launcher gate).
 _ADMISSION_OWNERSHIP_SEAL = object()
 
@@ -279,6 +283,8 @@ class IssuedSessionApproval:
     simulated_issuance: bool
     issued_at: str
     status: str = "issued"
+    # Persisted marker for tests-only planted records — production always refuses.
+    unit_test_nominal_only: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -297,6 +303,7 @@ class IssuedSessionApproval:
             "simulated_issuance": self.simulated_issuance,
             "issued_at": self.issued_at,
             "status": self.status,
+            "unit_test_nominal_only": self.unit_test_nominal_only,
         }
 
     @classmethod
@@ -315,6 +322,7 @@ class IssuedSessionApproval:
             simulated_issuance=bool(data.get("simulated_issuance", True)),
             issued_at=str(data.get("issued_at") or ""),
             status=str(data.get("status") or "issued"),
+            unit_test_nominal_only=bool(data.get("unit_test_nominal_only", False)),
         )
 
 
@@ -356,6 +364,16 @@ def requires_issued_approval(authorisation: SessionAuthorisation) -> bool:
         and not authorisation.fictional
         and not authorisation.path_verification
     )
+
+
+def refuse_frozen_real_physical_execution(authorisation: SessionAuthorisation) -> None:
+    """PR #15 freeze: non-fictional physical execution is explicitly unavailable."""
+    if requires_issued_approval(authorisation) and not REAL_PHYSICAL_EXECUTION_AVAILABLE:
+        raise PermissionError(
+            "non-fictional physical execution is frozen in this increment: "
+            "real operator issuance is intentionally unavailable; "
+            "use path_verification for simulated physical-launch exercise only"
+        )
 
 
 def issue_simulated_session_approval(
@@ -482,69 +500,12 @@ def require_issued_approval_for_nonfictional(
             "real physical admission refuses simulated issuance records; "
             "a separately authorised real issuance procedure is required"
         )
-    return record
-
-
-def write_nominal_physical_approval_for_unit_tests(
-    *,
-    authoritative_root: Path,
-    authorisation: SessionAuthorisation,
-    runtime_interpreter: str | Path,
-    dedicated_xdg_config_home: str | Path,
-) -> IssuedSessionApproval:
-    """Unit-test helper: durable non-simulated approval shape for fixtures only.
-
-    Does **not** establish operator issuance and must not be used as a real
-    physical authorisation mint. Exists so pending-confirmation / ownership
-    tests can exercise non-fictional shapes after simulated issuance refused them.
-    """
-    if not requires_issued_approval(authorisation):
+    if record.unit_test_nominal_only:
         raise PermissionError(
-            "nominal physical approval helper requires non-fictional physical "
-            "authorisation shape"
+            "production admission refuses unit-test nominal approval records; "
+            "nominal test helpers cannot admit real physical execution"
         )
-    validate_authorisation_id(authorisation.authorisation_id)
-    validate_session_id_for_claim(authorisation.session_id)
-    root = Path(authoritative_root).resolve()
-    if root != Path(authorisation.authoritative_root).resolve():
-        raise PermissionError("authorisation authoritative_root mismatch for issuance")
-    interpreter = str(Path(runtime_interpreter).expanduser().absolute())
-    xdg = str(Path(dedicated_xdg_config_home).resolve())
-    path = approval_path(root, authorisation.authorisation_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    record = IssuedSessionApproval(
-        authorisation_id=authorisation.authorisation_id,
-        session_id=authorisation.session_id,
-        contract_digest=authorisation.contract_digest(),
-        framework_target_id=authorisation.framework_target_id,
-        contact_mode=authorisation.contact_mode,
-        fictional=authorisation.fictional,
-        path_verification=authorisation.path_verification,
-        runtime_interpreter=interpreter,
-        dedicated_xdg_config_home=xdg,
-        runtime_identity_digest=authorisation.runtime_identity_digest,
-        simulated_issuance=False,
-        issued_at=_now(),
-        status="issued",
-    )
-    try:
-        fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError as e:
-        raise PermissionError(
-            f"authorisation {authorisation.authorisation_id!r} already issued; "
-            "reuse of issued approval id refused"
-        ) from e
-    try:
-        payload = record.to_dict()
-        payload["unit_test_nominal_only"] = True
-        payload["note"] = (
-            "unit-test nominal approval; not real operator issuance; "
-            "physical execution remains unavailable without authorised real issuance"
-        )
-        os.write(fd, (json.dumps(payload, sort_keys=True) + "\n").encode())
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    refuse_frozen_real_physical_execution(authorisation)
     return record
 
 
@@ -582,6 +543,7 @@ def mark_approval_claimed(
         simulated_issuance=record.simulated_issuance,
         issued_at=record.issued_at,
         status="claimed",
+        unit_test_nominal_only=record.unit_test_nominal_only,
     )
     payload = updated.to_dict()
     payload["execution_claim_path"] = str(Path(claim_path).resolve())
@@ -816,6 +778,7 @@ def claim_authorisation_durably(
     if root != Path(authorisation.authoritative_root).resolve():
         raise PermissionError("authorisation authoritative_root mismatch for claim")
     if requires_issued_approval(authorisation):
+        refuse_frozen_real_physical_execution(authorisation)
         if issued_approval is None:
             raise PermissionError(
                 "non-fictional physical claim requires a previously issued "
@@ -826,6 +789,10 @@ def claim_authorisation_durably(
         if issued_approval.simulated_issuance:
             raise PermissionError(
                 "non-fictional physical claim refuses simulated issuance records"
+            )
+        if issued_approval.unit_test_nominal_only:
+            raise PermissionError(
+                "non-fictional physical claim refuses unit-test nominal approval records"
             )
     claims = root / "auth_claims"
     claims.mkdir(parents=True, exist_ok=True)
@@ -1038,12 +1005,14 @@ __all__ = [
     "SessionAuthorisation",
     "approval_path",
     "claim_authorisation_durably",
+    "REAL_PHYSICAL_EXECUTION_AVAILABLE",
     "associate_claim_with_run",
     "issue_simulated_session_approval",
     "load_issued_approval",
     "mark_approval_claimed",
     "mint_fictional_host_authorisation",
     "mint_simulated_physical_path_authorisation",
+    "refuse_frozen_real_physical_execution",
     "registration_contract_digest",
     "require_issued_approval_for_nonfictional",
     "requires_issued_approval",
@@ -1051,6 +1020,5 @@ __all__ = [
     "validate_authorisation_id",
     "validate_session_id_for_claim",
     "verify_admitted_execution_ownership",
-    "write_nominal_physical_approval_for_unit_tests",
     "_tls_fingerprint",
 ]

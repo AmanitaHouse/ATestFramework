@@ -25,6 +25,7 @@ from .physical_admission import (
     refuse_default_physical_admission,
 )
 from .physical_authorisation import (
+    REAL_PHYSICAL_EXECUTION_AVAILABLE,
     AdmittedExecutionOwnership,
     IssuedSessionApproval,
     SessionAuthorisation,
@@ -33,11 +34,11 @@ from .physical_authorisation import (
     issue_simulated_session_approval,
     mint_fictional_host_authorisation,
     mint_simulated_physical_path_authorisation,
+    refuse_frozen_real_physical_execution,
     require_issued_approval_for_nonfictional,
     requires_issued_approval,
     seal_admitted_execution_ownership,
     verify_admitted_execution_ownership,
-    write_nominal_physical_approval_for_unit_tests,
 )
 from .physical_binding import PhysicalTargetBinding
 from .physical_limits import LIMIT_CATALOG, ProviderLifetimeGuard, SessionDeadline
@@ -74,6 +75,7 @@ __all__ = [
     "FrameworkFailureKind",
     "IssuedSessionApproval",
     "LIMIT_CATALOG",
+    "REAL_PHYSICAL_EXECUTION_AVAILABLE",
     "NetworkAdmissionContract",
     "OperatorPreflightRecord",
     "POST_SESSION_OBSERVATION_NAMES",
@@ -104,11 +106,11 @@ __all__ = [
     "open_restricted_physical_admission_session",
     "refuse_default_physical_admission",
     "refuse_fresh_dir_bypass",
+    "refuse_frozen_real_physical_execution",
     "require_issued_approval_for_nonfictional",
     "require_registration_admissible",
     "requires_issued_approval",
     "seal_admitted_execution_ownership",
     "session_evidence_paths",
     "verify_admitted_execution_ownership",
-    "write_nominal_physical_approval_for_unit_tests",
 ]

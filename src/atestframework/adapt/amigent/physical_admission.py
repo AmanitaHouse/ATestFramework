@@ -22,11 +22,13 @@ from atestframework.adapt.amigent.binding import TargetBinding
 from atestframework.adapt.amigent.compatibility import RuntimeCompatibilityAssertions
 from atestframework.adapt.amigent.physical_authorisation import (
     PERMITTED_OPERATION,
+    REAL_PHYSICAL_EXECUTION_AVAILABLE,
     AdmittedExecutionOwnership,
     IssuedSessionApproval,
     SessionAuthorisation,
     associate_claim_with_run,
     claim_authorisation_durably,
+    refuse_frozen_real_physical_execution,
     require_issued_approval_for_nonfictional,
     requires_issued_approval,
     seal_admitted_execution_ownership,
@@ -654,11 +656,12 @@ def open_restricted_physical_admission_session(
     - ``host_simulated_tls`` → Increment 4 isolated launcher (unchanged boundary).
     - ``physical`` + ``path_verification`` → restricted physical launcher (loopback
       FakeAmiga exercise; Simulated provenance).
-    - ``physical`` + non-fictional durable authorisation → restricted physical
-      launcher (ADR-0011 application-level; not minted in this increment).
+    - ``physical`` + non-fictional → **frozen** in PR #15 (real operator issuance
+      unavailable). Explicit refusal at this boundary; not enabled by approval
+      shapes or Boolean flags.
 
-    Enablement is the issued authorisation claim, not a Boolean flag flip.
-    Unsigned / default admission remains refused.
+    Enablement for simulated paths is the issued/path-verification authorisation,
+    not a Boolean flag flip. Unsigned / default admission remains refused.
     """
     exchange_holder: dict[str, Any] = {"exchange": None}
     lifetime: ProviderLifetimeGuard | None = None
@@ -670,6 +673,8 @@ def open_restricted_physical_admission_session(
         validate_session_id(authorisation.session_id)
         authorisation.assert_matches_binding(binding)
         authorisation.assert_matches_preflight(preflight)
+        # Freeze real physical before any issuance / launch side effects.
+        refuse_frozen_real_physical_execution(authorisation)
 
         if authorisation.contact_mode == "physical":
             if authorisation.path_verification:
@@ -685,24 +690,12 @@ def open_restricted_physical_admission_session(
                     "(use path_verification for simulated physical-launch exercise)"
                 )
             else:
-                if preflight.fictional:
-                    raise PermissionError(
-                        "physical contact requires non-fictional completed preflight"
-                    )
-                if not authorisation.operator_supervision_confirmed:
-                    raise PermissionError("operator supervision confirmation required")
-                if not authorisation.residual_host_egress_acknowledged:
-                    raise PermissionError(
-                        "residual host-egress acknowledgement required"
-                    )
-                # Trusted entry is the durable session authorisation itself —
-                # not DEFAULT_PHYSICAL_CONTACT_ALLOWED.
-                use_physical_launch = True
-                if claim_tier == CapabilityTier.SIMULATED_VERIFICATION:
-                    raise PermissionError(
-                        "non-fictional physical contact must not claim "
-                        "simulated_verification provenance"
-                    )
+                # Unreachable while REAL_PHYSICAL_EXECUTION_AVAILABLE is False.
+                raise PermissionError(
+                    "non-fictional physical execution is frozen in this increment "
+                    f"(REAL_PHYSICAL_EXECUTION_AVAILABLE="
+                    f"{REAL_PHYSICAL_EXECUTION_AVAILABLE})"
+                )
         elif authorisation.contact_mode == "host_simulated_tls":
             if claim_tier != CapabilityTier.SIMULATED_VERIFICATION:
                 claim_tier = CapabilityTier.SIMULATED_VERIFICATION

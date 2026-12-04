@@ -172,20 +172,16 @@ def validate_physical_launch(
                 "path_verification authorisation must be fictional"
             )
     else:
-        # Real physical authorisation: refuse loopback (distinct provenance).
-        if host in LOOPBACK:
-            raise PermissionError(
-                "restricted physical launch refused: real physical authorisation "
-                "cannot use loopback (host_simulated / path verification distinct)"
-            )
-        if authorisation.contact_mode != "physical":
-            raise PermissionError(
-                "restricted physical launch refused: contact_mode must be physical"
-            )
-        if not authorisation.operator_supervision_confirmed:
-            raise PermissionError("operator supervision confirmation required")
-        if not authorisation.residual_host_egress_acknowledged:
-            raise PermissionError("residual host-egress acknowledgement required")
+        # Real physical authorisation: frozen in PR #15 (real issuance unavailable).
+        from atestframework.adapt.amigent.physical_authorisation import (
+            refuse_frozen_real_physical_execution,
+        )
+
+        refuse_frozen_real_physical_execution(authorisation)
+        raise PermissionError(
+            "restricted physical launch refused: non-fictional physical execution "
+            "is frozen in this increment"
+        )
 
     pythonpath = env.get("PYTHONPATH", "")
     pkg_path = Path(str(identity["package_file"])).resolve()
