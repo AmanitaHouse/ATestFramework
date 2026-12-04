@@ -18,6 +18,9 @@ class TargetDisposition(str, Enum):
     TAINTED = "TAINTED"
     UNKNOWN = "UNKNOWN"
     RECOVERY_REQUIRED = "RECOVERY_REQUIRED"
+    # Successful physical baseline collected; ordinary ops blocked until operator
+    # post-session observations are recorded and assessed.
+    PENDING_OPERATOR_CONFIRMATION = "PENDING_OPERATOR_CONFIRMATION"
 
 
 class OverlappingExecutionError(RuntimeError):
@@ -106,6 +109,7 @@ class DispositionStore:
     # Test hooks (host harness only).
     fail_completion_record: bool = False
     fail_taint_persist: bool = False
+    fail_pending_disposition_persist: bool = False
 
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
@@ -255,38 +259,33 @@ class DispositionStore:
         })
         return run_id
 
-    def complete_execution(self, target_id: str, run_id: str) -> None:
-        """Finalise only after durable result.json exists; then release lock.
-
-        Order: verify result → persist completion on run marker → release
-        exclusion. Incomplete-run state is not removed before completion
-        records are safely persisted.
-        """
-        target_id = self._safe_id(target_id)
+    def _persist_run_status(
+        self, target_id: str, run_id: str, *, status: str, extra: dict[str, Any] | None = None
+    ) -> None:
         result_path = self.runs / run_id / "result.json"
         if not result_path.exists():
             raise RuntimeError(
-                f"refuse to complete run {run_id}: durable result.json missing"
+                f"refuse to finalise run {run_id}: durable result.json missing"
             )
         if self.fail_completion_record:
             raise OSError("injected completion-record failure")
-
         run_marker = self.runs / run_id / "marker.json"
-        completed = {
+        payload = {
             "run_id": run_id,
             "target_id": target_id,
-            "status": "completed",
+            "status": status,
             "completed_at": _now(),
         }
+        if extra:
+            payload.update(extra)
         if run_marker.exists():
             data = json.loads(run_marker.read_text(encoding="utf-8"))
-            data.update(completed)
+            data.update(payload)
             atomic_write_json(run_marker, data)
         else:
-            atomic_write_json(run_marker, completed)
+            atomic_write_json(run_marker, payload)
 
-        # Release exclusion only after completion record is persisted, and only
-        # for this run — never release another run's exclusion.
+    def _release_exclusion_for_run(self, target_id: str, run_id: str) -> None:
         meta = self._meta_path(target_id)
         lock = self._lock_path(target_id)
         if meta.exists():
@@ -304,6 +303,104 @@ class DispositionStore:
             raise RuntimeError(
                 f"refuse to complete run {run_id}: exclusion lock present without "
                 "matching meta for this run"
+            )
+
+    def complete_execution(self, target_id: str, run_id: str) -> None:
+        """Finalise only after durable result.json exists; then release lock.
+
+        Order: verify result → persist completion on run marker → release
+        exclusion. Incomplete-run state is not removed before completion
+        records are safely persisted.
+        """
+        target_id = self._safe_id(target_id)
+        self._persist_run_status(target_id, run_id, status="completed")
+        # Release exclusion only after completion record is persisted, and only
+        # for this run — never release another run's exclusion.
+        self._release_exclusion_for_run(target_id, run_id)
+
+    def complete_execution_pending_operator_confirmation(
+        self,
+        target_id: str,
+        run_id: str,
+        *,
+        session_id: str,
+        authorisation_id: str,
+    ) -> None:
+        """Persist pending disposition before releasing exclusion.
+
+        Order: run/session pending records → durable PENDING disposition →
+        verify → release exclusion. Persistence failure retains exclusion.
+        Never leaves an intermediate admissible CLEAN state.
+        """
+        target_id = self._safe_id(target_id)
+        rec = self.load_target(target_id)
+        if rec.disposition in {
+            TargetDisposition.TAINTED,
+            TargetDisposition.UNKNOWN,
+            TargetDisposition.RECOVERY_REQUIRED,
+        }:
+            raise PermissionError(
+                f"refuse pending-confirmation transition while disposition is "
+                f"{rec.disposition.value}: {rec.reason}"
+            )
+        # Hold exclusion until pending disposition is durable.
+        holder = self.marker_holder_state(target_id)
+        if holder != "active":
+            raise PermissionError(
+                f"pending confirmation requires active exclusion holder; got {holder!r}"
+            )
+        meta = self._read_marker(target_id) or {}
+        if meta.get("run_id") != run_id:
+            raise PermissionError(
+                "pending confirmation exclusion run_id mismatch; refuse release"
+            )
+        self._persist_run_status(
+            target_id,
+            run_id,
+            status="awaiting_physical_confirmation",
+            extra={
+                "session_id": session_id,
+                "authorisation_id": authorisation_id,
+                "framework_target_id": target_id,
+                "pending_operator_confirmation": True,
+            },
+        )
+        if self.fail_pending_disposition_persist:
+            raise OSError("injected pending disposition persistence failure")
+        rec = self.load_target(target_id)
+        rec.disposition = TargetDisposition.PENDING_OPERATOR_CONFIRMATION
+        rec.reason = (
+            f"successful baseline collection for session {session_id} / run {run_id}; "
+            "awaiting operator post-session physical confirmation"
+        )
+        rec.operator_confirmed = False
+        # Do not set recovery_verified — confirmation is not recovery clear_taint.
+        self.save_target(rec)
+        # Re-read before release — no CLEAN intermediate.
+        stored = self.load_target(target_id)
+        if stored.disposition != TargetDisposition.PENDING_OPERATOR_CONFIRMATION:
+            raise OSError(
+                "pending disposition not durable before exclusion release; "
+                "exclusion retained"
+            )
+        run_marker = json.loads(
+            (self.runs / run_id / "marker.json").read_text(encoding="utf-8")
+        )
+        if run_marker.get("status") != "awaiting_physical_confirmation":
+            raise OSError(
+                "pending run status not durable before exclusion release; "
+                "exclusion retained"
+            )
+        if run_marker.get("session_id") != session_id:
+            raise OSError("pending run session_id mismatch; exclusion retained")
+        # Only now release exclusion — target remains non-admissible via PENDING.
+        self._release_exclusion_for_run(target_id, run_id)
+        # Post-release: still must not be CLEAN / admissible.
+        after = self.load_target(target_id)
+        if after.disposition != TargetDisposition.PENDING_OPERATOR_CONFIRMATION:
+            raise OSError(
+                "pending disposition lost after exclusion release; "
+                "fail closed — re-mark PENDING"
             )
 
     def is_execution_fully_complete(self, target_id: str, run_id: str) -> bool:
@@ -433,6 +530,94 @@ class DispositionStore:
         rec = self.load_target(target_id)
         rec.operator_confirmed = confirmed
         self.save_target(rec)
+
+    def resolve_pending_operator_confirmation(
+        self,
+        target_id: str,
+        *,
+        run_id: str,
+        session_id: str,
+        observations_ok: bool,
+        reason: str,
+        evidence_path: str,
+    ) -> TargetDisposition:
+        """Complete or retain hold after post-session physical observations.
+
+        Favourable observations never clear pre-existing taint / UNKNOWN /
+        RECOVERY_REQUIRED. Only ``PENDING_OPERATOR_CONFIRMATION`` may become
+        CLEAN through this path.
+        """
+        target_id = self._safe_id(target_id)
+        holder = self.marker_holder_state(target_id)
+        if holder is not None:
+            raise PermissionError(
+                f"cannot resolve pending confirmation while exclusion holder is {holder}"
+            )
+        rec = self.load_target(target_id)
+        if rec.disposition in {
+            TargetDisposition.TAINTED,
+            TargetDisposition.UNKNOWN,
+            TargetDisposition.RECOVERY_REQUIRED,
+        }:
+            raise PermissionError(
+                "pre-existing taint/UNKNOWN/recovery disposition cannot be cleared "
+                f"by post-session confirmation alone (disposition={rec.disposition.value}); "
+                "use the established recovery procedure"
+            )
+        if rec.disposition != TargetDisposition.PENDING_OPERATOR_CONFIRMATION:
+            raise PermissionError(
+                f"target disposition is {rec.disposition.value}, not "
+                "PENDING_OPERATOR_CONFIRMATION"
+            )
+        marker_path = self.runs / run_id / "marker.json"
+        if not marker_path.is_file():
+            raise PermissionError(f"run marker missing for {run_id}")
+        marker = json.loads(marker_path.read_text(encoding="utf-8"))
+        if marker.get("session_id") != session_id:
+            raise PermissionError("pending confirmation session_id mismatch")
+        if marker.get("status") != "awaiting_physical_confirmation":
+            raise PermissionError(
+                f"run status is {marker.get('status')!r}, not awaiting_physical_confirmation"
+            )
+        if observations_ok:
+            rec.disposition = TargetDisposition.CLEAN
+            rec.reason = (
+                f"operator post-session confirmation recorded for session {session_id}; "
+                f"{reason}"
+            )
+            rec.operator_confirmed = True
+            rec.recovery_evidence_path = evidence_path
+            self._persist_run_status(
+                target_id,
+                run_id,
+                status="completed",
+                extra={
+                    "session_id": session_id,
+                    "pending_operator_confirmation": False,
+                    "operator_confirmation_path": evidence_path,
+                },
+            )
+        else:
+            rec.disposition = TargetDisposition.UNKNOWN
+            rec.reason = (
+                f"post-session confirmation retained hold for session {session_id}: "
+                f"{reason}"
+            )
+            rec.operator_confirmed = False
+            rec.recovery_evidence_path = evidence_path
+            self._persist_run_status(
+                target_id,
+                run_id,
+                status="awaiting_physical_confirmation",
+                extra={
+                    "session_id": session_id,
+                    "pending_operator_confirmation": True,
+                    "operator_confirmation_path": evidence_path,
+                    "confirmation_retained_hold": True,
+                },
+            )
+        self.save_target(rec)
+        return rec.disposition
 
     def clear_taint(self, target_id: str) -> None:
         """Clear taint after verified recovery AND operator confirmation.

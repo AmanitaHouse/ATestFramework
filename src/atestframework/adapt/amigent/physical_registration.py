@@ -95,8 +95,8 @@ class PhysicalRegistrationStore:
                         "refusing registration identity change that would bypass "
                         f"unresolved disposition: {reason}; snapshot={snap}"
                     )
-        # Same physical hardware must not acquire an alternate framework identity
-        # that bypasses unresolved disposition on the existing registration.
+        # Same physical hardware must not acquire an alternate framework identity,
+        # including when both registrations would otherwise be clean.
         for other in self._iter_registrations():
             if (
                 other.binding.operator_hardware_identity
@@ -106,16 +106,14 @@ class PhysicalRegistrationStore:
                 other_ok, other_reason, other_snap = inspect_before_session(
                     store, other.binding.framework_target_id
                 )
-                if not other_ok or not ok:
-                    raise PermissionError(
-                        "refusing alternate framework identity for the same "
-                        f"operator_hardware_identity={binding.operator_hardware_identity!r} "
-                        f"while disposition is unresolved "
-                        f"(existing={other.binding.framework_target_id!r} "
-                        f"ok={other_ok}/{other_reason}; "
-                        f"proposed={binding.framework_target_id!r} ok={ok}/{reason}); "
-                        f"snapshots={{existing:{other_snap}, proposed:{snap}}}"
-                    )
+                raise PermissionError(
+                    "refusing duplicate registration of the same physical hardware "
+                    f"under alternate framework identity "
+                    f"(operator_hardware_identity={binding.operator_hardware_identity!r}; "
+                    f"existing={other.binding.framework_target_id!r} ok={other_ok}/{other_reason}; "
+                    f"proposed={binding.framework_target_id!r} ok={ok}/{reason}); "
+                    f"snapshots={{existing:{other_snap}, proposed:{snap}}}"
+                )
         atomic_write_json(path, binding.to_dict())
         return RegisteredPhysicalTarget(binding=binding, authoritative_root=self.root)
 

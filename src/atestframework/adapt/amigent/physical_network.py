@@ -136,6 +136,8 @@ class NetworkAdmissionContract:
     allow_amigactld_fallback: bool = False
     allow_scan_or_rediscovery: bool = False
     allow_unrelated_targets: bool = False
+    # Simulated exercise of the physical launch path (loopback FakeAmiga only).
+    path_verification: bool = False
 
     def __post_init__(self) -> None:
         parse_endpoint(self.authorised_endpoint)
@@ -167,11 +169,20 @@ class NetworkAdmissionContract:
                     "(Increment 4 FakeAmiga/TlsFront verification)"
                 )
         elif self.contact_mode == "physical":
-            raise PermissionError(
-                "physical network contact is not authorised in this increment; "
-                "loopback-only namespace is not a physical-network boundary. "
-                "Operator decision required for eventual physical network path."
-            )
+            # Exact authorised endpoint only. Residual host-egress risk remains
+            # for real physical (ADR-0011). Path-verification uses loopback only.
+            if self.path_verification:
+                if exp_host not in {"127.0.0.1", "::1", "localhost"}:
+                    raise PermissionError(
+                        "physical path_verification requires loopback endpoint"
+                    )
+            elif exp_host in {"127.0.0.1", "::1", "localhost"}:
+                raise PermissionError(
+                    "physical contact_mode refuses loopback endpoints "
+                    "(host_simulated_tls / path_verification provenance distinct)"
+                )
+        else:
+            raise PermissionError(f"unsupported contact_mode {self.contact_mode!r}")
         if tls_listen_port is not None and int(tls_listen_port) != amigent_tls_port(
             exp_base
         ):
@@ -253,11 +264,20 @@ class NetworkAdmissionContract:
             "require_tls": self.require_tls,
             "enforcement_class": "application_level",
             "loopback_namespace_suitable_for_physical": False,
+            "residual_host_egress_risk": True,
+            "residual_host_egress_policy": (
+                "ADR-0011: residual host-egress risk accepted for the initial "
+                "supervised physical session only; OS-level allow-list deferred "
+                "before unattended operation. Not a comprehensive sandbox."
+            ),
+            "os_level_network_allow_list": "deferred",
+            "path_verification": self.path_verification,
             "note": (
                 "AmiGent TLS dials base_port+1. Pin selected via tls-<alias>.pem "
                 "under dedicated XDG. Application restrictions refuse "
-                "plaintext/fallback/scan. OS-level physical network isolation is a "
-                "separate operator decision."
+                "plaintext/fallback/scan/rediscovery. No preliminary physical TLS "
+                "probe; TLS refusal during authorised baseline uses conservative "
+                "failure handling."
             ),
         }
 

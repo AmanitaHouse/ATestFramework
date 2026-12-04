@@ -208,10 +208,15 @@ def test_readiness_document_exists_and_disclaims_authorisation() -> None:
     assert "AF_VSOCK" in text
     assert "f3990b6" in text
     assert "O1–O11" in text or "O1-O11" in text
-    assert "does not implement physical admission" in text.lower()
+    assert (
+        "does not implement physical admission" in text.lower()
+        or "default physical contact remains prohibited" in text.lower()
+        or "default-off" in text.lower()
+    )
     assert "TlsFront" in text
     assert "authoritative" in text.lower()
     assert "120 s" in text
+    assert "adr-0011" in text.lower() or "ADR-0011" in text
 
 
 def test_procedure_uses_o1_to_o11() -> None:

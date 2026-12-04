@@ -116,6 +116,7 @@ def main() -> int:
             SessionAuthorisation,
             claim_authorisation_durably,
             mint_fictional_host_authorisation,
+            mint_simulated_physical_path_authorisation,
         )
         from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
         from atestframework.adapt.amigent.physical_preflight import (
@@ -643,6 +644,182 @@ def main() -> int:
                     {
                         "error": f"{type(e).__name__}: {e}",
                         "trace": traceback.format_exc()[-500:],
+                    },
+                )
+
+            # Fictional physical without path_verification — refuse.
+            try:
+                from atestframework.adapt.amigent.physical_authorisation import (
+                    mint_simulated_physical_path_authorisation,
+                    registration_contract_digest,
+                )
+
+                phys_root = root / "phys-refuse-auth"
+                phys_reg = PhysicalRegistrationStore(phys_root)
+                phys_binding = PhysicalTargetBinding(
+                    framework_target_id="fictional-phys-gate",
+                    amigent_roster_id="amiga-ffffffffffffffffffffffffffffffff",
+                    machine_selector="PhysGate",
+                    network_endpoint="192.0.2.10:6801",
+                    tls_peer_identity=_fp(b"phys-gate-pin"),
+                    operator_hardware_identity="operator-label:phys-gate",
+                    status="draft",
+                    notes=("physical-gate-refuse",),
+                )
+                phys_reg.register(phys_binding)
+                pre_shape = fictional_complete_preflight(
+                    framework_target_id=phys_binding.framework_target_id
+                )
+                phys_auth = SessionAuthorisation(
+                    authorisation_id="phys-gate-auth-1",
+                    contact_mode="physical",
+                    framework_target_id=phys_binding.framework_target_id,
+                    amigent_roster_id=phys_binding.amigent_roster_id,
+                    machine_selector=phys_binding.machine_selector,
+                    network_endpoint=phys_binding.network_endpoint,
+                    tls_certificate_fingerprint=phys_binding.tls_peer_identity,
+                    operator_hardware_identity=phys_binding.operator_hardware_identity,
+                    runtime_identity_digest=str(identity["src_content_digest"]),
+                    runtime_package_file=str(identity["package_file"]),
+                    runtime_package_version=str(identity["package_version"]),
+                    runtime_mcp_version=str(identity["mcp_version"]),
+                    authoritative_root=str(phys_root.resolve()),
+                    preflight_contract_digest=pre_shape.contract_digest(),
+                    registration_contract_digest=registration_contract_digest(
+                        phys_binding
+                    ),
+                    session_id="sess-phys-gate-refuse",
+                    fictional=True,
+                )
+                gate_id = phys_root / "identity-phys-gate.json"
+                gate_id.write_text(json.dumps(identity), encoding="utf-8")
+                refused = False
+                detail = ""
+                try:
+                    open_restricted_physical_admission_session(
+                        registration=phys_reg,
+                        binding=phys_binding,
+                        authorisation=phys_auth,
+                        preflight=pre_shape,
+                        identity_path=gate_id,
+                        xdg_config_home=xdg,
+                        key=KEY,
+                        ctl_port=1,
+                    )
+                    detail = "fictional physical open unexpectedly allowed"
+                except PermissionError as e:
+                    refused = True
+                    detail = str(e)
+                add(
+                    "fictional_physical_without_path_verification_refused",
+                    refused,
+                    {"refused": refused, "detail": detail},
+                )
+            except Exception as e:  # noqa: BLE001
+                add(
+                    "fictional_physical_without_path_verification_refused",
+                    False,
+                    {"error": f"{type(e).__name__}: {e}"},
+                )
+
+            # Positive: simulated physical path authorisation launches via
+            # open_restricted_physical_stdio_exchange (not isolated launcher).
+            try:
+                from atestframework.adapt.mcp.physical_launch import (
+                    is_authorised_restricted_physical_exchange,
+                )
+
+                world_p = build()
+                world_p["fake"].info = dict(rich_info)
+                world_p["fake"].volume_lines = ["RAM Disk:\t1024\t2048\t3072\t512"]
+                cert = world_p["certificate"]
+                _prepare_xdg(cert, roster_id, name="PhysPath")
+                path_root = root / "phys-path-auth"
+                path_reg = PhysicalRegistrationStore(path_root)
+                fp = _fp(cert)
+                path_binding = PhysicalTargetBinding(
+                    framework_target_id="fictional-phys-path-1",
+                    amigent_roster_id=roster_id,
+                    machine_selector="PhysPath",
+                    network_endpoint=f"{HOST}:{world_p['port']}",
+                    tls_peer_identity=fp,
+                    operator_hardware_identity="operator-label:phys-path",
+                    status="host_verified",
+                    notes=("path_verification only",),
+                )
+                path_reg.register(path_binding)
+                preflight = fictional_complete_preflight(
+                    framework_target_id=path_binding.framework_target_id
+                )
+                path_auth = mint_simulated_physical_path_authorisation(
+                    binding=path_binding,
+                    preflight=preflight,
+                    runtime_identity=identity,
+                    authoritative_root=path_root,
+                    session_id="sess-phys-path-1",
+                    authorisation_id="auth-phys-path-1",
+                    tls_pin_material=cert,
+                )
+                id_path = path_root / "identity-path.json"
+                id_path.write_text(json.dumps(identity), encoding="utf-8")
+                session_p = open_restricted_physical_admission_session(
+                    registration=path_reg,
+                    binding=path_binding,
+                    authorisation=path_auth,
+                    preflight=preflight,
+                    identity_path=id_path,
+                    xdg_config_home=xdg,
+                    key=KEY,
+                    ctl_port=world_p["ctl"].port,
+                )
+                is_phys = is_authorised_restricted_physical_exchange(
+                    session_p._exchange  # noqa: SLF001 — verify launch class
+                )
+                baseline_p = session_p.discover_baseline_once()
+                term_p = session_p.close()
+                fd = term_p.get("final_disposition") or {}
+                add(
+                    "physical_path_verification_launch",
+                    bool(
+                        is_phys
+                        and path_auth.path_verification
+                        and fd.get("successful_baseline_collection") is True
+                        and fd.get("is_verified_operational_baseline") is False
+                        and fd.get("operator_operational_baseline_confirmed") is False
+                        and term_p.get("verified_exited") is True
+                        and baseline_p.provenance_tier == "simulated_verification"
+                    ),
+                    {
+                        "restricted_physical_exchange": is_phys,
+                        "path_verification": path_auth.path_verification,
+                        "provenance_tier": baseline_p.provenance_tier,
+                        "successful_baseline_collection": fd.get(
+                            "successful_baseline_collection"
+                        ),
+                        "operator_operational_baseline_confirmed": fd.get(
+                            "operator_operational_baseline_confirmed"
+                        ),
+                        "is_verified_operational_baseline": fd.get(
+                            "is_verified_operational_baseline"
+                        ),
+                        "fully_complete": fd.get("fully_complete"),
+                        "provider_termination": {
+                            "verified_exited": term_p.get("verified_exited"),
+                            "is_target_recovery": term_p.get("is_target_recovery"),
+                        },
+                        "opcodes": dict(
+                            getattr(world_p.get("fake"), "counts", {}) or {}
+                        ),
+                        "handshakes": getattr(world_p.get("front"), "handshakes", None),
+                    },
+                )
+            except Exception as e:  # noqa: BLE001
+                add(
+                    "physical_path_verification_launch",
+                    False,
+                    {
+                        "error": f"{type(e).__name__}: {e}",
+                        "trace": traceback.format_exc()[-800:],
                     },
                 )
 

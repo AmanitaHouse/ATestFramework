@@ -67,3 +67,18 @@ Assessed against a **supervised, single-session, `amiga_baseline`-only** physica
 | 5 Exclusive scope | High if shared state | Concurrent sessions | **Yes operationally** | One host, one authoritative store, one operator session; no concurrent AmiGent clients | Preflight checklist |
 
 **Retained Increment 4 residuals (not closed by this assessment):** AF_VSOCK isolation residual (FakeAmiga netns — not a physical-network control); application admission ≠ sandbox; e2e artifact-presence checks ≠ full independent payload audit.
+
+---
+
+## Local Windows MCP EOF intermittency (recorded; not suppressed)
+
+Observed on host Windows while exercising the full unit suite locally during PR #15 operational corrections (head lineage around `0d48397…` / follow-on boundary close-out):
+
+| Observation | Detail |
+| --- | --- |
+| Failure mode | Nine unit tests failed with `TransportBroken` / `McpError: EOF on stdout (process exit code=None)` in `tests/unit/test_mcp_closeout.py` and `tests/unit/test_mcp_corrections_r41_r46.py` |
+| Immediate re-run | Same modules re-run alone: **green** (exit 0) |
+| Host CI | Ubuntu/Windows × Python 3.11/3.15 matrix: **8/8 SUCCESS**, **241 passed** per PR matrix job on the reviewed enablement/correction heads |
+| Treatment | **Deferred** — recorded here; not quarantined, skipped, or silenced. Not treated as a blocker for the intended **Linux** dedicated execution path (`/home/ami/atestframework-inc4-candidate` + venv). Do **not** start a general Windows debugging project unless further evidence shows a Linux-path blocker. |
+
+This entry does not close items 1–5 above.
