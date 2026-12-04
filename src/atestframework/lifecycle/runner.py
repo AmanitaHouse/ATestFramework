@@ -5,6 +5,7 @@ from typing import Any
 from atestframework.adapt.errors import (
     AdapterError,
     BaselineError,
+    ClassifiedLifecycleError,
     CleanupError,
     CommunicationsError,
     ResourceBreach,
@@ -79,6 +80,27 @@ class LifecycleRunner:
 
     def run(self, defn: TestDefinition, *, raw: dict | None = None) -> RunResult:
         validate_test_definition(defn, raw=raw)
+
+        # Adapter-specific scope / identity binding before disposition or contact (R85).
+        validate_scope = getattr(self.adapter, "validate_run_scope", None)
+        if callable(validate_scope):
+            try:
+                validate_scope(defn)
+            except Exception as e:  # noqa: BLE001 — map any scope refusal to blocked
+                return self._blocked_without_adapter(
+                    defn, str(e), test_specific=True
+                )
+        bound = getattr(self.adapter, "framework_target_id", None)
+        if isinstance(bound, str) and bound != self.target_id:
+            return self._blocked_without_adapter(
+                defn,
+                (
+                    f"LifecycleRunner target_id {self.target_id!r} does not match "
+                    f"adapter TargetBinding.framework_target_id {bound!r}"
+                ),
+                test_specific=True,
+            )
+
         self.store.detect_incomplete()
 
         # R22: disposition before ANY adapter contact.
@@ -151,6 +173,11 @@ class LifecycleRunner:
                         self._stage(result, s, "skipped", "baseline unavailable")
                     return self._finish(result, evidence, run_id, durable_complete)
                 self._stage(result, 3, "completed")
+            except ClassifiedLifecycleError as e:
+                self._classified_failure(
+                    result, evidence, 3, e, mutated=False
+                )
+                return self._finish(result, evidence, run_id, durable_complete)
             except CommunicationsError as e:
                 self._comms_mid(result, evidence, 3, str(e), mutated=False)
                 return self._finish(result, evidence, run_id, durable_complete)
@@ -279,6 +306,12 @@ class LifecycleRunner:
                         )
                         return self._finish(result, evidence, run_id, durable_complete)
                 self._stage(result, 5, "completed")
+            except ClassifiedLifecycleError as e:
+                mutated = mutated or execute_mutates
+                self._classified_failure(
+                    result, evidence, 5, e, mutated=mutated
+                )
+                return self._finish(result, evidence, run_id, durable_complete)
             except ObservationError as e:
                 mutated = mutated or execute_mutates
                 return self._observation_integrity_failure(
@@ -610,6 +643,10 @@ class LifecycleRunner:
         result.functional = FunctionalVerdict.NOT_EXECUTED
         result.infrastructure = InfrastructureOutcome.SETUP_FAILED
         result.messages.append(detail)
+        # Preserve already-safe public observation failure categories (R86).
+        err_text = str(error)
+        if err_text.startswith("restricted directory observation failed:"):
+            result.messages.append(err_text)
         self._stage(result, stage, "failed", detail)
         for s in range(stage + 1, 9):
             if not any(st.stage == s for st in result.stages):
@@ -622,6 +659,13 @@ class LifecycleRunner:
             {
                 "detail": detail,
                 "observation_error": type(error).__name__,
+                **(
+                    {"public_failure_message": err_text}
+                    if err_text.startswith(
+                        "restricted directory observation failed:"
+                    )
+                    else {}
+                ),
             },
         )
         try:
@@ -796,6 +840,47 @@ class LifecycleRunner:
             self._stage(result, s, "skipped", "communications lost")
         result.cleanup = CleanupDisposition.CLEANUP_NOT_REQUIRED
         self._taint(result, msg, disposition=TargetDisposition.UNKNOWN)
+
+    def _classified_failure(
+        self,
+        result: RunResult,
+        evidence: EvidenceBundle,
+        stage: int,
+        exc: ClassifiedLifecycleError,
+        *,
+        mutated: bool,
+    ) -> None:
+        """Apply shared FailureClassification without collapsing to COMMS_LOST."""
+        cls = exc.classification
+        msg = str(exc)
+        result.infrastructure = cls.infrastructure
+        result.functional = cls.functional
+        result.cleanup = cls.cleanup
+        result.messages.append(msg)
+        self._stage(result, stage, "failed", msg)
+        for s in range(stage + 1, 9):
+            if s == 8:
+                if cls.cleanup == CleanupDisposition.CLEANUP_WITHHELD:
+                    self._stage(result, 8, "withheld", "classified terminal failure")
+                else:
+                    self._stage(result, 8, "skipped", "classified failure")
+            else:
+                self._stage(result, s, "skipped", "classified failure")
+        if cls.is_communications_loss or cls.kind.value in {
+            "interrupted",
+            "uncertain_completion",
+            "not_attempted",
+            "held",
+            "conflicting_markers",
+            "malformed_marker",
+            "unknown_ambiguous",
+        }:
+            evidence.mark_inaccessible(f"stage_{stage}", stage, msg)
+        if cls.refuse_further_ordinary_ops:
+            disposition = cls.durable_disposition or TargetDisposition.UNKNOWN
+            if mutated and disposition == TargetDisposition.UNKNOWN:
+                disposition = TargetDisposition.RECOVERY_REQUIRED
+            self._taint(result, msg, disposition=disposition)
 
     def _comms_mid(
         self, result: RunResult, evidence: EvidenceBundle, stage: int, msg: str,

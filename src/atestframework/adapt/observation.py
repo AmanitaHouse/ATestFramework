@@ -52,8 +52,25 @@ PUBLIC_BASELINE_FIELDS = frozenset(
 
 OBSERVATION_KIND_DIRECTORY_LISTING = "directory_listing"
 
+# In-memory SimulatedAdapter fixtures.
 SIMULATED_PROVENANCE_TIER = "simulated"
 SIMULATED_PROVENANCE_SOURCE = "simulated_adapter"
+
+# Offline MCP fixture / SimulatedMcpExchange path (still Simulated verification).
+OFFLINE_MCP_PROVENANCE_TIER = "simulated_verification"
+OFFLINE_MCP_PROVENANCE_SOURCE = "offline_simulated_mcp"
+
+# Actual pinned AmiGent ↔ isolated FakeAmiga (still Simulated verification).
+ISOLATED_FAKEAMIGA_PROVENANCE_TIER = "simulated_verification"
+ISOLATED_FAKEAMIGA_PROVENANCE_SOURCE = "isolated_amigent_fakeamiga"
+
+ADMITTED_OBSERVATION_PROVENANCE = frozenset(
+    {
+        (SIMULATED_PROVENANCE_TIER, SIMULATED_PROVENANCE_SOURCE),
+        (OFFLINE_MCP_PROVENANCE_TIER, OFFLINE_MCP_PROVENANCE_SOURCE),
+        (ISOLATED_FAKEAMIGA_PROVENANCE_TIER, ISOLATED_FAKEAMIGA_PROVENANCE_SOURCE),
+    }
+)
 
 DEFAULT_INTERPRETATION_LIMITS = (
     "successful_listing_only",
@@ -104,18 +121,12 @@ def public_directory_listing_observation(
         raise ObservationError("empty_directory requires entry_count == 0")
     if not empty_directory and entry_count == 0:
         raise ObservationError("non-empty listing requires entry_count > 0")
-    if not isinstance(provenance_tier, str) or provenance_tier != SIMULATED_PROVENANCE_TIER:
+    if not isinstance(provenance_tier, str) or not isinstance(provenance_source, str):
+        raise ObservationError("provenance_tier and provenance_source must be strings")
+    if (provenance_tier, provenance_source) not in ADMITTED_OBSERVATION_PROVENANCE:
         raise ObservationError(
-            f"provenance_tier must be {SIMULATED_PROVENANCE_TIER!r} for simulated "
-            "observations"
-        )
-    if (
-        not isinstance(provenance_source, str)
-        or provenance_source != SIMULATED_PROVENANCE_SOURCE
-    ):
-        raise ObservationError(
-            f"provenance_source must be {SIMULATED_PROVENANCE_SOURCE!r} for "
-            "simulated observations"
+            "observation provenance pair not admitted for simulated verification "
+            f"({provenance_tier!r}, {provenance_source!r})"
         )
     if not isinstance(interpretation_limits, (list, tuple)):
         raise ObservationError("interpretation_limits must be a list or tuple")
@@ -130,8 +141,8 @@ def public_directory_listing_observation(
         "empty_directory": empty_directory,
         "entry_count": entry_count,
         "unparsed_line_count": unparsed_line_count,
-        "provenance_tier": SIMULATED_PROVENANCE_TIER,
-        "provenance_source": SIMULATED_PROVENANCE_SOURCE,
+        "provenance_tier": provenance_tier,
+        "provenance_source": provenance_source,
         "contents_sensitivity": "operational_local",
         "raw_listing_redacted": True,
         "interpretation_limits": list(DEFAULT_INTERPRETATION_LIMITS),
@@ -205,6 +216,41 @@ def observation_supports_exact_count_assertions(observation: dict[str, Any]) -> 
     """Exact count/emptiness assertions require a fully parsed listing."""
     validated = validate_public_directory_listing_observation(observation)
     return validated["unparsed_line_count"] == 0
+
+
+def public_directory_listing_observation_from_listing(listing: Any) -> dict[str, Any]:
+    """Derive a public observation from a mapped provider listing.
+
+    Copies only public fields. Never retains formatted listing text, entry names,
+    or raw lines. Provenance must already be an admitted simulated-verification pair
+    on the listing (derived from the trusted exchange context).
+    """
+    if listing is None:
+        raise ObservationError("listing is required")
+    path = getattr(listing, "path", None)
+    recursive = getattr(listing, "recursive", None)
+    empty_directory = getattr(listing, "empty_directory", None)
+    entries = getattr(listing, "entries", None)
+    unparsed = getattr(listing, "unparsed_lines", None)
+    provenance_tier = getattr(listing, "provenance_tier", None)
+    provenance_source = getattr(listing, "provenance_source", None)
+    if entries is None or unparsed is None:
+        raise ObservationError("listing missing entries or unparsed_lines")
+    try:
+        entry_count = len(entries)
+        unparsed_line_count = len(unparsed)
+    except TypeError as e:
+        raise ObservationError("listing entries/unparsed_lines must be sized") from e
+    return public_directory_listing_observation(
+        path=path,
+        recursive=recursive,
+        empty_directory=empty_directory,
+        entry_count=entry_count,
+        unparsed_line_count=unparsed_line_count,
+        provenance_tier=provenance_tier,
+        provenance_source=provenance_source,
+        interpretation_limits=DEFAULT_INTERPRETATION_LIMITS,
+    )
 
 
 def build_observation_only_execute_evidence(
