@@ -12,9 +12,9 @@
 | --- | --- |
 | Branch | `feature/phase3-physical-formal-observation` (from `main` `27478fb`) |
 | Pull request | [AmanitaHouse/ATestFramework#25](https://github.com/AmanitaHouse/ATestFramework/pull/25) |
-| Implementation HEAD (R89–R91) | `PENDING` (this note's follow-up commit only fills in these fields) |
+| Implementation HEAD (R89–R91) | `13abe8b` (this note's follow-up commit only fills in these fields) |
 | Full pytest (Windows, Python 3.13) | **498 passed** (461 before R89–R91 + 37 new integrity tests; one existing test updated for the fictional-fallback refusal) |
-| Host CI | **PENDING** |
+| Host CI on `13abe8b` | **green**: Ubuntu + Windows × Python 3.11 / 3.15 (push and PR runs) |
 | Offline rehearsal | **17 / 17** cases OK (11 earlier + 6 R89–R91 cases) |
 | Isolated FakeAmiga rehearsal (WSL namespace) | **5 / 5** cases OK (adds the post-DIR interruption) |
 
