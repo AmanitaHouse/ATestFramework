@@ -1,10 +1,10 @@
 # Phase 3 — physical formal observation (implementation note)
 
-> **Status:** **Implementation complete — for review.** Not merged by the
-> implementer. **No physical contact, operational mint, discovery re-run,
-> daemon deployment, EXEC or Area C** was performed or enabled. Operational
-> approval for the first physical smoke remains a separate gate after
-> implementation acceptance and merge.
+> **Status:** **Accepted and merged** (PR #25 squash → `main`
+> `694808dd27571b60d151d47ffe02854bb4b53280`; reviewed tip `7960456`).
+> **No physical contact, operational mint, discovery re-run, daemon deployment,
+> EXEC or Area C** was performed or enabled. Operational approval for the first
+> physical smoke remains a separate gate (see the operational proposal).
 >
 > Design: [`phase3-physical-formal-observation-assessment.md`](phase3-physical-formal-observation-assessment.md)
 
