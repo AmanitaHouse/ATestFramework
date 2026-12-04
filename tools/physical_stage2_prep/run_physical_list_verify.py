@@ -442,15 +442,15 @@ def main() -> int:
                     try:
                         sess_c.discover_ram_list_once()
                         err = "unexpected success"
-                    except Exception as e:  # noqa: BLE001
-                        err = f"{type(e).__name__}: {e}"
+                    except Exception as exc:  # noqa: BLE001
+                        err = f"{type(exc).__name__}: {exc}"
                     outcome = _close_outcome(
                         sess_c, fake_world, error=err, label="connection_failure"
                     )
                     add(
                         "list_connection_failure_hold",
                         err is not None
-                        and "unexpected" not in e
+                        and "unexpected" not in err
                         and outcome["provider_termination"]["verified_exited"] is True
                         and outcome["disposition"].get("exclusion_retained") is True,
                         outcome,
