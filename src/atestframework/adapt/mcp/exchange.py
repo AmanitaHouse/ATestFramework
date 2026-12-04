@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Protocol, runtime_checkable
 
+from .evidence_limits import BoundedPayload
+
 
 class McpErrorKind(str, Enum):
     """Source-grounded exchange failure envelope."""
@@ -30,6 +32,9 @@ class McpError(Exception):
         data: Any = None,
         interrupted: bool = False,
         error_kind: McpErrorKind | str | None = None,
+        raw_evidence: BoundedPayload | dict[str, Any] | None = None,
+        stderr_diagnostics: BoundedPayload | None = None,
+        unavailable_material: tuple[str, ...] = (),
     ) -> None:
         super().__init__(message)
         self.code = code
@@ -42,14 +47,28 @@ class McpError(Exception):
         else:
             kind = McpErrorKind(error_kind)
         self.error_kind = kind
+        self.raw_evidence = raw_evidence
+        self.stderr_diagnostics = stderr_diagnostics
+        self.unavailable_material = tuple(unavailable_material)
 
     def to_dict(self) -> dict[str, Any]:
+        raw: Any = None
+        if isinstance(self.raw_evidence, BoundedPayload):
+            raw = self.raw_evidence.to_dict()
+        elif self.raw_evidence is not None:
+            raw = self.raw_evidence
+        stderr: Any = None
+        if self.stderr_diagnostics is not None:
+            stderr = self.stderr_diagnostics.to_dict()
         return {
             "message": str(self),
             "code": self.code,
             "data": self.data,
             "interrupted": self.interrupted,
             "error_kind": self.error_kind.value,
+            "raw_evidence": raw,
+            "stderr_diagnostics": stderr,
+            "unavailable_material": list(self.unavailable_material),
         }
 
 

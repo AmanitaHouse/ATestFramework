@@ -50,3 +50,7 @@ htmlcov/
 # Local caches
 /.cache/
 /tmp/
+
+# Accidental Windows path expansion artifacts
+%SystemDrive%/
+

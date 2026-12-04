@@ -75,7 +75,8 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | Areas A & B | Documented on `f3990b6`; **Exposed** on the isolated candidate runtime (not the sibling `1.4.0` install). Live ATestFramework transport and physical Stage 2 remain separately authorised |
 | Area C | Incomplete; EXEC blocked; do not wait on AmiGent |
 | Stage 2 MCP target ops | Still require explicit operator authorisation, per-operation assessment, and communications-loss compatibility on the **actual** runtime |
-| Host-only preparation | Authorised path forward: simulated adapter + lifecycle / admission / disposition / evidence / orchestration ([`host-only-implementation-increment.md`](host-only-implementation-increment.md)) |
+| Host-only preparation | Authorised path forward: simulated adapter + restricted MCP/stdio discovery ([`host-only-implementation-increment.md`](host-only-implementation-increment.md), [`restricted-stdio-integration.md`](restricted-stdio-integration.md)) |
+| Increment 3 actual candidate launch | **Withheld:** enforced non-loopback isolation not established ([`fixtures/isolated-runtime-f3990b6/isolation.json`](fixtures/isolated-runtime-f3990b6/isolation.json)); Gate 1/2 remain valid |
 | Physical target / deployment | **Out of scope** for this record |
 
 ---
@@ -85,4 +86,5 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 1. Whether ATestFramework's next live-admission path uses the isolated `f3990b6` candidate pattern (with TLS verification) or another deliberately chosen install — sibling `1.4.0` remains insufficient for Areas A/B.
 2. Whether operator-assisted Stage 2 recording proceeds before any MCP `tools/call` ([`stage-2-operator-assisted-procedure.md`](stage-2-operator-assisted-procedure.md)).
 3. When (if ever) Area C returns from park — ATestFramework keeps EXEC blocked until C-REQ-3 is honestly satisfied.
-4. Closing live-admission residuals in [`deferred-host-hardening.md`](deferred-host-hardening.md) before physical execution.
+4. Closing deferred host-hardening items 1–5 in [`deferred-host-hardening.md`](deferred-host-hardening.md) before physical execution (residuals 6–8 resolved in Increment 3).
+5. Establishing enforced non-loopback (or stronger) isolation evidence before routing the restricted stdio transport at an actual AmiGent candidate.

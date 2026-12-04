@@ -2,16 +2,23 @@
 
 ``readOnlyHint`` never establishes operational safety. Simulated
 ``testing_mode`` / ``read_only_mode`` are fictional fixture inputs, not verified
-AmiGent initialise fields. Live runtime verification stays outside Increment 2.
+AmiGent initialise fields. Independently established runtime assertions are
+required before admitting target-communicating operations on non-simulated
+exchanges. ``serverInfo.version`` is never treated as AmiGent package identity.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+from atestframework.adapt.mcp.captured import CapturedFixtureExchange
 from atestframework.adapt.mcp.exchange import McpExchange, McpToolDescriptor
+from atestframework.adapt.mcp.protocol import VERIFIED_PROTOCOL_VERSION
 from atestframework.adapt.mcp.simulated import (
     COMBINED_RESTRICTED_TESTING_TOOLS,
     SimulatedMcpExchange,
 )
+from atestframework.adapt.mcp.stdio import is_authorised_fixture_exchange
 from atestframework.capability.classification import (
     CapabilityClaim,
     CapabilityKind,
@@ -27,6 +34,37 @@ from .admission import ADMITTED_PROVIDER_TOOLS
 REQUIRED_TOOL = "amiga_baseline"
 _EXPECTED_SCHEMA_TYPE = "object"
 _ALLOWED_OPTIONAL_PROPS = frozenset({"machine"})
+
+
+def _is_supported_exchange(exchange: McpExchange) -> bool:
+    if isinstance(exchange, SimulatedMcpExchange):
+        return True
+    if isinstance(exchange, CapturedFixtureExchange):
+        return True
+    return is_authorised_fixture_exchange(exchange)
+
+
+@dataclass(frozen=True)
+class RuntimeCompatibilityAssertions:
+    """Independently established runtime properties (not MCP initialise fields)."""
+
+    testing_comms_behaviour: bool
+    restricted_profile: bool
+    runtime_identity_note: str = ""
+    claim_tier: CapabilityTier = CapabilityTier.SIMULATED_VERIFICATION
+    evidence: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict:
+        return {
+            "testing_comms_behaviour": self.testing_comms_behaviour,
+            "restricted_profile": self.restricted_profile,
+            "runtime_identity_note": self.runtime_identity_note,
+            "claim_tier": self.claim_tier.value,
+            "evidence": list(self.evidence),
+            "note": (
+                "Independently established; not fields of the MCP initialise response"
+            ),
+        }
 
 
 def later_runtime_verification_prerequisites() -> list[CompatibilityPrerequisite]:
@@ -63,19 +101,35 @@ def assess_restricted_compatibility(
     exchange: McpExchange,
     *,
     claim_tier: CapabilityTier = CapabilityTier.SIMULATED_VERIFICATION,
+    runtime_assertions: RuntimeCompatibilityAssertions | None = None,
 ) -> CompatibilityAssessment:
     """Assess restricted/testing compatibility.
 
-    Refuses non-simulated exchanges before any initialize/list_tools call.
-    Forces simulated_verification provenance for offline results.
+    Simulated exchanges may use fictional testing/read_only assertions on the
+    initialise result. Non-simulated exchanges require independently established
+    ``runtime_assertions`` — those properties are never invented into MCP metadata.
     """
-    if not isinstance(exchange, SimulatedMcpExchange):
+    if not _is_supported_exchange(exchange):
         raise TypeError(
-            "Increment 2 admits only SimulatedMcpExchange; refusing non-simulated "
-            "exchange before initialize/list_tools/call_tool"
+            "compatibility assessment refuses exchange outside the Increment 3 "
+            "supported path (simulated, captured fixture, or "
+            "open_fixture_stdio_exchange); forged fixture authorisation or "
+            "arbitrary subprocess exchanges are not admitted"
         )
-    # Offline simulator results are always simulated_verification.
-    claim_tier = CapabilityTier.SIMULATED_VERIFICATION
+    is_simulated = isinstance(exchange, SimulatedMcpExchange)
+    is_fixture = isinstance(exchange, CapturedFixtureExchange) or (
+        is_authorised_fixture_exchange(exchange)
+    )
+    if not is_simulated and not is_fixture and runtime_assertions is None:
+        raise TypeError(
+            "non-simulated MCP exchange requires independently established "
+            "RuntimeCompatibilityAssertions before initialize/list_tools/call_tool"
+        )
+    # Fixture-derived claims remain simulated_verification regardless of caller tier.
+    if is_simulated or is_fixture:
+        claim_tier = CapabilityTier.SIMULATED_VERIFICATION
+    elif runtime_assertions is not None:
+        claim_tier = runtime_assertions.claim_tier
 
     claims: list[CapabilityClaim] = []
     prerequisites: list[CompatibilityPrerequisite] = []
@@ -83,14 +137,39 @@ def assess_restricted_compatibility(
 
     init = exchange.initialize()
     mcp_metadata = init.actual_mcp_metadata()
+    # Never treat serverInfo.version as AmiGent package identity.
+    mcp_metadata = {
+        **mcp_metadata,
+        "server_version_note": (
+            "MCP serverInfo.version is not AmiGent package identity"
+        ),
+    }
     simulated_assertions = {
         "testing_mode": init.testing_mode,
         "read_only_mode": init.read_only_mode,
         "note": (
             "Fictional SimulatedMcpExchange compatibility inputs — not verified "
             "fields of the pinned AmiGent initialise response"
+            if is_simulated
+            else "Not applicable; initialise does not carry testing/read_only fields"
         ),
     }
+    independent_assertions = (
+        runtime_assertions.to_dict() if runtime_assertions is not None else {}
+    )
+
+    if init.protocol_version and init.protocol_version != VERIFIED_PROTOCOL_VERSION:
+        prerequisites.append(
+            CompatibilityPrerequisite(
+                identifier="mcp_protocol_version",
+                description=(
+                    f"negotiated protocol {init.protocol_version!r} differs from "
+                    f"verified reference {VERIFIED_PROTOCOL_VERSION!r}"
+                ),
+                established=False,
+                how_to_establish="Re-verify protocol compatibility for this runtime",
+            )
+        )
 
     claims.append(
         CapabilityClaim(
@@ -98,41 +177,102 @@ def assess_restricted_compatibility(
             identifier=f"{init.server_name}@{init.server_version}",
             tier=claim_tier,
             present=True,
-            detail=f"protocol={init.protocol_version}",
+            detail=(
+                f"protocol={init.protocol_version}; serverInfo.version is not "
+                "package identity"
+                + (
+                    f"; {runtime_assertions.runtime_identity_note}"
+                    if runtime_assertions and runtime_assertions.runtime_identity_note
+                    else ""
+                )
+            ),
             metadata=mcp_metadata,
         )
     )
 
-    testing_ok = init.testing_mode is True
-    if init.testing_mode is True:
-        pass
-    elif init.testing_mode is False:
-        prerequisites.append(
-            CompatibilityPrerequisite(
-                identifier="AMIGENT_TESTING",
-                description="Simulated assertion testing_mode=false",
-                established=False,
-                how_to_establish=(
-                    "For offline fixtures set simulated testing_mode=True; for a "
-                    "real runtime, independently verify AMIGENT_TESTING later"
-                ),
+    if runtime_assertions is not None:
+        testing_ok = runtime_assertions.testing_comms_behaviour is True
+        profile_ok = runtime_assertions.restricted_profile is True
+        if not testing_ok:
+            prerequisites.append(
+                CompatibilityPrerequisite(
+                    identifier="AMIGENT_TESTING",
+                    description="Independent assertion: testing_comms_behaviour=false",
+                    established=False,
+                    how_to_establish="Establish AMIGENT_TESTING behaviour independently",
+                )
             )
-        )
+        if not profile_ok:
+            prerequisites.append(
+                CompatibilityPrerequisite(
+                    identifier="AMIGENT_READ_ONLY",
+                    description="Independent assertion: restricted_profile=false",
+                    established=False,
+                    how_to_establish="Establish restricted profile independently",
+                )
+            )
     else:
-        prerequisites.append(
-            CompatibilityPrerequisite(
-                identifier="AMIGENT_TESTING",
-                description=(
-                    "Simulated testing_mode not asserted; cannot invent Area A "
-                    "communications-loss behaviour"
-                ),
-                established=False,
-                how_to_establish=(
-                    "Provide simulated testing_mode=True for offline fixtures, or "
-                    "later establish AMIGENT_TESTING on a real runtime"
-                ),
+        testing_ok = init.testing_mode is True
+        if init.testing_mode is True:
+            pass
+        elif init.testing_mode is False:
+            prerequisites.append(
+                CompatibilityPrerequisite(
+                    identifier="AMIGENT_TESTING",
+                    description="Simulated assertion testing_mode=false",
+                    established=False,
+                    how_to_establish=(
+                        "For offline fixtures set simulated testing_mode=True; for a "
+                        "real runtime, independently verify AMIGENT_TESTING later"
+                    ),
+                )
             )
-        )
+        else:
+            prerequisites.append(
+                CompatibilityPrerequisite(
+                    identifier="AMIGENT_TESTING",
+                    description=(
+                        "Simulated testing_mode not asserted; cannot invent Area A "
+                        "communications-loss behaviour"
+                    ),
+                    established=False,
+                    how_to_establish=(
+                        "Provide simulated testing_mode=True for offline fixtures, or "
+                        "later establish AMIGENT_TESTING on a real runtime"
+                    ),
+                )
+            )
+
+        profile_ok = init.read_only_mode is True
+        if init.read_only_mode is True:
+            pass
+        elif init.read_only_mode is False:
+            prerequisites.append(
+                CompatibilityPrerequisite(
+                    identifier="AMIGENT_READ_ONLY",
+                    description="Simulated assertion read_only_mode=false",
+                    established=False,
+                    how_to_establish=(
+                        "For offline fixtures set simulated read_only_mode=True; for a "
+                        "real runtime, independently verify restricted profile later"
+                    ),
+                )
+            )
+        else:
+            prerequisites.append(
+                CompatibilityPrerequisite(
+                    identifier="AMIGENT_READ_ONLY",
+                    description=(
+                        "Simulated read_only_mode not asserted; cannot invent "
+                        "restricted tool surface"
+                    ),
+                    established=False,
+                    how_to_establish=(
+                        "Provide simulated read_only_mode=True for offline fixtures, or "
+                        "later establish AMIGENT_READ_ONLY on a real runtime"
+                    ),
+                )
+            )
 
     claims.append(
         CapabilityClaim(
@@ -141,42 +281,15 @@ def assess_restricted_compatibility(
             tier=claim_tier,
             present=testing_ok,
             detail=(
-                "Simulated assertion of Area A markers / no automatic "
-                "reconnect/repeat/fallback/follow-up"
+                "Area A markers / no automatic reconnect/repeat/fallback/follow-up "
+                + (
+                    "(independent assertion)"
+                    if runtime_assertions is not None
+                    else "(simulated assertion)"
+                )
             ),
         )
     )
-
-    profile_ok = init.read_only_mode is True
-    if init.read_only_mode is True:
-        pass
-    elif init.read_only_mode is False:
-        prerequisites.append(
-            CompatibilityPrerequisite(
-                identifier="AMIGENT_READ_ONLY",
-                description="Simulated assertion read_only_mode=false",
-                established=False,
-                how_to_establish=(
-                    "For offline fixtures set simulated read_only_mode=True; for a "
-                    "real runtime, independently verify restricted profile later"
-                ),
-            )
-        )
-    else:
-        prerequisites.append(
-            CompatibilityPrerequisite(
-                identifier="AMIGENT_READ_ONLY",
-                description=(
-                    "Simulated read_only_mode not asserted; cannot invent "
-                    "restricted tool surface"
-                ),
-                established=False,
-                how_to_establish=(
-                    "Provide simulated read_only_mode=True for offline fixtures, or "
-                    "later establish AMIGENT_READ_ONLY on a real runtime"
-                ),
-            )
-        )
 
     claims.append(
         CapabilityClaim(
@@ -184,7 +297,14 @@ def assess_restricted_compatibility(
             identifier="restricted_read_only_testing_profile",
             tier=claim_tier,
             present=profile_ok,
-            detail="Simulated restricted/testing profile assertion",
+            detail=(
+                "Restricted/testing profile "
+                + (
+                    "(independent assertion)"
+                    if runtime_assertions is not None
+                    else "(simulated assertion)"
+                )
+            ),
         )
     )
 
@@ -301,7 +421,7 @@ def assess_restricted_compatibility(
         for p in unmet:
             refusals.append(f"prerequisite unmet: {p.identifier}: {p.description}")
 
-    return CompatibilityAssessment(
+    assessment = CompatibilityAssessment(
         compatible=compatible,
         claims=claims,
         prerequisites=prerequisites,
@@ -314,6 +434,13 @@ def assess_restricted_compatibility(
         simulated_compatibility_assertions=simulated_assertions,
         runtime_verification_prerequisites=runtime_prereqs,
     )
+    # Attach independent assertions in mcp_metadata sidecar for evidence.
+    if independent_assertions:
+        assessment.mcp_metadata = {
+            **assessment.mcp_metadata,
+            "independent_runtime_assertions": independent_assertions,
+        }
+    return assessment
 
 
 def _schema_compatible(
