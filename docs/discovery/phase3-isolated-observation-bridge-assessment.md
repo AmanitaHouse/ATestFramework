@@ -1,11 +1,13 @@
 # Phase 3 — isolated AmiGent / FakeAmiga observation bridge (assessment)
 
-> **Status:** **Assessment accepted; implementation in review** (operator
-> 2026-12-04). Reuses the accepted simulated observation contract
+> **Status:** **Assessment accepted; implementation accepted and merged**
+> (PR #23 → `main` `9562719`; reviewed tip `e155fcf`; R81–R88). Acceptance:
+> [`phase3-isolated-observation-acceptance.md`](phase3-isolated-observation-acceptance.md).
+> Reuses the accepted simulated observation contract
 > ([`phase3-simulated-observation-acceptance.md`](phase3-simulated-observation-acceptance.md))
 > against the pinned isolated AmiGent → FakeAmiga path
 > ([`isolated-amigent-integration.md`](isolated-amigent-integration.md)).
-> Sanitised FakeAmiga rehearsal:
+> Sanitised FakeAmiga rehearsals (PASS + post-DIR loss):
 > [`fixtures/phase3-isolated-observation/`](fixtures/phase3-isolated-observation/).
 >
 > **Does not claim:** Physical contact, Observed provenance, operational mint,
@@ -191,7 +193,7 @@ discovery.
 | `tools/isolated_amigent_integration/run_observation_lifecycle_e2e.py` *(new)* | Harness: isolation → adapter → `LifecycleRunner` → assert evidence |
 | `tests/unit/test_observation_bridge.py` | Mapping / provenance / refuse non-RAM: |
 | `tests/acceptance/test_observation_isolated_offline.py` | Offline SimulatedMcpExchange PASS/FAIL/malformed/comms |
-| `docs/discovery/phase3-isolated-observation-bridge-assessment.md` | This assessment (acceptance later) |
+| `docs/discovery/phase3-isolated-observation-bridge-assessment.md` | This assessment (accepted; see acceptance record) |
 
 **Out of scope files:** physical authorisation/admission, Area C, EXEC allowlists.
 

@@ -38,6 +38,8 @@ observation-only public evidence) are closed.
 
 - Assessment that authorised this increment:
   [`phase3-next-functional-test-increment.md`](phase3-next-functional-test-increment.md)
+- Isolated formal observation (accepted):
+  [`phase3-isolated-observation-acceptance.md`](phase3-isolated-observation-acceptance.md)
 - Next proposed increment (assessment only):
-  [`phase3-isolated-observation-bridge-assessment.md`](phase3-isolated-observation-bridge-assessment.md)
+  [`phase3-physical-formal-observation-assessment.md`](phase3-physical-formal-observation-assessment.md)
 - Example: `examples/tests/observe_directory_listing_pass.json`

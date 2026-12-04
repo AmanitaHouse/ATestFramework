@@ -1,11 +1,12 @@
 # Phase 3 — next functional-test increment (assessment)
 
-> **Assessment accepted; first increment implemented and merged** (PR #21 →
-> `main`). Simulated `observe_directory_listing` on the existing
-> `LifecycleRunner` spine (fictional fixture counts; public summaries only).
-> Acceptance: [`phase3-simulated-observation-acceptance.md`](phase3-simulated-observation-acceptance.md).
+> **Assessment accepted; simulated and isolated increments merged** (PR #21 /
+> PR #23 → `main`). Formal `observe_directory_listing` on the existing
+> `LifecycleRunner` spine (simulated fixtures + isolated AmiGent/FakeAmiga).
+> Acceptance: [`phase3-simulated-observation-acceptance.md`](phase3-simulated-observation-acceptance.md),
+> [`phase3-isolated-observation-acceptance.md`](phase3-isolated-observation-acceptance.md).
 > Next assessment (not implemented):
-> [`phase3-isolated-observation-bridge-assessment.md`](phase3-isolated-observation-bridge-assessment.md).
+> [`phase3-physical-formal-observation-assessment.md`](phase3-physical-formal-observation-assessment.md).
 > No physical contact, operational mint, discovery re-capture, daemon deploy,
 > EXEC, or Area C work.
 
