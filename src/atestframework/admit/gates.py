@@ -19,11 +19,48 @@ def check_disposition(store: DispositionStore, target_id: str) -> None:
         raise AdmissionError(reason, test_specific=False)
 
 
-def admit_capabilities(defn: TestDefinition, caps: CapabilitySet) -> None:
-    """Stage-1 prerequisite: environment and full derived capabilities."""
-    if not caps.fictional:
+def _verified_formal_observation_ownership(
+    defn: TestDefinition,
+    adapter: object | None,
+    execution_lease: object | None,
+) -> bool:
+    """Genuine sealed lease + adapter-verified non-fictional physical ownership."""
+    from atestframework.lifecycle.lease import is_genuine_execution_lease
+
+    if adapter is None or not is_genuine_execution_lease(execution_lease):
+        return False
+    if getattr(execution_lease, "fictional", True) is not False:
+        return False
+    allowed = getattr(adapter, "physical_contact_allowed", None)
+    verify = getattr(adapter, "verify_execution_lease", None)
+    if not callable(allowed) or not callable(verify):
+        return False
+    try:
+        verify(execution_lease, defn)
+    except Exception:  # noqa: BLE001 — any verification failure refuses
+        return False
+    return allowed() is True
+
+
+def admit_capabilities(
+    defn: TestDefinition,
+    caps: CapabilitySet,
+    *,
+    adapter: object | None = None,
+    execution_lease: object | None = None,
+) -> None:
+    """Stage-1 prerequisite: environment and full derived capabilities.
+
+    A non-fictional capability set is refused unless the runner presents a
+    genuine formal-observation execution lease that the adapter verifies
+    against sealed physical ownership (a caller Boolean is never sufficient).
+    """
+    if not caps.fictional and not _verified_formal_observation_ownership(
+        defn, adapter, execution_lease
+    ):
         raise AdmissionError(
-            "non-fictional adapter refused in host-only increment",
+            "non-fictional adapter refused without verified formal-observation "
+            "ownership",
             test_specific=False,
         )
     if caps.environment != defn.environment:

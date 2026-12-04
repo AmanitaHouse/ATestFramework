@@ -139,6 +139,28 @@ def host_baseline_processing_failure(detail: str) -> FailureClassification:
     )
 
 
+def provider_startup_failure(
+    detail: str,
+    *,
+    subprocess_may_have_started: bool = True,
+) -> FailureClassification:
+    """Deferred provider launch / pre-compatibility failure (conservative hold).
+
+    The provider subprocess may already exist, so target state is treated as
+    uncertain and further ordinary operations are refused. Never retried.
+    """
+    return _conservative(
+        FrameworkFailureKind.INTERRUPTED,
+        detail or "provider startup failure",
+        infrastructure=(
+            InfrastructureOutcome.INTERRUPTED
+            if subprocess_may_have_started
+            else InfrastructureOutcome.SETUP_FAILED
+        ),
+        error_kind=McpErrorKind.INTERRUPTED.value,
+    )
+
+
 def _conservative(
     kind: FrameworkFailureKind,
     detail: str,

@@ -370,55 +370,7 @@ class PhysicalAdmissionSession:
         )
 
     def _terminate_provider(self) -> dict[str, Any]:
-        transport = getattr(self._exchange, "transport", None)
-        term: dict[str, Any] = {"verified_exited": False}
-        lifetime_fired = bool(self._lifetime.fired)
-        try:
-            # On lifetime expiry, force-terminate promptly — do not wait for
-            # normal close first.
-            if lifetime_fired and transport is not None and hasattr(
-                transport, "force_terminate"
-            ):
-                try:
-                    transport.force_terminate()
-                except Exception:  # noqa: BLE001
-                    pass
-                if hasattr(transport, "verify_terminated"):
-                    term = transport.verify_terminated(wait_s=5.0)
-            else:
-                try:
-                    self._exchange.close()
-                finally:
-                    if transport is not None and hasattr(transport, "verify_terminated"):
-                        term = transport.verify_terminated()
-                    elif transport is not None:
-                        code = transport.poll()
-                        term = {
-                            "verified_exited": code is not None,
-                            "returncode": code,
-                            "note": "poll after close; verify_terminated preferred",
-                        }
-                    else:
-                        term = {"verified_exited": False, "note": "no transport"}
-                    if not term.get("verified_exited"):
-                        if transport is not None and hasattr(transport, "force_terminate"):
-                            transport.force_terminate()
-                            if hasattr(transport, "verify_terminated"):
-                                term = transport.verify_terminated(wait_s=5.0)
-        except Exception as e:  # noqa: BLE001
-            term = {"verified_exited": False, "error": f"{type(e).__name__}: {e}"}
-            if transport is not None and hasattr(transport, "force_terminate"):
-                try:
-                    transport.force_terminate()
-                    if hasattr(transport, "verify_terminated"):
-                        term = transport.verify_terminated(wait_s=5.0)
-                except Exception:  # noqa: BLE001
-                    pass
-        term["is_target_recovery"] = False
-        term["is_verified_operational_baseline"] = False
-        term["lifetime"] = self._lifetime.to_dict()
-        term["forced_due_to_lifetime"] = lifetime_fired
-        return term
+        return terminate_provider_verified(self._exchange, self._lifetime)
 
     def _validate_outcome_file(
         self, path: Path, *, payload_key: str, label: str
@@ -856,6 +808,64 @@ def _load_identity(path: Path) -> dict[str, Any]:
     return data
 
 
+def terminate_provider_verified(
+    exchange: Any, lifetime: ProviderLifetimeGuard
+) -> dict[str, Any]:
+    """Terminate the provider and verify process exit. Not target recovery.
+
+    The lifetime watchdog must still be armed when this is called.
+    """
+    transport = getattr(exchange, "transport", None)
+    term: dict[str, Any] = {"verified_exited": False}
+    lifetime_fired = bool(lifetime.fired)
+    try:
+        # On lifetime expiry, force-terminate promptly — do not wait for
+        # normal close first.
+        if lifetime_fired and transport is not None and hasattr(
+            transport, "force_terminate"
+        ):
+            try:
+                transport.force_terminate()
+            except Exception:  # noqa: BLE001
+                pass
+            if hasattr(transport, "verify_terminated"):
+                term = transport.verify_terminated(wait_s=5.0)
+        else:
+            try:
+                exchange.close()
+            finally:
+                if transport is not None and hasattr(transport, "verify_terminated"):
+                    term = transport.verify_terminated()
+                elif transport is not None:
+                    code = transport.poll()
+                    term = {
+                        "verified_exited": code is not None,
+                        "returncode": code,
+                        "note": "poll after close; verify_terminated preferred",
+                    }
+                else:
+                    term = {"verified_exited": False, "note": "no transport"}
+                if not term.get("verified_exited"):
+                    if transport is not None and hasattr(transport, "force_terminate"):
+                        transport.force_terminate()
+                        if hasattr(transport, "verify_terminated"):
+                            term = transport.verify_terminated(wait_s=5.0)
+    except Exception as e:  # noqa: BLE001
+        term = {"verified_exited": False, "error": f"{type(e).__name__}: {e}"}
+        if transport is not None and hasattr(transport, "force_terminate"):
+            try:
+                transport.force_terminate()
+                if hasattr(transport, "verify_terminated"):
+                    term = transport.verify_terminated(wait_s=5.0)
+            except Exception:  # noqa: BLE001
+                pass
+    term["is_target_recovery"] = False
+    term["is_verified_operational_baseline"] = False
+    term["lifetime"] = lifetime.to_dict()
+    term["forced_due_to_lifetime"] = lifetime_fired
+    return term
+
+
 def _force_terminate_exchange(exchange: Any) -> None:
     """Prompt process termination on lifetime expiry — do not wait on close()."""
     if exchange is None:
@@ -874,6 +884,325 @@ def _force_terminate_exchange(exchange: Any) -> None:
         exchange.close()
     except Exception:  # noqa: BLE001
         pass
+
+
+@dataclass(frozen=True)
+class _SessionEntry:
+    identity: dict[str, Any]
+    runtime_interpreter: str
+    issued_approval: IssuedSessionApproval | None
+    disp: DispositionStore
+    host: str
+    base_port: int
+    network: NetworkAdmissionContract
+    pin_selection: dict[str, Any]
+    use_physical_launch: bool
+    claim_tier: CapabilityTier
+
+
+def _validate_session_entry(
+    *,
+    registration: PhysicalRegistrationStore,
+    binding: PhysicalTargetBinding,
+    authorisation: SessionAuthorisation,
+    preflight: OperatorPreflightRecord,
+    identity_path: Path,
+    isolation_path: Path | None,
+    xdg_config_home: Path,
+    proposed_fresh_root: Path | None,
+    claim_tier: CapabilityTier,
+    screen_port: int | None,
+) -> _SessionEntry:
+    """Validate contract, identity, approval, registration and network pin.
+
+    Shared by single-op admission and formal observation prepare. Creates no
+    claim, session directory or execution exclusion.
+    """
+    use_physical_launch = False
+    # Validate identifiers before any claim/evidence directory creation.
+    validate_authorisation_id(authorisation.authorisation_id)
+    validate_session_id(authorisation.session_id)
+    authorisation.assert_matches_binding(binding)
+    authorisation.assert_matches_preflight(preflight)
+    if requires_issued_approval(authorisation) and preflight.fictional is not False:
+        raise PermissionError(
+            "non-fictional physical admission refuses fictional preflight"
+        )
+
+    if authorisation.contact_mode == "physical":
+        if authorisation.path_verification:
+            if not authorisation.fictional:
+                raise PermissionError(
+                    "path_verification authorisation must be fictional"
+                )
+            use_physical_launch = True
+            claim_tier = CapabilityTier.SIMULATED_VERIFICATION
+        elif authorisation.fictional:
+            raise PermissionError(
+                "fictional authorisation cannot enable real physical contact "
+                "(use path_verification for simulated physical-launch exercise)"
+            )
+        else:
+            # Real physical path: gated by durable real issuance below.
+            use_physical_launch = True
+            claim_tier = CapabilityTier.OBSERVED
+    elif authorisation.contact_mode == "host_simulated_tls":
+        if claim_tier != CapabilityTier.SIMULATED_VERIFICATION:
+            claim_tier = CapabilityTier.SIMULATED_VERIFICATION
+        if isolation_path is None:
+            raise PermissionError(
+                "host_simulated_tls requires isolation_path for Increment 4 "
+                "isolated launcher"
+            )
+    else:
+        raise PermissionError(
+            f"unsupported contact_mode {authorisation.contact_mode!r}"
+        )
+
+    if Path(authorisation.authoritative_root).resolve() != registration.root.resolve():
+        raise PermissionError(
+            "supported session entry requires the configured authoritative "
+            "registration root; authorisation authoritative_root mismatch"
+        )
+
+    identity = _load_identity(Path(identity_path))
+    if authorisation.runtime_identity_digest != str(identity["src_content_digest"]):
+        raise PermissionError("authorisation runtime_identity_digest mismatch")
+    if authorisation.runtime_package_file != str(identity["package_file"]):
+        raise PermissionError("authorisation runtime_package_file mismatch")
+    if authorisation.runtime_package_version != str(identity["package_version"]):
+        raise PermissionError("authorisation runtime_package_version mismatch")
+    if authorisation.runtime_mcp_version != str(identity["mcp_version"]):
+        raise PermissionError("authorisation runtime_mcp_version mismatch")
+
+    runtime_interpreter = str(
+        Path(
+            identity.get("executable")
+            or identity.get("candidate_python")
+            or ""
+        )
+        .expanduser()
+        .absolute()
+    )
+    if not runtime_interpreter:
+        raise PermissionError(
+            "runtime identity must include executable / candidate_python "
+            "for session-bound interpreter"
+        )
+    # Non-fictional physical: durable issued approval required (not object alone).
+    # Revalidates proposal / volatile refresh / attestation associations.
+    from atestframework.adapt.amigent.physical_authorisation import (
+        load_issued_approval_payload,
+        revalidate_issued_approval_associations,
+    )
+
+    issued_approval = require_issued_approval_for_nonfictional(
+        authoritative_root=registration.root,
+        authorisation=authorisation,
+        runtime_interpreter=runtime_interpreter,
+        dedicated_xdg_config_home=xdg_config_home,
+    )
+    if issued_approval is None:
+        # Path-verification FakeAmiga acceptance may carry a durable simulated
+        # approval with operator attestation; revalidate when present.
+        try:
+            payload = load_issued_approval_payload(
+                authoritative_root=registration.root,
+                authorisation=authorisation,
+            )
+        except PermissionError:
+            payload = None
+        if payload is not None:
+            issued_approval = revalidate_issued_approval_associations(
+                authoritative_root=registration.root,
+                authorisation=authorisation,
+                runtime_interpreter=runtime_interpreter,
+                dedicated_xdg_config_home=xdg_config_home,
+                require_attestation=isinstance(
+                    payload.get("operator_approval_attestation"), dict
+                ),
+            )
+    if issued_approval is not None:
+        if Path(issued_approval.runtime_interpreter).expanduser().absolute() != Path(
+            runtime_interpreter
+        ):
+            raise PermissionError(
+                "issued approval runtime_interpreter mismatch vs identity"
+            )
+        if Path(issued_approval.dedicated_xdg_config_home).resolve() != Path(
+            xdg_config_home
+        ).resolve():
+            raise PermissionError(
+                "issued approval dedicated_xdg_config_home mismatch"
+            )
+
+    registered = registration.load(binding.framework_target_id)
+    authorisation.assert_matches_binding(registered.binding)
+    disp = require_registration_admissible(
+        store=registration,
+        framework_target_id=binding.framework_target_id,
+        proposed_fresh_root=proposed_fresh_root,
+    )
+
+    host, base_port = parse_endpoint(authorisation.network_endpoint)
+    if screen_port is not None and int(screen_port) != base_port:
+        raise PermissionError(
+            f"screen_port {screen_port} != authorised base port {base_port}"
+        )
+    effective_screen = base_port
+
+    network = NetworkAdmissionContract(
+        contact_mode=authorisation.contact_mode,
+        authorised_endpoint=authorisation.network_endpoint,
+        tls_certificate_fingerprint=authorisation.tls_certificate_fingerprint,
+        path_verification=bool(authorisation.path_verification),
+    )
+    network.assert_endpoint_match(
+        host=host,
+        base_port=base_port,
+        tls_listen_port=amigent_tls_port(base_port),
+    )
+    roster_entry = network.assert_roster_resolves(
+        xdg_config_home=Path(xdg_config_home),
+        machine_selector=authorisation.machine_selector,
+        roster_id=authorisation.amigent_roster_id,
+    )
+    # Actual selected pin from dedicated config (AmiGent selection rules).
+    pin_selection = network.assert_selected_pin(
+        xdg_config_home=Path(xdg_config_home),
+        machine_selector=authorisation.machine_selector,
+        roster_id=authorisation.amigent_roster_id,
+        roster_entry=roster_entry,
+    )
+    return _SessionEntry(
+        identity=identity,
+        runtime_interpreter=runtime_interpreter,
+        issued_approval=issued_approval,
+        disp=disp,
+        host=host,
+        base_port=base_port,
+        network=network,
+        pin_selection=pin_selection,
+        use_physical_launch=use_physical_launch,
+        claim_tier=claim_tier,
+    )
+
+
+def _claim_and_begin_execution(
+    *,
+    registration: PhysicalRegistrationStore,
+    binding: PhysicalTargetBinding,
+    authorisation: SessionAuthorisation,
+    preflight: OperatorPreflightRecord,
+    entry: _SessionEntry,
+    xdg_config_home: Path,
+    ctl_port: int,
+    test_id: str,
+) -> tuple[Path, Path, str, AdmittedExecutionOwnership]:
+    """Claim durably, record session evidence, begin exclusive execution once.
+
+    Returns (claim_path, evidence_dir, run_id, sealed admission ownership).
+    """
+    identity = entry.identity
+    runtime_interpreter = entry.runtime_interpreter
+    issued_approval = entry.issued_approval
+    disp = entry.disp
+    host = entry.host
+    effective_screen = entry.base_port
+    network = entry.network
+    pin_selection = entry.pin_selection
+    use_physical_launch = entry.use_physical_launch
+    claim_path = claim_authorisation_durably(
+        authoritative_root=registration.root,
+        authorisation=authorisation,
+        issued_approval=issued_approval,
+    )
+    layout = PhysicalSessionLayout(
+        authoritative_root=registration.root,
+        framework_target_id=binding.framework_target_id,
+        session_id=authorisation.session_id,
+    )
+    evidence = Path(
+        session_evidence_paths(layout, require_existing_session_dir=True)[
+            "evidence_dir"
+        ]
+    )
+    atomic_write_json(evidence / "preflight.json", preflight.to_dict())
+    atomic_write_json(evidence / "binding.json", binding.to_dict())
+    atomic_write_json(evidence / "network.json", network.to_dict())
+    atomic_write_json(evidence / "runtime_identity.json", identity)
+    atomic_write_json(evidence / "pin_selection.json", pin_selection)
+    if issued_approval is not None:
+        atomic_write_json(evidence / "issued_approval.json", issued_approval.to_dict())
+    atomic_write_json(
+        evidence / "launch_configuration.json",
+        {
+            "xdg_config_home": str(Path(xdg_config_home).resolve()),
+            "host": host,
+            "screen_port": effective_screen,
+            "ctl_port": ctl_port,
+            "tls_port": amigent_tls_port(effective_screen),
+            "require_tls": True,
+            "runtime_identity_digest": identity["src_content_digest"],
+            "runtime_interpreter": runtime_interpreter,
+            "pin_selection": pin_selection,
+            "launcher": (
+                "open_restricted_physical_stdio_exchange"
+                if use_physical_launch
+                else "open_isolated_amigent_stdio_exchange"
+            ),
+            "path_verification": bool(authorisation.path_verification),
+            "issued_approval_required": requires_issued_approval(authorisation),
+        },
+    )
+
+    run_id = disp.begin_execution(binding.framework_target_id, test_id)
+    claim_bound = associate_claim_with_run(
+        claim_path=claim_path,
+        authorisation=authorisation,
+        run_id=run_id,
+    )
+    atomic_write_json(
+        evidence / "execution_claim.json",
+        {
+            "run_id": run_id,
+            "test_id": test_id,
+            "claim": claim_bound,
+        },
+    )
+    admission_ownership = seal_admitted_execution_ownership(
+        authorisation=authorisation,
+        run_id=run_id,
+        claim_path=claim_path,
+        approval=issued_approval,
+        runtime_interpreter=runtime_interpreter,
+        dedicated_xdg_config_home=xdg_config_home,
+    )
+    atomic_write_json(
+        evidence / "admission_ownership.json",
+        {
+            "authorisation_id": admission_ownership.authorisation_id,
+            "session_id": admission_ownership.session_id,
+            "run_id": admission_ownership.run_id,
+            "framework_target_id": admission_ownership.framework_target_id,
+            "contract_digest": admission_ownership.contract_digest,
+            "claim_path": admission_ownership.claim_path,
+            "runtime_interpreter": admission_ownership.runtime_interpreter,
+            "dedicated_xdg_config_home": (
+                admission_ownership.dedicated_xdg_config_home
+            ),
+            **(
+                {
+                    "test_specification_digest": (
+                        admission_ownership.test_specification_digest
+                    )
+                }
+                if admission_ownership.test_specification_digest
+                else {}
+            ),
+        },
+    )
+    return claim_path, evidence, run_id, admission_ownership
 
 
 def open_restricted_physical_admission_session(
@@ -909,244 +1238,44 @@ def open_restricted_physical_admission_session(
     use_physical_launch = False
 
     try:
-        # Validate identifiers before any claim/evidence directory creation.
-        validate_authorisation_id(authorisation.authorisation_id)
-        validate_session_id(authorisation.session_id)
-        authorisation.assert_matches_binding(binding)
-        authorisation.assert_matches_preflight(preflight)
-        if requires_issued_approval(authorisation) and preflight.fictional is not False:
+        if authorisation.is_formal_observation():
             raise PermissionError(
-                "non-fictional physical admission refuses fictional preflight"
+                "formal_observation contracts execute only through "
+                "prepare_physical_formal_observation (not single-op discovery)"
             )
-
-        if authorisation.contact_mode == "physical":
-            if authorisation.path_verification:
-                if not authorisation.fictional:
-                    raise PermissionError(
-                        "path_verification authorisation must be fictional"
-                    )
-                use_physical_launch = True
-                claim_tier = CapabilityTier.SIMULATED_VERIFICATION
-            elif authorisation.fictional:
-                raise PermissionError(
-                    "fictional authorisation cannot enable real physical contact "
-                    "(use path_verification for simulated physical-launch exercise)"
-                )
-            else:
-                # Real physical path: gated by durable real issuance below.
-                use_physical_launch = True
-                claim_tier = CapabilityTier.OBSERVED
-        elif authorisation.contact_mode == "host_simulated_tls":
-            if claim_tier != CapabilityTier.SIMULATED_VERIFICATION:
-                claim_tier = CapabilityTier.SIMULATED_VERIFICATION
-            if isolation_path is None:
-                raise PermissionError(
-                    "host_simulated_tls requires isolation_path for Increment 4 "
-                    "isolated launcher"
-                )
-        else:
-            raise PermissionError(
-                f"unsupported contact_mode {authorisation.contact_mode!r}"
-            )
-
-        if Path(authorisation.authoritative_root).resolve() != registration.root.resolve():
-            raise PermissionError(
-                "supported session entry requires the configured authoritative "
-                "registration root; authorisation authoritative_root mismatch"
-            )
-
-        identity = _load_identity(Path(identity_path))
-        if authorisation.runtime_identity_digest != str(identity["src_content_digest"]):
-            raise PermissionError("authorisation runtime_identity_digest mismatch")
-        if authorisation.runtime_package_file != str(identity["package_file"]):
-            raise PermissionError("authorisation runtime_package_file mismatch")
-        if authorisation.runtime_package_version != str(identity["package_version"]):
-            raise PermissionError("authorisation runtime_package_version mismatch")
-        if authorisation.runtime_mcp_version != str(identity["mcp_version"]):
-            raise PermissionError("authorisation runtime_mcp_version mismatch")
-
-        runtime_interpreter = str(
-            Path(
-                identity.get("executable")
-                or identity.get("candidate_python")
-                or ""
-            )
-            .expanduser()
-            .absolute()
-        )
-        if not runtime_interpreter:
-            raise PermissionError(
-                "runtime identity must include executable / candidate_python "
-                "for session-bound interpreter"
-            )
-        # Non-fictional physical: durable issued approval required (not object alone).
-        # Revalidates proposal / volatile refresh / attestation associations.
-        from atestframework.adapt.amigent.physical_authorisation import (
-            load_issued_approval_payload,
-            revalidate_issued_approval_associations,
-        )
-
-        issued_approval = require_issued_approval_for_nonfictional(
-            authoritative_root=registration.root,
+        entry = _validate_session_entry(
+            registration=registration,
+            binding=binding,
             authorisation=authorisation,
-            runtime_interpreter=runtime_interpreter,
-            dedicated_xdg_config_home=xdg_config_home,
-        )
-        if issued_approval is None:
-            # Path-verification FakeAmiga acceptance may carry a durable simulated
-            # approval with operator attestation; revalidate when present.
-            try:
-                payload = load_issued_approval_payload(
-                    authoritative_root=registration.root,
-                    authorisation=authorisation,
-                )
-            except PermissionError:
-                payload = None
-            if payload is not None:
-                issued_approval = revalidate_issued_approval_associations(
-                    authoritative_root=registration.root,
-                    authorisation=authorisation,
-                    runtime_interpreter=runtime_interpreter,
-                    dedicated_xdg_config_home=xdg_config_home,
-                    require_attestation=isinstance(
-                        payload.get("operator_approval_attestation"), dict
-                    ),
-                )
-        if issued_approval is not None:
-            if Path(issued_approval.runtime_interpreter).expanduser().absolute() != Path(
-                runtime_interpreter
-            ):
-                raise PermissionError(
-                    "issued approval runtime_interpreter mismatch vs identity"
-                )
-            if Path(issued_approval.dedicated_xdg_config_home).resolve() != Path(
-                xdg_config_home
-            ).resolve():
-                raise PermissionError(
-                    "issued approval dedicated_xdg_config_home mismatch"
-                )
-
-        registered = registration.load(binding.framework_target_id)
-        authorisation.assert_matches_binding(registered.binding)
-        disp = require_registration_admissible(
-            store=registration,
-            framework_target_id=binding.framework_target_id,
+            preflight=preflight,
+            identity_path=identity_path,
+            isolation_path=isolation_path,
+            xdg_config_home=xdg_config_home,
             proposed_fresh_root=proposed_fresh_root,
+            claim_tier=claim_tier,
+            screen_port=screen_port,
         )
+        identity = entry.identity
+        disp = entry.disp
+        host = entry.host
+        effective_screen = entry.base_port
+        network = entry.network
+        pin_selection = entry.pin_selection
+        use_physical_launch = entry.use_physical_launch
+        claim_tier = entry.claim_tier
+        issued_approval = entry.issued_approval
 
-        host, base_port = parse_endpoint(authorisation.network_endpoint)
-        if screen_port is not None and int(screen_port) != base_port:
-            raise PermissionError(
-                f"screen_port {screen_port} != authorised base port {base_port}"
+        _claim_path, evidence, run_id, admission_ownership = (
+            _claim_and_begin_execution(
+                registration=registration,
+                binding=binding,
+                authorisation=authorisation,
+                preflight=preflight,
+                entry=entry,
+                xdg_config_home=xdg_config_home,
+                ctl_port=ctl_port,
+                test_id=PHYSICAL_ADMISSION_TEST_ID,
             )
-        effective_screen = base_port
-
-        network = NetworkAdmissionContract(
-            contact_mode=authorisation.contact_mode,
-            authorised_endpoint=authorisation.network_endpoint,
-            tls_certificate_fingerprint=authorisation.tls_certificate_fingerprint,
-            path_verification=bool(authorisation.path_verification),
-        )
-        network.assert_endpoint_match(
-            host=host,
-            base_port=base_port,
-            tls_listen_port=amigent_tls_port(base_port),
-        )
-        roster_entry = network.assert_roster_resolves(
-            xdg_config_home=Path(xdg_config_home),
-            machine_selector=authorisation.machine_selector,
-            roster_id=authorisation.amigent_roster_id,
-        )
-        # Actual selected pin from dedicated config (AmiGent selection rules).
-        pin_selection = network.assert_selected_pin(
-            xdg_config_home=Path(xdg_config_home),
-            machine_selector=authorisation.machine_selector,
-            roster_id=authorisation.amigent_roster_id,
-            roster_entry=roster_entry,
-        )
-
-        claim_path = claim_authorisation_durably(
-            authoritative_root=registration.root,
-            authorisation=authorisation,
-            issued_approval=issued_approval,
-        )
-        layout = PhysicalSessionLayout(
-            authoritative_root=registration.root,
-            framework_target_id=binding.framework_target_id,
-            session_id=authorisation.session_id,
-        )
-        evidence = Path(
-            session_evidence_paths(layout, require_existing_session_dir=True)[
-                "evidence_dir"
-            ]
-        )
-        atomic_write_json(evidence / "preflight.json", preflight.to_dict())
-        atomic_write_json(evidence / "binding.json", binding.to_dict())
-        atomic_write_json(evidence / "network.json", network.to_dict())
-        atomic_write_json(evidence / "runtime_identity.json", identity)
-        atomic_write_json(evidence / "pin_selection.json", pin_selection)
-        if issued_approval is not None:
-            atomic_write_json(evidence / "issued_approval.json", issued_approval.to_dict())
-        atomic_write_json(
-            evidence / "launch_configuration.json",
-            {
-                "xdg_config_home": str(Path(xdg_config_home).resolve()),
-                "host": host,
-                "screen_port": effective_screen,
-                "ctl_port": ctl_port,
-                "tls_port": amigent_tls_port(effective_screen),
-                "require_tls": True,
-                "runtime_identity_digest": identity["src_content_digest"],
-                "runtime_interpreter": runtime_interpreter,
-                "pin_selection": pin_selection,
-                "launcher": (
-                    "open_restricted_physical_stdio_exchange"
-                    if use_physical_launch
-                    else "open_isolated_amigent_stdio_exchange"
-                ),
-                "path_verification": bool(authorisation.path_verification),
-                "issued_approval_required": requires_issued_approval(authorisation),
-            },
-        )
-
-        run_id = disp.begin_execution(
-            binding.framework_target_id, PHYSICAL_ADMISSION_TEST_ID
-        )
-        claim_bound = associate_claim_with_run(
-            claim_path=claim_path,
-            authorisation=authorisation,
-            run_id=run_id,
-        )
-        atomic_write_json(
-            evidence / "execution_claim.json",
-            {
-                "run_id": run_id,
-                "test_id": PHYSICAL_ADMISSION_TEST_ID,
-                "claim": claim_bound,
-            },
-        )
-        admission_ownership = seal_admitted_execution_ownership(
-            authorisation=authorisation,
-            run_id=run_id,
-            claim_path=claim_path,
-            approval=issued_approval,
-            runtime_interpreter=runtime_interpreter,
-            dedicated_xdg_config_home=xdg_config_home,
-        )
-        atomic_write_json(
-            evidence / "admission_ownership.json",
-            {
-                "authorisation_id": admission_ownership.authorisation_id,
-                "session_id": admission_ownership.session_id,
-                "run_id": admission_ownership.run_id,
-                "framework_target_id": admission_ownership.framework_target_id,
-                "contract_digest": admission_ownership.contract_digest,
-                "claim_path": admission_ownership.claim_path,
-                "runtime_interpreter": admission_ownership.runtime_interpreter,
-                "dedicated_xdg_config_home": (
-                    admission_ownership.dedicated_xdg_config_home
-                ),
-            },
         )
 
         deadline = SessionDeadline(wall_seconds=float(authorisation.process_wall_s))

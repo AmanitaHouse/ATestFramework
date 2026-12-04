@@ -1,0 +1,34 @@
+{
+  "id": "example.physical.observe_directory_listing_physical_ram_smoke",
+  "description": "Phase 3 first physical formal observation smoke: one non-mutating amiga_list(RAM:, recursive=false) under an approved formal_observation contract bound to this specification's digest. Verifies lifecycle integration, request association and Observed provenance wiring only; it does not verify RAM: inventory correctness (no entry-count or emptiness oracle).",
+  "environment": "workbench",
+  "required_capabilities": [
+    "obs.directory_listing",
+    "sim.baseline"
+  ],
+  "resources": {
+    "min_free_bytes": 0,
+    "max_scratch_bytes": 0
+  },
+  "safety": {
+    "write_scope": "none"
+  },
+  "prepare": [],
+  "execute": [
+    {
+      "op": "observe_directory_listing",
+      "path": "RAM:",
+      "recursive": false
+    }
+  ],
+  "assertions": [
+    {"kind": "observation_path_equals", "value": "RAM:"},
+    {"kind": "observation_recursive_equals", "value": false}
+  ],
+  "evidence": [
+    {"kind": "directory_listing_observation"},
+    {"kind": "baseline"}
+  ],
+  "cleanup": [],
+  "cleanup_verify": []
+}
