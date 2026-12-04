@@ -11,10 +11,24 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, Mapping
 
 from atestframework.persist import atomic_write_json
+
+# Epistemic kinds for retained baseline observation time associations.
+OBSERVATION_TIME_EXACT = "exact_observation_timestamp"
+OBSERVATION_TIME_RECORDED_RUN_START = "recorded_observation_run_start"
+_COMPLETION_TIME_KEYS = frozenset(
+    {
+        "reconciled_at_utc",
+        "corrected_at_utc",
+        "approved_at_utc",
+        "updated_at",
+        "issued_at",
+    }
+)
 
 Availability = Literal["confirmed", "unavailable", "not_applicable"]
 VALID_AVAILABILITY = frozenset({"confirmed", "unavailable", "not_applicable"})
@@ -795,6 +809,7 @@ def _resolve_retained_baseline_path(
     *,
     authoritative_root: Path,
     evidence_ref: str,
+    require_file: bool = True,
 ) -> Path:
     """Resolve a retained baseline evidence ref under the authoritative root."""
     if not isinstance(evidence_ref, str) or not evidence_ref.strip():
@@ -822,104 +837,247 @@ def _resolve_retained_baseline_path(
             "retained baseline evidence must be baseline_result.json "
             f"(got {path.name!r})"
         )
-    if not path.is_file():
+    if require_file and not path.is_file():
         raise PermissionError(
             f"retained Observed baseline evidence missing at {ref!r}"
         )
     return path
 
 
-def validate_readonly_discovery_pre_evidence_for_authorisation(
-    record: ReadonlyDiscoveryPreEvidence,
-    *,
-    authorisation_volatile_digest: str,
-    authoritative_root: Path,
-    authorisation: Any,
-) -> None:
-    """Validate the reference digest **and** underlying retained baseline evidence.
+def _parse_utc_instant(value: Any, *, label: str) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise PermissionError(f"{label} required as a non-empty UTC timestamp string")
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError as e:
+        raise PermissionError(f"{label} is not a parseable UTC timestamp: {value!r}") from e
+    if parsed.tzinfo is None:
+        raise PermissionError(f"{label} must include an explicit UTC timezone")
+    return parsed.astimezone(timezone.utc)
 
-    Resolves ``retained_baseline_evidence_ref`` under the authoritative root and
-    checks run/session/result/disposition associations, Observed physical
-    provenance, successful baseline collection, target/registration match, and
-    observation timestamp equality. Does not invent freshness or rewrite history.
-    """
-    if record.contract_digest() != authorisation_volatile_digest:
+
+def _utc_instants_equal(left: Any, right: Any, *, left_label: str, right_label: str) -> bool:
+    return _parse_utc_instant(left, label=left_label) == _parse_utc_instant(
+        right, label=right_label
+    )
+
+
+def _load_json_object(path: Path, *, label: str) -> dict[str, Any]:
+    if not path.is_file():
+        raise PermissionError(f"{label} missing at {path}")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(f"{label} unreadable: {e}") from e
+    if not isinstance(payload, dict):
+        raise PermissionError(f"{label} must be a JSON object")
+    return payload
+
+
+def _session_id_from_baseline_ref(evidence_ref: str) -> str:
+    parts = Path(evidence_ref.strip().replace("\\", "/")).parts
+    if len(parts) < 4 or parts[0] != "sessions" or parts[2] != "evidence":
         raise PermissionError(
-            "ReadonlyDiscoveryPreEvidence digest mismatch vs authorised session"
+            "retained_baseline_evidence_ref must be "
+            "sessions/<session_id>/evidence/baseline_result.json"
         )
+    session_id = parts[1]
+    if not session_id:
+        raise PermissionError("retained baseline evidence_ref missing session_id")
+    return session_id
 
+
+def _load_run_marker(root: Path, run_id: str) -> dict[str, Any]:
+    return _load_json_object(
+        root / "runs" / run_id / "marker.json",
+        label="retained baseline run marker.json",
+    )
+
+
+def _load_target_disposition(root: Path, framework_target_id: str) -> dict[str, Any]:
+    return _load_json_object(
+        root / "targets" / f"{framework_target_id}.json",
+        label="retained baseline target disposition",
+    )
+
+
+def _resolve_recorded_host_path(raw: str, *, label: str) -> Path:
+    """Resolve a durable absolute path recorded on the host without rewriting it.
+
+    Historical physical evidence may record WSL ``/mnt/<drive>/...`` paths.
+    When those files are opened from Windows, translate only for read access.
+    """
+    if not isinstance(raw, str) or not raw.strip():
+        raise PermissionError(f"{label} required")
+    text = raw.strip()
+    candidates: list[Path] = [Path(text)]
+    posix = text.replace("\\", "/")
+    if posix.startswith("/mnt/") and len(posix) > 6:
+        drive = posix[5]
+        rest = posix[6:].lstrip("/")
+        if drive.isalpha() and rest:
+            candidates.append(Path(f"{drive.upper()}:/") / rest)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    raise PermissionError(f"{label} missing at recorded path: {raw}")
+
+
+def _resolve_reconciliation_path(marker: Mapping[str, Any]) -> Path | None:
+    raw = marker.get("host_processing_reconciliation_path")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    return _resolve_recorded_host_path(
+        raw, label="host-processing reconciliation evidence"
+    )
+
+
+def _load_mapped_baseline_from_reconciliation(
+    reconciliation_path: Path,
+) -> dict[str, Any]:
+    """Load the offline mapped baseline linked beside a reconciliation record.
+
+    Does not rewrite history. The mapped baseline is an offline host reprocessing
+    of the retained physical response, not a new observation.
+    """
+    mapped_path = reconciliation_path.parent.parent / "mapped_baseline.json"
+    mapped = _load_json_object(
+        mapped_path, label="retained offline mapped_baseline.json"
+    )
+    if mapped.get("kind") != "offline_mapped_baseline_correction":
+        raise PermissionError(
+            "mapped_baseline kind must be offline_mapped_baseline_correction"
+        )
+    if mapped.get("not_a_new_physical_observation") is not True:
+        raise PermissionError(
+            "mapped_baseline must declare not_a_new_physical_observation"
+        )
+    if mapped.get("physical_contact") is True:
+        raise PermissionError("mapped_baseline must not claim physical contact")
+    return mapped
+
+
+def _validate_observation_timestamp_association(
+    *,
+    record: ReadonlyDiscoveryPreEvidence,
+    baseline_payload: Mapping[str, Any] | None,
+    marker: Mapping[str, Any] | None,
+    reconciliation: Mapping[str, Any] | None,
+) -> str:
+    """Match retained observation time without inventing or backfilling stamps.
+
+    Returns the epistemic kind used:
+    - ``exact_observation_timestamp`` when ``baseline_result.observed_at_utc`` exists
+    - ``recorded_observation_run_start`` when the historical writer omitted that
+      field and the durable run-start / original-observation association is used
+
+    Completion / reconciliation times are never accepted as observation times.
+    """
+    claimed = record.retained_baseline_observed_at_utc
+    # Refuse accidental use of known completion-time fields as the claimed stamp
+    # when those values appear on associated durable records.
+    for source in (marker or {}, reconciliation or {}):
+        for key in _COMPLETION_TIME_KEYS:
+            completion = source.get(key)
+            if completion is None or completion == "":
+                continue
+            if _utc_instants_equal(
+                claimed,
+                completion,
+                left_label="retained_baseline_observed_at_utc",
+                right_label=key,
+            ):
+                raise PermissionError(
+                    "retained_baseline_observed_at_utc must not be a completion or "
+                    f"reconciliation timestamp ({key})"
+                )
+
+    exact = None if baseline_payload is None else baseline_payload.get("observed_at_utc")
+    if isinstance(exact, str) and exact.strip():
+        if not _utc_instants_equal(
+            exact,
+            claimed,
+            left_label="baseline_result.observed_at_utc",
+            right_label="retained_baseline_observed_at_utc",
+        ):
+            raise PermissionError(
+                "retained baseline observed_at_utc mismatch vs "
+                "ReadonlyDiscoveryPreEvidence timestamp"
+            )
+        return OBSERVATION_TIME_EXACT
+
+    # Historical schema: main-branch writer omitted observed_at_utc.
+    if marker is None:
+        raise PermissionError(
+            "historical retained baseline lacks observed_at_utc and has no "
+            "contemporaneous run marker"
+        )
+    started = marker.get("started_at")
+    if not isinstance(started, str) or not started.strip():
+        raise PermissionError(
+            "historical retained baseline lacks observed_at_utc and has no "
+            "contemporaneous run marker started_at"
+        )
+    if not _utc_instants_equal(
+        started,
+        claimed,
+        left_label="run marker started_at",
+        right_label="retained_baseline_observed_at_utc",
+    ):
+        raise PermissionError(
+            "historical retained baseline observation time mismatch vs run "
+            "marker started_at (recorded observation run start)"
+        )
+    if reconciliation is not None:
+        original = reconciliation.get("original_observation_at_utc")
+        if not isinstance(original, str) or not original.strip():
+            raise PermissionError(
+                "host-processing reconciliation missing original_observation_at_utc"
+            )
+        if not _utc_instants_equal(
+            original,
+            claimed,
+            left_label="reconciliation original_observation_at_utc",
+            right_label="retained_baseline_observed_at_utc",
+        ):
+            raise PermissionError(
+                "historical retained baseline observation time mismatch vs "
+                "reconciliation original_observation_at_utc"
+            )
+        if not _utc_instants_equal(
+            original,
+            started,
+            left_label="reconciliation original_observation_at_utc",
+            right_label="run marker started_at",
+        ):
+            raise PermissionError(
+                "reconciliation original_observation_at_utc disagrees with "
+                "run marker started_at"
+            )
+    return OBSERVATION_TIME_RECORDED_RUN_START
+
+
+def _validate_observed_provenance(
+    *,
+    tier: Any,
+    source: Any,
+    expected_tier: str,
+) -> None:
     from atestframework.adapt.amigent.baseline_map import (
         ADMITTED_PHYSICAL_OBSERVATION_SOURCES,
         resolve_baseline_provenance_tier,
     )
-    from atestframework.adapt.amigent.physical_authorisation import (
-        registration_contract_digest,
-    )
-    from atestframework.adapt.amigent.physical_registration import (
-        PhysicalRegistrationStore,
-    )
     from atestframework.capability.classification import CapabilityTier
-    from atestframework.results.types import InfrastructureOutcome
 
-    root = Path(authoritative_root).resolve()
-    baseline_path = _resolve_retained_baseline_path(
-        authoritative_root=root,
-        evidence_ref=record.retained_baseline_evidence_ref,
-    )
-    try:
-        payload = json.loads(baseline_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
-        raise PermissionError(
-            f"retained baseline_result.json unreadable: {e}"
-        ) from e
-    if not isinstance(payload, dict):
-        raise PermissionError("retained baseline_result.json must be a JSON object")
-
-    if payload.get("run_id") != record.retained_observed_baseline_run_id:
-        raise PermissionError(
-            "retained baseline run_id mismatch vs ReadonlyDiscoveryPreEvidence"
-        )
-    if payload.get("framework_target_id") != authorisation.framework_target_id:
-        raise PermissionError(
-            "retained baseline framework_target_id mismatch vs authorisation"
-        )
-    session_id = payload.get("session_id")
-    if not isinstance(session_id, str) or not session_id.strip():
-        raise PermissionError("retained baseline_result.json missing session_id")
-    # Evidence path must stay under sessions/<session_id>/evidence/.
-    expected_rel = Path("sessions") / session_id / "evidence" / "baseline_result.json"
-    try:
-        actual_rel = baseline_path.relative_to(root)
-    except ValueError as e:
-        raise PermissionError(
-            "retained baseline path not under authoritative root"
-        ) from e
-    if actual_rel != expected_rel and actual_rel.as_posix() != expected_rel.as_posix():
-        raise PermissionError(
-            "retained baseline evidence path does not match session association "
-            f"(expected {expected_rel.as_posix()!r}, got {actual_rel.as_posix()!r})"
-        )
-
-    observed_at = payload.get("observed_at_utc")
-    if observed_at != record.retained_baseline_observed_at_utc:
-        raise PermissionError(
-            "retained baseline observed_at_utc mismatch vs "
-            "ReadonlyDiscoveryPreEvidence timestamp"
-        )
-
-    baseline_obj = payload.get("baseline")
-    if not isinstance(baseline_obj, dict):
-        raise PermissionError(
-            "retained baseline_result.json missing baseline outcome payload"
-        )
-    tier = baseline_obj.get("provenance_tier", payload.get("provenance_tier"))
-    source = baseline_obj.get("provenance_source", payload.get("provenance_source"))
     if tier != "observed":
         raise PermissionError(
             "retained baseline provenance_tier must be 'observed'; "
             f"got {tier!r}"
         )
-    if tier != record.retained_baseline_provenance_tier:
+    if tier != expected_tier:
         raise PermissionError(
             "retained baseline provenance_tier mismatch vs "
             "ReadonlyDiscoveryPreEvidence"
@@ -933,74 +1091,24 @@ def validate_readonly_discovery_pre_evidence_for_authorisation(
             "retained baseline provenance_source is not an admitted physical "
             f"observation path: {source!r}"
         )
-    # Reuse baseline mapping gate (caller Observed cannot promote simulated).
     resolve_baseline_provenance_tier(
         provenance_tier=CapabilityTier.OBSERVED,
         provenance_source=source,
     )
 
-    # Associated run result under the authoritative disposition store.
-    result_path = root / "runs" / record.retained_observed_baseline_run_id / "result.json"
-    if not result_path.is_file():
-        raise PermissionError(
-            "retained baseline run result.json missing under authoritative store"
-        )
-    try:
-        result = json.loads(result_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
-        raise PermissionError(f"retained baseline result.json unreadable: {e}") from e
-    if not isinstance(result, dict):
-        raise PermissionError("retained baseline result.json must be a JSON object")
-    if result.get("run_id") != record.retained_observed_baseline_run_id:
-        raise PermissionError("retained baseline result.json run_id mismatch")
-    if result.get("target_id") != authorisation.framework_target_id:
-        raise PermissionError(
-            "retained baseline result.json target_id mismatch vs authorisation"
-        )
-    if result.get("tainted") is True:
-        raise PermissionError("retained baseline run result is tainted")
-    if result.get("infrastructure") != InfrastructureOutcome.COMPLETED.value:
-        raise PermissionError(
-            "retained baseline run infrastructure must be COMPLETED; "
-            f"got {result.get('infrastructure')!r}"
-        )
 
-    # Session final disposition — successful collection, not verified operational.
-    final_path = baseline_path.parent / "final_disposition.json"
-    if not final_path.is_file():
-        raise PermissionError(
-            "retained baseline final_disposition.json missing beside baseline_result"
-        )
-    try:
-        final = json.loads(final_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
-        raise PermissionError(
-            f"retained baseline final_disposition.json unreadable: {e}"
-        ) from e
-    if not isinstance(final, dict):
-        raise PermissionError("retained baseline final_disposition.json must be an object")
-    if final.get("run_id") != record.retained_observed_baseline_run_id:
-        raise PermissionError("retained baseline final_disposition run_id mismatch")
-    if final.get("session_id") != session_id:
-        raise PermissionError("retained baseline final_disposition session_id mismatch")
-    if final.get("framework_target_id") != authorisation.framework_target_id:
-        raise PermissionError(
-            "retained baseline final_disposition framework_target_id mismatch"
-        )
-    if final.get("successful_baseline_collection") is not True:
-        raise PermissionError(
-            "retained baseline final_disposition did not record successful "
-            "baseline collection"
-        )
-    if final.get("is_verified_operational_baseline") is True:
-        # Epistemic honesty: collection success must not be treated as verified
-        # operational baseline; refuse inconsistent retained records.
-        raise PermissionError(
-            "retained baseline final_disposition claims verified operational "
-            "baseline; refusing inconsistent historical record"
-        )
+def _validate_registration_association(
+    *,
+    root: Path,
+    authorisation: Any,
+) -> None:
+    from atestframework.adapt.amigent.physical_authorisation import (
+        registration_contract_digest,
+    )
+    from atestframework.adapt.amigent.physical_registration import (
+        PhysicalRegistrationStore,
+    )
 
-    # Registration association with the intended physical target.
     try:
         registered = PhysicalRegistrationStore(root).load(
             authorisation.framework_target_id
@@ -1027,6 +1135,378 @@ def validate_readonly_discovery_pre_evidence_for_authorisation(
         raise PermissionError(
             "registration_contract_digest mismatch vs authorisation"
         )
+
+
+def _validate_standard_successful_collection(
+    *,
+    root: Path,
+    record: ReadonlyDiscoveryPreEvidence,
+    authorisation: Any,
+    session_id: str,
+    final_path: Path,
+) -> None:
+    from atestframework.results.types import InfrastructureOutcome
+
+    result_path = root / "runs" / record.retained_observed_baseline_run_id / "result.json"
+    result = _load_json_object(result_path, label="retained baseline result.json")
+    if result.get("run_id") != record.retained_observed_baseline_run_id:
+        raise PermissionError("retained baseline result.json run_id mismatch")
+    if result.get("target_id") != authorisation.framework_target_id:
+        raise PermissionError(
+            "retained baseline result.json target_id mismatch vs authorisation"
+        )
+    if result.get("tainted") is True:
+        raise PermissionError("retained baseline run result is tainted")
+    if result.get("infrastructure") != InfrastructureOutcome.COMPLETED.value:
+        raise PermissionError(
+            "retained baseline run infrastructure must be COMPLETED; "
+            f"got {result.get('infrastructure')!r}"
+        )
+
+    final = _load_json_object(
+        final_path, label="retained baseline final_disposition.json"
+    )
+    if final.get("run_id") != record.retained_observed_baseline_run_id:
+        raise PermissionError("retained baseline final_disposition run_id mismatch")
+    if final.get("session_id") != session_id:
+        raise PermissionError("retained baseline final_disposition session_id mismatch")
+    if final.get("framework_target_id") != authorisation.framework_target_id:
+        raise PermissionError(
+            "retained baseline final_disposition framework_target_id mismatch"
+        )
+    if final.get("successful_baseline_collection") is not True:
+        raise PermissionError(
+            "retained baseline final_disposition did not record successful "
+            "baseline collection"
+        )
+    if final.get("is_verified_operational_baseline") is True:
+        raise PermissionError(
+            "retained baseline final_disposition claims verified operational "
+            "baseline; refusing inconsistent historical record"
+        )
+
+
+def _validate_historical_reconciled_successful_collection(
+    *,
+    root: Path,
+    record: ReadonlyDiscoveryPreEvidence,
+    authorisation: Any,
+    session_id: str,
+    marker: Mapping[str, Any],
+    final_path: Path,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Accept authoritative host-processing completion for a preserved failure.
+
+    The historical SETUP_FAILED / tainted result and
+    ``successful_baseline_collection=false`` final disposition remain as written.
+    Successful Observed collection is established by the durable reconciliation,
+    offline mapped baseline, target CLEAN disposition and registration binding.
+    """
+    if marker.get("status") != "host_processing_reconciled":
+        raise PermissionError(
+            "historical retained baseline without baseline_result.json requires "
+            "host_processing_reconciled run marker status"
+        )
+    if marker.get("historical_result_preserved") is not True:
+        raise PermissionError(
+            "historical retained baseline reconciliation must preserve the "
+            "original result"
+        )
+    if marker.get("run_id") != record.retained_observed_baseline_run_id:
+        raise PermissionError("retained baseline marker run_id mismatch")
+    if marker.get("target_id") != authorisation.framework_target_id:
+        raise PermissionError(
+            "retained baseline marker target_id mismatch vs authorisation"
+        )
+
+    reconciliation_path = _resolve_reconciliation_path(marker)
+    if reconciliation_path is None:
+        raise PermissionError(
+            "historical retained baseline marker missing "
+            "host_processing_reconciliation_path"
+        )
+    reconciliation = _load_json_object(
+        reconciliation_path, label="host_processing_reconciliation.json"
+    )
+    if reconciliation.get("kind") != "host_processing_reconciliation":
+        raise PermissionError("host-processing reconciliation kind mismatch")
+    if reconciliation.get("linked_original_run_id") != record.retained_observed_baseline_run_id:
+        raise PermissionError(
+            "host-processing reconciliation linked_original_run_id mismatch"
+        )
+    if reconciliation.get("linked_session_id") != session_id:
+        raise PermissionError(
+            "host-processing reconciliation linked_session_id mismatch"
+        )
+    if reconciliation.get("physical_contact") is True:
+        raise PermissionError(
+            "host-processing reconciliation must not claim physical contact"
+        )
+    if reconciliation.get("verified_operational_baseline") is True:
+        raise PermissionError(
+            "host-processing reconciliation must not claim verified operational "
+            "baseline"
+        )
+    if reconciliation.get("sole_host_mapping_defect") is not True:
+        raise PermissionError(
+            "host-processing reconciliation must record sole_host_mapping_defect"
+        )
+    if reconciliation.get("roster_validated") is not True:
+        raise PermissionError(
+            "host-processing reconciliation must record roster_validated"
+        )
+    if reconciliation.get("original_result_preserved") is not True:
+        raise PermissionError(
+            "host-processing reconciliation must preserve the original result"
+        )
+
+    mapped = _load_mapped_baseline_from_reconciliation(reconciliation_path)
+    if mapped.get("linked_original_run_id") != record.retained_observed_baseline_run_id:
+        raise PermissionError("mapped_baseline linked_original_run_id mismatch")
+    if mapped.get("linked_session_id") != session_id:
+        raise PermissionError("mapped_baseline linked_session_id mismatch")
+    if mapped.get("provenance_tier") != "observed":
+        raise PermissionError(
+            "mapped_baseline provenance_tier must be 'observed' for historical "
+            "reconciled retention"
+        )
+    associations = mapped.get("associations")
+    if not isinstance(associations, dict):
+        raise PermissionError("mapped_baseline missing associations object")
+    for key in (
+        "framework_target_matches",
+        "session_matches",
+        "raw_run_id_matches",
+        "result_run_id_matches",
+        "authorisation_matches",
+        "issued_not_simulated",
+    ):
+        if associations.get(key) is not True:
+            raise PermissionError(
+                f"mapped_baseline association {key} must be true for historical "
+                "reconciled retention"
+            )
+    _validate_observed_provenance(
+        tier=mapped.get("provenance_tier"),
+        source=mapped.get("provenance_source"),
+        expected_tier=record.retained_baseline_provenance_tier,
+    )
+    baseline_obj = mapped.get("baseline")
+    if not isinstance(baseline_obj, dict):
+        raise PermissionError("mapped_baseline missing baseline outcome payload")
+    # Nested baseline may also carry provenance; require consistency when present.
+    nested_tier = baseline_obj.get("provenance_tier")
+    nested_source = baseline_obj.get("provenance_source")
+    if nested_tier is not None and nested_tier != "observed":
+        raise PermissionError(
+            "mapped_baseline nested baseline provenance_tier must be 'observed'"
+        )
+    if nested_source is not None:
+        _validate_observed_provenance(
+            tier="observed",
+            source=nested_source,
+            expected_tier=record.retained_baseline_provenance_tier,
+        )
+
+    # Preserved historical result — do not require COMPLETED / untainted.
+    result_path = root / "runs" / record.retained_observed_baseline_run_id / "result.json"
+    result = _load_json_object(result_path, label="retained baseline result.json")
+    if result.get("run_id") != record.retained_observed_baseline_run_id:
+        raise PermissionError("retained baseline result.json run_id mismatch")
+    if result.get("target_id") != authorisation.framework_target_id:
+        raise PermissionError(
+            "retained baseline result.json target_id mismatch vs authorisation"
+        )
+
+    final = _load_json_object(
+        final_path, label="retained baseline final_disposition.json"
+    )
+    if final.get("run_id") != record.retained_observed_baseline_run_id:
+        raise PermissionError("retained baseline final_disposition run_id mismatch")
+    if final.get("session_id") != session_id:
+        raise PermissionError("retained baseline final_disposition session_id mismatch")
+    if final.get("framework_target_id") != authorisation.framework_target_id:
+        raise PermissionError(
+            "retained baseline final_disposition framework_target_id mismatch"
+        )
+    if final.get("is_verified_operational_baseline") is True:
+        raise PermissionError(
+            "retained baseline final_disposition claims verified operational "
+            "baseline; refusing inconsistent historical record"
+        )
+
+    target = _load_target_disposition(root, authorisation.framework_target_id)
+    if target.get("disposition") != "CLEAN":
+        raise PermissionError(
+            "historical reconciled retained baseline requires CLEAN target "
+            f"disposition; got {target.get('disposition')!r}"
+        )
+    if target.get("operator_confirmed") is not True:
+        raise PermissionError(
+            "historical reconciled retained baseline requires "
+            "operator_confirmed target disposition"
+        )
+    if target.get("verified_operational_baseline") is True:
+        raise PermissionError(
+            "target disposition must not claim verified operational baseline"
+        )
+    if record.retained_observed_baseline_run_id not in list(
+        target.get("incomplete_run_ids") or []
+    ):
+        # incomplete_run_ids retains the historically incomplete id; required link.
+        raise PermissionError(
+            "target disposition incomplete_run_ids must retain the historical "
+            "baseline run id"
+        )
+    recovery_raw = target.get("recovery_evidence_path")
+    if not isinstance(recovery_raw, str) or not recovery_raw.strip():
+        raise PermissionError(
+            "target disposition missing recovery_evidence_path for reconciliation"
+        )
+    recovery_path = _resolve_recorded_host_path(
+        recovery_raw, label="target disposition recovery_evidence_path"
+    )
+    if recovery_path != reconciliation_path.resolve():
+        raise PermissionError(
+            "target disposition recovery_evidence_path does not match the run "
+            "marker host-processing reconciliation path"
+        )
+
+    return mapped, reconciliation
+
+
+def validate_readonly_discovery_pre_evidence_for_authorisation(
+    record: ReadonlyDiscoveryPreEvidence,
+    *,
+    authorisation_volatile_digest: str,
+    authoritative_root: Path,
+    authorisation: Any,
+) -> None:
+    """Validate the reference digest **and** underlying retained baseline evidence.
+
+    Resolves ``retained_baseline_evidence_ref`` under the authoritative root and
+    checks run/session/result/disposition associations, Observed physical
+    provenance, successful baseline collection, target/registration match, and
+    observation timestamp association.
+
+    Historical compatibility (no rewrite / no freshness invention):
+
+    - Pre-``observed_at_utc`` ``baseline_result.json`` writers: observation time
+      is associated via the contemporaneous run marker ``started_at`` (recorded
+      observation run start), not via completion or reconciliation timestamps.
+    - Host-processing-reconciled physical retention without ``baseline_result.json``:
+      Observed provenance and successful collection are taken from the durable
+      offline mapped baseline + reconciliation + CLEAN target binding while the
+      original SETUP_FAILED result remains preserved.
+    """
+    if record.contract_digest() != authorisation_volatile_digest:
+        raise PermissionError(
+            "ReadonlyDiscoveryPreEvidence digest mismatch vs authorised session"
+        )
+
+    root = Path(authoritative_root).resolve()
+    session_id = _session_id_from_baseline_ref(record.retained_baseline_evidence_ref)
+    baseline_path = _resolve_retained_baseline_path(
+        authoritative_root=root,
+        evidence_ref=record.retained_baseline_evidence_ref,
+        require_file=False,
+    )
+    expected_rel = Path("sessions") / session_id / "evidence" / "baseline_result.json"
+    try:
+        actual_rel = baseline_path.relative_to(root)
+    except ValueError as e:
+        raise PermissionError(
+            "retained baseline path not under authoritative root"
+        ) from e
+    if actual_rel.as_posix() != expected_rel.as_posix():
+        raise PermissionError(
+            "retained baseline evidence path does not match session association "
+            f"(expected {expected_rel.as_posix()!r}, got {actual_rel.as_posix()!r})"
+        )
+
+    final_path = baseline_path.parent / "final_disposition.json"
+    marker_path = (
+        root / "runs" / record.retained_observed_baseline_run_id / "marker.json"
+    )
+    marker: dict[str, Any] | None = (
+        _load_json_object(marker_path, label="retained baseline run marker.json")
+        if marker_path.is_file()
+        else None
+    )
+    baseline_present = baseline_path.is_file()
+
+    if baseline_present:
+        payload = _load_json_object(
+            baseline_path, label="retained baseline_result.json"
+        )
+        if payload.get("run_id") != record.retained_observed_baseline_run_id:
+            raise PermissionError(
+                "retained baseline run_id mismatch vs ReadonlyDiscoveryPreEvidence"
+            )
+        if payload.get("framework_target_id") != authorisation.framework_target_id:
+            raise PermissionError(
+                "retained baseline framework_target_id mismatch vs authorisation"
+            )
+        if payload.get("session_id") != session_id:
+            raise PermissionError(
+                "retained baseline_result.json session_id mismatch vs evidence_ref"
+            )
+        baseline_obj = payload.get("baseline")
+        if not isinstance(baseline_obj, dict):
+            raise PermissionError(
+                "retained baseline_result.json missing baseline outcome payload"
+            )
+        tier = baseline_obj.get("provenance_tier", payload.get("provenance_tier"))
+        source = baseline_obj.get("provenance_source", payload.get("provenance_source"))
+        _validate_observed_provenance(
+            tier=tier,
+            source=source,
+            expected_tier=record.retained_baseline_provenance_tier,
+        )
+        reconciliation = None
+        if marker is not None:
+            reconciliation_path = _resolve_reconciliation_path(marker)
+            if reconciliation_path is not None:
+                reconciliation = _load_json_object(
+                    reconciliation_path, label="host_processing_reconciliation.json"
+                )
+        _validate_observation_timestamp_association(
+            record=record,
+            baseline_payload=payload,
+            marker=marker,
+            reconciliation=reconciliation,
+        )
+        _validate_standard_successful_collection(
+            root=root,
+            record=record,
+            authorisation=authorisation,
+            session_id=session_id,
+            final_path=final_path,
+        )
+    else:
+        # Historical physical retention: no baseline_result.json was written when
+        # mapping failed before return; authoritative completion is reconciled.
+        if marker is None:
+            raise PermissionError(
+                f"retained Observed baseline evidence missing at "
+                f"{record.retained_baseline_evidence_ref!r}"
+            )
+        _mapped, reconciliation = _validate_historical_reconciled_successful_collection(
+            root=root,
+            record=record,
+            authorisation=authorisation,
+            session_id=session_id,
+            marker=marker,
+            final_path=final_path,
+        )
+        _validate_observation_timestamp_association(
+            record=record,
+            baseline_payload=None,
+            marker=marker,
+            reconciliation=reconciliation,
+        )
+
+    _validate_registration_association(root=root, authorisation=authorisation)
 
 
 def build_operator_preflight_from_console_package(
@@ -1095,6 +1575,8 @@ def build_operator_preflight_from_console_package(
 
 __all__ = [
     "BASELINE_RESOURCE_EFFECTS",
+    "OBSERVATION_TIME_EXACT",
+    "OBSERVATION_TIME_RECORDED_RUN_START",
     "REQUIRED_FIELD_NAMES",
     "VOLATILE_PREFLIGHT_FIELDS",
     "BootstrapPreTelemetryRecord",

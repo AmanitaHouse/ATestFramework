@@ -17,14 +17,30 @@
 | Field | Requirement |
 | --- | --- |
 | Record type | `ReadonlyDiscoveryPreEvidence` under the authoritative root |
-| Retained baseline | Observed `amiga_baseline` run id + **actual** observation timestamp |
-| Underlying evidence | `sessions/<session>/evidence/baseline_result.json` + sibling `final_disposition.json` + `runs/<run>/result.json` resolved under the authoritative store |
+| Retained baseline | Observed `amiga_baseline` run id + **actual** observation-time association |
+| Underlying evidence | `sessions/<session>/evidence/baseline_result.json` (when present) + sibling `final_disposition.json` + `runs/<run>/result.json` resolved under the authoritative store |
 | Associations | Target identity, registration digest, successful collection, Observed physical provenance_source |
 | Provenance | Must remain `observed` — do not rewrite historical evidence |
 | Fresh console refresh | Refused |
 | Re-bootstrap solely for telemetry | Refused |
 
 Reference (local STATE; not minted here): run `44d9f78a-9d54-4207-80fe-9aabf564eee6`.
+
+### Observation-time association (exact vs recorded run start)
+
+| Kind | When | Source | Not accepted |
+| --- | --- | --- | --- |
+| Exact observation timestamp | `baseline_result.json` includes `observed_at_utc` | That field, matched to the pre-evidence stamp | Fabricated / backfilled values |
+| Recorded observation run start | Historical writer omitted `observed_at_utc` | Contemporaneous run `marker.started_at`, and when reconciled also `original_observation_at_utc` | `reconciled_at_utc`, `corrected_at_utc`, `approved_at_utc`, other completion times |
+
+No new freshness threshold. Historical records are not rewritten.
+
+### Authoritative completion for host-processing-reconciled retention
+
+When the retained physical run never wrote `baseline_result.json` (mapping failed before return) and the durable marker is `host_processing_reconciled` with the original `SETUP_FAILED` result preserved:
+
+- Successful Observed collection is established from the offline mapped baseline + host-processing reconciliation + CLEAN / operator-confirmed target disposition + registration binding.
+- The preserved historical `result.json` and `successful_baseline_collection=false` final disposition remain as written and are not treated as current failure for readonly reuse.
 
 ### Historical digest compatibility
 

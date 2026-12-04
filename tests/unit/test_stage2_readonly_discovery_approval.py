@@ -33,6 +33,7 @@ from atestframework.adapt.amigent.physical_preflight import (
     build_operator_preflight_from_console_package,
     persist_readonly_discovery_pre_evidence,
     persist_session_volatile_refresh,
+    validate_readonly_discovery_pre_evidence_for_authorisation,
 )
 from atestframework.adapt.amigent.physical_registration import PhysicalRegistrationStore
 from atestframework.results.types import (
@@ -79,6 +80,8 @@ def _plant_retained_observed_baseline(
     infrastructure: str = InfrastructureOutcome.COMPLETED.value,
     tainted: bool = False,
     register: bool = True,
+    include_observed_at: bool = True,
+    marker_started_at: str | None = None,
 ) -> str:
     """Construct temporary underlying Observed baseline evidence under the store."""
     if register:
@@ -86,22 +89,24 @@ def _plant_retained_observed_baseline(
     evidence = tmp_path / "sessions" / session_id / "evidence"
     evidence.mkdir(parents=True, exist_ok=True)
     ref = f"sessions/{session_id}/evidence/baseline_result.json"
+    baseline_payload: dict = {
+        "run_id": run_id,
+        "session_id": session_id,
+        "framework_target_id": binding.framework_target_id,
+        "baseline": {
+            "ok": True,
+            "provenance_tier": provenance_tier,
+            "provenance_source": provenance_source,
+        },
+        "operation_timing": {
+            "elapsed_operation_s": 1.5,
+            "enforced_budget_s": 60.0,
+        },
+    }
+    if include_observed_at:
+        baseline_payload["observed_at_utc"] = observed_at
     (evidence / "baseline_result.json").write_text(
-        json.dumps(
-            {
-                "run_id": run_id,
-                "session_id": session_id,
-                "framework_target_id": binding.framework_target_id,
-                "observed_at_utc": observed_at,
-                "baseline": {
-                    "ok": True,
-                    "provenance_tier": provenance_tier,
-                    "provenance_source": provenance_source,
-                },
-            },
-            indent=2,
-        )
-        + "\n",
+        json.dumps(baseline_payload, indent=2) + "\n",
         encoding="utf-8",
     )
     (evidence / "final_disposition.json").write_text(
@@ -138,6 +143,176 @@ def _plant_retained_observed_baseline(
     result_payload["infrastructure"] = infrastructure
     (runs / "result.json").write_text(
         json.dumps(result_payload, indent=2) + "\n", encoding="utf-8"
+    )
+    if marker_started_at is not None or not include_observed_at:
+        started = marker_started_at or observed_at
+        (runs / "marker.json").write_text(
+            json.dumps(
+                {
+                    "run_id": run_id,
+                    "target_id": binding.framework_target_id,
+                    "test_id": "physical:restricted_admission",
+                    "started_at": started,
+                    "status": "completed",
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    return ref
+
+
+HISTORICAL_RUN_START = "2026-12-04T05:27:19.548215+00:00"
+HISTORICAL_RECONCILED_AT = "2026-12-04T05:38:09.125565+00:00"
+
+
+def _plant_historical_reconciled_observed_baseline(
+    tmp_path: Path,
+    *,
+    binding: PhysicalTargetBinding,
+    run_id: str = RETAINED_RUN,
+    session_id: str = RETAINED_SESSION,
+    observation_started_at: str = HISTORICAL_RUN_START,
+    reconciled_at: str = HISTORICAL_RECONCILED_AT,
+    register: bool = True,
+) -> str:
+    """Sanitised fixture matching retained physical schema for run 44d9f78a…"""
+    if register:
+        PhysicalRegistrationStore(tmp_path).register(binding)
+    evidence = tmp_path / "sessions" / session_id / "evidence"
+    evidence.mkdir(parents=True, exist_ok=True)
+    ref = f"sessions/{session_id}/evidence/baseline_result.json"
+    # Historical writer never produced baseline_result.json when mapping failed.
+    (evidence / "final_disposition.json").write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "session_id": session_id,
+                "framework_target_id": binding.framework_target_id,
+                "successful_baseline_collection": False,
+                "is_verified_operational_baseline": False,
+                "fully_complete": False,
+                "interrupt_reason": "baseline_failure",
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    runs = tmp_path / "runs" / run_id
+    runs.mkdir(parents=True, exist_ok=True)
+    (runs / "result.json").write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "test_id": "discovery:restricted_baseline_inspect",
+                "target_id": binding.framework_target_id,
+                "functional": "NOT_EXECUTED",
+                "infrastructure": "SETUP_FAILED",
+                "evidence_completeness": "PARTIAL",
+                "messages": ["baseline mapping failed; identity uncertain"],
+                "tainted": True,
+                "taint_reason": "identity_uncertain",
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    corrections = (
+        tmp_path
+        / "corrections"
+        / "host-mapping-fix-1"
+    )
+    recon_dir = corrections / "reconciliation"
+    recon_dir.mkdir(parents=True, exist_ok=True)
+    recon_path = recon_dir / "host_processing_reconciliation.json"
+    recon_path.write_text(
+        json.dumps(
+            {
+                "kind": "host_processing_reconciliation",
+                "epistemic_label": "host_defect_reconciliation_not_physical_recovery",
+                "physical_contact": False,
+                "verified_operational_baseline": False,
+                "linked_original_run_id": run_id,
+                "linked_session_id": session_id,
+                "original_observation_at_utc": observation_started_at,
+                "approved_at_utc": reconciled_at,
+                "sole_host_mapping_defect": True,
+                "roster_validated": True,
+                "original_result_preserved": True,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (corrections / "mapped_baseline.json").write_text(
+        json.dumps(
+            {
+                "kind": "offline_mapped_baseline_correction",
+                "not_a_new_physical_observation": True,
+                "physical_contact": False,
+                "linked_original_run_id": run_id,
+                "linked_session_id": session_id,
+                "original_observation_at_utc": observation_started_at,
+                "corrected_at_utc": "2026-12-04T05:31:36.841408+00:00",
+                "provenance_tier": "observed",
+                "provenance_source": "restricted_physical_observation",
+                "associations": {
+                    "framework_target_matches": True,
+                    "session_matches": True,
+                    "raw_run_id_matches": True,
+                    "result_run_id_matches": True,
+                    "authorisation_matches": True,
+                    "issued_not_simulated": True,
+                },
+                "baseline": {
+                    "provenance_tier": "observed",
+                    "provenance_source": "restricted_physical_observation",
+                    "os": {"fields": {"os": "ApolloOS", "cpu": "68080"}},
+                },
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (runs / "marker.json").write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "target_id": binding.framework_target_id,
+                "test_id": "physical:restricted_admission",
+                "started_at": observation_started_at,
+                "status": "host_processing_reconciled",
+                "historical_result_preserved": True,
+                "host_processing_reconciliation_path": str(recon_path.resolve()),
+                "reconciled_at_utc": reconciled_at,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    targets = tmp_path / "targets"
+    targets.mkdir(parents=True, exist_ok=True)
+    (targets / f"{binding.framework_target_id}.json").write_text(
+        json.dumps(
+            {
+                "target_id": binding.framework_target_id,
+                "disposition": "CLEAN",
+                "operator_confirmed": True,
+                "recovery_verified": False,
+                "recovery_evidence_path": str(recon_path.resolve()),
+                "incomplete_run_ids": [run_id],
+                "updated_at": reconciled_at,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
     )
     return ref
 
@@ -691,6 +866,220 @@ def test_historical_baseline_proposal_without_permitted_arguments(
     )
     assert loaded.permitted_arguments == {}
     assert loaded.proposal_digest == historical_digest
+
+
+def test_historical_baseline_result_without_observed_at_utc_uses_run_start(
+    tmp_path: Path,
+) -> None:
+    """Main-branch baseline_result omitted observed_at_utc; use marker started_at."""
+    auth, _pre, binding, identity, _evidence = _readonly_bundle(
+        tmp_path, plant_evidence=False
+    )
+    ref = _plant_retained_observed_baseline(
+        tmp_path,
+        binding=binding,
+        include_observed_at=False,
+        marker_started_at=RETAINED_AT,
+    )
+    evidence = _readonly_pre_evidence(evidence_ref=ref)
+    auth = SessionAuthorisation(
+        authorisation_id=auth.authorisation_id,
+        contact_mode="physical",
+        framework_target_id=binding.framework_target_id,
+        amigent_roster_id=binding.amigent_roster_id,
+        machine_selector=binding.machine_selector,
+        network_endpoint=binding.network_endpoint,
+        tls_certificate_fingerprint=binding.tls_peer_identity,
+        operator_hardware_identity=binding.operator_hardware_identity,
+        runtime_identity_digest=auth.runtime_identity_digest,
+        runtime_package_file=auth.runtime_package_file,
+        runtime_package_version=auth.runtime_package_version,
+        runtime_mcp_version=auth.runtime_mcp_version,
+        authoritative_root=str(tmp_path.resolve()),
+        preflight_contract_digest=auth.preflight_contract_digest,
+        registration_contract_digest=registration_contract_digest(binding),
+        session_id=auth.session_id,
+        fictional=False,
+        permitted_operation="amiga_list",
+        permitted_arguments={"path": "RAM:", "recursive": False},
+        operation_class="readonly_discovery",
+        operator_supervision_confirmed=False,
+        residual_host_egress_acknowledged=True,
+        volatile_session_refresh_digest=evidence.contract_digest(),
+        o5_daemon_tls_uncertainty_accepted=True,
+    )
+    issued, _proposal, _att, _xdg = _issue_readonly(tmp_path, auth, identity, evidence)
+    assert issued.simulated_issuance is False
+
+
+def test_historical_baseline_without_observed_at_refuses_marker_mismatch(
+    tmp_path: Path,
+) -> None:
+    auth, _pre, binding, identity, _evidence = _readonly_bundle(
+        tmp_path, plant_evidence=False
+    )
+    ref = _plant_retained_observed_baseline(
+        tmp_path,
+        binding=binding,
+        include_observed_at=False,
+        marker_started_at="2099-01-01T00:00:00Z",
+    )
+    evidence = _readonly_pre_evidence(evidence_ref=ref)
+    auth = SessionAuthorisation(
+        authorisation_id=auth.authorisation_id,
+        contact_mode="physical",
+        framework_target_id=binding.framework_target_id,
+        amigent_roster_id=binding.amigent_roster_id,
+        machine_selector=binding.machine_selector,
+        network_endpoint=binding.network_endpoint,
+        tls_certificate_fingerprint=binding.tls_peer_identity,
+        operator_hardware_identity=binding.operator_hardware_identity,
+        runtime_identity_digest=auth.runtime_identity_digest,
+        runtime_package_file=auth.runtime_package_file,
+        runtime_package_version=auth.runtime_package_version,
+        runtime_mcp_version=auth.runtime_mcp_version,
+        authoritative_root=str(tmp_path.resolve()),
+        preflight_contract_digest=auth.preflight_contract_digest,
+        registration_contract_digest=registration_contract_digest(binding),
+        session_id=auth.session_id,
+        fictional=False,
+        permitted_operation="amiga_list",
+        permitted_arguments={"path": "RAM:", "recursive": False},
+        operation_class="readonly_discovery",
+        operator_supervision_confirmed=False,
+        residual_host_egress_acknowledged=True,
+        volatile_session_refresh_digest=evidence.contract_digest(),
+        o5_daemon_tls_uncertainty_accepted=True,
+    )
+    with pytest.raises(PermissionError, match="started_at|observation time"):
+        _issue_readonly(tmp_path, auth, identity, evidence)
+
+
+def test_historical_reconciled_physical_schema_validates(tmp_path: Path) -> None:
+    """Sanitised fixture of retained run 44d9f78a… schema must validate offline."""
+    binding = PhysicalTargetBinding(
+        framework_target_id="apollo-v4-sa-phys-list",
+        amigent_roster_id="amiga-list-1",
+        machine_selector="V4SA",
+        network_endpoint="192.0.2.80:6801",
+        tls_peer_identity=tls_fingerprint(PIN_MATERIAL),
+        operator_hardware_identity="particular-instance:list-board",
+        status="operator_confirmed",
+    )
+    ref = _plant_historical_reconciled_observed_baseline(tmp_path, binding=binding)
+    evidence = ReadonlyDiscoveryPreEvidence(
+        retained_observed_baseline_run_id=RETAINED_RUN,
+        retained_baseline_observed_at_utc=HISTORICAL_RUN_START,
+        retained_baseline_provenance_tier="observed",
+        retained_baseline_evidence_ref=ref,
+        unattended_readonly_discovery_accepted=True,
+        no_competing_clients_policy=True,
+        residual_host_egress_accepted_for_readonly_discovery=True,
+        o5_daemon_tls_uncertainty_accepted=True,
+        limited_resource_effects_acknowledged=True,
+        physical_recovery_known_available=True,
+        no_fresh_console_telemetry_required=True,
+        no_rebootstrap_required=True,
+        recorded_at_utc="2026-12-04T08:00:00Z",
+    )
+    identity = _identity(tmp_path)
+    auth = SessionAuthorisation(
+        authorisation_id="auth-hist-reconciled",
+        contact_mode="physical",
+        framework_target_id=binding.framework_target_id,
+        amigent_roster_id=binding.amigent_roster_id,
+        machine_selector=binding.machine_selector,
+        network_endpoint=binding.network_endpoint,
+        tls_certificate_fingerprint=binding.tls_peer_identity,
+        operator_hardware_identity=binding.operator_hardware_identity,
+        runtime_identity_digest=str(identity["src_content_digest"]),
+        runtime_package_file=str(identity["package_file"]),
+        runtime_package_version=str(identity["package_version"]),
+        runtime_mcp_version=str(identity["mcp_version"]),
+        authoritative_root=str(tmp_path.resolve()),
+        preflight_contract_digest="p" * 64,
+        registration_contract_digest=registration_contract_digest(binding),
+        session_id="sess-hist-reconciled",
+        fictional=False,
+        permitted_operation="amiga_list",
+        permitted_arguments={"path": "RAM:", "recursive": False},
+        operation_class="readonly_discovery",
+        operator_supervision_confirmed=False,
+        residual_host_egress_acknowledged=True,
+        volatile_session_refresh_digest=evidence.contract_digest(),
+        o5_daemon_tls_uncertainty_accepted=True,
+    )
+    validate_readonly_discovery_pre_evidence_for_authorisation(
+        evidence,
+        authorisation_volatile_digest=evidence.contract_digest(),
+        authoritative_root=tmp_path,
+        authorisation=auth,
+    )
+
+
+def test_historical_reconciled_refuses_completion_time_as_observation(
+    tmp_path: Path,
+) -> None:
+    binding = PhysicalTargetBinding(
+        framework_target_id="apollo-v4-sa-phys-list",
+        amigent_roster_id="amiga-list-1",
+        machine_selector="V4SA",
+        network_endpoint="192.0.2.80:6801",
+        tls_peer_identity=tls_fingerprint(PIN_MATERIAL),
+        operator_hardware_identity="particular-instance:list-board",
+        status="operator_confirmed",
+    )
+    ref = _plant_historical_reconciled_observed_baseline(tmp_path, binding=binding)
+    evidence = ReadonlyDiscoveryPreEvidence(
+        retained_observed_baseline_run_id=RETAINED_RUN,
+        # Intentionally the reconciliation completion time — must be refused.
+        retained_baseline_observed_at_utc=HISTORICAL_RECONCILED_AT,
+        retained_baseline_provenance_tier="observed",
+        retained_baseline_evidence_ref=ref,
+        unattended_readonly_discovery_accepted=True,
+        no_competing_clients_policy=True,
+        residual_host_egress_accepted_for_readonly_discovery=True,
+        o5_daemon_tls_uncertainty_accepted=True,
+        limited_resource_effects_acknowledged=True,
+        physical_recovery_known_available=True,
+        no_fresh_console_telemetry_required=True,
+        no_rebootstrap_required=True,
+        recorded_at_utc="2026-12-04T08:00:00Z",
+    )
+    identity = _identity(tmp_path)
+    auth = SessionAuthorisation(
+        authorisation_id="auth-hist-bad-ts",
+        contact_mode="physical",
+        framework_target_id=binding.framework_target_id,
+        amigent_roster_id=binding.amigent_roster_id,
+        machine_selector=binding.machine_selector,
+        network_endpoint=binding.network_endpoint,
+        tls_certificate_fingerprint=binding.tls_peer_identity,
+        operator_hardware_identity=binding.operator_hardware_identity,
+        runtime_identity_digest=str(identity["src_content_digest"]),
+        runtime_package_file=str(identity["package_file"]),
+        runtime_package_version=str(identity["package_version"]),
+        runtime_mcp_version=str(identity["mcp_version"]),
+        authoritative_root=str(tmp_path.resolve()),
+        preflight_contract_digest="p" * 64,
+        registration_contract_digest=registration_contract_digest(binding),
+        session_id="sess-hist-bad-ts",
+        fictional=False,
+        permitted_operation="amiga_list",
+        permitted_arguments={"path": "RAM:", "recursive": False},
+        operation_class="readonly_discovery",
+        operator_supervision_confirmed=False,
+        residual_host_egress_acknowledged=True,
+        volatile_session_refresh_digest=evidence.contract_digest(),
+        o5_daemon_tls_uncertainty_accepted=True,
+    )
+    with pytest.raises(PermissionError, match="completion|reconciled_at|observation"):
+        validate_readonly_discovery_pre_evidence_for_authorisation(
+            evidence,
+            authorisation_volatile_digest=evidence.contract_digest(),
+            authoritative_root=tmp_path,
+            authorisation=auth,
+        )
 
 
 def test_supervised_session_still_requires_volatile_refresh(tmp_path: Path) -> None:

@@ -106,7 +106,7 @@
           "is_verified_operational_baseline": false,
           "successful_baseline_collection": false
         },
-        "error": "RestrictedAdapterError: Error executing tool amiga_list: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:50915: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, rediscover\u2026[detail truncated]",
+        "error": "RestrictedAdapterError: Error executing tool amiga_list: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:52197: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, rediscover\u2026[detail truncated]",
         "further_request_refused": true,
         "handshakes": 0,
         "label": "connection_failure",
