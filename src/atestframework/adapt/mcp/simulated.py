@@ -194,7 +194,7 @@ def compatible_restricted_tools() -> tuple[McpToolDescriptor, ...]:
 class SimulatedScenario:
     """Configurable offline MCP behaviour.
 
-    ``testing_mode`` / ``read_only_mode`` are fictional compatibility inputs for
+    ``testing_mode`` / ``read_only_mode`` are fictional compatibility inputs fo
     the offline simulator — not verified AmiGent initialize fields.
     """
 
@@ -212,6 +212,8 @@ class SimulatedScenario:
         default_factory=compatible_restricted_tools
     )
     baseline_payload: dict[str, Any] | None = None
+    # Formatted amiga_list text (possibly empty) for simulated RAM: listing.
+    list_payload: str | None = None
     baseline_error: str | None = None
     baseline_error_kind: McpErrorKind = McpErrorKind.TOOL_ERROR
     baseline_interrupted: bool = False
@@ -311,6 +313,32 @@ class SimulatedMcpExchange:
         self._record("tools/call", {"name": name, "arguments": args})
         if name in self.scenario.call_handlers:
             return self.scenario.call_handlers[name](args)
+        if name == "amiga_list":
+            if self.scenario.require_machine_selector is not None:
+                machine = args.get("machine")
+                if not isinstance(machine, str) or not machine.strip():
+                    raise McpError(
+                        "amiga_list requires explicit machine selector",
+                        error_kind=McpErrorKind.TOOL_ERROR,
+                    )
+                if machine != self.scenario.require_machine_selector:
+                    raise McpError(
+                        f"machine selector {machine!r} does not match bound "
+                        f"{self.scenario.require_machine_selector!r}",
+                        error_kind=McpErrorKind.TOOL_ERROR,
+                    )
+            listing = getattr(self.scenario, "list_payload", None)
+            if listing is None:
+                listing = ""
+            if not isinstance(listing, str):
+                raise McpError(
+                    "simulated list_payload must be a string",
+                    error_kind=McpErrorKind.PROTOCOL_ERROR,
+                )
+            return {
+                "content": [{"type": "text", "text": listing}],
+                "isError": False,
+            }
         if name != "amiga_baseline":
             if self.scenario.testing_mode:
                 raise McpError(

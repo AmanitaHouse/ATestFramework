@@ -1,6 +1,7 @@
 """Restricted physical admission seal (default: physical contact prohibited).
 
-Admits a single ``amiga_baseline`` under a durable session authorisation claim.
+Admits a single authorised operation (``amiga_baseline`` or argument-gated
+``amiga_list`` on ``RAM:``) under a durable session authorisation claim.
 Host-simulated TLS verification uses FakeAmiga under Increment 4 isolation.
 Physical contact remains prohibited by default (ADR-0011 enablement path is
 capable of accepting a future valid authorisation but does not execute one
@@ -20,8 +21,9 @@ from typing import Any
 from atestframework.adapt.amigent.adapter import RestrictedAmiGentDiscovery
 from atestframework.adapt.amigent.binding import TargetBinding
 from atestframework.adapt.amigent.compatibility import RuntimeCompatibilityAssertions
+from atestframework.adapt.amigent.list_admission import ADMITTED_LIST_TOOL
 from atestframework.adapt.amigent.physical_authorisation import (
-    PERMITTED_OPERATION,
+    PERMITTED_OPERATIONS,
     AdmittedExecutionOwnership,
     IssuedSessionApproval,
     SessionAuthorisation,
@@ -60,7 +62,7 @@ from atestframework.adapt.mcp.isolated_amigent import (
 from atestframework.adapt.mcp.physical_launch import (
     open_restricted_physical_stdio_exchange,
 )
-from atestframework.capability.classification import CapabilityTier
+from atestframework.capability.classification import CapabilityTie
 from atestframework.disposition.store import DispositionStore
 from atestframework.persist import atomic_write_json
 from atestframework.results.types import InfrastructureOutcome
@@ -83,13 +85,13 @@ class PhysicalAdmissionSession:
     evidence_dir: Path
     network: NetworkAdmissionContract
     deadline: SessionDeadline
-    run_id: str
+    run_id: st
     pin_selection: dict[str, Any]
     runtime_identity: dict[str, Any]
     _exchange: Any = field(repr=False)
     _adapter: RestrictedAmiGentDiscovery = field(repr=False)
     _lifetime: ProviderLifetimeGuard = field(repr=False)
-    _baseline_used: bool = False
+    _operation_used: bool = False
     _closed: bool = False
     _final_disposition: dict[str, Any] = field(default_factory=dict)
     provider_termination: dict[str, Any] = field(default_factory=dict)
@@ -103,6 +105,15 @@ class PhysicalAdmissionSession:
     )
     _issued_approval: IssuedSessionApproval | None = field(default=None, repr=False)
 
+    @property
+    def _baseline_used(self) -> bool:
+        # Backward-compatible alias used by existing tests/fixtures.
+        return self._operation_used
+
+    @_baseline_used.sette
+    def _baseline_used(self, value: bool) -> None:
+        self._operation_used = bool(value)
+
     def physical_contact_allowed(self) -> bool:
         """True only for a non-fictional physical authorisation (not path verification)."""
         return (
@@ -114,40 +125,46 @@ class PhysicalAdmissionSession:
     @property
     def adapter(self) -> None:
         raise PermissionError(
-            "session adapter is not exposed; use discover_baseline_once / close"
+            "session adapter is not exposed; use discover_*_once / close"
         )
 
     @property
     def exchange(self) -> None:
         raise PermissionError(
-            "session exchange is not exposed; use discover_baseline_once / close"
+            "session exchange is not exposed; use discover_*_once / close"
         )
 
-    def discover_baseline_once(self) -> Any:
+    def _require_single_op(self, expected_operation: str) -> None:
         if self._closed:
             raise PermissionError("session closed")
-        if self._baseline_used:
+        permitted = self.authorisation.permitted_operation
+        if permitted != expected_operation:
             raise PermissionError(
-                "single amiga_baseline already used; additional target requests "
+                f"session contract permits {permitted!r} only; "
+                f"refused {expected_operation!r}"
+            )
+        if self._operation_used:
+            raise PermissionError(
+                f"single {permitted} already used; additional target requests "
                 "require a separate authorisation"
             )
+
+    def _run_timed_operation(self, fn):  # type: ignore[no-untyped-def]
         if self._lifetime.fired or self.deadline.expired():
             self.interrupt_reason = "provider_lifetime_expired_pre_operation"
             raise TimeoutError(
-                "physical session lifetime expired before baseline operation; "
+                "physical session lifetime expired before authorised operation; "
                 "conservative interrupt, hold, no retry"
             )
-        self.deadline.raise_if_expired(phase="before_baseline")
-        # Remaining combined budget already accounts for elapsed setup
-        # (connection/handshake occur inside tools/call under AmiGent).
+        self.deadline.raise_if_expired(phase="before_operation")
         op_budget = self.deadline.capped(float(self.authorisation.baseline_operation_s))
         applied = apply_operation_timeouts(
             exchange=self._exchange, operation_budget_s=op_budget
         )
-        self._baseline_used = True
+        self._operation_used = True
         op_started = time.monotonic()
         try:
-            baseline = self._adapter.discover_baseline()
+            outcome = fn()
         except TimeoutError:
             self.interrupt_reason = self.interrupt_reason or "operation_deadline_in_flight"
             raise
@@ -169,7 +186,18 @@ class PhysicalAdmissionSession:
                 "setup_elapsed_before_operation_s": max(
                     0.0, self.deadline.elapsed() - op_elapsed
                 ),
+                "permitted_operation": self.authorisation.permitted_operation,
+                "permitted_arguments": dict(
+                    self.authorisation.permitted_arguments or {}
+                ),
             }
+        return outcome, op_budget, applied, op_started
+
+    def discover_baseline_once(self) -> Any:
+        self._require_single_op("amiga_baseline")
+        baseline, _budget, _applied, _started = self._run_timed_operation(
+            self._adapter.discover_baseline
+        )
         atomic_write_json(
             self.evidence_dir / "baseline_result.json",
             {
@@ -185,6 +213,55 @@ class PhysicalAdmissionSession:
         )
         return baseline
 
+    def discover_ram_list_once(self) -> Any:
+        """One admitted non-recursive ``amiga_list`` on ``RAM:``."""
+        self._require_single_op(ADMITTED_LIST_TOOL)
+        listing, _budget, _applied, _started = self._run_timed_operation(
+            self._adapter.discover_ram_list
+        )
+        # Persist outcome metadata; directory contents remain local/operational.
+        listing_dict = listing.to_dict() if hasattr(listing, "to_dict") else {}
+        public = {
+            "path": listing_dict.get("path"),
+            "recursive": listing_dict.get("recursive"),
+            "empty_directory": listing_dict.get("empty_directory"),
+            "entry_count": len(listing_dict.get("entries") or []),
+            "unparsed_line_count": len(listing_dict.get("unparsed_lines") or []),
+            "provenance_tier": listing_dict.get("provenance_tier"),
+            "provenance_source": listing_dict.get("provenance_source"),
+            "interpretation_limits": listing_dict.get("interpretation_limits"),
+            # formatted_listing intentionally omitted from summary evidence file name
+            # used for association checks; full listing stays in run durable evidence.
+            "contents_sensitivity": "operational_local",
+        }
+        atomic_write_json(
+            self.evidence_dir / "list_result.json",
+            {
+                "run_id": self.run_id,
+                "session_id": self.authorisation.session_id,
+                "framework_target_id": self.authorisation.framework_target_id,
+                "permitted_operation": ADMITTED_LIST_TOOL,
+                "permitted_arguments": dict(
+                    self.authorisation.permitted_arguments or {}
+                ),
+                "listing_summary": public,
+                "lifetime": self._lifetime.to_dict(),
+                "operation_timing": dict(self._operation_timing),
+                "connection_time_effects": [
+                    "channel_open",
+                    "possible_SYSINFO_packing_learn",
+                    "possible_COMPRESS_negotiation",
+                    "DIR_RAM_non_recursive",
+                ],
+                "resource_notes": [
+                    "directory_enumeration_only",
+                    "no_exec",
+                    "bounded_response_and_evidence_policies_retained",
+                ],
+            },
+        )
+        return listing
+
     def refuse_further_target_ops(self, operation: str = "amiga_baseline") -> None:
         raise PermissionError(
             f"refused further target operation {operation!r} after single-op session"
@@ -195,7 +272,7 @@ class PhysicalAdmissionSession:
         term: dict[str, Any] = {"verified_exited": False}
         lifetime_fired = bool(self._lifetime.fired)
         try:
-            # On lifetime expiry, force-terminate promptly — do not wait for
+            # On lifetime expiry, force-terminate promptly — do not wait fo
             # normal close first.
             if lifetime_fired and transport is not None and hasattr(
                 transport, "force_terminate"
@@ -241,8 +318,30 @@ class PhysicalAdmissionSession:
         term["forced_due_to_lifetime"] = lifetime_fired
         return term
 
+    def _validate_outcome_file(
+        self, path: Path, *, payload_key: str, label: st
+    ) -> dict[str, Any]:
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            raise PermissionError(f"{label} unreadable: {e}") from e
+        if payload.get("session_id") != self.authorisation.session_id:
+            raise PermissionError(f"{label} session_id mismatch")
+        if payload.get("framework_target_id") != self.authorisation.framework_target_id:
+            raise PermissionError(f"{label} framework_target_id mismatch")
+        if payload.get("run_id") != self.run_id:
+            raise PermissionError(f"{label} run_id mismatch")
+        if payload_key not in payload:
+            raise PermissionError(f"{label} missing {payload_key} outcome payload")
+        return {
+            "path": str(path),
+            "session_id": payload.get("session_id"),
+            "framework_target_id": payload.get("framework_target_id"),
+            "run_id": payload.get("run_id"),
+        }
+
     def _validate_persisted_associations(
-        self, *, require_baseline: bool
+        self, *, require_baseline: bool, require_list: bool = False
     ) -> dict[str, Any]:
         """Validate durable result/evidence payloads — not mere file presence."""
         result_path = self.store.runs / self.run_id / "result.json"
@@ -279,50 +378,40 @@ class PhysicalAdmissionSession:
                     f"evidence run_id mismatch in {ep}: {ev.get('run_id')!r}"
                 )
         baseline_path = self.evidence_dir / "baseline_result.json"
+        list_path = self.evidence_dir / "list_result.json"
         baseline_assoc: dict[str, Any] | None = None
+        list_assoc: dict[str, Any] | None = None
         if require_baseline:
             if not baseline_path.is_file():
                 raise PermissionError(
                     "mandatory baseline_result.json missing for successful collection"
                 )
-            try:
-                base = json.loads(baseline_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as e:
-                raise PermissionError(f"baseline_result.json unreadable: {e}") from e
-            if base.get("session_id") != self.authorisation.session_id:
-                raise PermissionError("baseline_result session_id mismatch")
-            if base.get("framework_target_id") != self.authorisation.framework_target_id:
-                raise PermissionError("baseline_result framework_target_id mismatch")
-            if base.get("run_id") != self.run_id:
-                raise PermissionError("baseline_result run_id mismatch")
-            if "baseline" not in base:
-                raise PermissionError("baseline_result missing baseline outcome payload")
-            baseline_assoc = {
-                "path": str(baseline_path),
-                "session_id": base.get("session_id"),
-                "framework_target_id": base.get("framework_target_id"),
-                "run_id": base.get("run_id"),
-            }
+            baseline_assoc = self._validate_outcome_file(
+                baseline_path, payload_key="baseline", label="baseline_result"
+            )
         elif baseline_path.is_file():
-            base = json.loads(baseline_path.read_text(encoding="utf-8"))
-            if base.get("session_id") != self.authorisation.session_id:
-                raise PermissionError("baseline_result session_id mismatch")
-            if base.get("framework_target_id") != self.authorisation.framework_target_id:
-                raise PermissionError("baseline_result framework_target_id mismatch")
-            if base.get("run_id") != self.run_id:
-                raise PermissionError("baseline_result run_id mismatch")
-            baseline_assoc = {
-                "path": str(baseline_path),
-                "session_id": base.get("session_id"),
-                "framework_target_id": base.get("framework_target_id"),
-                "run_id": base.get("run_id"),
-            }
+            baseline_assoc = self._validate_outcome_file(
+                baseline_path, payload_key="baseline", label="baseline_result"
+            )
+        if require_list:
+            if not list_path.is_file():
+                raise PermissionError(
+                    "mandatory list_result.json missing for successful collection"
+                )
+            list_assoc = self._validate_outcome_file(
+                list_path, payload_key="listing_summary", label="list_result"
+            )
+        elif list_path.is_file():
+            list_assoc = self._validate_outcome_file(
+                list_path, payload_key="listing_summary", label="list_result"
+            )
         return {
             "result_path": str(result_path),
             "result_run_id": data.get("run_id"),
             "result_target_id": data.get("target_id"),
             "durable_evidence_paths": evidence_paths,
             "baseline_association": baseline_assoc,
+            "list_association": list_assoc,
             "validated": True,
         }
 
@@ -382,29 +471,33 @@ class PhysicalAdmissionSession:
                 "disposition_persist_failed": bool(last.disposition_persist_failed),
             }
 
-        # Successful collection requires baseline_result associations.
-        require_baseline = bool(
-            self._baseline_used
+        # Successful collection requires the contracted outcome associations.
+        op_ok = bool(
+            self._operation_used
             and last is not None
             and not self.interrupt_reason
             and not (last.tainted if last is not None else True)
             and last.infrastructure == InfrastructureOutcome.COMPLETED
         )
+        permitted = self.authorisation.permitted_operation
+        require_baseline = bool(op_ok and permitted == "amiga_baseline")
+        require_list = bool(op_ok and permitted == ADMITTED_LIST_TOOL)
         try:
             association = self._validate_persisted_associations(
-                require_baseline=require_baseline
+                require_baseline=require_baseline,
+                require_list=require_list,
             )
             associations_ok = True
         except PermissionError as e:
             associations_ok = False
             finalisation_error = str(e)
 
-        successful_baseline_collection = (
+        successful_operation_collection = (
             last is not None
             and not self.interrupt_reason
             and self.provider_termination.get("verified_exited") is True
             and associations_ok
-            and require_baseline
+            and (require_baseline or require_list)
             and not last.tainted
             and not last.disposition_persist_failed
             and last.infrastructure == InfrastructureOutcome.COMPLETED
@@ -413,21 +506,23 @@ class PhysicalAdmissionSession:
                 "ordinary_requests_after_hold", 0
             )
         )
+        # Alias retained for existing disposition consumers.
+        successful_baseline_collection = successful_operation_collection
         # Operator post-session operational baseline is never established here.
         operator_operational_baseline_confirmed = False
-        # Bootstrap discovery may complete telemetry collection autonomously.
-        # Verified operational baseline is never implied by collection alone.
-        # Supervised / non-bootstrap physical sessions still pending confirmation.
-        bootstrap = bool(
-            getattr(self.authorisation, "is_bootstrap_discovery", lambda: False)()
+        # Autonomous discovery (bootstrap / readonly) may complete disposition
+        # without continuous supervision. Verified operational baseline is neve
+        # implied by collection alone.
+        autonomous = bool(
+            getattr(self.authorisation, "is_autonomous_discovery", lambda: False)()
         )
         requires_pending_physical_confirmation = (
             self.physical_contact_allowed()
-            and successful_baseline_collection
-            and not bootstrap
+            and successful_operation_collection
+            and not autonomous
         )
 
-        success_eligible = successful_baseline_collection
+        success_eligible = successful_operation_collection
 
         # Persist ALL mandatory finalisation evidence BEFORE exclusion release.
         # Authoritative completion record carries the completion indicator —
@@ -469,12 +564,18 @@ class PhysicalAdmissionSession:
             "operation_class": getattr(
                 self.authorisation, "operation_class", "supervised_session"
             ),
-            "bootstrap_discovery": bootstrap,
+            "bootstrap_discovery": bool(
+                getattr(self.authorisation, "is_bootstrap_discovery", lambda: False)()
+            ),
+            "autonomous_discovery": autonomous,
+            "permitted_operation": permitted,
             "note": (
-                "Successful baseline collection and provider exit do not establish "
-                "independently verified operational baseline. Bootstrap discovery "
-                "may complete telemetry disposition autonomously; supervised "
-                "sessions still require separate post-session confirmation before CLEAN."
+                "Successful collection and provider exit do not establish "
+                "independently verified operational baseline. Autonomous discovery "
+                "(bootstrap / readonly) may complete disposition without continuous "
+                "supervision; supervised sessions still require separate post-session "
+                "confirmation before CLEAN. RAM: listing does not imply write "
+                "usability, T: assignment, cleanup safety, or EXEC readiness."
             ),
         }
         if success_eligible and finalisation_error is None:
@@ -528,7 +629,7 @@ class PhysicalAdmissionSession:
             self._final_disposition["fully_complete"] = False
             self._final_disposition["exclusion_retained"] = True
             self._final_disposition["awaiting_physical_confirmation"] = False
-            self._final_disposition["finalisation_error"] = finalisation_error
+            self._final_disposition["finalisation_error"] = finalisation_erro
 
         if success_eligible and finalisation_error is None:
             try:
@@ -565,12 +666,12 @@ class PhysicalAdmissionSession:
                 self._final_disposition["fully_complete"] = False
                 self._final_disposition["exclusion_retained"] = True
                 self._final_disposition["awaiting_physical_confirmation"] = False
-                self._final_disposition["finalisation_error"] = finalisation_error
+                self._final_disposition["finalisation_error"] = finalisation_erro
         else:
             retain = True
             fully_complete = False
 
-        self._final_disposition["finalisation_error"] = finalisation_error
+        self._final_disposition["finalisation_error"] = finalisation_erro
         self._final_disposition["exclusion_holder_after"] = self.store.marker_holder_state(
             self.authorisation.framework_target_id
         )
@@ -591,12 +692,15 @@ class PhysicalAdmissionSession:
             "run_id": self.run_id,
             "pin_selection": dict(self.pin_selection),
             "baseline_used": self._baseline_used,
+            "operation_used": self._operation_used,
             "closed": self._closed,
             "provider_termination": self.provider_termination,
             "final_disposition": dict(self._final_disposition),
             "physical_contact_allowed": self.physical_contact_allowed(),
             "default_physical_contact": DEFAULT_PHYSICAL_CONTACT_ALLOWED,
-            "permitted_operation": PERMITTED_OPERATION,
+            "permitted_operation": self.authorisation.permitted_operation,
+            "permitted_arguments": dict(self.authorisation.permitted_arguments or {}),
+            "permitted_operations": sorted(PERMITTED_OPERATIONS),
         }
 
 
@@ -781,7 +885,7 @@ def open_restricted_physical_admission_session(
                 )
         if issued_approval is not None:
             if Path(issued_approval.runtime_interpreter).expanduser().absolute() != Path(
-                runtime_interpreter
+                runtime_interprete
             ):
                 raise PermissionError(
                     "issued approval runtime_interpreter mismatch vs identity"

@@ -43,31 +43,32 @@ def _require_strict_true(value: Any, *, field_name: str) -> None:
 class SessionApprovalProposal:
     """Exact complete contract presented to the operator before approval."""
 
-    proposal_id: str
-    authorisation_id: str
-    session_id: str
-    contract_digest: str
-    framework_target_id: str
-    network_endpoint: str
-    tls_certificate_fingerprint: str
-    runtime_interpreter: str
-    dedicated_xdg_config_home: str
-    runtime_identity_digest: str
-    runtime_package_file: str
-    runtime_package_version: str
-    runtime_mcp_version: str
-    preflight_contract_digest: str
-    registration_contract_digest: str
-    volatile_session_refresh_digest: str
-    permitted_operation: str
+    proposal_id: st
+    authorisation_id: st
+    session_id: st
+    contract_digest: st
+    framework_target_id: st
+    network_endpoint: st
+    tls_certificate_fingerprint: st
+    runtime_interpreter: st
+    dedicated_xdg_config_home: st
+    runtime_identity_digest: st
+    runtime_package_file: st
+    runtime_package_version: st
+    runtime_mcp_version: st
+    preflight_contract_digest: st
+    registration_contract_digest: st
+    volatile_session_refresh_digest: st
+    permitted_operation: st
     process_wall_s: float
     baseline_operation_s: float
     operator_supervision_confirmed: bool
     residual_host_egress_acknowledged: bool
     o5_daemon_tls_uncertainty_accepted: bool
-    presented_at: str
-    proposal_digest: str
+    presented_at: st
+    proposal_digest: st
     operation_class: str = "supervised_session"
+    permitted_arguments: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -88,6 +89,7 @@ class SessionApprovalProposal:
             "registration_contract_digest": self.registration_contract_digest,
             "volatile_session_refresh_digest": self.volatile_session_refresh_digest,
             "permitted_operation": self.permitted_operation,
+            "permitted_arguments": dict(self.permitted_arguments or {}),
             "process_wall_s": self.process_wall_s,
             "baseline_operation_s": self.baseline_operation_s,
             "operation_class": self.operation_class,
@@ -117,6 +119,7 @@ class SessionApprovalProposal:
             f"preflight_contract_digest: {self.preflight_contract_digest}",
             f"volatile_session_refresh_digest: {self.volatile_session_refresh_digest}",
             f"permitted_operation: {self.permitted_operation}",
+            f"permitted_arguments: {dict(self.permitted_arguments or {})}",
             f"process_wall_s: {self.process_wall_s}",
             f"baseline_operation_s: {self.baseline_operation_s}",
             f"operator_supervision_confirmed: {self.operator_supervision_confirmed}",
@@ -178,6 +181,7 @@ def build_session_approval_proposal(
         "registration_contract_digest": authorisation.registration_contract_digest,
         "volatile_session_refresh_digest": authorisation.volatile_session_refresh_digest,
         "permitted_operation": authorisation.permitted_operation,
+        "permitted_arguments": dict(authorisation.permitted_arguments or {}),
         "process_wall_s": authorisation.process_wall_s,
         "baseline_operation_s": authorisation.baseline_operation_s,
         "operation_class": authorisation.operation_class,
@@ -237,6 +241,7 @@ def _proposal_body_from_mapping(data: Mapping[str, Any]) -> dict[str, Any]:
         "registration_contract_digest",
         "volatile_session_refresh_digest",
         "permitted_operation",
+        "permitted_arguments",
         "process_wall_s",
         "baseline_operation_s",
         "operation_class",
@@ -248,6 +253,10 @@ def _proposal_body_from_mapping(data: Mapping[str, Any]) -> dict[str, Any]:
     body: dict[str, Any] = {}
     for key in keys:
         if key not in data:
+            if key == "permitted_arguments":
+                # Pre-list contracts omit arguments (baseline-only).
+                body[key] = {}
+                continue
             raise PermissionError(f"persisted proposal missing field {key!r}")
         body[key] = data[key]
     return body
@@ -311,11 +320,15 @@ def record_operator_approval_response(
             "operator response proposal digest mismatch "
             f"(got {match.group('digest')!r}, expected {proposal.proposal_digest!r})"
         )
-    bootstrap = proposal.operation_class == "bootstrap_discovery"
-    if bootstrap:
+    from atestframework.adapt.amigent.physical_authorisation import (
+        AUTONOMOUS_DISCOVERY_CLASSES,
+    )
+
+    autonomous = proposal.operation_class in AUTONOMOUS_DISCOVERY_CLASSES
+    if autonomous:
         if proposal.operator_supervision_confirmed is True:
             raise PermissionError(
-                "bootstrap proposal must not claim continuous supervision"
+                f"{proposal.operation_class} proposal must not claim continuous supervision"
             )
     else:
         _require_strict_true(
@@ -353,6 +366,7 @@ def record_operator_approval_response(
         "o5_daemon_tls_uncertainty_accepted": True,
         "operator_response_text": operator_response_text.strip(),
         "permitted_operation": proposal.permitted_operation,
+        "permitted_arguments": dict(proposal.permitted_arguments or {}),
         "process_wall_s": proposal.process_wall_s,
         "baseline_operation_s": proposal.baseline_operation_s,
         "volatile_session_refresh_digest": proposal.volatile_session_refresh_digest,
@@ -395,11 +409,12 @@ def validate_operator_approval_attestation(
         raise PermissionError("attestation authorisation_id mismatch")
     if attestation.get("session_id") != authorisation.session_id:
         raise PermissionError("attestation session_id mismatch")
-    bootstrap = authorisation.is_bootstrap_discovery()
-    if bootstrap:
+    autonomous = authorisation.is_autonomous_discovery()
+    if autonomous:
         if attestation.get("operator_supervision_confirmed") is True:
             raise PermissionError(
-                "bootstrap attestation must not claim continuous supervision"
+                f"{authorisation.operation_class} attestation must not claim "
+                "continuous supervision"
             )
     elif attestation.get("operator_supervision_confirmed") is not True:
         raise PermissionError(
@@ -526,6 +541,10 @@ def validate_complete_approved_contract(
         )
     if proposal.permitted_operation != authorisation.permitted_operation:
         raise PermissionError("approved contract permitted_operation mismatch")
+    if dict(proposal.permitted_arguments or {}) != dict(
+        authorisation.permitted_arguments or {}
+    ):
+        raise PermissionError("approved contract permitted_arguments mismatch")
     if proposal.operation_class != authorisation.operation_class:
         raise PermissionError("approved contract operation_class mismatch")
     if float(proposal.process_wall_s) != float(authorisation.process_wall_s):

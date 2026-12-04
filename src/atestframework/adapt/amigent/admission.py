@@ -1,25 +1,31 @@
-"""Operation admission for the restricted AmiGent adapter (Increment 2).
+"""Operation admission for the restricted AmiGent adapter.
 
-Target-communicating allowlist is limited to ``amiga_baseline``. Other tools
-may be documented as future candidates but are not admitted merely because the
-server enumerates them. Unrestricted tool forwarding is not implemented.
-Physical contact remains prohibited.
+Target-communicating allowlist:
+- ``amiga_baseline`` (no arguments beyond machine selector at the call site)
+- ``amiga_list`` only with exact ``path='RAM:'`` and ``recursive=False``
+
+Other tools may be documented as future candidates but are not admitted merely
+because the server enumerates them. Unrestricted tool forwarding is not
+implemented.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Any, Iterable, Mapping
 
-# Sole admitted provider tool for target-communicating discovery this increment.
-ADMITTED_PROVIDER_TOOLS = frozenset({"amiga_baseline"})
+from atestframework.adapt.amigent.list_admission import (
+    ADMITTED_LIST_TOOL,
+    assess_amiga_list_arguments,
+)
+
+ADMITTED_BASELINE_TOOL = "amiga_baseline"
+ADMITTED_PROVIDER_TOOLS = frozenset({ADMITTED_BASELINE_TOOL, ADMITTED_LIST_TOOL})
 
 # Documented future candidates from the pinned seven-tool combined
-# restricted/testing surface (excluding admitted amiga_baseline).
-# ``amiga_status`` is not part of that combined surface.
+# restricted/testing surface (excluding currently admitted tools).
 # Presence in enumeration does **not** grant admission.
 FUTURE_CANDIDATE_PROVIDER_TOOLS = frozenset({
-    "amiga_list",
     "amiga_loaded",
     "amiga_tasks",
     "amiga_screen_text",
@@ -56,9 +62,10 @@ REFUSED_CATEGORIES = frozenset({
 @dataclass(frozen=True)
 class AdmissionDecision:
     admitted: bool
-    operation: str
-    reason: str
+    operation: st
+    reason: st
     future_candidate: bool = False
+    normalised_arguments: dict[str, Any] | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -66,10 +73,16 @@ class AdmissionDecision:
             "operation": self.operation,
             "reason": self.reason,
             "future_candidate": self.future_candidate,
+            "normalised_arguments": self.normalised_arguments,
         }
 
 
-def assess_operation_admission(operation: str) -> AdmissionDecision:
+def assess_operation_admission(
+    operation: str,
+    arguments: Mapping[str, Any] | None = None,
+    *,
+    require_machine: str | None = None,
+) -> AdmissionDecision:
     name = (operation or "").strip()
     if not name:
         return AdmissionDecision(
@@ -77,19 +90,29 @@ def assess_operation_admission(operation: str) -> AdmissionDecision:
             operation=name,
             reason="empty operation refused",
         )
-    if name in ADMITTED_PROVIDER_TOOLS or name == "restricted_baseline_inspect":
+    if name == ADMITTED_BASELINE_TOOL or name == "restricted_baseline_inspect":
         return AdmissionDecision(
             admitted=True,
             operation=name,
             reason="admitted restricted baseline discovery operation",
+        )
+    if name == ADMITTED_LIST_TOOL:
+        decision = assess_amiga_list_arguments(
+            arguments, require_machine=require_machine
+        )
+        return AdmissionDecision(
+            admitted=decision.admitted,
+            operation=name,
+            reason=decision.reason,
+            normalised_arguments=decision.normalised_arguments,
         )
     if name in FUTURE_CANDIDATE_PROVIDER_TOOLS:
         return AdmissionDecision(
             admitted=False,
             operation=name,
             reason=(
-                "documented future candidate; not admitted in Increment 2 "
-                "despite possible server exposure"
+                "documented future candidate; not admitted despite possible "
+                "server exposure"
             ),
             future_candidate=True,
         )
@@ -98,7 +121,7 @@ def assess_operation_admission(operation: str) -> AdmissionDecision:
             admitted=False,
             operation=name,
             reason=(
-                "refused: outside Increment 2 allowlist (no unrestricted "
+                "refused: outside restricted allowlist (no unrestricted "
                 "tool forwarding; physical EXEC / mutation / recovery blocked)"
             ),
         )
@@ -109,8 +132,13 @@ def assess_operation_admission(operation: str) -> AdmissionDecision:
     )
 
 
-def assert_only_admitted(operations: Iterable[str]) -> None:
+def assert_only_admitted(
+    operations: Iterable[str],
+    *,
+    arguments_by_operation: Mapping[str, Mapping[str, Any]] | None = None,
+) -> None:
+    args_map = arguments_by_operation or {}
     for op in operations:
-        decision = assess_operation_admission(op)
+        decision = assess_operation_admission(op, args_map.get(op))
         if not decision.admitted:
             raise PermissionError(decision.reason)

@@ -1,9 +1,10 @@
 """Restricted MCP client protocol handling (no transport I/O).
 
 Uses newline-delimited JSON-RPC messages. Supports initialise, initialized
-notification, tools/list and restricted tools/call (amiga_baseline only).
-Distinguishes JSON-RPC errors, MCP tool-result errors (isError) and transport
-interruption. Terminal session failure auto-holds the session.
+notification, tools/list and restricted tools/call (``amiga_baseline`` and
+argument-gated ``amiga_list`` on ``RAM:``). Distinguishes JSON-RPC errors, MCP
+tool-result errors (isError) and transport interruption. Terminal session
+failure auto-holds the session.
 """
 
 from __future__ import annotations
@@ -30,12 +31,14 @@ from .jsonrpc import (
     parse_json_line,
     parse_response,
 )
+from .list_extract import ListExtraction, ListExtractionError, extract_list_or_erro
 from .tool_hold import tool_error_requires_terminal_hold
 
 # Captured AmiGent negotiation reference (PR #10).
 VERIFIED_PROTOCOL_VERSION = "2025-06-18"
 CLIENT_INFO = {"name": "atestframework-restricted", "version": "0.1.0a4"}
-ADMITTED_TOOL = "amiga_baseline"
+ADMITTED_TOOL = "amiga_baseline"  # legacy alias for baseline-only callers
+ADMITTED_TOOLS = frozenset({"amiga_baseline", "amiga_list"})
 
 
 class TransportBroken(Exception):
@@ -404,17 +407,10 @@ class RestrictedMcpSession:
         return self._as_mcp(_do)
 
     def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
-        """Transmit only the admitted restricted baseline tool with a machine selector."""
+        """Transmit only an admitted restricted tool after argument gating."""
         if not self._initialized:
             raise McpError(
                 "call_tool before initialize",
-                error_kind=McpErrorKind.PROTOCOL_ERROR,
-            )
-        # Admission boundary: no unrestricted provider tool forwarding.
-        if name != ADMITTED_TOOL:
-            raise McpError(
-                f"restricted session refuses non-allowlisted tool {name!r} "
-                f"before transmission; only {ADMITTED_TOOL!r} is admitted",
                 error_kind=McpErrorKind.PROTOCOL_ERROR,
             )
         args = dict(arguments or {})
@@ -425,6 +421,21 @@ class RestrictedMcpSession:
                 "before transmission",
                 error_kind=McpErrorKind.PROTOCOL_ERROR,
             )
+        # Admission boundary: no unrestricted provider tool forwarding.
+        # Lazy import avoids mcp ↔ amigent package circular initialisation.
+        from atestframework.adapt.amigent.admission import assess_operation_admission
+
+        decision = assess_operation_admission(
+            name, args, require_machine=str(machine)
+        )
+        if not decision.admitted:
+            raise McpError(
+                f"restricted session refuses non-allowlisted tool {name!r} "
+                f"before transmission; {decision.reason}",
+                error_kind=McpErrorKind.PROTOCOL_ERROR,
+            )
+        if decision.normalised_arguments is not None:
+            args = dict(decision.normalised_arguments)
 
         def _do() -> Any:
             result = self._transact(
@@ -447,21 +458,28 @@ class RestrictedMcpSession:
                         raw_evidence=bound_jsonable(result),
                     )
                 if result.get("isError") is True:
-                    extraction = extract_baseline_or_error(result)
-                    err_text = extraction.error_text or "tool error without text"
-                    # Auto-hold on communications-loss / ambiguous tool errors —
-                    # do not depend on the caller invoking mark_held.
+                    if name == "amiga_list":
+                        extraction_err = extract_list_or_error(result)
+                        err_text = extraction_err.error_text or "tool error without text"
+                        raw_ev = extraction_err.raw_preserved
+                    else:
+                        extraction = extract_baseline_or_error(result)
+                        err_text = extraction.error_text or "tool error without text"
+                        raw_ev = extraction.raw_preserved
                     if tool_error_requires_terminal_hold(err_text):
                         self._enter_terminal(reason="tool_error_hold")
                     raise McpError(
                         err_text,
                         error_kind=McpErrorKind.TOOL_ERROR,
-                        raw_evidence=extraction.raw_preserved,
+                        raw_evidence=raw_ev,
                         stderr_diagnostics=self._stderr_bound(),
                     )
-                # Successful envelope — still validate extractability for ambiguity.
-                extract_baseline_or_error(result)
-            except BaselineExtractionError as e:
+                # Successful envelope — validate extractability for ambiguity.
+                if name == "amiga_list":
+                    extract_list_or_error(result)
+                else:
+                    extract_baseline_or_error(result)
+            except (BaselineExtractionError, ListExtractionError) as e:
                 self._enter_terminal(reason=str(e))
                 raise McpError(
                     f"ambiguous or malformed tool envelope: {e}",
@@ -478,6 +496,12 @@ class RestrictedMcpSession:
     ) -> BaselineExtraction:
         envelope = self.call_tool(ADMITTED_TOOL, arguments)
         return extract_baseline_or_error(envelope)
+
+    def call_ram_list(
+        self, arguments: dict[str, Any] | None = None
+    ) -> ListExtraction:
+        envelope = self.call_tool("amiga_list", arguments)
+        return extract_list_or_error(envelope)
 
     def close(self) -> None:
         """Safe process/stream shutdown. Not a target recovery action."""

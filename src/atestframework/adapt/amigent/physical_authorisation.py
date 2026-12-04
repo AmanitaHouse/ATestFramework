@@ -2,7 +2,7 @@
 
 A caller-constructed ``SessionAuthorisation`` (and its self-generated digest)
 does **not** establish that the operator issued the authorisation. Non-fictional
-physical admission requires a previously written durable approval record under
+physical admission requires a previously written durable approval record unde
 the authoritative root, matching the complete session contract. That issuance is
 distinct from the subsequent single-use durable execution claim.
 
@@ -23,6 +23,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, Mapping
 
+from atestframework.adapt.amigent.list_admission import (
+    ADMITTED_LIST_TOOL,
+    canonical_list_contract_arguments,
+)
 from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
 from atestframework.adapt.amigent.physical_limits import (
     BASELINE_OPERATION_S,
@@ -36,12 +40,20 @@ from atestframework.persist import atomic_write_json
 ContactMode = Literal["host_simulated_tls", "physical"]
 OperationClass = Literal[
     "bootstrap_discovery",
+    "readonly_discovery",
     "supervised_session",
     "physical_intervention",
 ]
-PERMITTED_OPERATION = "amiga_baseline"
+PERMITTED_OPERATION = "amiga_baseline"  # legacy default for baseline contracts
+PERMITTED_OPERATIONS = frozenset({"amiga_baseline", "amiga_list"})
 SAFE_AUTH_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SAFE_SESSION = SAFE_AUTH_ID
+
+# Autonomous Stage 2 classes: no continuous supervision / no manual telemetry.
+AUTONOMOUS_DISCOVERY_CLASSES = frozenset({
+    "bootstrap_discovery",
+    "readonly_discovery",
+})
 
 # Informational only: this checkout does not declare that a physical session is
 # operationally available. Non-fictional physical execution is gated solely by a
@@ -89,23 +101,26 @@ def _tls_fingerprint(material: bytes | str) -> str:
 class SessionAuthorisation:
     """Immutable one-shot authorisation bound to the full contract digests."""
 
-    authorisation_id: str
+    authorisation_id: st
     contact_mode: ContactMode
-    framework_target_id: str
-    amigent_roster_id: str
-    machine_selector: str
+    framework_target_id: st
+    amigent_roster_id: st
+    machine_selector: st
     network_endpoint: str  # host:base_port (configured amigentd base)
     tls_certificate_fingerprint: str  # sha256:... of pin material
-    operator_hardware_identity: str
-    runtime_identity_digest: str
-    runtime_package_file: str
-    runtime_package_version: str
-    runtime_mcp_version: str
-    authoritative_root: str
-    preflight_contract_digest: str
-    registration_contract_digest: str
-    session_id: str
+    operator_hardware_identity: st
+    runtime_identity_digest: st
+    runtime_package_file: st
+    runtime_package_version: st
+    runtime_mcp_version: st
+    authoritative_root: st
+    preflight_contract_digest: st
+    registration_contract_digest: st
+    session_id: st
     permitted_operation: str = PERMITTED_OPERATION
+    # Exact tool arguments bound into the contract (excluding machine selector).
+    # For amiga_baseline: empty. For amiga_list: path=RAM:, recursive=False.
+    permitted_arguments: dict[str, Any] = field(default_factory=dict)
     process_wall_s: float = PROVIDER_PROCESS_WALL_S
     baseline_operation_s: float = BASELINE_OPERATION_S
     fictional: bool = True
@@ -115,7 +130,7 @@ class SessionAuthorisation:
     # pre-telemetry uncertainty record + O5 uncertainty accept.
     volatile_session_refresh_digest: str = ""
     o5_daemon_tls_uncertainty_accepted: bool = False
-    # ADR-0011 operation class (amended): bootstrap is unattended discovery.
+    # ADR-0011 operation class (amended): autonomous discovery classes are unattended.
     operation_class: OperationClass = "supervised_session"
     # Simulated exercise of the physical launch path (loopback FakeAmiga only).
     path_verification: bool = False
@@ -124,17 +139,43 @@ class SessionAuthorisation:
     def is_bootstrap_discovery(self) -> bool:
         return self.operation_class == "bootstrap_discovery"
 
+    def is_autonomous_discovery(self) -> bool:
+        return self.operation_class in AUTONOMOUS_DISCOVERY_CLASSES
+
     def __post_init__(self) -> None:
         validate_authorisation_id(self.authorisation_id)
         validate_session_id_for_claim(self.session_id)
         validate_target_id(self.framework_target_id)
-        if self.permitted_operation != PERMITTED_OPERATION:
+        if self.permitted_operation not in PERMITTED_OPERATIONS:
             raise PermissionError(
-                f"only {PERMITTED_OPERATION!r} may be authorised; "
+                f"only {sorted(PERMITTED_OPERATIONS)} may be authorised; "
                 f"got {self.permitted_operation!r}"
             )
+        # Freeze / normalise permitted_arguments for the selected operation.
+        if self.permitted_operation == "amiga_baseline":
+            if self.permitted_arguments:
+                raise PermissionError(
+                    "amiga_baseline contract must not bind tool path arguments; "
+                    f"got {self.permitted_arguments!r}"
+                )
+            object.__setattr__(self, "permitted_arguments", {})
+        elif self.permitted_operation == ADMITTED_LIST_TOOL:
+            expected = canonical_list_contract_arguments()
+            supplied = dict(self.permitted_arguments or {})
+            if supplied != expected:
+                raise PermissionError(
+                    "amiga_list contract requires exact arguments "
+                    f"{expected!r}; got {supplied!r}"
+                )
+            object.__setattr__(self, "permitted_arguments", dict(expected))
+            if self.operation_class not in AUTONOMOUS_DISCOVERY_CLASSES:
+                raise PermissionError(
+                    "amiga_list physical contracts must use autonomous "
+                    "readonly_discovery (or bootstrap_discovery) operation_class"
+                )
         if self.operation_class not in {
             "bootstrap_discovery",
+            "readonly_discovery",
             "supervised_session",
             "physical_intervention",
         }:
@@ -162,17 +203,17 @@ class SessionAuthorisation:
                     "path_verification authorisation requires loopback endpoint"
                 )
         if self.contact_mode == "physical" and not self.fictional:
-            bootstrap = self.is_bootstrap_discovery()
-            if bootstrap:
-                # Unattended bounded bootstrap: supervision not required.
+            autonomous = self.is_autonomous_discovery()
+            if autonomous:
+                # Unattended bounded discovery: continuous supervision not required.
                 if self.operator_supervision_confirmed is True:
                     raise PermissionError(
-                        "bootstrap_discovery must not claim continuous "
+                        f"{self.operation_class} must not claim continuous "
                         "operator_supervision_confirmed=True"
                     )
             elif self.operator_supervision_confirmed is not True:
                 raise PermissionError(
-                    "non-bootstrap physical authorisation requires "
+                    "non-autonomous physical authorisation requires "
                     "operator_supervision_confirmed=True (strict Boolean)"
                 )
             if self.residual_host_egress_acknowledged is not True:
@@ -239,6 +280,7 @@ class SessionAuthorisation:
             "registration_contract_digest": self.registration_contract_digest,
             "session_id": self.session_id,
             "permitted_operation": self.permitted_operation,
+            "permitted_arguments": self.permitted_arguments,
             "process_wall_s": self.process_wall_s,
             "baseline_operation_s": self.baseline_operation_s,
             "fictional": self.fictional,
@@ -305,6 +347,7 @@ class SessionAuthorisation:
             "network_endpoint": self.network_endpoint,
             "tls_certificate_fingerprint": self.tls_certificate_fingerprint,
             "permitted_operation": self.permitted_operation,
+            "permitted_arguments": dict(self.permitted_arguments),
             "contract_digest": self.contract_digest(),
             "registration_contract_digest": self.registration_contract_digest,
             "fictional": self.fictional,
@@ -321,18 +364,18 @@ class SessionAuthorisation:
 class IssuedSessionApproval:
     """Durable operator (or simulated) issuance matching a session contract."""
 
-    authorisation_id: str
-    session_id: str
-    contract_digest: str
-    framework_target_id: str
+    authorisation_id: st
+    session_id: st
+    contract_digest: st
+    framework_target_id: st
     contact_mode: ContactMode
     fictional: bool
     path_verification: bool
-    runtime_interpreter: str
-    dedicated_xdg_config_home: str
-    runtime_identity_digest: str
+    runtime_interpreter: st
+    dedicated_xdg_config_home: st
+    runtime_identity_digest: st
     simulated_issuance: bool
-    issued_at: str
+    issued_at: st
     status: str = "issued"
     # Persisted marker for tests-only planted records — production always refuses.
     unit_test_nominal_only: bool = False
@@ -385,16 +428,16 @@ class AdmittedExecutionOwnership:
     refused — only ``seal_admitted_execution_ownership`` may create instances.
     """
 
-    authorisation_id: str
-    session_id: str
-    run_id: str
-    contract_digest: str
-    claim_path: str
-    authoritative_root: str
-    framework_target_id: str
-    runtime_interpreter: str
-    dedicated_xdg_config_home: str
-    approval_path: str
+    authorisation_id: st
+    session_id: st
+    run_id: st
+    contract_digest: st
+    claim_path: st
+    authoritative_root: st
+    framework_target_id: st
+    runtime_interpreter: st
+    dedicated_xdg_config_home: st
+    approval_path: st
     _seal: object = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -689,7 +732,7 @@ def revalidate_issued_approval_associations(
             raise PermissionError(
                 "issued approval missing operator_approval_attestation for revalidation"
             )
-        interpreter = runtime_interpreter or record.runtime_interpreter
+        interpreter = runtime_interpreter or record.runtime_interprete
         xdg = dedicated_xdg_config_home or record.dedicated_xdg_config_home
         from atestframework.adapt.amigent.physical_operator_approval import (
             validate_complete_approved_contract,
@@ -719,7 +762,7 @@ def revalidate_issued_approval_associations(
             )
     if runtime_interpreter is not None:
         if Path(record.runtime_interpreter).expanduser().absolute() != Path(
-            runtime_interpreter
+            runtime_interprete
         ).expanduser().absolute():
             raise PermissionError(
                 "issued approval runtime_interpreter mismatch at revalidation"
@@ -845,7 +888,7 @@ def seal_admitted_execution_ownership(
     xdg = str(Path(dedicated_xdg_config_home).resolve())
     if approval is not None:
         if Path(approval.runtime_interpreter).expanduser().absolute() != Path(
-            interpreter
+            interprete
         ):
             raise PermissionError(
                 "admission ownership runtime_interpreter must match issued approval"
@@ -1264,7 +1307,7 @@ def mark_provider_launch_consumed(
                     "provider launch consume refused: approval framework_target_id mismatch"
                 )
             if Path(approval.runtime_interpreter).expanduser().absolute() != Path(
-                revalidated.runtime_interpreter
+                revalidated.runtime_interprete
             ).expanduser().absolute():
                 raise PermissionError(
                     "provider launch consume refused: approved interpreter mismatch"
@@ -1480,7 +1523,7 @@ def build_operator_approval_attestation(
 ) -> dict[str, Any]:
     """Deprecated helper — does **not** constitute independently obtained approval.
 
-    Real issuance requires ``record_operator_approval_response`` after Cursor
+    Real issuance requires ``record_operator_approval_response`` after Curso
     presents ``build_session_approval_proposal``.
     """
     raise PermissionError(
@@ -1501,6 +1544,9 @@ def mint_fictional_host_authorisation(
     tls_pin_material: bytes | str,
     process_wall_s: float | None = None,
     baseline_operation_s: float | None = None,
+    permitted_operation: str = PERMITTED_OPERATION,
+    permitted_arguments: dict[str, Any] | None = None,
+    operation_class: OperationClass = "supervised_session",
 ) -> SessionAuthorisation:
     """Mint a fictional host_simulated_tls authorisation for verification only."""
     preflight.assert_admissible()
@@ -1509,7 +1555,11 @@ def mint_fictional_host_authorisation(
         raise PermissionError(
             "binding.tls_peer_identity must equal sha256 fingerprint of pin material"
         )
-    kwargs: dict[str, Any] = {}
+    kwargs: dict[str, Any] = {
+        "permitted_operation": permitted_operation,
+        "permitted_arguments": dict(permitted_arguments or {}),
+        "operation_class": operation_class,
+    }
     if process_wall_s is not None:
         kwargs["process_wall_s"] = float(process_wall_s)
     if baseline_operation_s is not None:
@@ -1547,6 +1597,9 @@ def mint_simulated_physical_path_authorisation(
     tls_pin_material: bytes | str,
     process_wall_s: float | None = None,
     baseline_operation_s: float | None = None,
+    permitted_operation: str = PERMITTED_OPERATION,
+    permitted_arguments: dict[str, Any] | None = None,
+    operation_class: OperationClass = "supervised_session",
 ) -> SessionAuthorisation:
     """Mint a fictional path-verification authorisation for the physical launch path.
 
@@ -1564,7 +1617,11 @@ def mint_simulated_physical_path_authorisation(
         raise PermissionError(
             "simulated physical path authorisation requires loopback binding"
         )
-    kwargs: dict[str, Any] = {}
+    kwargs: dict[str, Any] = {
+        "permitted_operation": permitted_operation,
+        "permitted_arguments": dict(permitted_arguments or {}),
+        "operation_class": operation_class,
+    }
     if process_wall_s is not None:
         kwargs["process_wall_s"] = float(process_wall_s)
     if baseline_operation_s is not None:
@@ -1593,7 +1650,9 @@ def mint_simulated_physical_path_authorisation(
 
 
 __all__ = [
+    "AUTONOMOUS_DISCOVERY_CLASSES",
     "PERMITTED_OPERATION",
+    "PERMITTED_OPERATIONS",
     "AdmittedExecutionOwnership",
     "IssuedSessionApproval",
     "SessionAuthorisation",

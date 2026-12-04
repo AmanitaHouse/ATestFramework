@@ -1,0 +1,127 @@
+{
+  "actionable_ok": true,
+  "cases": [
+    {
+      "case": "outer_gates",
+      "ok": true,
+      "outcome": {
+        "digest": "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c",
+        "net_ns": "net:[4026532206]"
+      }
+    },
+    {
+      "case": "refuse_sys_path",
+      "ok": true,
+      "outcome": {
+        "detail": "SYS: refused"
+      }
+    },
+    {
+      "case": "refuse_recursive",
+      "ok": true,
+      "outcome": {
+        "detail": "recursive refused"
+      }
+    },
+    {
+      "case": "empty_ram_list_success",
+      "ok": true,
+      "outcome": {
+        "dir_seen": true,
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": false,
+          "fully_complete": true,
+          "is_verified_operational_baseline": false,
+          "successful_baseline_collection": true
+        },
+        "empty_directory": true,
+        "error": null,
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "empty_success",
+        "opcodes": {
+          "20": 1,
+          "24": 1,
+          "30": 1
+        },
+        "opcodes_ok": true,
+        "plaintext_knocks": 0,
+        "provenance_tier": "simulated_verification",
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        }
+      }
+    },
+    {
+      "case": "populated_ram_list_success",
+      "ok": true,
+      "outcome": {
+        "dir_seen": true,
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": false,
+          "fully_complete": true,
+          "is_verified_operational_baseline": false,
+          "successful_baseline_collection": true
+        },
+        "empty_directory": false,
+        "entry_count": 1,
+        "entry_names_local_only": [
+          "<redacted>"
+        ],
+        "error": null,
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "populated",
+        "opcodes": {
+          "20": 1,
+          "24": 1,
+          "30": 1
+        },
+        "opcodes_ok": true,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        }
+      }
+    },
+    {
+      "case": "list_connection_failure_hold",
+      "ok": true,
+      "outcome": {
+        "dir_seen": false,
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "is_verified_operational_baseline": false,
+          "successful_baseline_collection": false
+        },
+        "error": "RestrictedAdapterError: Error executing tool amiga_list: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:36057: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, rediscover\u2026[detail truncated]",
+        "further_request_refused": true,
+        "handshakes": 0,
+        "label": "connection_failure",
+        "opcodes": {},
+        "opcodes_ok": false,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        }
+      }
+    }
+  ],
+  "contact_mode": "host_simulated_tls",
+  "operation": "amiga_list",
+  "permitted_arguments": {
+    "path": "RAM:",
+    "recursive": false
+  },
+  "physical_contact": false
+}

@@ -24,7 +24,7 @@ from atestframework.adapt.amigent import (
 )
 from atestframework.adapt.amigent.baseline_map import BaselineMappingError, map_amiga_baseline
 from atestframework.adapt.amigent.failures import FrameworkFailureKind
-from atestframework.adapt.mcp.exchange import McpError, McpErrorKind, McpToolDescriptor
+from atestframework.adapt.mcp.exchange import McpError, McpErrorKind, McpToolDescripto
 from atestframework.adapt.mcp.simulated import (
     COMBINED_RESTRICTED_TESTING_TOOLS,
     ERR_HELD,
@@ -36,10 +36,10 @@ from atestframework.adapt.mcp.simulated import (
     compatible_restricted_tools,
     default_baseline_payload,
 )
-from atestframework.capability.classification import CapabilityTier
+from atestframework.capability.classification import CapabilityTie
 from atestframework.disposition.store import DispositionStore, TargetDisposition
-from atestframework.lifecycle.runner import LifecycleRunner
-from atestframework.adapt.simulated import SimulatedAdapter
+from atestframework.lifecycle.runner import LifecycleRunne
+from atestframework.adapt.simulated import SimulatedAdapte
 from atestframework.results.types import EvidenceCompleteness, FunctionalVerdict, InfrastructureOutcome
 from tests.conftest import make_test
 
@@ -228,13 +228,26 @@ def test_refusal_of_non_allowlisted_operations(store: DispositionStore) -> None:
     adapter, _ = _adapter(store)
     for op in (
         "amiga_exec", "amiga_put", "amiga_delete", "amiga_run", "amiga_restart",
-        "amiga_list", "general_exec", "amiga_status",
+        "general_exec", "amiga_status",
     ):
         assert not assess_operation_admission(op).admitted
         with pytest.raises(RestrictedAdapterError):
             adapter.request_operation(op)
-    assert ADMITTED_PROVIDER_TOOLS == frozenset({"amiga_baseline"})
-    assert assess_operation_admission("amiga_list").future_candidate
+    # amiga_list without exact RAM: / recursive=False arguments is refused.
+    assert not assess_operation_admission("amiga_list").admitted
+    with pytest.raises(RestrictedAdapterError):
+        adapter.request_operation("amiga_list")
+    assert assess_operation_admission(
+        "amiga_list", {"path": "RAM:", "recursive": False}
+    ).admitted
+    assert not assess_operation_admission(
+        "amiga_list", {"path": "SYS:", "recursive": False}
+    ).admitted
+    assert not assess_operation_admission(
+        "amiga_list", {"path": "RAM:", "recursive": True}
+    ).admitted
+    assert ADMITTED_PROVIDER_TOOLS == frozenset({"amiga_baseline", "amiga_list"})
+    assert assess_operation_admission("amiga_tasks").future_candidate
     assert not assess_operation_admission("amiga_status").future_candidate
 
 
@@ -668,7 +681,7 @@ def test_contradictory_restricted_tool_surface(store: DispositionStore) -> None:
     adapter, _ = _adapter(store, scenario)
     assessment = adapter.assess_compatibility()
     assert not assessment.compatible
-    assert any("contradictory restricted/testing tool surface" in r
+    assert any("contradictory restricted/testing tool surface" in 
                for r in assessment.refusal_reasons)
 
 
