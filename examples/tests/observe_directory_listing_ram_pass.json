@@ -1,0 +1,36 @@
+{
+  "id": "example.sim.observe_directory_listing_ram_pass",
+  "description": "Non-mutating RAM: directory observation (public summaries). Executable against SimulatedAdapter fictional RAM: fixture and the isolated AmiGent observation adapter (offline MCP or FakeAmiga).",
+  "environment": "cli_without_workbench",
+  "required_capabilities": [
+    "obs.directory_listing",
+    "sim.baseline"
+  ],
+  "resources": {
+    "min_free_bytes": 0,
+    "max_scratch_bytes": 0
+  },
+  "safety": {
+    "write_scope": "none"
+  },
+  "prepare": [],
+  "execute": [
+    {
+      "op": "observe_directory_listing",
+      "path": "RAM:",
+      "recursive": false
+    }
+  ],
+  "assertions": [
+    {"kind": "observation_path_equals", "value": "RAM:"},
+    {"kind": "observation_recursive_equals", "value": false},
+    {"kind": "observation_empty_directory_equals", "value": false},
+    {"kind": "observation_entry_count_equals", "value": 1}
+  ],
+  "evidence": [
+    {"kind": "directory_listing_observation"},
+    {"kind": "baseline"}
+  ],
+  "cleanup": [],
+  "cleanup_verify": []
+}

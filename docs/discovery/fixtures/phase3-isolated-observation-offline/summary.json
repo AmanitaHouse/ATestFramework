@@ -1,0 +1,20 @@
+{
+  "kind": "phase3_isolated_observation_offline_verification",
+  "status": "sanitised_committed_evidence",
+  "note": "Offline SimulatedMcpExchange LifecycleRunner path only. Not Observed. Not physical. Actual FakeAmiga rehearsal evidence is produced under Increment 4 isolation and retained separately when run.",
+  "provenance_sources": [
+    "simulated_adapter",
+    "offline_simulated_mcp",
+    "isolated_amigent_fakeamiga"
+  ],
+  "example": "examples/tests/observe_directory_listing_ram_pass.json",
+  "tool_sequence": ["amiga_baseline", "amiga_list"],
+  "admitted_list_args": {"path": "RAM:", "recursive": false},
+  "public_observation_fields_only": true,
+  "claims_refused": [
+    "observed",
+    "verified_operational_baseline",
+    "exec_readiness",
+    "area_c"
+  ]
+}

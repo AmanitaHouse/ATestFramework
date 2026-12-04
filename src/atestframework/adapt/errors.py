@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 
 class AdapterError(Exception):
     """Base class for target-adapter failures."""
@@ -21,3 +23,16 @@ class BaselineError(AdapterError):
 
 class CleanupError(AdapterError):
     """Cleanup operation failed while the target remained reachable."""
+
+
+class ClassifiedLifecycleError(AdapterError):
+    """Lifecycle failure carrying a shared FailureClassification (public detail only).
+
+    The runner applies ``classification.infrastructure``, cleanup/functional
+    verdicts and durable disposition when ``refuse_further_ordinary_ops`` is set.
+    Ordinary exception text must remain a safe public category message.
+    """
+
+    def __init__(self, message: str, *, classification: Any) -> None:
+        super().__init__(message)
+        self.classification = classification

@@ -34,11 +34,18 @@ __all__ = [
     "path_in_workspace",
 ]
 
-# Fictional fixture — deliberately not the physical Observed RAM: entry count.
+# Fictional fixtures — not physical Observed RAM: entry counts.
+# ``RAM:`` mirrors the synthetic FakeAmiga-style single DIR entry used by the
+# isolated observation example (dual-run with the AmiGent bridge).
 DEFAULT_DIRECTORY_LISTING_FIXTURES: dict[str, dict[str, Any]] = {
     "RAM:atest/fixture/": {
         "empty_directory": False,
         "entry_count": 2,
+        "unparsed_line_count": 0,
+    },
+    "RAM:": {
+        "empty_directory": False,
+        "entry_count": 1,
         "unparsed_line_count": 0,
     },
 }

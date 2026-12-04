@@ -23,10 +23,11 @@ python -m pip install -e ".[dev]"
 python -m pytest
 python -m atestframework.cli examples/tests/echo_pass.json
 python -m atestframework.cli examples/tests/observe_directory_listing_pass.json
+python -m atestframework.cli examples/tests/observe_directory_listing_ram_pass.json
 # evidence defaults to .atestframework/host-state/runs/<run_id>/
 ```
 
-This exercises the **simulated** adapter only. It does not contact physical targets or AmiGent. The observation example asserts on public directory-listing summaries (fictional fixture counts; no entry names). Provisional CLI exits: `0` entirely successful; `2` assertion FAIL with clean infra/cleanup; `1` infrastructure, taint, cleanup failure, or blocked.
+This exercises the **simulated** adapter only. It does not contact physical targets or AmiGent. Observation examples assert on public directory-listing summaries (fictional fixture counts; no entry names). `observe_directory_listing_ram_pass.json` uses exact `path=RAM:` and is also the dual-run contract for the isolated AmiGent observation adapter (offline MCP fixtures / Increment 4 FakeAmiga rehearsal). Provisional CLI exits: `0` entirely successful; `2` assertion FAIL with clean infra/cleanup; `1` infrastructure, taint, cleanup failure, or blocked.
 
 Deferred host-hardening items that must be reconsidered before physical execution are listed in [`docs/discovery/deferred-host-hardening.md`](docs/discovery/deferred-host-hardening.md).
 

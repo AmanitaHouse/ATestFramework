@@ -1,10 +1,12 @@
 # Phase 3 — isolated AmiGent / FakeAmiga observation bridge (assessment)
 
-> **Status:** **Assessment accepted; implementation authorised** (operator
+> **Status:** **Assessment accepted; implementation in review** (operator
 > 2026-12-04). Reuses the accepted simulated observation contract
 > ([`phase3-simulated-observation-acceptance.md`](phase3-simulated-observation-acceptance.md))
 > against the pinned isolated AmiGent → FakeAmiga path
 > ([`isolated-amigent-integration.md`](isolated-amigent-integration.md)).
+> Sanitised FakeAmiga rehearsal:
+> [`fixtures/phase3-isolated-observation/`](fixtures/phase3-isolated-observation/).
 >
 > **Does not claim:** Physical contact, Observed provenance, operational mint,
 > discovery re-run, daemon deployment, EXEC, or Area C readiness.
