@@ -1,11 +1,10 @@
 # Phase 3 — first physical formal directory observation (design assessment)
 
-> **Status:** **Design assessment only** — not authorised for implementation or
-> physical contact. Operator review required before any code, mint, or session.
->
-> **Does not claim / does not authorise:** Physical bridge implementation,
-> operational mint, repeated discovery, daemon deployment, EXEC, Area C, or
-> verified operational baseline.
+> **Status:** **Design accepted** (operator 2026-12-04). Host-side
+> implementation authorised as a bounded PR. **Does not authorise** operational
+> mint, real physical contact, repeated discovery, daemon deployment, EXEC,
+> Area C, or verified operational baseline. Operational approval remains a
+> separate gate after implementation acceptance and merge.
 >
 > **Prerequisite accepted:** Isolated formal observation on `LifecycleRunner`
 > ([`phase3-isolated-observation-acceptance.md`](phase3-isolated-observation-acceptance.md)).
@@ -202,7 +201,8 @@ Recorded before physical use; **do not** reopen PR #23:
 
 ## 10. Stop condition
 
-**Stop at design assessment review.** No physical bridge implementation, no
-physical contact, no operational mint, no repeated discovery, no daemon
-deployment, no EXEC, and no Area C work until this assessment is accepted and a
-new session contract is separately approved.
+**Design assessment accepted.** Host-side implementation may proceed under the
+boundaries in this document (offline + isolated FakeAmiga physical-path
+verification only). No real physical contact, operational mint, repeated
+discovery, daemon deployment, EXEC, or Area C until a separate operational
+session contract is approved after implementation merge.
