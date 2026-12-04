@@ -21,7 +21,7 @@ from atestframework.adapt.amigent.physical_authorisation import (
     PERMITTED_OPERATION,
     SessionAuthorisation,
     claim_authorisation_durably,
-    _tls_fingerprint,
+    validate_authorisation_id,
 )
 from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
 from atestframework.adapt.amigent.physical_limits import (
@@ -51,6 +51,7 @@ from atestframework.adapt.mcp.isolated_amigent import (
 from atestframework.capability.classification import CapabilityTier
 from atestframework.disposition.store import DispositionStore
 from atestframework.persist import atomic_write_json
+from atestframework.results.types import InfrastructureOutcome
 
 DEFAULT_PHYSICAL_CONTACT_ALLOWED = False
 PHYSICAL_ADMISSION_TEST_ID = "physical:restricted_admission"
@@ -60,8 +61,8 @@ PHYSICAL_ADMISSION_TEST_ID = "physical:restricted_admission"
 class PhysicalAdmissionSession:
     """Sealed single-operation physical (or host-simulated) admission session.
 
-    Adapter and exchange are private — ordinary session methods must not expose
-    them for bypass of the single-operation contract (R58).
+    Sole owner of execution completion across success and failure paths.
+    Adapter and exchange are not exposed for single-op bypass.
     """
 
     authorisation: SessionAuthorisation
@@ -71,6 +72,8 @@ class PhysicalAdmissionSession:
     network: NetworkAdmissionContract
     deadline: SessionDeadline
     run_id: str
+    pin_selection: dict[str, Any]
+    runtime_identity: dict[str, Any]
     _exchange: Any = field(repr=False)
     _adapter: RestrictedAmiGentDiscovery = field(repr=False)
     _lifetime: ProviderLifetimeGuard = field(repr=False)
@@ -79,6 +82,8 @@ class PhysicalAdmissionSession:
     _final_disposition: dict[str, Any] = field(default_factory=dict)
     provider_termination: dict[str, Any] = field(default_factory=dict)
     interrupt_reason: str | None = None
+    # Test hook: inject finalisation evidence persistence failure (admission entry).
+    fail_finalisation_persist: bool = False
 
     def physical_contact_allowed(self) -> bool:
         return (
@@ -108,9 +113,9 @@ class PhysicalAdmissionSession:
                 "require a separate authorisation"
             )
         if self._lifetime.fired or self.deadline.expired():
-            self.interrupt_reason = "provider_lifetime_expired"
+            self.interrupt_reason = "provider_lifetime_expired_pre_operation"
             raise TimeoutError(
-                "physical session lifetime expired before baseline; "
+                "physical session lifetime expired before baseline operation; "
                 "conservative interrupt, hold, no retry"
             )
         self.deadline.raise_if_expired(phase="before_baseline")
@@ -120,11 +125,13 @@ class PhysicalAdmissionSession:
         try:
             baseline = self._adapter.discover_baseline()
         except TimeoutError:
-            self.interrupt_reason = self.interrupt_reason or "operation_deadline"
+            self.interrupt_reason = self.interrupt_reason or "operation_deadline_in_flight"
             raise
         except Exception:
             if self._lifetime.fired:
-                self.interrupt_reason = "provider_lifetime_expired"
+                self.interrupt_reason = (
+                    self.interrupt_reason or "provider_lifetime_expired_in_flight"
+                )
             raise
         atomic_write_json(
             self.evidence_dir / "baseline_result.json",
@@ -143,105 +150,159 @@ class PhysicalAdmissionSession:
             f"refused further target operation {operation!r} after single-op session"
         )
 
-    def close(self) -> dict[str, Any]:
-        """Terminate provider, verify exit, establish final disposition association.
-
-        Does not release exclusive ownership before disposition checks. Not target
-        recovery.
-        """
-        if self._closed:
-            return dict(self.provider_termination)
-        self._closed = True
-        self._lifetime.stop()
+    def _terminate_provider(self) -> dict[str, Any]:
         transport = getattr(self._exchange, "transport", None)
+        term: dict[str, Any] = {"verified_exited": False}
         try:
             try:
                 self._exchange.close()
             finally:
                 if transport is not None and hasattr(transport, "verify_terminated"):
-                    self.provider_termination = transport.verify_terminated()
+                    term = transport.verify_terminated()
                 elif transport is not None:
                     code = transport.poll()
-                    self.provider_termination = {
+                    term = {
                         "verified_exited": code is not None,
                         "returncode": code,
                         "note": "poll after close; verify_terminated preferred",
                     }
                 else:
-                    self.provider_termination = {
-                        "verified_exited": False,
-                        "note": "no transport",
-                    }
-                if not self.provider_termination.get("verified_exited"):
+                    term = {"verified_exited": False, "note": "no transport"}
+                if not term.get("verified_exited"):
                     if transport is not None and hasattr(transport, "force_terminate"):
                         transport.force_terminate()
                         if hasattr(transport, "verify_terminated"):
-                            self.provider_termination = transport.verify_terminated(
-                                wait_s=5.0
-                            )
+                            term = transport.verify_terminated(wait_s=5.0)
         except Exception as e:  # noqa: BLE001
-            self.provider_termination = {
-                "verified_exited": False,
-                "error": f"{type(e).__name__}: {e}",
-            }
+            term = {"verified_exited": False, "error": f"{type(e).__name__}: {e}"}
             if transport is not None and hasattr(transport, "force_terminate"):
                 try:
                     transport.force_terminate()
                     if hasattr(transport, "verify_terminated"):
-                        self.provider_termination = transport.verify_terminated(
-                            wait_s=5.0
-                        )
+                        term = transport.verify_terminated(wait_s=5.0)
                 except Exception:  # noqa: BLE001
                     pass
+        term["is_target_recovery"] = False
+        term["is_verified_operational_baseline"] = False
+        term["lifetime"] = self._lifetime.to_dict()
+        return term
 
-        self.provider_termination["is_target_recovery"] = False
-        self.provider_termination["is_verified_operational_baseline"] = False
-        self.provider_termination["lifetime"] = self._lifetime.to_dict()
-        if self._lifetime.fired:
-            self.interrupt_reason = self.interrupt_reason or "provider_lifetime_expired"
+    def close(self) -> dict[str, Any]:
+        """Terminate provider and finalise as sole completion owner.
 
-        # Final disposition association while exclusion still held.
+        Does not complete merely because result.json exists. Not target recovery.
+        """
+        if self._closed:
+            return dict(self.provider_termination)
+        self._closed = True
+        self._lifetime.stop()
+        self.provider_termination = self._terminate_provider()
+        if self._lifetime.fired and not self.interrupt_reason:
+            self.interrupt_reason = "provider_lifetime_expired"
+
+        last = self._adapter.last_result()
         result_path = self.store.runs / self.run_id / "result.json"
+        marker = self.store._read_marker(self.authorisation.framework_target_id) or {}
+        holder_run = marker.get("run_id")
+        retain = True
         fully_complete = False
+        finalisation_error: str | None = None
+        classification: dict[str, Any] | None = None
+        if last is not None:
+            classification = {
+                "functional": getattr(last.functional, "value", str(last.functional)),
+                "infrastructure": getattr(
+                    last.infrastructure, "value", str(last.infrastructure)
+                ),
+                "tainted": bool(last.tainted),
+                "messages": list(last.messages),
+                "disposition_persist_failed": bool(last.disposition_persist_failed),
+            }
+
+        success_eligible = (
+            last is not None
+            and not self.interrupt_reason
+            and self.provider_termination.get("verified_exited") is True
+            and result_path.is_file()
+            and not last.tainted
+            and not last.disposition_persist_failed
+            and last.infrastructure == InfrastructureOutcome.COMPLETED
+            and holder_run == self.run_id
+            and not self._adapter.automatic_recovery_action_counts().get(
+                "ordinary_requests_after_hold", 0
+            )
+        )
+
+        # Persist session-finalisation evidence before any exclusion release.
+        self._final_disposition = {
+            "run_id": self.run_id,
+            "fully_complete": False,
+            "interrupt_reason": self.interrupt_reason,
+            "result_present": result_path.is_file(),
+            "result_associated": result_path.is_file() and last is not None,
+            "evidence_associated": bool(self._adapter.durable_evidence_paths()),
+            "durable_evidence_paths": list(self._adapter.durable_evidence_paths()),
+            "classification": classification,
+            "exclusion_holder_before": self.store.marker_holder_state(
+                self.authorisation.framework_target_id
+            ),
+            "holder_run_id": holder_run,
+            "provider_termination": dict(self.provider_termination),
+            "pin_selection": dict(self.pin_selection),
+            "runtime_identity_digest": self.runtime_identity.get("src_content_digest"),
+            "recovery_actions": self._adapter.automatic_recovery_action_counts(),
+            "is_target_recovery": False,
+        }
         try:
-            if (
-                result_path.is_file()
-                and not self.interrupt_reason
-                and self.provider_termination.get("verified_exited")
-            ):
+            if self.fail_finalisation_persist:
+                raise OSError("injected finalisation evidence persistence failure")
+            atomic_write_json(
+                self.evidence_dir / "final_disposition.json", self._final_disposition
+            )
+            atomic_write_json(
+                Path(self.authorisation.authoritative_root)
+                / "sessions"
+                / self.authorisation.session_id
+                / "final_disposition.json",
+                self._final_disposition,
+            )
+        except OSError as e:
+            finalisation_error = str(e)
+            retain = True
+            success_eligible = False
+
+        if success_eligible and finalisation_error is None:
+            try:
                 self.store.complete_execution(
                     self.authorisation.framework_target_id, self.run_id
                 )
                 fully_complete = self.store.is_execution_fully_complete(
                     self.authorisation.framework_target_id, self.run_id
                 )
-            else:
-                # Retain exclusion / incomplete — do not release for another op.
+                retain = not fully_complete
+            except (OSError, RuntimeError) as e:
+                finalisation_error = str(e)
+                retain = True
                 fully_complete = False
-        except OSError as e:
+        else:
+            retain = True
             fully_complete = False
-            self.provider_termination["disposition_error"] = str(e)
 
-        self._final_disposition = {
-            "run_id": self.run_id,
-            "fully_complete": fully_complete,
-            "interrupt_reason": self.interrupt_reason,
-            "result_present": result_path.is_file(),
-            "exclusion_holder": self.store.marker_holder_state(
-                self.authorisation.framework_target_id
-            ),
-            "provider_termination": dict(self.provider_termination),
-        }
-        atomic_write_json(
-            self.evidence_dir / "final_disposition.json", self._final_disposition
+        self._final_disposition["fully_complete"] = fully_complete
+        self._final_disposition["exclusion_retained"] = retain
+        self._final_disposition["finalisation_error"] = finalisation_error
+        self._final_disposition["exclusion_holder_after"] = self.store.marker_holder_state(
+            self.authorisation.framework_target_id
         )
-        atomic_write_json(
-            Path(self.authorisation.authoritative_root)
-            / "sessions"
-            / self.authorisation.session_id
-            / "final_disposition.json",
-            self._final_disposition,
-        )
+        try:
+            if finalisation_error is None and not self.fail_finalisation_persist:
+                atomic_write_json(
+                    self.evidence_dir / "final_disposition.json", self._final_disposition
+                )
+        except OSError as e:
+            self._final_disposition["finalisation_error"] = str(e)
+            # Exclusion already retained when persistence fails after attempted complete.
+
         self.provider_termination["final_disposition"] = dict(self._final_disposition)
         return dict(self.provider_termination)
 
@@ -254,6 +315,7 @@ class PhysicalAdmissionSession:
             "deadline": self.deadline.to_dict(),
             "lifetime": self._lifetime.to_dict(),
             "run_id": self.run_id,
+            "pin_selection": dict(self.pin_selection),
             "baseline_used": self._baseline_used,
             "closed": self._closed,
             "provider_termination": self.provider_termination,
@@ -287,6 +349,23 @@ def _load_identity(path: Path) -> dict[str, Any]:
     return data
 
 
+def _force_terminate_exchange(exchange: Any) -> None:
+    if exchange is None:
+        return
+    try:
+        exchange.close()
+    except Exception:  # noqa: BLE001
+        pass
+    transport = getattr(exchange, "transport", None)
+    if transport is not None and hasattr(transport, "force_terminate"):
+        try:
+            transport.force_terminate()
+            if hasattr(transport, "verify_terminated"):
+                transport.verify_terminated(wait_s=5.0)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def open_restricted_physical_admission_session(
     *,
     registration: PhysicalRegistrationStore,
@@ -298,20 +377,18 @@ def open_restricted_physical_admission_session(
     xdg_config_home: Path,
     key: str,
     ctl_port: int,
-    tls_certificate_material: bytes | str | None = None,
     proposed_fresh_root: Path | None = None,
     claim_tier: CapabilityTier = CapabilityTier.SIMULATED_VERIFICATION,
     screen_port: int | None = None,
 ) -> PhysicalAdmissionSession:
     """Seal and open a single-op session. Physical contact_mode is refused.
 
-    Durable authorisation claim is required before provider launch. Exclusive
-    discovery exclusion is held from admission through final disposition.
+    Requires the configured authoritative registration root. Resolves and verifies
+    the actual TLS pin AmiGent would select before launch. Durable claim and
+    exclusive ownership are established before target contact.
     """
-    exchange: Any = None
+    exchange_holder: dict[str, Any] = {"exchange": None}
     lifetime: ProviderLifetimeGuard | None = None
-    run_id: str | None = None
-    disp: DispositionStore | None = None
 
     try:
         if authorisation.contact_mode == "physical":
@@ -323,9 +400,17 @@ def open_restricted_physical_admission_session(
                 f"unsupported contact_mode {authorisation.contact_mode!r}"
             )
 
+        # Validate identifiers before any claim/evidence directory creation.
+        validate_authorisation_id(authorisation.authorisation_id)
         validate_session_id(authorisation.session_id)
         authorisation.assert_matches_binding(binding)
         authorisation.assert_matches_preflight(preflight)
+
+        if Path(authorisation.authoritative_root).resolve() != registration.root.resolve():
+            raise PermissionError(
+                "supported session entry requires the configured authoritative "
+                "registration root; authorisation authoritative_root mismatch"
+            )
 
         identity = _load_identity(Path(identity_path))
         if authorisation.runtime_identity_digest != str(identity["src_content_digest"]):
@@ -337,29 +422,13 @@ def open_restricted_physical_admission_session(
         if authorisation.runtime_mcp_version != str(identity["mcp_version"]):
             raise PermissionError("authorisation runtime_mcp_version mismatch")
 
-        if Path(authorisation.authoritative_root).resolve() != registration.root.resolve():
-            raise PermissionError("authorisation authoritative_root mismatch")
-
         registered = registration.load(binding.framework_target_id)
         authorisation.assert_matches_binding(registered.binding)
-        # One authoritative registration — refuse alternate root bypass.
         disp = require_registration_admissible(
             store=registration,
             framework_target_id=binding.framework_target_id,
             proposed_fresh_root=proposed_fresh_root,
         )
-
-        # Fingerprint of actual certificate material when provided.
-        if tls_certificate_material is not None:
-            fp = _tls_fingerprint(tls_certificate_material)
-            if fp != authorisation.tls_certificate_fingerprint:
-                raise PermissionError(
-                    "tls_certificate_material fingerprint != authorised fingerprint"
-                )
-            if fp != binding.tls_peer_identity:
-                raise PermissionError(
-                    "binding.tls_peer_identity must be the certificate fingerprint"
-                )
 
         host, base_port = parse_endpoint(authorisation.network_endpoint)
         if screen_port is not None and int(screen_port) != base_port:
@@ -378,13 +447,19 @@ def open_restricted_physical_admission_session(
             base_port=base_port,
             tls_listen_port=amigent_tls_port(base_port),
         )
-        network.assert_roster_resolves(
+        roster_entry = network.assert_roster_resolves(
             xdg_config_home=Path(xdg_config_home),
             machine_selector=authorisation.machine_selector,
             roster_id=authorisation.amigent_roster_id,
         )
+        # Actual selected pin from dedicated config (AmiGent selection rules).
+        pin_selection = network.assert_selected_pin(
+            xdg_config_home=Path(xdg_config_home),
+            machine_selector=authorisation.machine_selector,
+            roster_id=authorisation.amigent_roster_id,
+            roster_entry=roster_entry,
+        )
 
-        # Durable single-use claim BEFORE launch (R54).
         claim_authorisation_durably(
             authoritative_root=registration.root,
             authorisation=authorisation,
@@ -403,8 +478,21 @@ def open_restricted_physical_admission_session(
         atomic_write_json(evidence / "binding.json", binding.to_dict())
         atomic_write_json(evidence / "network.json", network.to_dict())
         atomic_write_json(evidence / "runtime_identity.json", identity)
+        atomic_write_json(evidence / "pin_selection.json", pin_selection)
+        atomic_write_json(
+            evidence / "launch_configuration.json",
+            {
+                "xdg_config_home": str(Path(xdg_config_home).resolve()),
+                "host": host,
+                "screen_port": effective_screen,
+                "ctl_port": ctl_port,
+                "tls_port": amigent_tls_port(effective_screen),
+                "require_tls": True,
+                "runtime_identity_digest": identity["src_content_digest"],
+                "pin_selection": pin_selection,
+            },
+        )
 
-        # Exclusive ownership from admission (R58) — reuse discovery exclusion.
         run_id = disp.begin_execution(
             binding.framework_target_id, PHYSICAL_ADMISSION_TEST_ID
         )
@@ -415,13 +503,10 @@ def open_restricted_physical_admission_session(
 
         deadline = SessionDeadline(wall_seconds=float(authorisation.process_wall_s))
         startup_timeout = deadline.capped(min(45.0, PROVIDER_PROCESS_WALL_S / 4))
-        # Initial send_timeout for startup MCP; baseline resets via apply_operation_timeouts.
         launch_send = deadline.capped(float(authorisation.baseline_operation_s))
 
         def _force() -> None:
-            transport = getattr(exchange, "transport", None) if exchange else None
-            if transport is not None and hasattr(transport, "force_terminate"):
-                transport.force_terminate()
+            _force_terminate_exchange(exchange_holder.get("exchange"))
 
         lifetime = ProviderLifetimeGuard(
             wall_seconds=float(authorisation.process_wall_s),
@@ -442,6 +527,14 @@ def open_restricted_physical_admission_session(
             send_timeout=launch_send,
             start=True,
         )
+        exchange_holder["exchange"] = exchange
+        # If lifetime expired before the reference was available, do not leave
+        # the subsequently launched provider running.
+        if lifetime.fired or deadline.expired():
+            _force_terminate_exchange(exchange)
+            raise TimeoutError(
+                "provider lifetime expired during setup; launched provider terminated"
+            )
 
         adapter = RestrictedAmiGentDiscovery(
             exchange=exchange,
@@ -461,7 +554,6 @@ def open_restricted_physical_admission_session(
             owned_run_id=run_id,
             defer_completion=True,
         )
-        # Compatibility inspection uses MCP initialize/list_tools only — no tools/call.
         if lifetime.fired or deadline.expired():
             raise TimeoutError("provider lifetime expired during setup")
         adapter.assess_compatibility()
@@ -474,6 +566,8 @@ def open_restricted_physical_admission_session(
             network=network,
             deadline=deadline,
             run_id=run_id,
+            pin_selection=pin_selection,
+            runtime_identity=identity,
             _exchange=exchange,
             _adapter=adapter,
             _lifetime=lifetime,
@@ -481,22 +575,9 @@ def open_restricted_physical_admission_session(
         atomic_write_json(evidence / "admission_opened.json", session.to_dict())
         return session
     except Exception:
-        # Setup failure must not leak the provider process (R58).
         if lifetime is not None:
             lifetime.stop()
-        if exchange is not None:
-            try:
-                exchange.close()
-            except Exception:  # noqa: BLE001
-                pass
-            transport = getattr(exchange, "transport", None)
-            if transport is not None and hasattr(transport, "force_terminate"):
-                try:
-                    transport.force_terminate()
-                    if hasattr(transport, "verify_terminated"):
-                        transport.verify_terminated(wait_s=5.0)
-                except Exception:  # noqa: BLE001
-                    pass
+        _force_terminate_exchange(exchange_holder.get("exchange"))
         raise
 
 

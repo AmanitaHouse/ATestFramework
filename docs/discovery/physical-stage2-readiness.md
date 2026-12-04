@@ -247,23 +247,33 @@ Implemented modules (default physical contact **off**):
 
 | Piece | Enforcement class | Module / guarantee |
 | --- | --- | --- |
-| Registration | application | `physical_registration.py` — one authoritative registration+disposition mapping; identity change blocked while tainted; alternate-root bypass refused |
-| Disposition | application | `physical_session.py` / `refuse_fresh_dir_bypass` — nested session evidence cannot clear unresolved disposition |
-| Authorisation (R54) | durable application claim | `physical_authorisation.py` — atomic `auth_claims/` + exclusive session dir under disposition root; reuse across reconstruction/restart/concurrent refused; bound to full preflight/registration/runtime/deadline digests; frozen dataclass; physical non-fictional mint refused |
-| Preflight (R55) | application schema | `physical_preflight.py` — central O1–O11; refuse missing/empty/duplicate/contradictory/invalid availability; refuse marking indispensable optional; affirmative resource tokens; baseline-only O4/O5 unavailable allowed; no invented ApolloOS memory thresholds |
-| Network / runtime (R56) | application | `physical_network.py` + admission — exact `host:base_port`; TLS port = base+1 (AmiGent pin); roster resolves selector→endpoint; authorisation binds **certificate fingerprint** (`sha256:…`), not AmiGent revision label; runtime identity/config from verified identity record; screen_port derived from endpoint |
-| Limits (R57) | framework lifetime | `physical_limits.py` — `ProviderLifetimeGuard` independently terminates provider; operation budget caps send + response wait (send_timeout alone is insufficient); catalogued 120s/60s are **intended_pending_verification** (mechanism verified by short subprocess tests; do not call those bounds hard until duration-verified); TCP 10s / TLS 15s **not_independently_available** — proposed smallest alternative: cover under operation budget (**not silently ratified**) |
-| Seal / ownership (R58) | application + discovery exclusion | `physical_admission.py` — durable claim before launch; exclusive `begin_execution` from open through final disposition; adapter/exchange not exposed; setup failures force-terminate provider; admission-path e2e scenarios in isolated verify |
+| Registration | application | `physical_registration.py` — one authoritative registration+disposition mapping; identity change blocked while tainted; same hardware cannot acquire alternate framework id that bypasses unresolved disposition |
+| Disposition | application | `physical_session.py` / `refuse_fresh_dir_bypass` — nested session evidence cannot clear unresolved disposition; completion refuses releasing another run's exclusion |
+| Authorisation (R54) | durable application claim | `physical_authorisation.py` — atomic claims; registration **contract digest enforced**; finite positive limits capped at approved maxima; identifiers validated before claim/evidence creation |
+| Preflight (R55) | application schema | `physical_preflight.py` — O1–O11; O7 requires measured memory values with units **and** affirmative reserve; baseline-only O4/O5 unavailable allowed; no invented ApolloOS thresholds |
+| Network / runtime | application | `physical_network.py` + admission — exact endpoint; TLS=base+1; dedicated roster sole-machine; **actual selected `tls-<alias>.pem` resolved and fingerprint-verified** before contact; launch config bound into evidence |
+| Limits | framework lifetime | `ProviderLifetimeGuard` during setup/shutdown; exchange-holder prevents leaked providers if expiry precedes reference assignment; operation budget caps send+response; short-duration subprocess + in-flight FakeAmiga delay verified |
+| Seal / ownership | application + discovery exclusion | Physical session is **sole completion owner** on all outcome paths (`defer_completion`); finalisation requires verified exit + evidence/result association + disposition + durable finalisation record; persist failure retains exclusion |
 
-Host verification fixture: [`fixtures/physical-stage2-prep/physical_admission_verify.json`](fixtures/physical-stage2-prep/physical_admission_verify.json) (`host_simulated_tls` only; admission-path scenarios).
+Host verification fixture: [`fixtures/physical-stage2-prep/physical_admission_verify.json`](fixtures/physical-stage2-prep/physical_admission_verify.json) (`host_simulated_tls` only; structured admission-path outcomes).
 
-### 8.2 Recommendations for the first supervised physical session (not approved)
+### 8.2 Physical operating-model proposals (independent review — **not ratified**)
 
-These are concrete recommendations for operator decision — **not** ratified by this PR.
+Subject to **separate operator acceptance**. This PR does **not** approve or implement them as policy.
 
-1. **Network boundary.** Application-level endpoint restrictions, dedicated XDG configuration, authenticated TLS, and supervised single-op admission are **necessary but not sufficient** as a physical-network guarantee. Increment 4 loopback `unshare` is FakeAmiga verification only. A **narrowly scoped OS-level network restriction** (allow only the authorised host:ports for the supervised process) remains the recommended indispensable control before non-fictional physical contact, unless the operator explicitly accepts residual host-egress risk under supervised procedure alone.
-2. **Connection/handshake timing.** Independent 10s TCP / 15s TLS limits are unavailable through AmiGent MCP without AmiGent changes (out of scope). **Proposed contract:** retain those figures as requirements-on-paper; enforce a single overall baseline operation budget that covers connect+handshake+exchange+termination accounting; record unmet independent limits as a known gap. Do not treat budget coverage as ratification of a changed requirement.
-3. **Minimum change to enable separately authorised physical mode.** (a) Operator-completed non-fictional O1–O11 preflight; (b) non-fictional `SessionAuthorisation` mint path with `contact_mode=physical` and `DEFAULT_PHYSICAL_CONTACT_ALLOWED` flip under explicit operator gate; (c) physical TLS compatibility evidence; (d) dedicated runtime/config confirmation; (e) operator decision on item 1. No Area C / EXEC / AmiGent source changes required for that minimum.
+| Proposal | Status |
+| --- | --- |
+| Supervised application-level endpoint admission with **explicitly accepted residual host-egress risk** for the initial supervised session | Proposed only |
+| 120 s provider lifetime | Catalogued intended maximum; mechanism verified with shorter bounds |
+| 60 s combined baseline operation budget **including** TCP connect + TLS handshake | Proposed combined budget; independent 10 s / 15 s limits remain unavailable via MCP (AmiGent unmodified) |
+| No separate preliminary physical TLS probe | Proposed only |
+| OS-level network allow-list **deferred** for the initial supervised session; retained for consideration before unattended operation | Proposed only — no OS networking project in this PR |
+
+Physical contact remains **disabled**. No AmiGent changes to expose independent connection/handshake timeouts.
+
+### 8.3 Earlier enablement notes (also not approved)
+
+Minimum change to enable separately authorised physical mode still includes non-fictional preflight + auth mint, dedicated runtime/config confirmation, and an explicit operator gate — plus acceptance or deferral of §8.2.
 
 ---
 
@@ -271,10 +281,9 @@ These are concrete recommendations for operator decision — **not** ratified by
 
 1. Operator confirmation of dedicated runtime path and session config directory.
 2. Operator execution of the assisted preflight (worksheet); not started.
-3. Physical TLS compatibility observation (daemon AmiSSL / pin / TLSONLY).
+3. Physical TLS compatibility observation (daemon AmiSSL / pin / TLSONLY) — or explicit acceptance of “no preliminary probe” per §8.2.
 4. Explicit non-fictional physical session authorisation (not minted here).
-5. Operator decision on **physical network boundary** (OS-level vs supervised app-level acceptance) — see §8.2; **not approved by this PR**.
-6. Timing contract acceptance for unavailable independent TCP/TLS limits — see §8.2; **not approved by this PR**.
+5. Operator acceptance/deferral of §8.2 network and timing proposals — **not approved by this PR**.
 
 ---
 
@@ -282,9 +291,10 @@ These are concrete recommendations for operator decision — **not** ratified by
 
 - Ordinary CI independent of physical targets, production credentials, AmiGent installs, privileged isolation.
 - Isolated TLS + physical-admission verification run separately (`run_isolated_tls.sh`, `run_isolated_physical_admission.sh`).
-- Admission-path e2e (not merely Commands): successful baseline, sparse, wrong certificate, connection failure, interrupted baseline, deadline expiry; durable claim reuse refused; adapter/exchange not exposed.
-- TLS outer gates (live isolation + live digest/probe) run **before** AmiGent import; provider exit verified by process poll/wait.
-- Lifetime mechanism verified by controlled short-duration subprocess tests; catalogued 120s/60s remain intended until duration-verified.
+- Admission-path e2e with **structured outcomes**: success, sparse, wrong certificate, connection failure, pre-operation expiry, in-flight baseline deadline (opcode received + delayed response), durable claim reuse refused; adapter/exchange not exposed.
+- Wrong-certificate / connection-failure record classification + durable retained exclusion, not merely exception text.
+- TLS outer gates before AmiGent import; provider exit verified; host termination is **not** target recovery.
+- Lifetime/deadline mechanism verified with short-duration bounds and recorded elapsed time.
 - Published fixtures sanitise host paths.
 - No fabricated physical observations; fictional auth/preflight/registration only.
 - No merge without operator approval.

@@ -30,9 +30,12 @@ _FIELD_SPEC: dict[str, tuple[bool, re.Pattern[str] | None]] = {
     "O6_host_runtime": (True, re.compile(r".+\S.*")),
     "O7_memory_and_reserve": (
         True,
-        # Require explicit affirmative reserve judgement; no numeric threshold invented.
+        # Actual memory measurement + unit + affirmative reserve; no invented threshold.
         re.compile(
-            r"(?i)(?=.*\boperator_reserve\s*=\s*adequate(?:_for_single_baseline)?\b).+"
+            r"(?i)"
+            r"(?=.*\b(?:chip_free|fast_free|total_free|chip_total|fast_total|free_mem)"
+            r"\s*=\s*\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|bytes)\b)"
+            r"(?=.*\boperator_reserve\s*=\s*adequate(?:_for_single_baseline)?\b).+"
         ),
     ),
     "O8_responsiveness_and_ram": (
@@ -202,8 +205,9 @@ def fictional_complete_preflight(
         PreflightField(
             "O7_memory_and_reserve",
             "confirmed",
-            "memory=operator_confirmed; operator_reserve=adequate_for_single_baseline",
-            notes="no invented ApolloOS numeric threshold",
+            "chip_free=1048576 B; fast_free=8388608 B; total_free=9437184 B; "
+            "operator_reserve=adequate_for_single_baseline",
+            notes="operator-reported measurements; no invented ApolloOS threshold",
         ),
         PreflightField(
             "O8_responsiveness_and_ram",

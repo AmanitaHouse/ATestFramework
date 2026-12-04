@@ -712,7 +712,10 @@ class RestrictedAmiGentDiscovery:
             self._note_host_persistence(result)
             retain_exclusion = True
 
-        if not retain_exclusion and not result.disposition_persist_failed:
+        if self.defer_completion:
+            # Physical admission owns completion across all outcome paths.
+            retain_exclusion = True
+        elif not retain_exclusion and not result.disposition_persist_failed:
             try:
                 if (self.store.runs / run_id / "result.json").exists():
                     self.store.complete_execution(self.target_id, run_id)
@@ -797,8 +800,8 @@ class RestrictedAmiGentDiscovery:
             if self.fail_result_persist:
                 raise OSError("injected result persistence failure")
             self._write_result(run_id, result)
-            if result.disposition_persist_failed:
-                # Evidence failed earlier — retain exclusion; do not complete.
+            if self.defer_completion or result.disposition_persist_failed:
+                # Physical admission owns completion; evidence failure retains exclusion.
                 self._active_run_id = run_id
             else:
                 self.store.complete_execution(self.target_id, run_id)

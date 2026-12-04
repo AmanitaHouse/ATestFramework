@@ -56,6 +56,25 @@ class PhysicalRegistrationStore:
         tid = validate_target_id(framework_target_id)
         return self._reg_dir / f"{tid}.json"
 
+    def _iter_registrations(self) -> list[RegisteredPhysicalTarget]:
+        found: list[RegisteredPhysicalTarget] = []
+        for path in sorted(self._reg_dir.glob("*.json")):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            binding = PhysicalTargetBinding(
+                framework_target_id=data["framework_target_id"],
+                amigent_roster_id=data["amigent_roster_id"],
+                machine_selector=data["machine_selector"],
+                network_endpoint=data["network_endpoint"],
+                tls_peer_identity=data["tls_peer_identity"],
+                operator_hardware_identity=data["operator_hardware_identity"],
+                status=data.get("status", "draft"),
+                notes=tuple(data.get("notes") or ()),
+            )
+            found.append(
+                RegisteredPhysicalTarget(binding=binding, authoritative_root=self.root)
+            )
+        return found
+
     def register(self, binding: PhysicalTargetBinding) -> RegisteredPhysicalTarget:
         binding.assert_not_roster_only_hardware_claim()
         store = DispositionStore(self.root)
@@ -75,6 +94,27 @@ class PhysicalRegistrationStore:
                     raise PermissionError(
                         "refusing registration identity change that would bypass "
                         f"unresolved disposition: {reason}; snapshot={snap}"
+                    )
+        # Same physical hardware must not acquire an alternate framework identity
+        # that bypasses unresolved disposition on the existing registration.
+        for other in self._iter_registrations():
+            if (
+                other.binding.operator_hardware_identity
+                == binding.operator_hardware_identity
+                and other.binding.framework_target_id != binding.framework_target_id
+            ):
+                other_ok, other_reason, other_snap = inspect_before_session(
+                    store, other.binding.framework_target_id
+                )
+                if not other_ok or not ok:
+                    raise PermissionError(
+                        "refusing alternate framework identity for the same "
+                        f"operator_hardware_identity={binding.operator_hardware_identity!r} "
+                        f"while disposition is unresolved "
+                        f"(existing={other.binding.framework_target_id!r} "
+                        f"ok={other_ok}/{other_reason}; "
+                        f"proposed={binding.framework_target_id!r} ok={ok}/{reason}); "
+                        f"snapshots={{existing:{other_snap}, proposed:{snap}}}"
                     )
         atomic_write_json(path, binding.to_dict())
         return RegisteredPhysicalTarget(binding=binding, authoritative_root=self.root)

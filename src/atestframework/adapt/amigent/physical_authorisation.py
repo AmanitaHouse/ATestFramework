@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
+import re
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,18 +22,38 @@ from atestframework.adapt.amigent.physical_limits import (
     BASELINE_OPERATION_S,
     PROVIDER_PROCESS_WALL_S,
 )
+from atestframework.adapt.amigent.physical_network import tls_fingerprint
 from atestframework.adapt.amigent.physical_preflight import OperatorPreflightRecord
 from atestframework.adapt.paths import validate_target_id
 from atestframework.persist import atomic_write_json
 
 ContactMode = Literal["host_simulated_tls", "physical"]
 PERMITTED_OPERATION = "amiga_baseline"
+SAFE_AUTH_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+SAFE_SESSION = SAFE_AUTH_ID
+
+
+def validate_authorisation_id(authorisation_id: str) -> str:
+    if not isinstance(authorisation_id, str) or not SAFE_AUTH_ID.match(authorisation_id):
+        raise ValueError(f"invalid authorisation_id {authorisation_id!r}")
+    return authorisation_id
+
+
+def validate_session_id_for_claim(session_id: str) -> str:
+    if not isinstance(session_id, str) or not SAFE_SESSION.match(session_id):
+        raise ValueError(f"invalid session_id {session_id!r}")
+    return session_id
+
+
+def registration_contract_digest(binding: PhysicalTargetBinding) -> str:
+    blob = json.dumps(
+        binding.to_dict(), sort_keys=True, separators=(",", ":")
+    ).encode()
+    return hashlib.sha256(blob).hexdigest()
 
 
 def _tls_fingerprint(material: bytes | str) -> str:
-    """SHA-256 fingerprint of TLS pin/certificate material."""
-    raw = material.encode("utf-8") if isinstance(material, str) else material
-    return "sha256:" + hashlib.sha256(raw).hexdigest()
+    return tls_fingerprint(material)
 
 
 @dataclass(frozen=True)
@@ -61,6 +83,8 @@ class SessionAuthorisation:
     secret: str = field(default_factory=lambda: secrets.token_hex(16))
 
     def __post_init__(self) -> None:
+        validate_authorisation_id(self.authorisation_id)
+        validate_session_id_for_claim(self.session_id)
         validate_target_id(self.framework_target_id)
         if self.permitted_operation != PERMITTED_OPERATION:
             raise PermissionError(
@@ -79,6 +103,20 @@ class SessionAuthorisation:
             raise PermissionError(
                 "network_endpoint must include host:base_port (exact authorised endpoint)"
             )
+        for name, value, maximum in (
+            ("process_wall_s", self.process_wall_s, PROVIDER_PROCESS_WALL_S),
+            ("baseline_operation_s", self.baseline_operation_s, BASELINE_OPERATION_S),
+        ):
+            if type(value) is not float and type(value) is not int:
+                raise PermissionError(f"{name} must be a finite positive number")
+            if not math.isfinite(float(value)) or float(value) <= 0:
+                raise PermissionError(f"{name} must be finite and positive")
+            # Shorter fictional/test limits OK; never silently exceed approved maxima.
+            if float(value) > float(maximum):
+                raise PermissionError(
+                    f"{name}={value} exceeds approved maximum {maximum}; "
+                    "refusing silent over-limit authorisation"
+                )
 
     def contract_digest(self) -> str:
         payload = {
@@ -128,6 +166,12 @@ class SessionAuthorisation:
                 raise PermissionError(
                     f"authorisation {name} mismatch: {left!r} != {right!r}"
                 )
+        digest = registration_contract_digest(binding)
+        if digest != self.registration_contract_digest:
+            raise PermissionError(
+                "authorisation registration_contract_digest mismatch "
+                "(full immutable registration binding required)"
+            )
 
     def assert_matches_preflight(self, preflight: OperatorPreflightRecord) -> None:
         if preflight.contract_digest() != self.preflight_contract_digest:
@@ -149,6 +193,7 @@ class SessionAuthorisation:
             "tls_certificate_fingerprint": self.tls_certificate_fingerprint,
             "permitted_operation": self.permitted_operation,
             "contract_digest": self.contract_digest(),
+            "registration_contract_digest": self.registration_contract_digest,
             "fictional": self.fictional,
             "process_wall_s": self.process_wall_s,
             "baseline_operation_s": self.baseline_operation_s,
@@ -162,9 +207,10 @@ def claim_authorisation_durably(
 ) -> Path:
     """Atomically claim authorisation_id and session_id under the disposition root.
 
-    Survives process restart / object reconstruction. Concurrent or reuse claims
-    raise PermissionError. Existing session evidence directories are refused.
+    Validates identifiers before creating claim files or session directories.
     """
+    validate_authorisation_id(authorisation.authorisation_id)
+    validate_session_id_for_claim(authorisation.session_id)
     root = Path(authoritative_root).resolve()
     if root != Path(authorisation.authoritative_root).resolve():
         raise PermissionError("authorisation authoritative_root mismatch for claim")
@@ -195,7 +241,6 @@ def claim_authorisation_durably(
         os.fsync(fd)
     finally:
         os.close(fd)
-    # Create session directory exclusively (refuse reuse/overwrite).
     (root / "sessions").mkdir(parents=True, exist_ok=True)
     try:
         os.mkdir(session_dir)
@@ -224,18 +269,21 @@ def mint_fictional_host_authorisation(
     session_id: str,
     authorisation_id: str = "fictional-auth-1",
     tls_pin_material: bytes | str,
+    process_wall_s: float | None = None,
+    baseline_operation_s: float | None = None,
 ) -> SessionAuthorisation:
     """Mint a fictional host_simulated_tls authorisation for verification only."""
     preflight.assert_admissible()
     fp = _tls_fingerprint(tls_pin_material)
-    # Binding tls_peer_identity must already be the fingerprint for host verify.
     if binding.tls_peer_identity != fp:
         raise PermissionError(
             "binding.tls_peer_identity must equal sha256 fingerprint of pin material"
         )
-    reg_digest = hashlib.sha256(
-        json.dumps(binding.to_dict(), sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
+    kwargs: dict[str, Any] = {}
+    if process_wall_s is not None:
+        kwargs["process_wall_s"] = float(process_wall_s)
+    if baseline_operation_s is not None:
+        kwargs["baseline_operation_s"] = float(baseline_operation_s)
     return SessionAuthorisation(
         authorisation_id=authorisation_id,
         contact_mode="host_simulated_tls",
@@ -251,9 +299,10 @@ def mint_fictional_host_authorisation(
         runtime_mcp_version=str(runtime_identity["mcp_version"]),
         authoritative_root=str(Path(authoritative_root).resolve()),
         preflight_contract_digest=preflight.contract_digest(),
-        registration_contract_digest=reg_digest,
+        registration_contract_digest=registration_contract_digest(binding),
         session_id=session_id,
         fictional=True,
+        **kwargs,
     )
 
 
@@ -262,5 +311,8 @@ __all__ = [
     "SessionAuthorisation",
     "claim_authorisation_durably",
     "mint_fictional_host_authorisation",
+    "registration_contract_digest",
+    "validate_authorisation_id",
+    "validate_session_id_for_claim",
     "_tls_fingerprint",
 ]

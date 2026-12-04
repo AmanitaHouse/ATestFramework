@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Host-simulated restricted physical admission against TlsFront (no physical contact).
 
-Must run inside Increment 4 isolation. Exercises the admission entry point for
-representative TLS end-to-end scenarios (R58). Uses fictional registration,
-preflight and durable authorisation. Corrects outer TLS gates and verifies
-provider process exit and refusal of further requests.
+Must run inside Increment 4 isolation. Exercises the admission entry point with
+structured outcome records (classification, disposition, evidence, opcodes,
+process exit, further-request refusal). Physical contact remains prohibited.
 """
 
 from __future__ import annotations
@@ -14,11 +13,11 @@ import json
 import os
 import sys
 import tempfile
+import time
 import traceback
 from pathlib import Path
 
 HOST = "127.0.0.1"
-# Must match tls_front_reuse.KEY / KeyedFake.
 KEY = "atest-stage2-fictional-key"
 
 
@@ -57,8 +56,14 @@ def main() -> int:
         "cases": [],
     }
 
-    def add(name: str, ok: bool, detail: str) -> None:
-        report["cases"].append({"case": name, "ok": ok, "detail": detail[:1200]})
+    def add(name: str, ok: bool, outcome: dict) -> None:
+        report["cases"].append(
+            {
+                "case": name,
+                "ok": ok,
+                "outcome": outcome,
+            }
+        )
 
     with tempfile.TemporaryDirectory(prefix="atest-phys-adm-") as tmp:
         root = Path(tmp)
@@ -85,10 +90,13 @@ def main() -> int:
             add(
                 "outer_gates",
                 True,
-                f"net_ns={boundary.get('net_ns')} digest={identity.get('src_content_digest')}",
+                {
+                    "net_ns": boundary.get("net_ns"),
+                    "digest": identity.get("src_content_digest"),
+                },
             )
         except Exception as e:  # noqa: BLE001
-            add("outer_gates", False, f"{type(e).__name__}: {e}")
+            add("outer_gates", False, {"error": f"{type(e).__name__}: {e}"})
             report["actionable_ok"] = False
             args.out.write_text(
                 json.dumps(sanitise_tls_report(report), indent=2, sort_keys=True) + "\n",
@@ -105,6 +113,8 @@ def main() -> int:
             refuse_default_physical_admission,
         )
         from atestframework.adapt.amigent.physical_authorisation import (
+            SessionAuthorisation,
+            claim_authorisation_durably,
             mint_fictional_host_authorisation,
         )
         from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
@@ -115,12 +125,13 @@ def main() -> int:
             PhysicalRegistrationStore,
         )
         from atestframework.adapt.mcp.isolated_amigent import validate_candidate_identity
+        from atestframework.persist import atomic_write_json
 
         try:
             refuse_default_physical_admission()
-            add("default_refused", False, "expected refusal")
+            add("default_refused", False, {"error": "expected refusal"})
         except PermissionError as e:
-            add("default_refused", True, str(e))
+            add("default_refused", True, {"detail": str(e)})
 
         def _prepare_xdg(cert: bytes, roster_id: str, name: str = "PhysSim") -> None:
             cfg = xdg / "amigent"
@@ -140,6 +151,66 @@ def main() -> int:
             for stem in (HOST, roster_id, name):
                 (cfg / f"tls-{stem}.pem").write_bytes(cert)
 
+        def _session_outcome(session, world, *, error=None, label=None) -> dict:
+            term = {}
+            if session is not None and not session._closed:
+                try:
+                    term = session.close()
+                except Exception as e:  # noqa: BLE001
+                    term = {"close_error": f"{type(e).__name__}: {e}"}
+            elif session is not None:
+                term = dict(session.provider_termination)
+            further_refused = None
+            if session is not None:
+                try:
+                    session.discover_baseline_once()
+                    further_refused = False
+                except PermissionError:
+                    further_refused = True
+                except Exception as e:  # noqa: BLE001
+                    further_refused = f"{type(e).__name__}: {e}"
+            last = None
+            if session is not None:
+                try:
+                    last = session._adapter.last_result()
+                except Exception:  # noqa: BLE001
+                    last = None
+            fd = term.get("final_disposition") or {}
+            return {
+                "label": label,
+                "error": error,
+                "classification": {
+                    "functional": getattr(getattr(last, "functional", None), "value", None),
+                    "infrastructure": getattr(
+                        getattr(last, "infrastructure", None), "value", None
+                    ),
+                    "tainted": getattr(last, "tainted", None),
+                    "messages": list(getattr(last, "messages", []) or []),
+                }
+                if last is not None
+                else fd.get("classification"),
+                "disposition": {
+                    "fully_complete": fd.get("fully_complete"),
+                    "exclusion_retained": fd.get("exclusion_retained"),
+                    "exclusion_holder_after": fd.get("exclusion_holder_after"),
+                    "interrupt_reason": fd.get("interrupt_reason"),
+                    "result_present": fd.get("result_present"),
+                    "evidence_associated": fd.get("evidence_associated"),
+                },
+                "opcodes": dict(getattr(world.get("fake"), "counts", {}) or {}),
+                "handshakes": getattr(world.get("front"), "handshakes", None),
+                "plaintext_knocks": getattr(world.get("wire"), "knocks", None),
+                "control_knocks": getattr(world.get("ctl"), "knocks", None),
+                "provider_termination": {
+                    "verified_exited": term.get("verified_exited"),
+                    "returncode": term.get("returncode"),
+                    "is_target_recovery": term.get("is_target_recovery"),
+                    "lifetime_fired": (term.get("lifetime") or {}).get("fired"),
+                },
+                "further_request_refused": further_refused,
+                "recovery_actions": fd.get("recovery_actions"),
+            }
+
         def _open_session(
             *,
             auth_root: Path,
@@ -150,7 +221,6 @@ def main() -> int:
             cert: bytes,
             process_wall_s: float | None = None,
             baseline_operation_s: float | None = None,
-            sparse: bool = False,
         ):
             validate_candidate_identity(identity)
             id_path = auth_root.parent / f"identity-{session_id}.json"
@@ -180,14 +250,6 @@ def main() -> int:
                 status="host_verified",
                 notes=("host_simulated_tls only",),
             )
-            # Re-register same identity is OK when disposition admits.
-            try:
-                reg.register(binding)
-            except PermissionError:
-                pass
-            # Ensure registration file matches current binding/port.
-            from atestframework.persist import atomic_write_json
-
             atomic_write_json(
                 auth_root / "registration" / f"{binding.framework_target_id}.json",
                 binding.to_dict(),
@@ -203,36 +265,9 @@ def main() -> int:
                 session_id=session_id,
                 authorisation_id=authorisation_id,
                 tls_pin_material=cert,
+                process_wall_s=process_wall_s,
+                baseline_operation_s=baseline_operation_s,
             )
-            if process_wall_s is not None or baseline_operation_s is not None:
-                # Frozen dataclass — rebuild with short deadlines for expiry case.
-                from atestframework.adapt.amigent.physical_authorisation import (
-                    SessionAuthorisation,
-                )
-
-                auth = SessionAuthorisation(
-                    authorisation_id=auth.authorisation_id,
-                    contact_mode=auth.contact_mode,
-                    framework_target_id=auth.framework_target_id,
-                    amigent_roster_id=auth.amigent_roster_id,
-                    machine_selector=auth.machine_selector,
-                    network_endpoint=auth.network_endpoint,
-                    tls_certificate_fingerprint=auth.tls_certificate_fingerprint,
-                    operator_hardware_identity=auth.operator_hardware_identity,
-                    runtime_identity_digest=auth.runtime_identity_digest,
-                    runtime_package_file=auth.runtime_package_file,
-                    runtime_package_version=auth.runtime_package_version,
-                    runtime_mcp_version=auth.runtime_mcp_version,
-                    authoritative_root=auth.authoritative_root,
-                    preflight_contract_digest=auth.preflight_contract_digest,
-                    registration_contract_digest=auth.registration_contract_digest,
-                    session_id=auth.session_id,
-                    process_wall_s=process_wall_s or auth.process_wall_s,
-                    baseline_operation_s=baseline_operation_s
-                    or auth.baseline_operation_s,
-                    fictional=True,
-                    secret=auth.secret,
-                )
             session = open_restricted_physical_admission_session(
                 registration=reg,
                 binding=binding,
@@ -243,32 +278,30 @@ def main() -> int:
                 xdg_config_home=xdg,
                 key=KEY,
                 ctl_port=world["ctl"].port,
-                tls_certificate_material=cert,
             )
-            del sparse  # reserved for future sparse fake.info shaping at call site
             return session, world
 
-        with managed_stage(root / "stage") as build:
-            # --- Successful baseline via admission path ---
-            world = build()
-            fake = world["fake"]
-            fake.info = {
-                "ver": "47.30",
-                "wb": "3.2",
-                "cpu": "68080",
-                "chip_total": "2097152",
-                "chip_free": "1048576",
-                "fast_total": "16777216",
-                "fast_free": "8388608",
-                "total_free": "9437184",
-                "uptime": "120",
-                "daemon_uptime": "60",
-                "self": "SYS:WBStartup/amigentd",
-            }
-            fake.volume_lines = ["RAM Disk:\t1024\t2048\t3072\t512"]
-            roster_id = "amiga-" + "f" * 32
-            _prepare_xdg(world["certificate"], roster_id)
+        roster_id = "amiga-" + "f" * 32
+        rich_info = {
+            "ver": "47.30",
+            "wb": "3.2",
+            "cpu": "68080",
+            "chip_total": "2097152",
+            "chip_free": "1048576",
+            "fast_total": "16777216",
+            "fast_free": "8388608",
+            "total_free": "9437184",
+            "uptime": "120",
+            "daemon_uptime": "60",
+            "self": "SYS:WBStartup/amigentd",
+        }
 
+        with managed_stage(root / "stage") as build:
+            # --- Successful baseline ---
+            world = build()
+            world["fake"].info = dict(rich_info)
+            world["fake"].volume_lines = ["RAM Disk:\t1024\t2048\t3072\t512"]
+            _prepare_xdg(world["certificate"], roster_id)
             auth_root = root / "authoritative"
             session = None
             try:
@@ -280,60 +313,58 @@ def main() -> int:
                     authorisation_id="auth-sim-1",
                     cert=world["certificate"],
                 )
-                # Adapter/exchange must not be exposed.
                 try:
                     _ = session.adapter
-                    add("adapter_not_exposed", False, "adapter property accessible")
+                    add("adapter_not_exposed", False, {"error": "adapter accessible"})
                 except PermissionError:
-                    add("adapter_not_exposed", True, "refused")
+                    add("adapter_not_exposed", True, {"detail": "refused"})
                 baseline = session.discover_baseline_once()
+                second_refused = False
                 try:
                     session.discover_baseline_once()
-                    add("second_baseline_refused", False, "second call allowed")
-                except PermissionError as e:
-                    add("second_baseline_refused", True, str(e))
-                term = session.close()
+                except PermissionError:
+                    second_refused = True
+                outcome = _session_outcome(session, world, label="success")
+                outcome["provenance_tier"] = baseline.provenance_tier
+                outcome["second_baseline_refused"] = second_refused
                 add(
                     "authenticated_baseline_success",
                     baseline.provenance_tier == "simulated_verification"
-                    and world["front"].handshakes >= 1
-                    and term.get("verified_exited") is True
-                    and world["wire"].knocks == 0
-                    and world["ctl"].knocks == 0
-                    and term.get("final_disposition", {}).get("fully_complete") is True,
-                    (
-                        f"handshakes={world['front'].handshakes} "
-                        f"tier={baseline.provenance_tier} term={term} "
-                        f"opcodes={getattr(fake, 'counts', {})}"
-                    ),
+                    and outcome["handshakes"] >= 1
+                    and outcome["provider_termination"]["verified_exited"] is True
+                    and outcome["plaintext_knocks"] == 0
+                    and outcome["control_knocks"] == 0
+                    and outcome["disposition"]["fully_complete"] is True
+                    and second_refused,
+                    outcome,
+                )
+                add(
+                    "second_baseline_refused",
+                    second_refused,
+                    {"second_baseline_refused": second_refused},
                 )
             except Exception as e:  # noqa: BLE001
-                if session is not None:
-                    try:
-                        session.close()
-                    except Exception:  # noqa: BLE001
-                        pass
                 add(
                     "authenticated_baseline_success",
                     False,
-                    f"{type(e).__name__}: {e}\n{traceback.format_exc()[-500:]}",
+                    _session_outcome(
+                        session,
+                        world,
+                        error=f"{type(e).__name__}: {e}\n{traceback.format_exc()[-500:]}",
+                    ),
                 )
 
-            # --- Sparse baseline ---
+            # --- Sparse ---
             try:
                 world_s = build()
                 world_s["fake"].info = {
-                    "ver": "47.30",
+                    **rich_info,
                     "wb": "",
-                    "cpu": "68080",
                     "chip_total": "0",
                     "chip_free": "0",
                     "fast_total": "0",
                     "fast_free": "0",
                     "total_free": "0",
-                    "uptime": "1",
-                    "daemon_uptime": "1",
-                    "self": "SYS:WBStartup/amigentd",
                 }
                 world_s["fake"].volume_lines = []
                 _prepare_xdg(world_s["certificate"], roster_id)
@@ -344,37 +375,27 @@ def main() -> int:
                     session_id="sess-sparse",
                     authorisation_id="auth-sparse",
                     cert=world_s["certificate"],
-                    sparse=True,
                 )
                 base_s = sess_s.discover_baseline_once()
-                term_s = sess_s.close()
+                outcome = _session_outcome(sess_s, world_s, label="sparse")
+                outcome["provenance_tier"] = getattr(base_s, "provenance_tier", None)
                 add(
                     "sparse_baseline",
                     base_s is not None
-                    and term_s.get("verified_exited") is True
-                    and world_s["wire"].knocks == 0,
-                    f"tier={getattr(base_s, 'provenance_tier', None)} term={term_s}",
+                    and outcome["provider_termination"]["verified_exited"] is True
+                    and outcome["plaintext_knocks"] == 0,
+                    outcome,
                 )
             except Exception as e:  # noqa: BLE001
-                add("sparse_baseline", False, f"{type(e).__name__}: {e}")
+                add("sparse_baseline", False, {"error": f"{type(e).__name__}: {e}"})
 
-            # --- Wrong certificate via admission path ---
+            # --- Wrong certificate ---
             try:
                 world_ok = build()
                 world_bad = build(pin="other")
                 _prepare_xdg(world_ok["certificate"], roster_id)
-                # Point roster/TLS pins at good cert but front uses other pin —
-                # actually: register fingerprint of good cert, but TlsFront serves other.
-                # Use bad front port with good cert fingerprint → TLS fail on contact.
                 sess_w = None
                 try:
-                    # Authorise against good cert fingerprint but connect to bad stage
-                    # by using bad world's port while fingerprint is good cert —
-                    # AmiGent will present/verify against xdg pin (good) vs server (bad).
-                    _prepare_xdg(world_ok["certificate"], roster_id)
-                    # Overwrite: listen is bad world's ports; pins remain good cert.
-                    bad_world = dict(world_bad)
-                    # Keep ctl/fake from bad; certificate fingerprint from good.
                     sess_w, _ = _open_session(
                         auth_root=root / "authoritative-wrongcert",
                         world={
@@ -390,39 +411,37 @@ def main() -> int:
                         authorisation_id="auth-wrongcert",
                         cert=world_ok["certificate"],
                     )
-                    failed = False
-                    detail = ""
+                    err = None
                     try:
                         sess_w.discover_baseline_once()
-                        detail = "unexpected baseline success"
+                        err = "unexpected baseline success"
                     except Exception as e:  # noqa: BLE001
-                        failed = True
-                        detail = f"{type(e).__name__}: {e}"
-                    term_w = sess_w.close()
+                        err = f"{type(e).__name__}: {e}"
+                    outcome = _session_outcome(
+                        sess_w, world_bad, error=err, label="wrong_certificate"
+                    )
+                    infra = (outcome.get("classification") or {}).get("infrastructure")
                     add(
                         "wrong_certificate",
-                        failed
-                        and term_w.get("verified_exited") is True
-                        and world_bad["wire"].knocks == 0,
-                        detail,
+                        err is not None
+                        and "unexpected" not in err
+                        and outcome["provider_termination"]["verified_exited"] is True
+                        and outcome["plaintext_knocks"] == 0
+                        and infra is not None
+                        and outcome["disposition"]["result_present"] is True,
+                        outcome,
                     )
                 finally:
                     if sess_w is not None and not sess_w._closed:
-                        try:
-                            sess_w.close()
-                        except Exception:  # noqa: BLE001
-                            pass
+                        sess_w.close()
             except Exception as e:  # noqa: BLE001
-                add("wrong_certificate", False, f"{type(e).__name__}: {e}")
+                add("wrong_certificate", False, {"error": f"{type(e).__name__}: {e}"})
 
-            # --- Connection failure (nothing listening on authorised port) ---
+            # --- Connection failure ---
             try:
-                world_c = build()
-                dead_port = world_c["port"]
-                # Shut down stage by leaving managed context's world but use a closed port:
-                # bind auth to an unused loopback port.
                 import socket
 
+                world_c = build()
                 s = socket.socket()
                 s.bind((HOST, 0))
                 unused = s.getsockname()[1]
@@ -446,127 +465,189 @@ def main() -> int:
                         authorisation_id="auth-connfail",
                         cert=world_c["certificate"],
                     )
-                    failed = False
-                    detail = ""
+                    err = None
                     try:
                         sess_c.discover_baseline_once()
-                        detail = "unexpected success"
+                        err = "unexpected success"
                     except Exception as e:  # noqa: BLE001
-                        failed = True
-                        detail = f"{type(e).__name__}: {e}"
-                    term_c = sess_c.close()
+                        err = f"{type(e).__name__}: {e}"
+                    outcome = _session_outcome(
+                        sess_c, fake_world, error=err, label="connection_failure"
+                    )
+                    infra = (outcome.get("classification") or {}).get("infrastructure")
                     add(
                         "connection_failure",
-                        failed and term_c.get("verified_exited") is True,
-                        f"dead_port_ref={dead_port} unused={unused} {detail}",
+                        err is not None
+                        and "unexpected" not in err
+                        and outcome["provider_termination"]["verified_exited"] is True
+                        and infra is not None
+                        and outcome["disposition"]["result_present"] is True,
+                        outcome,
                     )
                 finally:
                     if sess_c is not None and not sess_c._closed:
-                        try:
-                            sess_c.close()
-                        except Exception:  # noqa: BLE001
-                            pass
+                        sess_c.close()
             except Exception as e:  # noqa: BLE001
-                add("connection_failure", False, f"{type(e).__name__}: {e}")
+                add("connection_failure", False, {"error": f"{type(e).__name__}: {e}"})
 
-            # --- Interrupted baseline (lifetime guard fires after open) ---
-            # Wall must exceed open/assess (~1s) then expire before baseline.
+            # --- Pre-operation expiry (lifetime before baseline send) ---
             try:
-                import time
-
                 world_i = build()
-                world_i["fake"].info = dict(fake.info)
-                world_i["fake"].volume_lines = list(fake.volume_lines)
+                world_i["fake"].info = dict(rich_info)
+                world_i["fake"].volume_lines = ["RAM Disk:\t1024\t2048\t3072\t512"]
                 _prepare_xdg(world_i["certificate"], roster_id)
                 sess_i, world_i = _open_session(
-                    auth_root=root / "authoritative-interrupt",
+                    auth_root=root / "authoritative-preop",
                     world=world_i,
                     identity=identity,
-                    session_id="sess-interrupt",
-                    authorisation_id="auth-interrupt",
+                    session_id="sess-preop",
+                    authorisation_id="auth-preop",
                     cert=world_i["certificate"],
                     process_wall_s=1.5,
                 )
                 time.sleep(2.0)
-                interrupted = False
-                detail = ""
+                err = None
                 try:
                     sess_i.discover_baseline_once()
-                    detail = "baseline unexpectedly succeeded after expiry"
+                    err = "unexpected success after pre-operation expiry"
                 except Exception as e:  # noqa: BLE001
-                    interrupted = True
-                    detail = f"{type(e).__name__}: {e}"
-                term_i = sess_i.close()
-                held = term_i.get("final_disposition", {}).get("exclusion_holder")
-                fired = bool(term_i.get("lifetime", {}).get("fired"))
+                    err = f"{type(e).__name__}: {e}"
+                outcome = _session_outcome(
+                    sess_i, world_i, error=err, label="pre_operation_expiry"
+                )
+                outcome["scenario_kind"] = "pre_operation_expiry"
+                add(
+                    "pre_operation_expiry",
+                    err is not None
+                    and "unexpected" not in err
+                    and outcome["provider_termination"]["verified_exited"] is True
+                    and outcome["provider_termination"]["lifetime_fired"] is True
+                    and outcome["opcodes"] == {},
+                    outcome,
+                )
+                # Retain prior case name as alias for readiness continuity.
                 add(
                     "interrupted_baseline",
-                    interrupted
-                    and term_i.get("verified_exited") is True
-                    and fired,
-                    f"{detail}; fired={fired}; hold={held}",
+                    report["cases"][-1]["ok"],
+                    {
+                        **outcome,
+                        "note": "labelled accurately as pre_operation_expiry; "
+                        "see in_flight_baseline_deadline for active exchange",
+                    },
                 )
             except Exception as e:  # noqa: BLE001
                 add(
-                    "interrupted_baseline",
+                    "pre_operation_expiry",
                     False,
-                    f"{type(e).__name__}: {e}\n{traceback.format_exc()[-400:]}",
+                    {"error": f"{type(e).__name__}: {e}"},
                 )
+                add("interrupted_baseline", False, {"error": f"{type(e).__name__}: {e}"})
 
-            # --- Deadline expiry (short overall wall after successful open) ---
+            # --- Deadline expiry before send (retained, labelled) ---
             try:
-                import time
-
                 world_d = build()
-                world_d["fake"].info = dict(fake.info)
-                world_d["fake"].volume_lines = list(fake.volume_lines)
+                world_d["fake"].info = dict(rich_info)
+                world_d["fake"].volume_lines = ["RAM Disk:\t1024\t2048\t3072\t512"]
                 _prepare_xdg(world_d["certificate"], roster_id)
                 sess_d, world_d = _open_session(
-                    auth_root=root / "authoritative-deadline",
+                    auth_root=root / "authoritative-deadline-pre",
                     world=world_d,
                     identity=identity,
-                    session_id="sess-deadline",
-                    authorisation_id="auth-deadline",
+                    session_id="sess-deadline-pre",
+                    authorisation_id="auth-deadline-pre",
                     cert=world_d["certificate"],
                     process_wall_s=1.5,
                     baseline_operation_s=0.5,
                 )
                 time.sleep(2.0)
-                expired = False
-                detail = ""
+                err = None
                 try:
                     sess_d.discover_baseline_once()
-                    detail = "unexpected success after deadline"
+                    err = "unexpected success"
                 except Exception as e:  # noqa: BLE001
-                    expired = True
-                    detail = f"{type(e).__name__}: {e}"
-                term_d = sess_d.close()
-                further_refused = False
-                try:
-                    sess_d.discover_baseline_once()
-                except PermissionError:
-                    further_refused = True
+                    err = f"{type(e).__name__}: {e}"
+                outcome = _session_outcome(
+                    sess_d, world_d, error=err, label="deadline_expiry_pre_operation"
+                )
+                outcome["scenario_kind"] = "pre_operation_expiry"
                 add(
                     "deadline_expiry",
-                    expired
-                    and term_d.get("verified_exited") is True
-                    and further_refused,
-                    f"{detail}; fired={term_d.get('lifetime', {}).get('fired')}",
+                    err is not None
+                    and "unexpected" not in err
+                    and outcome["provider_termination"]["verified_exited"] is True
+                    and outcome["further_request_refused"] is True,
+                    outcome,
+                )
+            except Exception as e:  # noqa: BLE001
+                add("deadline_expiry", False, {"error": f"{type(e).__name__}: {e}"})
+
+            # --- In-flight baseline deadline (command received, response delayed) ---
+            try:
+                world_f = build()
+                world_f["fake"].info = dict(rich_info)
+                world_f["fake"].volume_lines = ["RAM Disk:\t1024\t2048\t3072\t512"]
+                world_f["fake"].response_delay = 8.0
+                _prepare_xdg(world_f["certificate"], roster_id)
+                started = time.monotonic()
+                sess_f, world_f = _open_session(
+                    auth_root=root / "authoritative-inflight",
+                    world=world_f,
+                    identity=identity,
+                    session_id="sess-inflight",
+                    authorisation_id="auth-inflight",
+                    cert=world_f["certificate"],
+                    process_wall_s=30.0,
+                    baseline_operation_s=1.5,
+                )
+                err = None
+                try:
+                    sess_f.discover_baseline_once()
+                    err = "unexpected in-flight success"
+                except Exception as e:  # noqa: BLE001
+                    err = f"{type(e).__name__}: {e}"
+                elapsed = time.monotonic() - started
+                outcome = _session_outcome(
+                    sess_f, world_f, error=err, label="in_flight_baseline_deadline"
+                )
+                outcome["scenario_kind"] = "in_flight"
+                outcome["elapsed_s"] = elapsed
+                outcome["daemon_command_received"] = any(
+                    int(k) in {20, 30, 31, 34} or k in {20, 30, 31, 34}
+                    for k in (outcome["opcodes"] or {})
+                )
+                # Reconstruct: exclusion / disposition must survive object discard.
+                holder_after = outcome["disposition"].get("exclusion_holder_after")
+                tainted_or_retained = (
+                    holder_after is not None
+                    or outcome["disposition"].get("exclusion_retained") is True
+                    or (outcome.get("classification") or {}).get("tainted") is True
+                )
+                no_retry = (outcome.get("recovery_actions") or {}).get("retries", 0) == 0
+                add(
+                    "in_flight_baseline_deadline",
+                    err is not None
+                    and "unexpected" not in err
+                    and outcome["daemon_command_received"] is True
+                    and outcome["provider_termination"]["verified_exited"] is True
+                    and outcome["provider_termination"]["is_target_recovery"] is False
+                    and tainted_or_retained
+                    and no_retry
+                    and outcome["further_request_refused"] is True
+                    and elapsed < 25.0,
+                    outcome,
                 )
             except Exception as e:  # noqa: BLE001
                 add(
-                    "deadline_expiry",
+                    "in_flight_baseline_deadline",
                     False,
-                    f"{type(e).__name__}: {e}\n{traceback.format_exc()[-400:]}",
+                    {
+                        "error": f"{type(e).__name__}: {e}",
+                        "trace": traceback.format_exc()[-500:],
+                    },
                 )
 
-            # Durable claim reuse refused (same authorisation_id under same root).
+            # Durable claim reuse
             try:
-                from atestframework.adapt.amigent.physical_authorisation import (
-                    SessionAuthorisation,
-                    claim_authorisation_durably,
-                )
-
                 reg = PhysicalRegistrationStore(auth_root)
                 registered = reg.load("fictional-phys-1")
                 preflight = fictional_complete_preflight(
@@ -601,12 +682,16 @@ def main() -> int:
                 except PermissionError as e:
                     refused = True
                     detail = str(e)
-                add("durable_claim_reuse_refused", refused, detail)
+                add(
+                    "durable_claim_reuse_refused",
+                    refused,
+                    {"refused": refused, "detail": detail},
+                )
             except Exception as e:  # noqa: BLE001
                 add(
                     "durable_claim_reuse_refused",
                     False,
-                    f"{type(e).__name__}: {e}",
+                    {"error": f"{type(e).__name__}: {e}"},
                 )
 
     report["actionable_ok"] = all(c["ok"] for c in report["cases"])

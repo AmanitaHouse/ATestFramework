@@ -4,58 +4,377 @@
   "cases": [
     {
       "case": "outer_gates",
-      "detail": "net_ns=net:[4026532206] digest=26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c",
-      "ok": true
+      "ok": true,
+      "outcome": {
+        "digest": "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c",
+        "net_ns": "net:[4026532206]"
+      }
     },
     {
       "case": "default_refused",
-      "detail": "physical admission refused by default: no session authorisation; DEFAULT_PHYSICAL_CONTACT_ALLOWED=False",
-      "ok": true
+      "ok": true,
+      "outcome": {
+        "detail": "physical admission refused by default: no session authorisation; DEFAULT_PHYSICAL_CONTACT_ALLOWED=False"
+      }
     },
     {
       "case": "adapter_not_exposed",
-      "detail": "refused",
-      "ok": true
-    },
-    {
-      "case": "second_baseline_refused",
-      "detail": "single amiga_baseline already used; additional target requests require a separate authorisation",
-      "ok": true
+      "ok": true,
+      "outcome": {
+        "detail": "refused"
+      }
     },
     {
       "case": "authenticated_baseline_success",
-      "detail": "handshakes=1 tier=simulated_verification term={'verified_exited': True, 'returncode': 0, 'pid': 1030, 'note': 'process-exit verified via wait/poll; not target recovery', 'is_target_recovery': False, 'is_verified_operational_baseline': False, 'lifetime': {'wall_seconds': 120.0, 'remaining': 119.12864128800015, 'fired': False, 'stopped': True, 'expire_detail': {}, 'terminates_process': True}, 'final_disposition': {'run_id': '1306d419-d820-40b9-ae93-22b71d43c5fb', 'fully_complete': True, 'interrupt_reason': None, 'result_present': True, 'exclusion_holder': None, 'provider_termination': {'verified_exited': True, 'returncode': 0, 'pid': 1030, 'note': 'process-exit verified via wait/poll; not target recovery', 'is_target_recovery': False, 'is_verified_operational_baseline': False, 'lifetime': {'wall_seconds': 120.0, 'remaining': 119.12864128800015, 'fired': False, 'stopped': True, 'expire_detail': {}, 'terminates_process': True}}}} opcodes={20: 1, 30: 2, 31: 1}",
-      "ok": true
+      "ok": true,
+      "outcome": {
+        "classification": {
+          "functional": "NOT_EXECUTED",
+          "infrastructure": "COMPLETED",
+          "messages": [
+            "restricted baseline discovery completed (non-functional)"
+          ],
+          "tainted": false
+        },
+        "control_knocks": 0,
+        "disposition": {
+          "evidence_associated": true,
+          "exclusion_holder_after": null,
+          "exclusion_retained": false,
+          "fully_complete": true,
+          "interrupt_reason": null,
+          "result_present": true
+        },
+        "error": null,
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "success",
+        "opcodes": {
+          "20": 1,
+          "30": 2,
+          "31": 1
+        },
+        "plaintext_knocks": 0,
+        "provenance_tier": "simulated_verification",
+        "provider_termination": {
+          "is_target_recovery": false,
+          "lifetime_fired": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "recovery_actions": {
+          "fallback_transports": 0,
+          "ordinary_requests_after_hold": 0,
+          "post_loss_probes": 0,
+          "reconnects": 0,
+          "retries": 0
+        },
+        "second_baseline_refused": true
+      }
+    },
+    {
+      "case": "second_baseline_refused",
+      "ok": true,
+      "outcome": {
+        "second_baseline_refused": true
+      }
     },
     {
       "case": "sparse_baseline",
-      "detail": "tier=simulated_verification term={'verified_exited': True, 'returncode': 0, 'pid': 1057, 'note': 'process-exit verified via wait/poll; not target recovery', 'is_target_recovery': False, 'is_verified_operational_baseline': False, 'lifetime': {'wall_seconds': 120.0, 'remaining': 119.14733172399997, 'fired': False, 'stopped': True, 'expire_detail': {}, 'terminates_process': True}, 'final_disposition': {'run_id': '53e5f309-9072-4c47-ac48-7eaa508d68e1', 'fully_complete': True, 'interrupt_reason': None, 'result_present': True, 'exclusion_holder': None, 'provider_termination': {'verified_exited': True, 'returncode': 0, 'pid': 1057, 'note': 'process-exit verified via wait/poll; not target recovery', 'is_target_recovery': False, 'is_verified_operational_baseline': False, 'lifetime': {'wall_seconds': 120.0, 'remaining': 119.14733172399997, 'fired': False, 'stopped': True, 'expire_detail': {}, 'terminates_process': True}}}}",
-      "ok": true
+      "ok": true,
+      "outcome": {
+        "classification": {
+          "functional": "NOT_EXECUTED",
+          "infrastructure": "COMPLETED",
+          "messages": [
+            "restricted baseline discovery completed (non-functional)"
+          ],
+          "tainted": false
+        },
+        "control_knocks": 0,
+        "disposition": {
+          "evidence_associated": true,
+          "exclusion_holder_after": null,
+          "exclusion_retained": false,
+          "fully_complete": true,
+          "interrupt_reason": null,
+          "result_present": true
+        },
+        "error": null,
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "sparse",
+        "opcodes": {
+          "20": 1,
+          "30": 2,
+          "31": 1
+        },
+        "plaintext_knocks": 0,
+        "provenance_tier": "simulated_verification",
+        "provider_termination": {
+          "is_target_recovery": false,
+          "lifetime_fired": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "recovery_actions": {
+          "fallback_transports": 0,
+          "ordinary_requests_after_hold": 0,
+          "post_loss_probes": 0,
+          "reconnects": 0,
+          "retries": 0
+        }
+      }
     },
     {
       "case": "wrong_certificate",
-      "detail": "RestrictedAdapterError: Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:29487: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before furthe\u2026[detail truncated]",
-      "ok": true
+      "ok": true,
+      "outcome": {
+        "classification": {
+          "functional": "NOT_EXECUTED",
+          "infrastructure": "COMMUNICATIONS_LOST",
+          "messages": [
+            "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:29667: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before furthe\u2026[detail truncated]"
+          ],
+          "tainted": true
+        },
+        "control_knocks": 0,
+        "disposition": {
+          "evidence_associated": true,
+          "exclusion_holder_after": "active",
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "interrupt_reason": null,
+          "result_present": true
+        },
+        "error": "RestrictedAdapterError: Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:29667: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before furthe\u2026[detail truncated]",
+        "further_request_refused": true,
+        "handshakes": 0,
+        "label": "wrong_certificate",
+        "opcodes": {},
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "lifetime_fired": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "recovery_actions": {
+          "fallback_transports": 0,
+          "ordinary_requests_after_hold": 0,
+          "post_loss_probes": 0,
+          "reconnects": 0,
+          "retries": 0
+        }
+      }
     },
     {
       "case": "connection_failure",
-      "detail": "dead_port_ref=21852 unused=58377 RestrictedAdapterError: Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:58377: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, redisc\u2026[detail truncated]",
-      "ok": true
+      "ok": true,
+      "outcome": {
+        "classification": {
+          "functional": "NOT_EXECUTED",
+          "infrastructure": "COMMUNICATIONS_LOST",
+          "messages": [
+            "Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:43939: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, redisc\u2026[detail truncated]"
+          ],
+          "tainted": true
+        },
+        "control_knocks": 0,
+        "disposition": {
+          "evidence_associated": true,
+          "exclusion_holder_after": "active",
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "interrupt_reason": null,
+          "result_present": true
+        },
+        "error": "RestrictedAdapterError: Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:43939: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, redisc\u2026[detail truncated]",
+        "further_request_refused": true,
+        "handshakes": 0,
+        "label": "connection_failure",
+        "opcodes": {},
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "lifetime_fired": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "recovery_actions": {
+          "fallback_transports": 0,
+          "ordinary_requests_after_hold": 0,
+          "post_loss_probes": 0,
+          "reconnects": 0,
+          "retries": 0
+        }
+      }
+    },
+    {
+      "case": "pre_operation_expiry",
+      "ok": true,
+      "outcome": {
+        "classification": null,
+        "control_knocks": 0,
+        "disposition": {
+          "evidence_associated": false,
+          "exclusion_holder_after": "active",
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "interrupt_reason": "provider_lifetime_expired_pre_operation",
+          "result_present": false
+        },
+        "error": "TimeoutError: physical session lifetime expired before baseline operation; conservative interrupt, hold, no retry",
+        "further_request_refused": true,
+        "handshakes": 0,
+        "label": "pre_operation_expiry",
+        "opcodes": {},
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "lifetime_fired": true,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "recovery_actions": {
+          "fallback_transports": 0,
+          "ordinary_requests_after_hold": 0,
+          "post_loss_probes": 0,
+          "reconnects": 0,
+          "retries": 0
+        },
+        "scenario_kind": "pre_operation_expiry"
+      }
     },
     {
       "case": "interrupted_baseline",
-      "detail": "TimeoutError: physical session lifetime expired before baseline; conservative interrupt, hold, no retry; fired=True; hold=active",
-      "ok": true
+      "ok": true,
+      "outcome": {
+        "classification": null,
+        "control_knocks": 0,
+        "disposition": {
+          "evidence_associated": false,
+          "exclusion_holder_after": "active",
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "interrupt_reason": "provider_lifetime_expired_pre_operation",
+          "result_present": false
+        },
+        "error": "TimeoutError: physical session lifetime expired before baseline operation; conservative interrupt, hold, no retry",
+        "further_request_refused": true,
+        "handshakes": 0,
+        "label": "pre_operation_expiry",
+        "note": "labelled accurately as pre_operation_expiry; see in_flight_baseline_deadline for active exchange",
+        "opcodes": {},
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "lifetime_fired": true,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "recovery_actions": {
+          "fallback_transports": 0,
+          "ordinary_requests_after_hold": 0,
+          "post_loss_probes": 0,
+          "reconnects": 0,
+          "retries": 0
+        },
+        "scenario_kind": "pre_operation_expiry"
+      }
     },
     {
       "case": "deadline_expiry",
-      "detail": "TimeoutError: physical session lifetime expired before baseline; conservative interrupt, hold, no retry; fired=True",
-      "ok": true
+      "ok": true,
+      "outcome": {
+        "classification": null,
+        "control_knocks": 0,
+        "disposition": {
+          "evidence_associated": false,
+          "exclusion_holder_after": "active",
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "interrupt_reason": "provider_lifetime_expired_pre_operation",
+          "result_present": false
+        },
+        "error": "TimeoutError: physical session lifetime expired before baseline operation; conservative interrupt, hold, no retry",
+        "further_request_refused": true,
+        "handshakes": 0,
+        "label": "deadline_expiry_pre_operation",
+        "opcodes": {},
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "lifetime_fired": true,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "recovery_actions": {
+          "fallback_transports": 0,
+          "ordinary_requests_after_hold": 0,
+          "post_loss_probes": 0,
+          "reconnects": 0,
+          "retries": 0
+        },
+        "scenario_kind": "pre_operation_expiry"
+      }
+    },
+    {
+      "case": "in_flight_baseline_deadline",
+      "ok": true,
+      "outcome": {
+        "classification": {
+          "functional": "NOT_EXECUTED",
+          "infrastructure": "INTERRUPTED",
+          "messages": [
+            "response timeout for tools/call id=3: stdio response timeout",
+            "raw provider evidence truncated or incomplete; do not claim complete evidence"
+          ],
+          "tainted": true
+        },
+        "control_knocks": 0,
+        "daemon_command_received": true,
+        "disposition": {
+          "evidence_associated": true,
+          "exclusion_holder_after": "active",
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "interrupt_reason": null,
+          "result_present": true
+        },
+        "elapsed_s": 1.9022380609999345,
+        "error": "RestrictedAdapterError: response timeout for tools/call id=3: stdio response timeout",
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "in_flight_baseline_deadline",
+        "opcodes": {
+          "20": 1,
+          "30": 1
+        },
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "lifetime_fired": false,
+          "returncode": -15,
+          "verified_exited": true
+        },
+        "recovery_actions": {
+          "fallback_transports": 0,
+          "ordinary_requests_after_hold": 0,
+          "post_loss_probes": 0,
+          "reconnects": 0,
+          "retries": 0
+        },
+        "scenario_kind": "in_flight"
+      }
     },
     {
       "case": "durable_claim_reuse_refused",
-      "detail": "authorisation 'auth-sim-1' already claimed; reuse across reconstruction/restart/concurrent admission refused",
-      "ok": true
+      "ok": true,
+      "outcome": {
+        "detail": "authorisation 'auth-sim-1' already claimed; reuse across reconstruction/restart/concurrent admission refused",
+        "refused": true
+      }
     }
   ],
   "contact_mode": "host_simulated_tls",

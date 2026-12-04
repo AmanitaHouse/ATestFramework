@@ -2,18 +2,24 @@
 
 Enforces the exact authorised endpoint including base port. Distinguishes the
 configured amigentd base port from the TLS port (base+1) used by AmiGent pin
-f3990b6. Application-level only — not a comprehensive sandbox.
+f3990b6. Resolves the actual TLS pin AmiGent would select from dedicated XDG
+configuration (tls-<alias>.pem). Application-level only — not a sandbox.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
 
 ContactMode = Literal["host_simulated_tls", "physical"]
+
+# AmiGent tls.safe() collapses unsafe characters; mirror for pin filenames.
+_SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 def parse_endpoint(endpoint: str) -> tuple[str, int]:
@@ -46,6 +52,76 @@ def parse_endpoint(endpoint: str) -> tuple[str, int]:
 def amigent_tls_port(base_port: int) -> int:
     """Pinned AmiGent TLS dial uses configured screen/base port + 1 (tls.py)."""
     return base_port + 1
+
+
+def amigent_tls_safe(name: str) -> str:
+    """Mirror AmiGent ``tls.safe`` for pin filename stems."""
+    return _SAFE.sub("_", name.strip()) or "_"
+
+
+def tls_fingerprint(material: bytes | str) -> str:
+    raw = material.encode("utf-8") if isinstance(material, str) else material
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def resolve_selected_tls_pin(
+    *,
+    xdg_config_home: Path,
+    machine_selector: str,
+    roster_id: str,
+    host: str,
+    authorised_fingerprint: str,
+    roster_entry: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Resolve the pin AmiGent would select under dedicated XDG configuration.
+
+    Selection mirrors ``amigent.tls.pinned``: first existing ``tls-<alias>.pem``
+    among roster id / name / host / seen addresses. Refuses absent pins,
+    ambiguous conflicting pin material, and fingerprint mismatch before contact.
+    """
+    folder = Path(xdg_config_home) / "amigent"
+    if not folder.is_dir():
+        raise PermissionError("dedicated amigent config folder missing")
+    aliases: list[str] = []
+    for name in (roster_id, machine_selector, host):
+        if name and name not in aliases:
+            aliases.append(name)
+    if roster_entry:
+        for seen in roster_entry.get("seen") or []:
+            text = str(seen)
+            if text and text not in aliases:
+                aliases.append(text)
+    found: list[tuple[str, Path, bytes]] = []
+    for alias in aliases:
+        path = folder / f"tls-{amigent_tls_safe(alias)}.pem"
+        if path.is_file():
+            material = path.read_bytes()
+            found.append((alias, path, material))
+    if not found:
+        raise PermissionError(
+            f"no TLS pin selected for aliases {aliases!r}; "
+            "tls-<name|id|host>.pem required under dedicated XDG before contact"
+        )
+    # Ambiguous if multiple distinct pin materials would compete.
+    digests = {hashlib.sha256(m).hexdigest() for _, _, m in found}
+    if len(digests) > 1:
+        raise PermissionError(
+            "ambiguous TLS pin selection refused: conflicting pin material "
+            f"for aliases {[a for a, _, _ in found]}"
+        )
+    alias, path, material = found[0]
+    fp = tls_fingerprint(material)
+    if fp != authorised_fingerprint:
+        raise PermissionError(
+            f"selected TLS pin {path.name} fingerprint {fp} != authorised {authorised_fingerprint}"
+        )
+    return {
+        "selected_alias": alias,
+        "pin_path": str(path),
+        "tls_certificate_fingerprint": fp,
+        "aliases_considered": aliases,
+        "pin_files_matched": [p.name for _, p, _ in found],
+    }
 
 
 @dataclass(frozen=True)
@@ -111,26 +187,32 @@ class NetworkAdmissionContract:
         machine_selector: str,
         roster_id: str,
     ) -> dict[str, Any]:
-        """Verify dedicated roster maps selector/id to authorised host."""
+        """Verify dedicated roster maps selector/id to authorised host only."""
         path = Path(xdg_config_home) / "amigent" / "amigas.json"
         if not path.is_file():
             raise PermissionError("dedicated roster amigas.json missing")
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, list):
             raise PermissionError("roster must be a JSON list")
-        matches = [
+        if not data:
+            raise PermissionError("dedicated roster is empty")
+        # Dedicated session roster must not contain unexpected machines.
+        unexpected = [
             e
             for e in data
             if isinstance(e, dict)
-            and (e.get("id") == roster_id or e.get("name") == machine_selector)
-        ]
-        if not matches:
-            raise PermissionError(
-                f"roster does not resolve selector {machine_selector!r} / id {roster_id!r}"
+            and not (
+                e.get("id") == roster_id and e.get("name") == machine_selector
             )
-        if len(matches) != 1:
-            raise PermissionError("ambiguous roster resolution refused")
-        entry = matches[0]
+        ]
+        if unexpected or len(data) != 1:
+            raise PermissionError(
+                "unexpected roster entries refused; dedicated roster must contain "
+                "only the authorised machine"
+            )
+        entry = data[0]
+        if not isinstance(entry, dict):
+            raise PermissionError("roster entry must be an object")
         if entry.get("id") != roster_id or entry.get("name") != machine_selector:
             raise PermissionError("roster id/name do not both match authorisation")
         host, _ = self.host_and_base_port()
@@ -140,6 +222,24 @@ class NetworkAdmissionContract:
                 f"roster host {entry_host!r} != authorised host {host!r}"
             )
         return dict(entry)
+
+    def assert_selected_pin(
+        self,
+        *,
+        xdg_config_home: Path,
+        machine_selector: str,
+        roster_id: str,
+        roster_entry: dict[str, Any],
+    ) -> dict[str, Any]:
+        host, _ = self.host_and_base_port()
+        return resolve_selected_tls_pin(
+            xdg_config_home=xdg_config_home,
+            machine_selector=machine_selector,
+            roster_id=roster_id,
+            host=host,
+            authorised_fingerprint=self.tls_certificate_fingerprint,
+            roster_entry=roster_entry,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         host, base = self.host_and_base_port()
@@ -154,7 +254,8 @@ class NetworkAdmissionContract:
             "enforcement_class": "application_level",
             "loopback_namespace_suitable_for_physical": False,
             "note": (
-                "AmiGent TLS dials base_port+1. Application restrictions refuse "
+                "AmiGent TLS dials base_port+1. Pin selected via tls-<alias>.pem "
+                "under dedicated XDG. Application restrictions refuse "
                 "plaintext/fallback/scan. OS-level physical network isolation is a "
                 "separate operator decision."
             ),
@@ -164,5 +265,8 @@ class NetworkAdmissionContract:
 __all__ = [
     "NetworkAdmissionContract",
     "amigent_tls_port",
+    "amigent_tls_safe",
     "parse_endpoint",
+    "resolve_selected_tls_pin",
+    "tls_fingerprint",
 ]

@@ -397,9 +397,214 @@ def test_roster_resolution_required(tmp_path: Path) -> None:
         roster_id="amiga-ffffffffffffffffffffffffffffffff",
     )
     assert entry["host"] == "127.0.0.1"
-    with pytest.raises(PermissionError, match="does not resolve|do not both match"):
+    with pytest.raises(
+        PermissionError, match="unexpected roster|do not both match|does not resolve"
+    ):
         contract.assert_roster_resolves(
             xdg_config_home=xdg,
             machine_selector="Other",
             roster_id="amiga-ffffffffffffffffffffffffffffffff",
         )
+
+
+def test_o7_requires_memory_measurement_and_units() -> None:
+    fields = []
+    for f in fictional_complete_preflight(framework_target_id="fictional-v4-1").fields:
+        if f.name == "O7_memory_and_reserve":
+            fields.append(
+                PreflightField(
+                    f.name,
+                    "confirmed",
+                    "operator_reserve=adequate_for_single_baseline",
+                )
+            )
+        else:
+            fields.append(f)
+    with pytest.raises(PermissionError, match="affirmative|O7"):
+        OperatorPreflightRecord(
+            record_id="p",
+            framework_target_id="fictional-v4-1",
+            fields=tuple(fields),
+            no_concurrent_amigents_confirmed=True,
+        ).assert_admissible()
+
+
+def test_authorisation_refuses_over_limit_wall(tmp_path: Path) -> None:
+    binding = _binding()
+    pre = fictional_complete_preflight(framework_target_id=binding.framework_target_id)
+    with pytest.raises(PermissionError, match="exceeds approved maximum"):
+        mint_fictional_host_authorisation(
+            binding=binding,
+            preflight=pre,
+            runtime_identity=_runtime_identity(tmp_path),
+            authoritative_root=tmp_path,
+            session_id="sess-over",
+            tls_pin_material=PIN_MATERIAL,
+            process_wall_s=121.0,
+        )
+
+
+def test_registration_contract_digest_enforced(tmp_path: Path) -> None:
+    auth, _pre, binding = _mint(tmp_path)
+    other = _binding(notes=("changed",))
+    with pytest.raises(PermissionError, match="registration_contract_digest|mismatch"):
+        auth.assert_matches_binding(other)
+
+
+def test_alternate_framework_identity_for_same_hardware_blocked(tmp_path: Path) -> None:
+    auth_root = tmp_path / "auth"
+    reg = PhysicalRegistrationStore(auth_root)
+    first = _binding(framework_target_id="fictional-v4-1")
+    reg.register(first)
+    DispositionStore(auth_root).mark_tainted("fictional-v4-1", "taint")
+    second = _binding(framework_target_id="fictional-v4-alt")
+    with pytest.raises(PermissionError, match="alternate framework identity"):
+        reg.register(second)
+
+
+def test_selected_tls_pin_resolved_from_dedicated_config(tmp_path: Path) -> None:
+    xdg = tmp_path / "xdg"
+    cfg = xdg / "amigent"
+    cfg.mkdir(parents=True)
+    roster_id = "amiga-ffffffffffffffffffffffffffffffff"
+    (cfg / "amigas.json").write_text(
+        json.dumps([{"id": roster_id, "name": "FictionalBox", "host": "127.0.0.1"}]),
+        encoding="utf-8",
+    )
+    (cfg / f"tls-{roster_id}.pem").write_bytes(PIN_MATERIAL)
+    contract = NetworkAdmissionContract(
+        contact_mode="host_simulated_tls",
+        authorised_endpoint="127.0.0.1:6801",
+        tls_certificate_fingerprint=FP,
+    )
+    entry = contract.assert_roster_resolves(
+        xdg_config_home=xdg,
+        machine_selector="FictionalBox",
+        roster_id=roster_id,
+    )
+    selected = contract.assert_selected_pin(
+        xdg_config_home=xdg,
+        machine_selector="FictionalBox",
+        roster_id=roster_id,
+        roster_entry=entry,
+    )
+    assert selected["tls_certificate_fingerprint"] == FP
+    (cfg / f"tls-{roster_id}.pem").write_bytes(b"other-material")
+    with pytest.raises(PermissionError, match="fingerprint"):
+        contract.assert_selected_pin(
+            xdg_config_home=xdg,
+            machine_selector="FictionalBox",
+            roster_id=roster_id,
+            roster_entry=entry,
+        )
+
+
+def test_complete_execution_refuses_other_run(tmp_path: Path) -> None:
+    store = DispositionStore(tmp_path)
+    run_a = store.begin_execution("fictional-v4-1", "t1")
+    (store.runs / run_a / "result.json").write_text("{}", encoding="utf-8")
+    other = "not-the-holder"
+    (store.runs / other).mkdir(parents=True, exist_ok=True)
+    (store.runs / other / "result.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="other run|without matching"):
+        store.complete_execution("fictional-v4-1", other)
+
+
+def test_finalisation_persist_failure_retains_exclusion(tmp_path: Path) -> None:
+    """Admission-session finalisation owns completion; persist failure retains exclusion."""
+    from atestframework.adapt.amigent.physical_admission import PhysicalAdmissionSession
+    from atestframework.adapt.amigent.physical_limits import (
+        ProviderLifetimeGuard,
+        SessionDeadline,
+    )
+    from atestframework.adapt.amigent.physical_network import NetworkAdmissionContract
+    from atestframework.results.types import (
+        EvidenceCompleteness,
+        FunctionalVerdict,
+        InfrastructureOutcome,
+        RunResult,
+    )
+
+    class _FakeExchange:
+        def close(self) -> None:
+            return None
+
+        @property
+        def transport(self):
+            return self
+
+        def verify_terminated(self, *, wait_s=None):
+            return {"verified_exited": True, "returncode": 0}
+
+        def force_terminate(self) -> None:
+            return None
+
+    class _FakeAdapter:
+        def __init__(self, store: DispositionStore, run_id: str, target: str) -> None:
+            self.store = store
+            self._result = RunResult(
+                run_id=run_id,
+                test_id="physical:restricted_admission",
+                target_id=target,
+                functional=FunctionalVerdict.NOT_EXECUTED,
+                infrastructure=InfrastructureOutcome.COMPLETED,
+                evidence_completeness=EvidenceCompleteness.COMPLETE,
+                messages=["ok"],
+            )
+            self.store.runs.mkdir(parents=True, exist_ok=True)
+            (self.store.runs / run_id).mkdir(parents=True, exist_ok=True)
+            (self.store.runs / run_id / "result.json").write_text(
+                json.dumps(self._result.to_dict()), encoding="utf-8"
+            )
+
+        def last_result(self):
+            return self._result
+
+        def durable_evidence_paths(self):
+            return ()
+
+        def automatic_recovery_action_counts(self):
+            return {
+                "retries": 0,
+                "reconnects": 0,
+                "fallback_transports": 0,
+                "post_loss_probes": 0,
+                "ordinary_requests_after_hold": 0,
+            }
+
+    auth, _pre, binding = _mint(tmp_path)
+    claim_authorisation_durably(authoritative_root=tmp_path, authorisation=auth)
+    store = DispositionStore(tmp_path)
+    run_id = store.begin_execution(binding.framework_target_id, "physical:restricted_admission")
+    evidence = tmp_path / "sessions" / auth.session_id / "evidence"
+    evidence.mkdir(parents=True, exist_ok=True)
+    network = NetworkAdmissionContract(
+        contact_mode="host_simulated_tls",
+        authorised_endpoint=binding.network_endpoint,
+        tls_certificate_fingerprint=FP,
+    )
+    session = PhysicalAdmissionSession(
+        authorisation=auth,
+        binding=binding,
+        store=store,
+        evidence_dir=evidence,
+        network=network,
+        deadline=SessionDeadline(wall_seconds=30.0),
+        run_id=run_id,
+        pin_selection={"tls_certificate_fingerprint": FP},
+        runtime_identity=_runtime_identity(tmp_path),
+        _exchange=_FakeExchange(),
+        _adapter=_FakeAdapter(store, run_id, binding.framework_target_id),
+        _lifetime=ProviderLifetimeGuard(
+            wall_seconds=30.0, force_terminate=lambda: None
+        ),
+        fail_finalisation_persist=True,
+    )
+    session._lifetime.start()
+    term = session.close()
+    assert term["final_disposition"]["fully_complete"] is False
+    assert term["final_disposition"]["exclusion_retained"] is True
+    assert store.marker_holder_state(binding.framework_target_id) == "active"
+    assert "injected finalisation" in (
+        term["final_disposition"].get("finalisation_error") or ""
+    )
