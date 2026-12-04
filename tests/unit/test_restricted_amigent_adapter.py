@@ -228,13 +228,26 @@ def test_refusal_of_non_allowlisted_operations(store: DispositionStore) -> None:
     adapter, _ = _adapter(store)
     for op in (
         "amiga_exec", "amiga_put", "amiga_delete", "amiga_run", "amiga_restart",
-        "amiga_list", "general_exec", "amiga_status",
+        "general_exec", "amiga_status",
     ):
         assert not assess_operation_admission(op).admitted
         with pytest.raises(RestrictedAdapterError):
             adapter.request_operation(op)
-    assert ADMITTED_PROVIDER_TOOLS == frozenset({"amiga_baseline"})
-    assert assess_operation_admission("amiga_list").future_candidate
+    # amiga_list without exact RAM: / recursive=False arguments is refused.
+    assert not assess_operation_admission("amiga_list").admitted
+    with pytest.raises(RestrictedAdapterError):
+        adapter.request_operation("amiga_list")
+    assert assess_operation_admission(
+        "amiga_list", {"path": "RAM:", "recursive": False}
+    ).admitted
+    assert not assess_operation_admission(
+        "amiga_list", {"path": "SYS:", "recursive": False}
+    ).admitted
+    assert not assess_operation_admission(
+        "amiga_list", {"path": "RAM:", "recursive": True}
+    ).admitted
+    assert ADMITTED_PROVIDER_TOOLS == frozenset({"amiga_baseline", "amiga_list"})
+    assert assess_operation_admission("amiga_tasks").future_candidate
     assert not assess_operation_admission("amiga_status").future_candidate
 
 

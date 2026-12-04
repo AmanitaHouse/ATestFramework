@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
+from atestframework.adapt.amigent.list_admission import assert_exact_list_contract_arguments
 from atestframework.adapt.amigent.physical_authorisation import SessionAuthorisation
 from atestframework.persist import atomic_write_json
 
@@ -68,6 +69,7 @@ class SessionApprovalProposal:
     presented_at: str
     proposal_digest: str
     operation_class: str = "supervised_session"
+    permitted_arguments: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -88,6 +90,7 @@ class SessionApprovalProposal:
             "registration_contract_digest": self.registration_contract_digest,
             "volatile_session_refresh_digest": self.volatile_session_refresh_digest,
             "permitted_operation": self.permitted_operation,
+            "permitted_arguments": dict(self.permitted_arguments or {}),
             "process_wall_s": self.process_wall_s,
             "baseline_operation_s": self.baseline_operation_s,
             "operation_class": self.operation_class,
@@ -117,6 +120,7 @@ class SessionApprovalProposal:
             f"preflight_contract_digest: {self.preflight_contract_digest}",
             f"volatile_session_refresh_digest: {self.volatile_session_refresh_digest}",
             f"permitted_operation: {self.permitted_operation}",
+            f"permitted_arguments: {dict(self.permitted_arguments or {})}",
             f"process_wall_s: {self.process_wall_s}",
             f"baseline_operation_s: {self.baseline_operation_s}",
             f"operator_supervision_confirmed: {self.operator_supervision_confirmed}",
@@ -178,6 +182,7 @@ def build_session_approval_proposal(
         "registration_contract_digest": authorisation.registration_contract_digest,
         "volatile_session_refresh_digest": authorisation.volatile_session_refresh_digest,
         "permitted_operation": authorisation.permitted_operation,
+        "permitted_arguments": dict(authorisation.permitted_arguments or {}),
         "process_wall_s": authorisation.process_wall_s,
         "baseline_operation_s": authorisation.baseline_operation_s,
         "operation_class": authorisation.operation_class,
@@ -218,7 +223,11 @@ def persist_session_approval_proposal(
 
 
 def _proposal_body_from_mapping(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Fields that participate in proposal_digest (excludes proposal_digest itself)."""
+    """Fields that participate in proposal_digest (excludes proposal_digest itself).
+
+    Historical baseline proposals omit ``permitted_arguments``. Digests for those
+    records are recomputed without inventing the key, preserving provenance.
+    """
     keys = (
         "proposal_id",
         "authorisation_id",
@@ -237,6 +246,7 @@ def _proposal_body_from_mapping(data: Mapping[str, Any]) -> dict[str, Any]:
         "registration_contract_digest",
         "volatile_session_refresh_digest",
         "permitted_operation",
+        "permitted_arguments",
         "process_wall_s",
         "baseline_operation_s",
         "operation_class",
@@ -248,6 +258,9 @@ def _proposal_body_from_mapping(data: Mapping[str, Any]) -> dict[str, Any]:
     body: dict[str, Any] = {}
     for key in keys:
         if key not in data:
+            if key == "permitted_arguments":
+                # Omit from digest body for pre-list historical proposals.
+                continue
             raise PermissionError(f"persisted proposal missing field {key!r}")
         body[key] = data[key]
     return body
@@ -283,6 +296,10 @@ def load_session_approval_proposal(
             "persisted proposal_digest mismatch vs recomputed digest "
             "(proposal altered after presentation)"
         )
+    # Expose empty arguments for historical baseline proposals without rewriting
+    # the stored digest payload (key remains absent from recomputation above).
+    if "permitted_arguments" not in body:
+        body["permitted_arguments"] = {}
     return SessionApprovalProposal(proposal_digest=recomputed, **body)  # type: ignore[arg-type]
 
 
@@ -311,11 +328,15 @@ def record_operator_approval_response(
             "operator response proposal digest mismatch "
             f"(got {match.group('digest')!r}, expected {proposal.proposal_digest!r})"
         )
-    bootstrap = proposal.operation_class == "bootstrap_discovery"
-    if bootstrap:
+    from atestframework.adapt.amigent.physical_authorisation import (
+        AUTONOMOUS_DISCOVERY_CLASSES,
+    )
+
+    autonomous = proposal.operation_class in AUTONOMOUS_DISCOVERY_CLASSES
+    if autonomous:
         if proposal.operator_supervision_confirmed is True:
             raise PermissionError(
-                "bootstrap proposal must not claim continuous supervision"
+                f"{proposal.operation_class} proposal must not claim continuous supervision"
             )
     else:
         _require_strict_true(
@@ -353,6 +374,7 @@ def record_operator_approval_response(
         "o5_daemon_tls_uncertainty_accepted": True,
         "operator_response_text": operator_response_text.strip(),
         "permitted_operation": proposal.permitted_operation,
+        "permitted_arguments": dict(proposal.permitted_arguments or {}),
         "process_wall_s": proposal.process_wall_s,
         "baseline_operation_s": proposal.baseline_operation_s,
         "volatile_session_refresh_digest": proposal.volatile_session_refresh_digest,
@@ -395,11 +417,12 @@ def validate_operator_approval_attestation(
         raise PermissionError("attestation authorisation_id mismatch")
     if attestation.get("session_id") != authorisation.session_id:
         raise PermissionError("attestation session_id mismatch")
-    bootstrap = authorisation.is_bootstrap_discovery()
-    if bootstrap:
+    autonomous = authorisation.is_autonomous_discovery()
+    if autonomous:
         if attestation.get("operator_supervision_confirmed") is True:
             raise PermissionError(
-                "bootstrap attestation must not claim continuous supervision"
+                f"{authorisation.operation_class} attestation must not claim "
+                "continuous supervision"
             )
     elif attestation.get("operator_supervision_confirmed") is not True:
         raise PermissionError(
@@ -429,6 +452,19 @@ def validate_operator_approval_attestation(
         authorisation.volatile_session_refresh_digest
     ):
         raise PermissionError("attestation volatile_session_refresh_digest mismatch")
+    if attestation.get("permitted_operation") != authorisation.permitted_operation:
+        raise PermissionError("attestation permitted_operation mismatch")
+    if attestation.get("operation_class") != authorisation.operation_class:
+        raise PermissionError("attestation operation_class mismatch")
+    if dict(attestation.get("permitted_arguments") or {}) != dict(
+        authorisation.permitted_arguments or {}
+    ):
+        raise PermissionError("attestation permitted_arguments mismatch")
+    if authorisation.permitted_operation == "amiga_list":
+        assert_exact_list_contract_arguments(
+            attestation.get("permitted_arguments"),
+            label="attestation amiga_list",
+        )
 
     proposal: SessionApprovalProposal | None = None
     if authoritative_root is not None:
@@ -526,8 +562,45 @@ def validate_complete_approved_contract(
         )
     if proposal.permitted_operation != authorisation.permitted_operation:
         raise PermissionError("approved contract permitted_operation mismatch")
+    if dict(proposal.permitted_arguments or {}) != dict(
+        authorisation.permitted_arguments or {}
+    ):
+        raise PermissionError("approved contract permitted_arguments mismatch")
     if proposal.operation_class != authorisation.operation_class:
         raise PermissionError("approved contract operation_class mismatch")
+    # Enforce intended operation/class pairing and validate the proposal's own
+    # arguments (not only the authorisation copy).
+    if authorisation.permitted_operation == "amiga_list":
+        if authorisation.operation_class != "readonly_discovery":
+            raise PermissionError(
+                "approved contract refuses amiga_list without readonly_discovery"
+            )
+        if proposal.operation_class != "readonly_discovery":
+            raise PermissionError(
+                "approved proposal refuses amiga_list without readonly_discovery"
+            )
+        assert_exact_list_contract_arguments(
+            authorisation.permitted_arguments,
+            label="approved contract authorisation amiga_list",
+        )
+        assert_exact_list_contract_arguments(
+            proposal.permitted_arguments,
+            label="approved contract proposal amiga_list",
+        )
+    if (
+        authorisation.permitted_operation == "amiga_baseline"
+        and authorisation.operation_class == "readonly_discovery"
+    ):
+        raise PermissionError(
+            "approved contract refuses amiga_baseline with readonly_discovery"
+        )
+    if (
+        proposal.permitted_operation == "amiga_baseline"
+        and proposal.operation_class == "readonly_discovery"
+    ):
+        raise PermissionError(
+            "approved proposal refuses amiga_baseline with readonly_discovery"
+        )
     if float(proposal.process_wall_s) != float(authorisation.process_wall_s):
         raise PermissionError("approved contract process_wall_s mismatch")
     if float(proposal.baseline_operation_s) != float(
