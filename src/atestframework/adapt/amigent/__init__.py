@@ -18,14 +18,23 @@ from .compatibility import (
 )
 from .physical_admission import (
     DEFAULT_PHYSICAL_CONTACT_ALLOWED,
+    POST_SESSION_OBSERVATION_NAMES,
     PhysicalAdmissionSession,
+    finalize_physical_session_confirmation,
     open_restricted_physical_admission_session,
     refuse_default_physical_admission,
 )
 from .physical_authorisation import (
+    AdmittedExecutionOwnership,
+    IssuedSessionApproval,
     SessionAuthorisation,
+    claim_authorisation_durably,
+    issue_simulated_session_approval,
     mint_fictional_host_authorisation,
     mint_simulated_physical_path_authorisation,
+    require_issued_approval_for_nonfictional,
+    requires_issued_approval,
+    seal_admitted_execution_ownership,
 )
 from .physical_binding import PhysicalTargetBinding
 from .physical_limits import LIMIT_CATALOG, ProviderLifetimeGuard, SessionDeadline
@@ -55,13 +64,16 @@ from .failures import (
 __all__ = [
     "ADMITTED_PROVIDER_TOOLS",
     "AdmissionDecision",
+    "AdmittedExecutionOwnership",
     "DEFAULT_PHYSICAL_CONTACT_ALLOWED",
     "FUTURE_CANDIDATE_PROVIDER_TOOLS",
     "FailureClassification",
     "FrameworkFailureKind",
+    "IssuedSessionApproval",
     "LIMIT_CATALOG",
     "NetworkAdmissionContract",
     "OperatorPreflightRecord",
+    "POST_SESSION_OBSERVATION_NAMES",
     "PhysicalAdmissionSession",
     "PhysicalRegistrationStore",
     "PhysicalSessionLayout",
@@ -75,16 +87,22 @@ __all__ = [
     "TargetBinding",
     "assess_operation_admission",
     "assess_restricted_compatibility",
+    "claim_authorisation_durably",
     "classify_provider_failure",
     "fictional_complete_preflight",
+    "finalize_physical_session_confirmation",
     "identity_uncertainty",
     "inspect_before_session",
+    "issue_simulated_session_approval",
     "mint_fictional_host_authorisation",
     "mint_simulated_physical_path_authorisation",
     "open_authoritative_store",
     "open_restricted_physical_admission_session",
     "refuse_default_physical_admission",
     "refuse_fresh_dir_bypass",
+    "require_issued_approval_for_nonfictional",
     "require_registration_admissible",
+    "requires_issued_approval",
+    "seal_admitted_execution_ownership",
     "session_evidence_paths",
 ]

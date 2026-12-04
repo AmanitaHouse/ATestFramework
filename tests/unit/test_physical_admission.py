@@ -43,11 +43,14 @@ FP = _tls_fingerprint(PIN_MATERIAL)
 
 
 def _runtime_identity(tmp_path: Path) -> dict:
+    exe = str((tmp_path / "venv" / "bin" / "python").absolute())
     return {
         "src_content_digest": "digest-abc",
         "package_file": str(tmp_path / "pkg" / "amigent" / "__init__.py"),
         "package_version": "1.5.0",
         "mcp_version": "1.30.0",
+        "executable": exe,
+        "candidate_python": exe,
     }
 
 
@@ -948,3 +951,431 @@ def test_network_path_verification_allows_loopback() -> None:
         path_verification=True,
     )
     contract.assert_endpoint_match(host="127.0.0.1", base_port=6801, tls_listen_port=6802)
+
+
+def _nonfictional_preflight(framework_target_id: str) -> OperatorPreflightRecord:
+    base = fictional_complete_preflight(framework_target_id=framework_target_id)
+    return OperatorPreflightRecord(
+        record_id=base.record_id + "-nf",
+        framework_target_id=framework_target_id,
+        fields=base.fields,
+        no_concurrent_amigents_confirmed=True,
+        fictional=False,
+        notes=("simulated non-fictional preflight shape for issuance tests",),
+    )
+
+
+def _nonfictional_auth(tmp_path: Path, **kwargs):
+    from atestframework.adapt.amigent.physical_authorisation import (
+        registration_contract_digest,
+    )
+
+    binding = kwargs.pop("binding", None) or _binding(
+        network_endpoint="192.0.2.10:6801", notes=("shape-only",)
+    )
+    pre = _nonfictional_preflight(binding.framework_target_id)
+    identity = _runtime_identity(tmp_path)
+    auth = SessionAuthorisation(
+        authorisation_id=kwargs.pop("authorisation_id", "phys-issued-1"),
+        contact_mode="physical",
+        framework_target_id=binding.framework_target_id,
+        amigent_roster_id=binding.amigent_roster_id,
+        machine_selector=binding.machine_selector,
+        network_endpoint=binding.network_endpoint,
+        tls_certificate_fingerprint=binding.tls_peer_identity,
+        operator_hardware_identity=binding.operator_hardware_identity,
+        runtime_identity_digest=str(identity["src_content_digest"]),
+        runtime_package_file=str(identity["package_file"]),
+        runtime_package_version=str(identity["package_version"]),
+        runtime_mcp_version=str(identity["mcp_version"]),
+        authoritative_root=str(Path(tmp_path).resolve()),
+        preflight_contract_digest=pre.contract_digest(),
+        registration_contract_digest=registration_contract_digest(binding),
+        session_id=kwargs.pop("session_id", "sess-phys-issued-1"),
+        fictional=False,
+        operator_supervision_confirmed=True,
+        residual_host_egress_acknowledged=True,
+        **kwargs,
+    )
+    return auth, pre, binding, identity
+
+
+def test_nonfictional_without_issued_approval_refused(tmp_path: Path) -> None:
+    """Caller-constructed non-fictional authorisation alone does not admit."""
+    from atestframework.adapt.amigent.physical_admission import (
+        open_restricted_physical_admission_session,
+    )
+    from atestframework.adapt.amigent.physical_authorisation import (
+        requires_issued_approval,
+    )
+    from atestframework.adapt.amigent.physical_registration import (
+        PhysicalRegistrationStore,
+    )
+    from atestframework.capability.classification import CapabilityTier
+
+    auth_root = tmp_path / "auth"
+    auth, pre, binding, identity = _nonfictional_auth(auth_root)
+    assert requires_issued_approval(auth) is True
+    reg = PhysicalRegistrationStore(auth_root)
+    reg.register(binding)
+    identity_path = tmp_path / "identity.json"
+    identity_path.write_text(json.dumps(identity), encoding="utf-8")
+    with pytest.raises(PermissionError, match="no durable issued approval|issued approval"):
+        open_restricted_physical_admission_session(
+            registration=reg,
+            binding=binding,
+            authorisation=auth,
+            preflight=pre,
+            identity_path=identity_path,
+            xdg_config_home=tmp_path / "xdg",
+            key="unused",
+            ctl_port=1,
+            claim_tier=CapabilityTier.OBSERVED,
+        )
+
+
+def test_direct_launcher_without_admission_ownership_refused(tmp_path: Path) -> None:
+    from atestframework.adapt.mcp.physical_launch import (
+        open_restricted_physical_stdio_exchange,
+        validate_physical_launch,
+    )
+
+    auth, _pre, _binding, identity = _nonfictional_auth(tmp_path)
+    identity_path = tmp_path / "identity.json"
+    identity_path.write_text(json.dumps(identity), encoding="utf-8")
+    with pytest.raises(PermissionError, match="admitted execution ownership"):
+        open_restricted_physical_stdio_exchange(
+            authorisation=auth,
+            identity_path=identity_path,
+            xdg_config_home=tmp_path / "xdg",
+            screen_port=6801,
+            ctl_port=1,
+            key="k",
+            host="192.0.2.10",
+            admission_ownership=None,
+            start=False,
+        )
+    with pytest.raises(PermissionError, match="admitted execution ownership"):
+        validate_physical_launch(
+            [identity["executable"], "-m", "amigent.server"],
+            {"AMIGENT_TESTING": "1"},
+            identity=identity,
+            authorisation=auth,
+            admission_ownership=None,
+        )
+
+
+def test_issued_authorisation_reuse_refused(tmp_path: Path) -> None:
+    from atestframework.adapt.amigent.physical_authorisation import (
+        claim_authorisation_durably,
+        issue_simulated_session_approval,
+        load_issued_approval,
+    )
+
+    auth, _pre, _binding, identity = _nonfictional_auth(tmp_path)
+    exe = identity["executable"]
+    xdg = tmp_path / "xdg"
+    xdg.mkdir()
+    issued = issue_simulated_session_approval(
+        authoritative_root=tmp_path,
+        authorisation=auth,
+        runtime_interpreter=exe,
+        dedicated_xdg_config_home=xdg,
+    )
+    claim_authorisation_durably(
+        authoritative_root=tmp_path,
+        authorisation=auth,
+        issued_approval=issued,
+    )
+    # Re-issue same authorisation id refused.
+    with pytest.raises(PermissionError, match="already issued"):
+        issue_simulated_session_approval(
+            authoritative_root=tmp_path,
+            authorisation=auth,
+            runtime_interpreter=exe,
+            dedicated_xdg_config_home=xdg,
+        )
+    # Re-claim same authorisation id refused.
+    with pytest.raises(PermissionError, match="already claimed|already exists"):
+        claim_authorisation_durably(
+            authoritative_root=tmp_path,
+            authorisation=auth,
+            issued_approval=load_issued_approval(
+                authoritative_root=tmp_path, authorisation=auth
+            ),
+        )
+
+
+def _success_session_harness(
+    tmp_path: Path,
+    *,
+    auth: SessionAuthorisation,
+    binding: PhysicalTargetBinding,
+    write_baseline: bool = True,
+):
+    from atestframework.adapt.amigent.physical_admission import PhysicalAdmissionSession
+    from atestframework.adapt.amigent.physical_authorisation import (
+        claim_authorisation_durably,
+        issue_simulated_session_approval,
+        load_issued_approval,
+        requires_issued_approval,
+    )
+    from atestframework.adapt.amigent.physical_limits import (
+        ProviderLifetimeGuard,
+        SessionDeadline,
+    )
+    from atestframework.results.types import (
+        EvidenceCompleteness,
+        FunctionalVerdict,
+        InfrastructureOutcome,
+        RunResult,
+    )
+
+    class _FakeExchange:
+        def close(self) -> None:
+            return None
+
+        @property
+        def transport(self):
+            return self
+
+        def verify_terminated(self, *, wait_s=None):
+            return {"verified_exited": True, "returncode": 0}
+
+        def force_terminate(self) -> None:
+            return None
+
+    class _Adapter:
+        def __init__(self, store: DispositionStore, run_id: str, target: str, ev: Path):
+            self._result = RunResult(
+                run_id=run_id,
+                test_id="physical:restricted_admission",
+                target_id=target,
+                functional=FunctionalVerdict.NOT_EXECUTED,
+                infrastructure=InfrastructureOutcome.COMPLETED,
+                evidence_completeness=EvidenceCompleteness.COMPLETE,
+                messages=["ok"],
+            )
+            store.runs.mkdir(parents=True, exist_ok=True)
+            (store.runs / run_id).mkdir(parents=True, exist_ok=True)
+            (store.runs / run_id / "result.json").write_text(
+                json.dumps(self._result.to_dict()), encoding="utf-8"
+            )
+            self._ev = ev / "evidence-0001.json"
+            self._ev.write_text(
+                json.dumps({"run_id": run_id, "kind": "test"}), encoding="utf-8"
+            )
+
+        def last_result(self):
+            return self._result
+
+        def durable_evidence_paths(self):
+            return (str(self._ev),)
+
+        def automatic_recovery_action_counts(self):
+            return {
+                "retries": 0,
+                "reconnects": 0,
+                "fallback_transports": 0,
+                "post_loss_probes": 0,
+                "ordinary_requests_after_hold": 0,
+            }
+
+    identity = _runtime_identity(tmp_path)
+    xdg = tmp_path / "xdg"
+    xdg.mkdir(exist_ok=True)
+    issued = None
+    if requires_issued_approval(auth):
+        issue_simulated_session_approval(
+            authoritative_root=tmp_path,
+            authorisation=auth,
+            runtime_interpreter=identity["executable"],
+            dedicated_xdg_config_home=xdg,
+        )
+        issued = load_issued_approval(
+            authoritative_root=tmp_path, authorisation=auth
+        )
+    claim_authorisation_durably(
+        authoritative_root=tmp_path, authorisation=auth, issued_approval=issued
+    )
+    store = DispositionStore(tmp_path)
+    run_id = store.begin_execution(
+        binding.framework_target_id, "physical:restricted_admission"
+    )
+    evidence = tmp_path / "sessions" / auth.session_id / "evidence"
+    evidence.mkdir(parents=True, exist_ok=True)
+    if write_baseline:
+        (evidence / "baseline_result.json").write_text(
+            json.dumps(
+                {
+                    "run_id": run_id,
+                    "session_id": auth.session_id,
+                    "framework_target_id": auth.framework_target_id,
+                    "baseline": {"ok": True},
+                }
+            ),
+            encoding="utf-8",
+        )
+    session = PhysicalAdmissionSession(
+        authorisation=auth,
+        binding=binding,
+        store=store,
+        evidence_dir=evidence,
+        network=NetworkAdmissionContract(
+            contact_mode=auth.contact_mode,
+            authorised_endpoint=auth.network_endpoint,
+            tls_certificate_fingerprint=auth.tls_certificate_fingerprint,
+            path_verification=bool(auth.path_verification),
+        ),
+        deadline=SessionDeadline(wall_seconds=30.0),
+        run_id=run_id,
+        pin_selection={"tls_certificate_fingerprint": auth.tls_certificate_fingerprint},
+        runtime_identity=identity,
+        _exchange=_FakeExchange(),
+        _adapter=_Adapter(store, run_id, binding.framework_target_id, evidence),
+        _lifetime=ProviderLifetimeGuard(wall_seconds=30.0, force_terminate=lambda: None),
+    )
+    session._lifetime.start()
+    session._baseline_used = True
+    return session, store, evidence
+
+
+def test_successful_collection_pending_operator_confirmation(tmp_path: Path) -> None:
+    from atestframework.disposition.store import TargetDisposition
+
+    auth, _pre, binding, _identity = _nonfictional_auth(
+        tmp_path, session_id="sess-pending-1", authorisation_id="auth-pending-1"
+    )
+    session, store, _ev = _success_session_harness(
+        tmp_path, auth=auth, binding=binding
+    )
+    term = session.close()
+    fd = term["final_disposition"]
+    assert fd["successful_baseline_collection"] is True
+    assert fd["awaiting_physical_confirmation"] is True
+    assert fd["fully_complete"] is False
+    assert fd["operator_operational_baseline_confirmed"] is False
+    assert fd["is_verified_operational_baseline"] is False
+    assert store.marker_holder_state(binding.framework_target_id) is None
+    rec = store.load_target(binding.framework_target_id)
+    assert rec.disposition is TargetDisposition.PENDING_OPERATOR_CONFIRMATION
+    ok, reason = store.is_admissible(binding.framework_target_id)
+    assert ok is False
+    assert "PENDING_OPERATOR_CONFIRMATION" in reason
+
+
+def test_reconstruction_refuses_while_confirmation_outstanding(tmp_path: Path) -> None:
+    from atestframework.adapt.amigent.physical_session import inspect_before_session
+    from atestframework.disposition.store import TargetDisposition
+
+    auth, _pre, binding, _identity = _nonfictional_auth(
+        tmp_path, session_id="sess-recon-1", authorisation_id="auth-recon-1"
+    )
+    session, store, _ev = _success_session_harness(
+        tmp_path, auth=auth, binding=binding
+    )
+    session.close()
+    # Reconstruct store from the same root.
+    store2 = DispositionStore(tmp_path)
+    ok, reason, snap = inspect_before_session(store2, binding.framework_target_id)
+    assert ok is False
+    assert snap["disposition"] == TargetDisposition.PENDING_OPERATOR_CONFIRMATION.value
+    assert "PENDING_OPERATOR_CONFIRMATION" in reason
+    with pytest.raises(PermissionError):
+        from atestframework.adapt.amigent.physical_session import refuse_fresh_dir_bypass
+
+        refuse_fresh_dir_bypass(
+            authoritative_store=store2,
+            framework_target_id=binding.framework_target_id,
+            proposed_fresh_root=None,
+        )
+
+
+def test_negative_post_session_confirmation_retains_hold(tmp_path: Path) -> None:
+    from atestframework.adapt.amigent.physical_admission import (
+        POST_SESSION_OBSERVATION_NAMES,
+        finalize_physical_session_confirmation,
+    )
+    from atestframework.disposition.store import TargetDisposition
+
+    auth, _pre, binding, _identity = _nonfictional_auth(
+        tmp_path, session_id="sess-neg-1", authorisation_id="auth-neg-1"
+    )
+    session, store, evidence = _success_session_harness(
+        tmp_path, auth=auth, binding=binding
+    )
+    term = session.close()
+    run_id = term["final_disposition"]["run_id"]
+    observations = {
+        name: {
+            "availability": "confirmed",
+            "assessment": "adequate",
+            "value": "ok",
+        }
+        for name in POST_SESSION_OBSERVATION_NAMES
+    }
+    observations["responsiveness_and_ram"] = {
+        "availability": "unavailable",
+        "assessment": "uncertain",
+        "value": "",
+    }
+    result = finalize_physical_session_confirmation(
+        store=store,
+        framework_target_id=binding.framework_target_id,
+        session_id=auth.session_id,
+        run_id=run_id,
+        observations=observations,
+        evidence_dir=evidence,
+    )
+    assert result["observations_ok"] is False
+    assert result["is_verified_operational_baseline"] is False
+    rec = store.load_target(binding.framework_target_id)
+    assert rec.disposition is TargetDisposition.UNKNOWN
+    ok, _ = store.is_admissible(binding.framework_target_id)
+    assert ok is False
+
+    # Pre-existing taint cannot be cleared by a later favourable observation.
+    store.mark_tainted(binding.framework_target_id, "prior taint")
+    favourable = {
+        name: {
+            "availability": "confirmed",
+            "assessment": "adequate",
+            "value": "ok",
+        }
+        for name in POST_SESSION_OBSERVATION_NAMES
+    }
+    with pytest.raises(PermissionError, match="pre-existing taint|recovery"):
+        finalize_physical_session_confirmation(
+            store=store,
+            framework_target_id=binding.framework_target_id,
+            session_id=auth.session_id,
+            run_id=run_id,
+            observations=favourable,
+            evidence_dir=evidence,
+        )
+
+
+def test_force_terminate_on_expiry_skips_blocking_close() -> None:
+    from atestframework.adapt.amigent.physical_admission import _force_terminate_exchange
+
+    order: list[str] = []
+
+    class _Transport:
+        def force_terminate(self) -> None:
+            order.append("force")
+
+        def verify_terminated(self, *, wait_s=None):
+            order.append("verified")
+            return {"verified_exited": True}
+
+    class _Exchange:
+        def close(self) -> None:
+            order.append("close")
+
+        @property
+        def transport(self):
+            return _Transport()
+
+    _force_terminate_exchange(_Exchange())
+    assert order == ["force", "verified"]
+    assert "close" not in order

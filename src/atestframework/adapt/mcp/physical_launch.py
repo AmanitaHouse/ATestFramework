@@ -5,7 +5,9 @@ construction. Does **not** require loopback-only networking or an isolation
 boundary. The Increment 4 isolated launcher remains unchanged and strict.
 
 Physical contact still requires a separately issued session authorisation bound
-through the admission seal. This module does not mint authorisations.
+through the admission seal, plus sealed admitted execution ownership (durable
+claim + exclusive run). Direct launcher invocation without that ownership is
+refused. This module does not mint authorisations.
 """
 
 from __future__ import annotations
@@ -57,6 +59,67 @@ def _load_json(path: Path) -> dict[str, Any]:
     return data
 
 
+def _require_admission_ownership(
+    *,
+    authorisation: Any,
+    admission_ownership: Any,
+    identity: Mapping[str, Any],
+    expected_xdg_config_home: str | Path | None,
+) -> None:
+    """Launcher gate: durable claim + exclusive ownership required."""
+    if admission_ownership is None:
+        raise PermissionError(
+            "restricted physical launch refused: admitted execution ownership "
+            "required (direct launcher invocation without admission claim / "
+            "exclusive ownership is not permitted)"
+        )
+    # Duck-type the sealed ownership without importing amigent (circular).
+    if getattr(admission_ownership, "authorisation_id", None) != getattr(
+        authorisation, "authorisation_id", None
+    ):
+        raise PermissionError(
+            "restricted physical launch refused: ownership authorisation_id mismatch"
+        )
+    if getattr(admission_ownership, "session_id", None) != getattr(
+        authorisation, "session_id", None
+    ):
+        raise PermissionError(
+            "restricted physical launch refused: ownership session_id mismatch"
+        )
+    if getattr(admission_ownership, "contract_digest", None) != authorisation.contract_digest():
+        raise PermissionError(
+            "restricted physical launch refused: ownership contract_digest mismatch"
+        )
+    claim = getattr(admission_ownership, "claim_path", None)
+    if not claim or not Path(str(claim)).is_file():
+        raise PermissionError(
+            "restricted physical launch refused: durable execution claim missing"
+        )
+    run_id = getattr(admission_ownership, "run_id", None)
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise PermissionError(
+            "restricted physical launch refused: exclusive execution run_id missing"
+        )
+    bound_interp = getattr(admission_ownership, "runtime_interpreter", None)
+    exe = identity.get("executable") or identity.get("candidate_python")
+    if not bound_interp or not exe:
+        raise PermissionError(
+            "restricted physical launch refused: bound runtime interpreter missing"
+        )
+    if Path(str(bound_interp)).expanduser().absolute() != Path(str(exe)).expanduser().absolute():
+        raise PermissionError(
+            "restricted physical launch refused: interpreter does not match "
+            "approved session runtime"
+        )
+    bound_xdg = getattr(admission_ownership, "dedicated_xdg_config_home", None)
+    if expected_xdg_config_home is not None and bound_xdg:
+        if Path(str(bound_xdg)).resolve() != Path(expected_xdg_config_home).resolve():
+            raise PermissionError(
+                "restricted physical launch refused: XDG_CONFIG_HOME does not match "
+                "approved session configuration"
+            )
+
+
 def validate_physical_launch(
     command: Sequence[str],
     env: Mapping[str, str] | None,
@@ -64,8 +127,15 @@ def validate_physical_launch(
     identity: Mapping[str, Any],
     authorisation: Any,
     expected_xdg_config_home: str | Path | None = None,
+    admission_ownership: Any = None,
 ) -> None:
     """Refuse launch unless identity, authorisation binding and env match."""
+    _require_admission_ownership(
+        authorisation=authorisation,
+        admission_ownership=admission_ownership,
+        identity=identity,
+        expected_xdg_config_home=expected_xdg_config_home,
+    )
     validate_candidate_identity(identity)
     package_file = Path(str(identity["package_file"])).resolve()
     amigent_src = package_file.parent.parent.parent
@@ -213,6 +283,7 @@ class AuthorisedRestrictedPhysicalExchange(StdioMcpExchange):
     _seal: object = field(default=None, repr=False, compare=False)
     _identity: dict[str, Any] = field(default_factory=dict, repr=False)
     _authorisation: Any = field(default=None, repr=False)
+    _admission_ownership: Any = field(default=None, repr=False)
     _path_verification: bool = field(default=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -231,6 +302,7 @@ class AuthorisedRestrictedPhysicalExchange(StdioMcpExchange):
             identity=self._identity,
             authorisation=self._authorisation,
             expected_xdg_config_home=(self.transport.env or {}).get("XDG_CONFIG_HOME"),
+            admission_ownership=self._admission_ownership,
         )
 
     @property
@@ -243,6 +315,7 @@ class AuthorisedRestrictedPhysicalExchange(StdioMcpExchange):
                 self.transport.env,
                 identity=self._identity,
                 authorisation=self._authorisation,
+                admission_ownership=self._admission_ownership,
             )
         except PermissionError:
             return False
@@ -263,6 +336,10 @@ class AuthorisedRestrictedPhysicalExchange(StdioMcpExchange):
         assert self._authorisation is not None
         return self._authorisation
 
+    @property
+    def admission_ownership(self) -> Any:
+        return self._admission_ownership
+
     def start(self) -> None:
         assert self._authorisation is not None
         validate_physical_launch(
@@ -270,6 +347,7 @@ class AuthorisedRestrictedPhysicalExchange(StdioMcpExchange):
             self.transport.env,
             identity=self._identity,
             authorisation=self._authorisation,
+            admission_ownership=self._admission_ownership,
         )
         super().start()
 
@@ -289,6 +367,7 @@ def open_restricted_physical_stdio_exchange(
     ctl_port: int,
     key: str,
     host: str,
+    admission_ownership: Any,
     env_extra: Mapping[str, str] | None = None,
     no_update_check: bool = True,
     max_message_bytes: int = DEFAULT_MAX_TRANSPORT_BYTES,
@@ -300,9 +379,16 @@ def open_restricted_physical_stdio_exchange(
 ) -> AuthorisedRestrictedPhysicalExchange:
     """Open a restricted physical (or simulated path-verification) stdio exchange.
 
+    Requires sealed admitted execution ownership (durable claim + exclusive run).
     Does not require Increment 4 isolation. Does not mint authorisations.
     Path-verification authorisations remain loopback-only and fictional.
     """
+    if admission_ownership is None:
+        raise PermissionError(
+            "restricted physical launch refused: admitted execution ownership "
+            "required (direct launcher invocation without admission claim / "
+            "exclusive ownership is not permitted)"
+        )
     identity = _load_json(Path(identity_path))
     validate_candidate_identity(identity)
     package_file = Path(str(identity["package_file"])).resolve()
@@ -345,6 +431,7 @@ def open_restricted_physical_stdio_exchange(
         identity=identity,
         authorisation=authorisation,
         expected_xdg_config_home=xdg_config_home,
+        admission_ownership=admission_ownership,
     )
     transport = StdioProcessTransport(
         command=command,
@@ -360,6 +447,7 @@ def open_restricted_physical_stdio_exchange(
         _seal=_PHYSICAL_SEAL,
         _identity=dict(identity),
         _authorisation=authorisation,
+        _admission_ownership=admission_ownership,
         _path_verification=bool(authorisation.path_verification),
     )
     if start:

@@ -1,8 +1,13 @@
-"""Narrowly scoped session authorisation with durable single-use claims.
+"""Narrowly scoped session authorisation with durable issuance and claims.
 
-Object-local ``consumed`` is not authoritative. A durable atomic claim under the
-authoritative disposition root is required before launch. Physical mode stays
-disabled for non-fictional minting.
+A caller-constructed ``SessionAuthorisation`` (and its self-generated digest)
+does **not** establish that the operator issued the authorisation. Non-fictional
+physical admission requires a previously written durable approval record under
+the authoritative root, matching the complete session contract. That issuance is
+distinct from the subsequent single-use durable execution claim.
+
+Physical mode stays disabled for real minting in this increment; verification
+uses explicitly simulated issuance records under isolation.
 """
 
 from __future__ import annotations
@@ -14,6 +19,7 @@ import os
 import re
 import secrets
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -32,6 +38,13 @@ PERMITTED_OPERATION = "amiga_baseline"
 SAFE_AUTH_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SAFE_SESSION = SAFE_AUTH_ID
 
+# Private seal for admitted execution ownership (launcher gate).
+_ADMISSION_OWNERSHIP_SEAL = object()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
 
 def validate_authorisation_id(authorisation_id: str) -> str:
     if not isinstance(authorisation_id, str) or not SAFE_AUTH_ID.match(authorisation_id):
@@ -43,6 +56,11 @@ def validate_session_id_for_claim(session_id: str) -> str:
     if not isinstance(session_id, str) or not SAFE_SESSION.match(session_id):
         raise ValueError(f"invalid session_id {session_id!r}")
     return session_id
+
+
+def approval_path(authoritative_root: Path, authorisation_id: str) -> Path:
+    validate_authorisation_id(authorisation_id)
+    return Path(authoritative_root).resolve() / "auth_approvals" / f"{authorisation_id}.issued"
 
 
 def registration_contract_digest(binding: PhysicalTargetBinding) -> str:
@@ -244,20 +262,321 @@ class SessionAuthorisation:
         }
 
 
+@dataclass(frozen=True)
+class IssuedSessionApproval:
+    """Durable operator (or simulated) issuance matching a session contract."""
+
+    authorisation_id: str
+    session_id: str
+    contract_digest: str
+    framework_target_id: str
+    contact_mode: ContactMode
+    fictional: bool
+    path_verification: bool
+    runtime_interpreter: str
+    dedicated_xdg_config_home: str
+    runtime_identity_digest: str
+    simulated_issuance: bool
+    issued_at: str
+    status: str = "issued"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "authorisation_id": self.authorisation_id,
+            "session_id": self.session_id,
+            "contract_digest": self.contract_digest,
+            "framework_target_id": self.framework_target_id,
+            "contact_mode": self.contact_mode,
+            "fictional": self.fictional,
+            "path_verification": self.path_verification,
+            "runtime_interpreter": self.runtime_interpreter,
+            "dedicated_xdg_config_home": str(
+                Path(self.dedicated_xdg_config_home).resolve()
+            ),
+            "runtime_identity_digest": self.runtime_identity_digest,
+            "simulated_issuance": self.simulated_issuance,
+            "issued_at": self.issued_at,
+            "status": self.status,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "IssuedSessionApproval":
+        return cls(
+            authorisation_id=str(data["authorisation_id"]),
+            session_id=str(data["session_id"]),
+            contract_digest=str(data["contract_digest"]),
+            framework_target_id=str(data["framework_target_id"]),
+            contact_mode=data["contact_mode"],  # type: ignore[arg-type]
+            fictional=bool(data["fictional"]),
+            path_verification=bool(data.get("path_verification")),
+            runtime_interpreter=str(data["runtime_interpreter"]),
+            dedicated_xdg_config_home=str(data["dedicated_xdg_config_home"]),
+            runtime_identity_digest=str(data["runtime_identity_digest"]),
+            simulated_issuance=bool(data.get("simulated_issuance", True)),
+            issued_at=str(data.get("issued_at") or ""),
+            status=str(data.get("status") or "issued"),
+        )
+
+
+@dataclass(frozen=True)
+class AdmittedExecutionOwnership:
+    """Sealed proof that admission claimed approval and holds exclusive execution.
+
+    Required by the restricted physical launcher. Ordinary API construction is
+    refused — only ``seal_admitted_execution_ownership`` may create instances.
+    """
+
+    authorisation_id: str
+    session_id: str
+    run_id: str
+    contract_digest: str
+    claim_path: str
+    authoritative_root: str
+    runtime_interpreter: str
+    dedicated_xdg_config_home: str
+    approval_path: str
+    _seal: object = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self._seal is not _ADMISSION_OWNERSHIP_SEAL:
+            raise PermissionError(
+                "AdmittedExecutionOwnership requires seal_admitted_execution_ownership; "
+                "forged construction refused"
+            )
+
+
+def requires_issued_approval(authorisation: SessionAuthorisation) -> bool:
+    """Non-fictional physical execution requires a prior durable approval record."""
+    return (
+        authorisation.contact_mode == "physical"
+        and not authorisation.fictional
+        and not authorisation.path_verification
+    )
+
+
+def issue_simulated_session_approval(
+    *,
+    authoritative_root: Path,
+    authorisation: SessionAuthorisation,
+    runtime_interpreter: str | Path,
+    dedicated_xdg_config_home: str | Path,
+) -> IssuedSessionApproval:
+    """Trusted local issuance of a durable approval record (simulated only).
+
+    Does **not** mint a real physical authorisation. Writes an approval matching
+    the complete session contract and binds the dedicated runtime interpreter
+    and configuration. Distinct from the later single-use execution claim.
+    """
+    validate_authorisation_id(authorisation.authorisation_id)
+    validate_session_id_for_claim(authorisation.session_id)
+    root = Path(authoritative_root).resolve()
+    if root != Path(authorisation.authoritative_root).resolve():
+        raise PermissionError("authorisation authoritative_root mismatch for issuance")
+    interpreter = str(Path(runtime_interpreter).expanduser().absolute())
+    xdg = str(Path(dedicated_xdg_config_home).resolve())
+    if not interpreter:
+        raise PermissionError("runtime_interpreter required for session approval")
+    if not xdg:
+        raise PermissionError("dedicated_xdg_config_home required for session approval")
+    path = approval_path(root, authorisation.authorisation_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = IssuedSessionApproval(
+        authorisation_id=authorisation.authorisation_id,
+        session_id=authorisation.session_id,
+        contract_digest=authorisation.contract_digest(),
+        framework_target_id=authorisation.framework_target_id,
+        contact_mode=authorisation.contact_mode,
+        fictional=authorisation.fictional,
+        path_verification=authorisation.path_verification,
+        runtime_interpreter=interpreter,
+        dedicated_xdg_config_home=xdg,
+        runtime_identity_digest=authorisation.runtime_identity_digest,
+        simulated_issuance=True,
+        issued_at=_now(),
+        status="issued",
+    )
+    try:
+        fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError as e:
+        raise PermissionError(
+            f"authorisation {authorisation.authorisation_id!r} already issued; "
+            "reuse of issued approval id refused"
+        ) from e
+    try:
+        os.write(fd, (json.dumps(record.to_dict(), sort_keys=True) + "\n").encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return record
+
+
+def load_issued_approval(
+    *,
+    authoritative_root: Path,
+    authorisation: SessionAuthorisation,
+) -> IssuedSessionApproval:
+    """Load and match a durable approval; refuse missing or mismatched records."""
+    root = Path(authoritative_root).resolve()
+    path = approval_path(root, authorisation.authorisation_id)
+    if not path.is_file():
+        raise PermissionError(
+            f"no durable issued approval for authorisation "
+            f"{authorisation.authorisation_id!r}; caller-constructed "
+            "SessionAuthorisation alone does not admit non-fictional physical execution"
+        )
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(f"issued approval unreadable: {e}") from e
+    if not isinstance(data, dict):
+        raise PermissionError("issued approval must be a JSON object")
+    record = IssuedSessionApproval.from_dict(data)
+    if record.contract_digest != authorisation.contract_digest():
+        raise PermissionError(
+            "issued approval contract_digest mismatch "
+            "(complete session contract must match)"
+        )
+    if record.session_id != authorisation.session_id:
+        raise PermissionError("issued approval session_id mismatch")
+    if record.framework_target_id != authorisation.framework_target_id:
+        raise PermissionError("issued approval framework_target_id mismatch")
+    if record.contact_mode != authorisation.contact_mode:
+        raise PermissionError("issued approval contact_mode mismatch")
+    if bool(record.fictional) != bool(authorisation.fictional):
+        raise PermissionError("issued approval fictional flag mismatch")
+    if bool(record.path_verification) != bool(authorisation.path_verification):
+        raise PermissionError("issued approval path_verification mismatch")
+    if record.runtime_identity_digest != authorisation.runtime_identity_digest:
+        raise PermissionError("issued approval runtime_identity_digest mismatch")
+    if record.status not in {"issued", "claimed"}:
+        raise PermissionError(f"issued approval status {record.status!r} not usable")
+    return record
+
+
+def require_issued_approval_for_nonfictional(
+    *,
+    authoritative_root: Path,
+    authorisation: SessionAuthorisation,
+) -> IssuedSessionApproval | None:
+    """Require issued approval for non-fictional physical; optional otherwise."""
+    if not requires_issued_approval(authorisation):
+        return None
+    return load_issued_approval(
+        authoritative_root=authoritative_root, authorisation=authorisation
+    )
+
+
+def mark_approval_claimed(
+    *,
+    authoritative_root: Path,
+    authorisation: SessionAuthorisation,
+    claim_path: Path,
+) -> IssuedSessionApproval:
+    """Transition issued approval → claimed (distinct durable execution claim)."""
+    record = load_issued_approval(
+        authoritative_root=authoritative_root, authorisation=authorisation
+    )
+    if record.status == "claimed":
+        raise PermissionError(
+            f"issued approval {authorisation.authorisation_id!r} already claimed; "
+            "reuse refused"
+        )
+    if record.status != "issued":
+        raise PermissionError(
+            f"issued approval status {record.status!r} cannot be claimed"
+        )
+    path = approval_path(Path(authoritative_root), authorisation.authorisation_id)
+    updated = IssuedSessionApproval(
+        authorisation_id=record.authorisation_id,
+        session_id=record.session_id,
+        contract_digest=record.contract_digest,
+        framework_target_id=record.framework_target_id,
+        contact_mode=record.contact_mode,
+        fictional=record.fictional,
+        path_verification=record.path_verification,
+        runtime_interpreter=record.runtime_interpreter,
+        dedicated_xdg_config_home=record.dedicated_xdg_config_home,
+        runtime_identity_digest=record.runtime_identity_digest,
+        simulated_issuance=record.simulated_issuance,
+        issued_at=record.issued_at,
+        status="claimed",
+    )
+    payload = updated.to_dict()
+    payload["execution_claim_path"] = str(Path(claim_path).resolve())
+    payload["claimed_at"] = _now()
+    atomic_write_json(path, payload)
+    return updated
+
+
+def seal_admitted_execution_ownership(
+    *,
+    authorisation: SessionAuthorisation,
+    run_id: str,
+    claim_path: Path,
+    approval: IssuedSessionApproval | None,
+    runtime_interpreter: str | Path,
+    dedicated_xdg_config_home: str | Path,
+) -> AdmittedExecutionOwnership:
+    """Seal exclusive admission ownership for the restricted physical launcher."""
+    interpreter = str(Path(runtime_interpreter).expanduser().absolute())
+    xdg = str(Path(dedicated_xdg_config_home).resolve())
+    if approval is not None:
+        if Path(approval.runtime_interpreter).expanduser().absolute() != Path(
+            interpreter
+        ):
+            raise PermissionError(
+                "admission ownership runtime_interpreter must match issued approval"
+            )
+        if Path(approval.dedicated_xdg_config_home).resolve() != Path(xdg):
+            raise PermissionError(
+                "admission ownership XDG_CONFIG_HOME must match issued approval"
+            )
+        approval_file = str(
+            approval_path(
+                Path(authorisation.authoritative_root), authorisation.authorisation_id
+            )
+        )
+    else:
+        approval_file = ""
+    return AdmittedExecutionOwnership(
+        authorisation_id=authorisation.authorisation_id,
+        session_id=authorisation.session_id,
+        run_id=run_id,
+        contract_digest=authorisation.contract_digest(),
+        claim_path=str(Path(claim_path).resolve()),
+        authoritative_root=str(Path(authorisation.authoritative_root).resolve()),
+        runtime_interpreter=interpreter,
+        dedicated_xdg_config_home=xdg,
+        approval_path=approval_file,
+        _seal=_ADMISSION_OWNERSHIP_SEAL,
+    )
+
+
 def claim_authorisation_durably(
     *,
     authoritative_root: Path,
     authorisation: SessionAuthorisation,
+    issued_approval: IssuedSessionApproval | None = None,
 ) -> Path:
     """Atomically claim authorisation_id and session_id under the disposition root.
 
     Validates identifiers before creating claim files or session directories.
+    When ``issued_approval`` is provided (required for non-fictional physical),
+    marks the durable approval as claimed — distinct from issuance.
     """
     validate_authorisation_id(authorisation.authorisation_id)
     validate_session_id_for_claim(authorisation.session_id)
     root = Path(authoritative_root).resolve()
     if root != Path(authorisation.authoritative_root).resolve():
         raise PermissionError("authorisation authoritative_root mismatch for claim")
+    if requires_issued_approval(authorisation):
+        if issued_approval is None:
+            raise PermissionError(
+                "non-fictional physical claim requires a previously issued "
+                "durable approval record"
+            )
+        if issued_approval.contract_digest != authorisation.contract_digest():
+            raise PermissionError("issued approval contract_digest mismatch for claim")
     claims = root / "auth_claims"
     claims.mkdir(parents=True, exist_ok=True)
     claim_path = claims / f"{authorisation.authorisation_id}.claimed"
@@ -272,6 +591,7 @@ def claim_authorisation_durably(
         "session_id": authorisation.session_id,
         "contract_digest": authorisation.contract_digest(),
         "status": "claimed",
+        "issued_approval_required": requires_issued_approval(authorisation),
     }
     try:
         fd = os.open(str(claim_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -301,6 +621,12 @@ def claim_authorisation_durably(
     finally:
         os.close(fd2)
     atomic_write_json(session_dir / "authorisation.json", authorisation.to_dict())
+    if issued_approval is not None or requires_issued_approval(authorisation):
+        mark_approval_claimed(
+            authoritative_root=root,
+            authorisation=authorisation,
+            claim_path=claim_path,
+        )
     return claim_path
 
 
@@ -408,11 +734,20 @@ def mint_simulated_physical_path_authorisation(
 
 __all__ = [
     "PERMITTED_OPERATION",
+    "AdmittedExecutionOwnership",
+    "IssuedSessionApproval",
     "SessionAuthorisation",
+    "approval_path",
     "claim_authorisation_durably",
+    "issue_simulated_session_approval",
+    "load_issued_approval",
+    "mark_approval_claimed",
     "mint_fictional_host_authorisation",
     "mint_simulated_physical_path_authorisation",
     "registration_contract_digest",
+    "require_issued_approval_for_nonfictional",
+    "requires_issued_approval",
+    "seal_admitted_execution_ownership",
     "validate_authorisation_id",
     "validate_session_id_for_claim",
     "_tls_fingerprint",

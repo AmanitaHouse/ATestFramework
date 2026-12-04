@@ -88,6 +88,15 @@ These decisions **do not** authorise physical contact. Unattended execution rema
 | R60 Runtime verify | Prefers verified Linux candidate; live source vs pinned digest/archive; exact seven-tool MCP registry intersection; controlled XDG before import; no production inherit. |
 | R61 Finalisation | Mandatory baseline_result associations for successful collection; authoritative completion record before exclusion release; no mandatory post-release amend; collection ≠ operator operational baseline / CLEAN. Lifetime force-terminates promptly on expiry; armed through setup-failure terminate. |
 
+### 4.0b Operational boundary close-out
+
+| Topic | Enforcement |
+| --- | --- |
+| Trusted issuance | Durable `auth_approvals/<id>.issued` via `issue_simulated_session_approval` (simulated only this increment); non-fictional physical refuses caller-constructed authorisation alone; issuance distinct from single-use execution claim |
+| Launcher ownership | `open_restricted_physical_stdio_exchange` requires sealed `AdmittedExecutionOwnership` (claim + exclusive run + bound interpreter/XDG) |
+| Pending confirmation | Real physical success → `PENDING_OPERATOR_CONFIRMATION`; `finalize_physical_session_confirmation` records observations; negative/unavailable retain hold; taint not cleared by favourable later observation |
+| Expiry terminate | `_force_terminate_exchange` calls `force_terminate` promptly; does not wait on `close()` first |
+
 ### 4.1 Closed PR #14 qualifications
 
 | Topic | Enforcement |
