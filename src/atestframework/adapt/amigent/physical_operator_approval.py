@@ -73,9 +73,10 @@ class SessionApprovalProposal:
     proposal_digest: str
     operation_class: str = "supervised_session"
     permitted_arguments: dict[str, Any] | None = None
+    test_specification_digest: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out = {
             "proposal_id": self.proposal_id,
             "authorisation_id": self.authorisation_id,
             "session_id": self.session_id,
@@ -103,6 +104,9 @@ class SessionApprovalProposal:
             "presented_at": self.presented_at,
             "proposal_digest": self.proposal_digest,
         }
+        if self.test_specification_digest:
+            out["test_specification_digest"] = self.test_specification_digest
+        return out
 
     def presentation_text(self) -> str:
         """Human-readable exact proposal for Cursor to present to the operator."""
@@ -111,6 +115,12 @@ class SessionApprovalProposal:
             f"proposal_digest: {self.proposal_digest}",
             f"contract_digest: {self.contract_digest}",
             f"operation_class: {self.operation_class}",
+        ]
+        if self.test_specification_digest:
+            lines.append(
+                f"test_specification_digest: {self.test_specification_digest}"
+            )
+        lines += [
             f"authorisation_id: {self.authorisation_id}",
             f"session_id: {self.session_id}",
             f"framework_target_id: {self.framework_target_id}",
@@ -198,6 +208,8 @@ def build_session_approval_proposal(
         ),
         "presented_at": presented_at,
     }
+    if authorisation.test_specification_digest:
+        body["test_specification_digest"] = authorisation.test_specification_digest
     digest = _proposal_digest_payload(body)
     return SessionApprovalProposal(proposal_digest=digest, **body)  # type: ignore[arg-type]
 
@@ -230,6 +242,7 @@ def _proposal_body_from_mapping(data: Mapping[str, Any]) -> dict[str, Any]:
 
     Historical baseline proposals omit ``permitted_arguments``. Digests for those
     records are recomputed without inventing the key, preserving provenance.
+    ``test_specification_digest`` is present only on formal_observation proposals.
     """
     keys = (
         "proposal_id",
@@ -257,12 +270,13 @@ def _proposal_body_from_mapping(data: Mapping[str, Any]) -> dict[str, Any]:
         "residual_host_egress_acknowledged",
         "o5_daemon_tls_uncertainty_accepted",
         "presented_at",
+        "test_specification_digest",
     )
     body: dict[str, Any] = {}
     for key in keys:
         if key not in data:
-            if key == "permitted_arguments":
-                # Omit from digest body for pre-list historical proposals.
+            if key in ("permitted_arguments", "test_specification_digest"):
+                # Omit from digest body for records that never carried the key.
                 continue
             raise PermissionError(f"persisted proposal missing field {key!r}")
         body[key] = data[key]
@@ -332,10 +346,10 @@ def record_operator_approval_response(
             f"(got {match.group('digest')!r}, expected {proposal.proposal_digest!r})"
         )
     from atestframework.adapt.amigent.physical_authorisation import (
-        AUTONOMOUS_DISCOVERY_CLASSES,
+        AUTONOMOUS_OPERATION_CLASSES,
     )
 
-    autonomous = proposal.operation_class in AUTONOMOUS_DISCOVERY_CLASSES
+    autonomous = proposal.operation_class in AUTONOMOUS_OPERATION_CLASSES
     if autonomous:
         if proposal.operator_supervision_confirmed is True:
             raise PermissionError(
@@ -354,7 +368,7 @@ def record_operator_approval_response(
         proposal.o5_daemon_tls_uncertainty_accepted,
         field_name="proposal.o5_daemon_tls_uncertainty_accepted",
     )
-    return {
+    out = {
         "approved": True,
         "approved_at": response_recorded_at or _now(),
         "provenance": PROVENANCE_CURSOR_PRESENTED,
@@ -383,6 +397,9 @@ def record_operator_approval_response(
         "volatile_session_refresh_digest": proposal.volatile_session_refresh_digest,
         "preflight_contract_digest": proposal.preflight_contract_digest,
     }
+    if proposal.test_specification_digest:
+        out["test_specification_digest"] = proposal.test_specification_digest
+    return out
 
 
 def validate_operator_approval_attestation(
@@ -420,7 +437,11 @@ def validate_operator_approval_attestation(
         raise PermissionError("attestation authorisation_id mismatch")
     if attestation.get("session_id") != authorisation.session_id:
         raise PermissionError("attestation session_id mismatch")
-    autonomous = authorisation.is_autonomous_discovery()
+    if attestation.get("test_specification_digest", "") != (
+        authorisation.test_specification_digest
+    ):
+        raise PermissionError("attestation test_specification_digest mismatch")
+    autonomous = authorisation.is_autonomous()
     if autonomous:
         if attestation.get("operator_supervision_confirmed") is True:
             raise PermissionError(
@@ -521,6 +542,12 @@ def validate_operator_approval_attestation(
             raise PermissionError(
                 "persisted proposal runtime_identity_digest mismatch"
             )
+        if proposal.test_specification_digest != (
+            authorisation.test_specification_digest
+        ):
+            raise PermissionError(
+                "persisted proposal test_specification_digest mismatch"
+            )
     return proposal
 
 
@@ -576,16 +603,27 @@ def validate_complete_approved_contract(
         raise PermissionError("approved contract permitted_arguments mismatch")
     if proposal.operation_class != authorisation.operation_class:
         raise PermissionError("approved contract operation_class mismatch")
+    if proposal.test_specification_digest != authorisation.test_specification_digest:
+        raise PermissionError("approved contract test_specification_digest mismatch")
+    if authorisation.operation_class == "formal_observation" and not (
+        proposal.test_specification_digest
+    ):
+        raise PermissionError(
+            "approved formal_observation contract requires test_specification_digest"
+        )
     # Enforce intended operation/class pairing and validate the proposal's own
     # arguments (not only the authorisation copy).
+    list_classes = ("readonly_discovery", "formal_observation")
     if authorisation.permitted_operation == "amiga_list":
-        if authorisation.operation_class != "readonly_discovery":
+        if authorisation.operation_class not in list_classes:
             raise PermissionError(
-                "approved contract refuses amiga_list without readonly_discovery"
+                "approved contract refuses amiga_list without readonly_discovery "
+                "or formal_observation"
             )
-        if proposal.operation_class != "readonly_discovery":
+        if proposal.operation_class not in list_classes:
             raise PermissionError(
-                "approved proposal refuses amiga_list without readonly_discovery"
+                "approved proposal refuses amiga_list without readonly_discovery "
+                "or formal_observation"
             )
         assert_exact_list_contract_arguments(
             authorisation.permitted_arguments,

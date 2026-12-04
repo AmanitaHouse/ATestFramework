@@ -13,7 +13,7 @@ no silent reset of consumed or held session state (R85–R86).
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace as dc_replace
-from typing import Any
+from typing import Any, Callable
 
 from atestframework.adapt.amigent.admission import assess_operation_admission
 from atestframework.adapt.amigent.baseline_map import (
@@ -31,6 +31,7 @@ from atestframework.adapt.amigent.failures import (
     classify_provider_failure,
     host_baseline_processing_failure,
     identity_uncertainty,
+    provider_startup_failure,
 )
 from atestframework.adapt.amigent.list_admission import (
     ADMITTED_LIST_PATH,
@@ -104,6 +105,10 @@ class AdmittedLifecycleObservationOps:
     tool_call_args: list[dict[str, Any]] = field(default_factory=list)
     ordinary_requests_after_hold: int = 0
     wire_requests_at_hold: int | None = None
+    # Called once when deferred start / compatibility fails before any tool call;
+    # must terminate and verify the provider (default: close + verify transport).
+    on_startup_failure: Callable[[], Any] | None = field(default=None, repr=False)
+    startup_termination: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         self._admit_fresh_session()
@@ -194,7 +199,9 @@ class AdmittedLifecycleObservationOps:
     def _mark_terminal_hold(self) -> None:
         self._held = True
         mark = getattr(self.exchange, "mark_held", None)
-        if callable(mark):
+        # A stdio exchange without a session would lazily (re)start the provider
+        # inside mark_held(); the bridge-level hold is sufficient there.
+        if callable(mark) and getattr(self.exchange, "session", True) is not None:
             mark()
         req_count = getattr(self.exchange, "request_count", None)
         if callable(req_count):
@@ -251,6 +258,40 @@ class AdmittedLifecycleObservationOps:
         )
         self._raise_classified(classification)
 
+    def _terminate_after_startup_failure(self) -> None:
+        """Terminate and verify a provider that may have started (no retry)."""
+        if self.startup_termination is not None:
+            return
+        try:
+            if callable(self.on_startup_failure):
+                outcome = self.on_startup_failure()
+                self.startup_termination = (
+                    dict(outcome) if isinstance(outcome, dict) else {"attempted": True}
+                )
+                return
+            close = getattr(self.exchange, "close", None)
+            if callable(close):
+                close()
+            transport = getattr(self.exchange, "transport", None)
+            verify = getattr(transport, "verify_terminated", None)
+            self.startup_termination = (
+                dict(verify()) if callable(verify) else {"verified_exited": None}
+            )
+        except Exception as e:  # noqa: BLE001 — record, never retry
+            self.startup_termination = {
+                "verified_exited": False,
+                "termination_error": type(e).__name__,
+            }
+
+    def _startup_failed(self, detail: str) -> None:
+        """Classified conservative startup failure: cache, terminate, hold, raise."""
+        self._compatibility = CompatibilityAssessment(
+            compatible=False,
+            refusal_reasons=["provider startup failed"],
+        )
+        self._terminate_after_startup_failure()
+        self._raise_classified(provider_startup_failure(detail))
+
     def _ensure_compatibility(self, exchange: McpExchange) -> None:
         # Cached incompatible assessments must refuse without re-contact (R85).
         if self._compatibility is not None:
@@ -260,7 +301,13 @@ class AdmittedLifecycleObservationOps:
                     "assessment (cached; provider not re-contacted)"
                 )
             return
-        self._ensure_provider_started(exchange)
+        try:
+            self._ensure_provider_started(exchange)
+        except LifecycleBridgeError:
+            raise
+        except Exception:  # noqa: BLE001 — deferred launch failure (start/pid/netns)
+            self._startup_failed("deferred provider launch failed")
+            raise  # pragma: no cover
         try:
             assessment = assess_restricted_compatibility(
                 exchange, runtime_assertions=self.runtime_assertions
@@ -281,6 +328,9 @@ class AdmittedLifecycleObservationOps:
             raise LifecycleBridgeError(
                 public_observation_failure_message("observation_setup_failed")
             ) from None
+        except Exception:  # noqa: BLE001 — pre-compatibility provider failure
+            self._startup_failed("provider failed before compatibility assessment")
+            raise  # pragma: no cover
         # Always cache, including incompatible, before raising.
         self._compatibility = assessment
         if not assessment.compatible:
@@ -414,13 +464,16 @@ class AdmittedLifecycleObservationOps:
         self._baseline_done = True
         return baseline
 
-    def observe_ram_list(self) -> tuple[ProviderIndependentListing, dict[str, Any]]:
-        """Return mapped listing plus public observation dict."""
-        self._guard_not_held()
+    def _check_list_precondition(self) -> None:
         if not self._baseline_done:
             raise LifecycleBridgeError(
                 "refusing list before admitted baseline in this run"
             )
+
+    def observe_ram_list(self) -> tuple[ProviderIndependentListing, dict[str, Any]]:
+        """Return mapped listing plus public observation dict."""
+        self._guard_not_held()
+        self._check_list_precondition()
         if self._list_done:
             raise LifecycleBridgeError("directory listing already performed for this run")
         exchange = self._require_exchange()
@@ -492,10 +545,10 @@ class AdmittedLifecycleObservationOps:
                 )
             )
             raise  # pragma: no cover
-        if listing.provenance_tier != CapabilityTier.SIMULATED_VERIFICATION.value:
+        if listing.provenance_tier != provenance.value:
             self._raise_classified(
                 host_baseline_processing_failure(
-                    "simulated verification must not be recorded as Exposed or Observed"
+                    "listing provenance_tier mismatch vs exchange context"
                 )
             )
             raise  # pragma: no cover
