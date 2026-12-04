@@ -2,7 +2,7 @@
 
 This roadmap outlines the phased progression of ATestFramework from foundational design through capability discovery, specification design, initial ApolloOS validation, and subsequent multi-target expansion.
 
-> **Status note:** Phase 1 foundational design is **complete**. Phase 2 **Stage 1** is **complete** with limitations ([`discovery/README.md`](discovery/README.md)). Host-only Increments 1–4 are **accepted and merged**. Physical Stage 2 has completed Observed `amiga_baseline` and Observed non-recursive `amiga_list` on `RAM:` (PR #19; [`discovery/stage2-ram-list-closeout.md`](discovery/stage2-ram-list-closeout.md)). Host enablement for defaults-only `amiga_screen_text` under `readonly_discovery` is on `feature/stage2-screen-text-enablement` (isolated FakeAmiga rehearsal); **physical contact still requires a new session contract**. Area C remains **parked**.
+> **Status note:** Phase 1 foundational design is **complete**. Phase 2 **Stage 1** is **complete** with limitations ([`discovery/README.md`](discovery/README.md)). Host-only Increments 1–4 are **accepted and merged**. Physical Stage 2 has completed Observed `amiga_baseline`, Observed non-recursive `amiga_list` on `RAM:` (PR #19), and Observed defaults-only `amiga_screen_text` (PR #20; [`discovery/stage2-screen-text-closeout.md`](discovery/stage2-screen-text-closeout.md)). Bounded Stage 2 review: [`discovery/stage2-discovery-review.md`](discovery/stage2-discovery-review.md). Next host focus: Phase 3 simulated read-only observation slice ([`discovery/phase3-next-functional-test-increment.md`](discovery/phase3-next-functional-test-increment.md)). Area C remains **parked**. Verified operational baseline is **not** claimed.
 
 ---
 
@@ -11,8 +11,8 @@ This roadmap outlines the phased progression of ATestFramework from foundational
 | Phase | Name | Status | Primary Focus |
 | --- | --- | --- | --- |
 | **Phase 1** | Foundational Design | **Complete** | Charter, design principles (`DP-01`–`DP-15`), conceptual architecture, terminology, roadmap, capability discovery methodology, and accepted ADRs (`ADR-0001`–`ADR-0009`) |
-| **Phase 2** | Discovery, Capability Audit & Specification Design | **In progress (Observed baseline + RAM: list; screen_text host enablement)** | Observed bootstrap + Observed `amiga_list` on `RAM:`; host `amiga_screen_text` admission + isolated rehearsal; physical screen-text session not yet authorised |
-| **Phase 3** | Technology Selection & Vertical-Slice Prototype | **Partially underway** | Initial stack ratified ([`ADR-0010`](adr/0010-initial-implementation-technology-stack.md)); simulated host runner accepted; physical ApolloOS validation remains gated on safety readiness and deferred hardening |
+| **Phase 2** | Discovery, Capability Audit & Specification Design | **In progress (Observed baseline + RAM: list + screen_text; tasks/loaded deferred)** | Three independent Observed discovery trees retained; Stage 2 inventory not fully verified; no verified operational baseline |
+| **Phase 3** | Technology Selection & Vertical-Slice Prototype | **Partially underway** | Stack + simulated runner accepted ([`ADR-0010`](adr/0010-initial-implementation-technology-stack.md)); next assessed increment is simulated read-only observation in `LifecycleRunner`; physical vertical slice still gated (Area C / `T:` / hardening) |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | Proposed | Expand tests across CLI, Workbench, applications, and cross-cutting services; support human, model-assisted, automated, and exploratory modes |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | Add AmigaOS target profile and capability mapping; generalise platform assumptions; evaluate additional compatible environments |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred (Unscheduled) | Remote power control, independent video capture, unattended recovery, controlled persistent-storage testing, non-MCP adapters, concurrent/parallel orchestration |
@@ -54,14 +54,16 @@ This roadmap outlines the phased progression of ATestFramework from foundational
 - Physical Stage 2 preparation — merged (PR #13). Restricted admission — merged (PR #14). ADR-0011 amended for autonomous bootstrap discovery (PR #17). Observed baseline mapping fix (PR #18).
 - **First physical discovery milestone (2026-12-04):** authorised bootstrap `amiga_baseline` over TLS to `apollo-v4-sa-phys-1`; raw protocol-5 telemetry obtained; host mapping defect corrected offline; hold reconciled. **Not** a verified operational baseline. Operational figures remain local.
 - **Second physical discovery milestone (2026-12-04):** authorised single-op `amiga_list(path="RAM:", recursive=False)` under `readonly_discovery`; Observed listing; authorisation consumed; target disposition CLEAN; evidence retained locally. Close-out: [`discovery/stage2-ram-list-closeout.md`](discovery/stage2-ram-list-closeout.md). Still **not** a verified operational baseline; does not establish `T:` / write usability / EXEC readiness.
+- **Third physical discovery milestone (2026-12-04):** authorised defaults-only `amiga_screen_text` under `readonly_discovery`; Observed hooked-text capture; authorisation consumed; CLEAN; screen bodies local-only. Close-out: [`discovery/stage2-screen-text-closeout.md`](discovery/stage2-screen-text-closeout.md). Bounded review: [`discovery/stage2-discovery-review.md`](discovery/stage2-discovery-review.md). Still **not** a verified operational baseline.
 
 **Goals (remaining):**
-- **Next Stage 2 physical contract (when authorised):** one defaults-only `amiga_screen_text` under `readonly_discovery` — host enablement + FakeAmiga rehearsal complete; proposal [`discovery/stage2-screen-text-physical-contract-proposal.md`](discovery/stage2-screen-text-physical-contract-proposal.md). `amiga_tasks` / `amiga_loaded` remain deferred.
-- **Staged discovery Stages 2–4:** Continue Documented / Exposed / Observed classifications; Stage 3 remains blocked on Area C hard bounds and live `T:` policy (not established by baseline).
+- **Deferred Stage 2 tools:** `amiga_tasks` / `amiga_loaded` remain deferred pending protocol-5 extension evidence — do not re-run baseline/list/screen_text merely to refresh evidence.
+- **Staged discovery Stages 2–4:** Stage 2 partially complete for three read-only ops; Stage 3 remains blocked on Area C hard bounds and live `T:` policy.
+- **Phase 3 host increment (assessed):** simulated read-only observation slice in `LifecycleRunner` — [`discovery/phase3-next-functional-test-increment.md`](discovery/phase3-next-functional-test-increment.md).
 - **ApolloOS Baseline Documentation:** Physical hardware, memory, OS version, Workbench baseline, clean-state checks (operator-assisted and/or Observed).
 - **Implicit Persistent-Write Audit:** Classify installed applications / Prefs / utilities for non-persistent testing.
 - **Capability Abstraction Contract:** Host–target interface behind an adapter boundary ([`ADR-0001`](adr/0001-amigent-independence-and-mcp-abstraction.md)).
-- **Safety & Resource Model / Orchestration / Outcome & Evidence / Test Spec Model / Operator Workflows:** As previously scoped; host-only spike may prototype several without physical contact.
+- **Safety & Resource Model / Orchestration / Outcome & Evidence / Test Spec Model / Operator Workflows:** Continue on the existing simulated runner path; physical vertical slice remains gated.
 
 **Exit Criteria:**
 - Completed staged discovery reviews and verified conceptual capability inventory entries for AmiGent on ApolloOS across applicable environments (where Stage progression is authorised).
