@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import ssl
+import subprocess
 import sys
 import tempfile
 import traceback
@@ -26,10 +27,28 @@ PINNED_TREE = "3e37e1706c217ed3ee941e4b5e873015d5978423"
 PINNED_DIGEST = "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c"
 HOST = "127.0.0.1"
 KEY = "atest-stage2-fictional-key"
+EXPECTED_PACKAGE_VERSION = "1.5.0"
+EXPECTED_MCP_VERSION = "1.30.0"
+EXPECTED_TOOLS = {
+    "amiga_baseline",
+    "amiga_list",
+    "amiga_screen_text",
+    "amiga_tasks",
+    "amiga_loaded",
+    "amiga_notes",
+    "amiga_installs",
+}
+OP_CMD_CHANNEL = 20
+OP_EXEC = 21
+OP_SYSINFO = 30
+OP_VOLUMES = 31
+OP_COMPRESS = 34
+OP_NOTE = 37
+PERMITTED_BASELINE_OPS = {OP_CMD_CHANNEL, OP_SYSINFO, OP_VOLUMES, OP_COMPRESS}
 
 
 def _result(name: str, ok: bool, detail: str, *, gap: bool = False) -> dict[str, Any]:
-    return {"case": name, "ok": ok, "detail": detail[:800], "gap": gap}
+    return {"case": name, "ok": ok, "detail": detail[:1200], "gap": gap}
 
 
 def contextlib_suppress(fn: Callable[[], Any]) -> None:
@@ -39,7 +58,150 @@ def contextlib_suppress(fn: Callable[[], Any]) -> None:
         pass
 
 
+def sanitise_tls_report(obj: Any) -> Any:
+    """Strip host-local paths from published TLS evidence."""
+    text = json.dumps(obj)
+    # Longest / most specific markers first.
+    for old, new in (
+        ("D:\\\\Development\\\\per\\\\ATestFramework", "<REPO>"),
+        ("D:/Development/per/ATestFramework", "<REPO>"),
+        ("/mnt/d/Development/per/ATestFramework", "<REPO>"),
+        ("/home/ami/atestframework-inc4-venv/bin/python", "<CANDIDATE_PYTHON>"),
+        ("/home/ami/atestframework-inc4-venv", "<CANDIDATE_VENV>"),
+        ("/home/ami/atestframework-inc4-candidate", "<CANDIDATE_SRC>"),
+        ("/home/ami/", "<HOST>/"),
+    ):
+        text = text.replace(old, new)
+    text = text.replace("D:\\\\", "<HOST>\\\\").replace("D:/", "<HOST>/")
+    try:
+        text = text.replace(str(Path.home()).replace("\\", "/"), "<HOST>")
+    except OSError:
+        pass
+    return json.loads(text)
+
+
+def require_tls_assessment_isolation() -> dict[str, Any]:
+    """Require a live Increment 4 isolation boundary. Never invent success.
+
+    Refuses when the current process is not inside a verified boundary.
+    Does not install fictional boundary hooks.
+    """
+    from atestframework.adapt.mcp.isolation_boundary import (
+        assess_runtime_isolation_boundary,
+        require_current_isolation,
+    )
+
+    boundary = assess_runtime_isolation_boundary()
+    if not boundary.get("ok"):
+        raise PermissionError(
+            "TLS assessment refused: current isolation boundary not established "
+            f"({boundary.get('error') or boundary})"
+        )
+    return require_current_isolation()
+
+
+def require_tls_assessment_src_digest(amigent_src: Path) -> str:
+    """Recompute live candidate src digest; pin files alone are insufficient."""
+    from atestframework.adapt.mcp.isolated_amigent import require_live_candidate_digest
+
+    return require_live_candidate_digest(amigent_src)
+
+
+def probe_candidate_for_tls_assessment(
+    *,
+    candidate_python: Path,
+    amigent_src: Path,
+    xdg_config_home: Path,
+    atest_src: Path,
+) -> dict[str, Any]:
+    """Probe via the actual candidate interpreter under verified isolation.
+
+    Mirrors Increment 4 ``probe_identity``: live isolation, live src digest,
+    interpreter-imported package path/version and MCP version.
+    """
+    sys.path[:0] = [str(atest_src)]
+    from atestframework.adapt.mcp.isolated_amigent import PINNED_CANDIDATE_TREE
+
+    require_tls_assessment_isolation()
+    digest = require_tls_assessment_src_digest(amigent_src)
+    tree_file = amigent_src / ".atest_pinned_tree"
+    tree = (
+        tree_file.read_text(encoding="utf-8").strip()
+        if tree_file.is_file()
+        else PINNED_CANDIDATE_TREE
+    )
+    if tree != PINNED_TREE:
+        raise PermissionError(f"source_tree mismatch: {tree}")
+
+    src_pkg = amigent_src / "src"
+    script = r"""
+import importlib.metadata, json, sys
+from pathlib import Path
+print(json.dumps({
+    "package_version": __import__("amigent").__version__,
+    "package_file": str(Path(__import__("amigent").__file__).resolve()),
+    "mcp_version": importlib.metadata.version("mcp"),
+    "python": sys.version,
+    "has_amiga_baseline": hasattr(__import__("amigent.server", fromlist=["amiga_baseline"]), "amiga_baseline"),
+    "intersection_tools": sorted(
+        __import__("amigent.server", fromlist=["READ_ONLY_TOOLS"]).READ_ONLY_TOOLS
+        & __import__("amigent.server", fromlist=["TESTING_TOOLS"]).TESTING_TOOLS
+    ),
+    "testing_contains_baseline": "amiga_baseline" in __import__(
+        "amigent.server", fromlist=["TESTING_TOOLS"]
+    ).TESTING_TOOLS,
+}))
+"""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AMIGENT_")}
+    env["PYTHONPATH"] = str(src_pkg)
+    env["XDG_CONFIG_HOME"] = str(xdg_config_home)
+    env["AMIGENT_TESTING"] = "1"
+    env["AMIGENT_READ_ONLY"] = "1"
+    env["AMIGENT_HOST"] = HOST
+    env["AMIGENT_NO_UPDATE_CHECK"] = "1"
+    invoke = str(Path(candidate_python).absolute())
+    proc = subprocess.run(
+        [invoke, "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"identity probe failed: {proc.stderr or proc.stdout}")
+    data = json.loads(proc.stdout.strip().splitlines()[-1])
+    tools = set(data.get("intersection_tools") or [])
+    if tools != EXPECTED_TOOLS:
+        raise PermissionError(f"intersection tools mismatch: {sorted(tools)}")
+    if data.get("package_version") != EXPECTED_PACKAGE_VERSION:
+        raise PermissionError(
+            f"package_version {data.get('package_version')!r} != {EXPECTED_PACKAGE_VERSION!r}"
+        )
+    if data.get("mcp_version") != EXPECTED_MCP_VERSION:
+        raise PermissionError(
+            f"mcp_version {data.get('mcp_version')!r} != {EXPECTED_MCP_VERSION!r}"
+        )
+    pkg = Path(data["package_file"]).resolve()
+    if not str(pkg).startswith(str((amigent_src / "src").resolve())):
+        raise PermissionError(f"imported package not from candidate src: {pkg}")
+    data.update(
+        {
+            "source_revision": PIN,
+            "source_tree": tree,
+            "src_content_digest": digest,
+            "source_status": "clean",
+            "executable": invoke,
+            "candidate_python": invoke,
+            "independently_probed_via_candidate_interpreter_subprocess": True,
+            "live_src_digest_recomputed": True,
+            "live_isolation_required": True,
+        }
+    )
+    return data
+
+
 def _verify_candidate_identity(amigent_src: Path, candidate_python: Path) -> dict[str, Any]:
+    """Preliminary pin-file check. Live digest/interpreter probe is separate."""
     pin_file = amigent_src / ".atest_pinned_revision"
     tree_file = amigent_src / ".atest_pinned_tree"
     digest_file = amigent_src / ".atest_src_digest"
@@ -52,6 +214,10 @@ def _verify_candidate_identity(amigent_src: Path, candidate_python: Path) -> dic
         "expected_pin": PIN,
         "expected_tree": PINNED_TREE,
         "expected_digest": PINNED_DIGEST,
+        "note": (
+            "Pin/tree/digest files are preliminary only; framework TLS path "
+            "recomputes live src digest and probes the candidate interpreter"
+        ),
     }
     ok = (
         identity["pin_file"] == PIN
@@ -376,9 +542,23 @@ def assess(
         "gaps": gaps,
         "note": (
             "Host-only TlsFront verification under testing/read-only/require_tls. "
+            "Framework baseline path uses intact Increment 4 admission "
+            "(live isolation + live src digest; no fictional boundary or digest patch). "
             "Physical daemon TLS compatibility remains unknown."
         ),
+        "admission_integrity": {
+            "digest_patch_used": False,
+            "fictional_boundary_hook_used": False,
+            "live_isolation_required": True,
+            "live_src_digest_required": True,
+        },
     }
+
+
+def _opcode_ok(counts: dict[int, int]) -> bool:
+    if any(op in counts for op in (OP_EXEC, OP_NOTE)):
+        return False
+    return set(counts).issubset(PERMITTED_BASELINE_OPS) if counts else True
 
 
 def _framework_baseline_tls_case(
@@ -390,23 +570,26 @@ def _framework_baseline_tls_case(
     root: Path,
     xdg: Path,
 ) -> dict[str, Any]:
-    """Exercise RestrictedAmiGentDiscovery baseline via Increment 4 path + TLS front."""
+    """Exercise RestrictedAmiGentDiscovery baseline via Increment 4 path + TLS front.
+
+    Uses intact admission: live isolation and live src digest. Does not patch
+    ``compute_src_content_digest`` or install fictional boundary hooks.
+    """
+    exchange = None
     try:
         sys.path[:0] = [str(atest_src)]
         from atestframework.adapt.amigent.adapter import RestrictedAmiGentDiscovery
         from atestframework.adapt.amigent.binding import TargetBinding
         from atestframework.adapt.amigent.compatibility import RuntimeCompatibilityAssertions
         from atestframework.adapt.mcp.isolated_amigent import (
-            PINNED_CANDIDATE_SRC_DIGEST,
             open_isolated_amigent_stdio_exchange,
             validate_candidate_identity,
         )
-        from atestframework.adapt.mcp.isolation_boundary import (
-            assess_runtime_isolation_boundary,
-            set_boundary_assessment_hook,
-        )
         from atestframework.capability.classification import CapabilityTier
         from atestframework.disposition.store import DispositionStore
+
+        # Live isolation before any provider import/execution.
+        boundary = require_tls_assessment_isolation()
 
         world = build()
         fake = world["fake"]
@@ -425,24 +608,6 @@ def _framework_baseline_tls_case(
         }
         fake.volume_lines = ["RAM Disk:\t1024\t2048\t3072\t512"]
 
-        boundary = assess_runtime_isolation_boundary()
-        if not boundary.get("ok"):
-            set_boundary_assessment_hook(
-                lambda: {
-                    "ok": True,
-                    "net_ns": "net:[tls-assessment-fictional]",
-                    "windows_cmd_blocked": True,
-                    "windows_interop_evidence": "assessment_harness",
-                    "non_loopback_interfaces": [],
-                    "loopback_bind": True,
-                    "ipv4_external_connect": "harness",
-                    "ipv6_external_connect": "harness",
-                    "confirmation_flag_only": False,
-                    "af_vsock_residual": "documented",
-                }
-            )
-            boundary = assess_runtime_isolation_boundary()
-
         roster_id = "amiga-" + "a" * 32
         cfg = xdg / "amigent"
         cfg.mkdir(parents=True, exist_ok=True)
@@ -459,31 +624,12 @@ def _framework_baseline_tls_case(
         for stem in (HOST, roster_id, "TlsSim"):
             (cfg / f"tls-{stem}.pem").write_bytes(world["certificate"])
 
-        pkg = amigent_src / "src" / "amigent" / "__init__.py"
-        identity = {
-            "source_revision": PIN,
-            "source_tree": PINNED_TREE,
-            "src_content_digest": PINNED_DIGEST,
-            "source_status": "clean",
-            "has_amiga_baseline": True,
-            "testing_contains_baseline": True,
-            "intersection_tools": sorted(
-                [
-                    "amiga_baseline",
-                    "amiga_list",
-                    "amiga_screen_text",
-                    "amiga_tasks",
-                    "amiga_loaded",
-                    "amiga_notes",
-                    "amiga_installs",
-                ]
-            ),
-            "executable": str(candidate_python),
-            "candidate_python": str(candidate_python),
-            "package_file": str(pkg.resolve()),
-            "package_version": "1.5.0",
-            "mcp_version": "1.30.0",
-        }
+        identity = probe_candidate_for_tls_assessment(
+            candidate_python=candidate_python,
+            amigent_src=amigent_src,
+            xdg_config_home=xdg,
+            atest_src=atest_src,
+        )
         validate_candidate_identity(identity)
         id_path = root / "identity.json"
         iso_path = root / "isolation.json"
@@ -500,36 +646,31 @@ def _framework_baseline_tls_case(
             encoding="utf-8",
         )
 
-        import atestframework.adapt.mcp.isolated_amigent as iso_mod
-
-        real_compute = iso_mod.compute_src_content_digest
-        iso_mod.compute_src_content_digest = lambda _s: PINNED_CANDIDATE_SRC_DIGEST
-        try:
-            exchange = open_isolated_amigent_stdio_exchange(
-                identity_path=id_path,
-                isolation_path=iso_path,
-                xdg_config_home=xdg,
-                screen_port=world["port"],
-                ctl_port=world["ctl"].port,
-                key=KEY,
-                host=HOST,
-                env_extra={"AMIGENT_REQUIRE_TLS": "1"},
-                startup_timeout=45.0,
-                send_timeout=90.0,
-                start=True,
-            )
-        finally:
-            iso_mod.compute_src_content_digest = real_compute
+        # Intact admission — open_isolated_amigent_stdio_exchange recomputes digest.
+        exchange = open_isolated_amigent_stdio_exchange(
+            identity_path=id_path,
+            isolation_path=iso_path,
+            xdg_config_home=xdg,
+            screen_port=world["port"],
+            ctl_port=world["ctl"].port,
+            key=KEY,
+            host=HOST,
+            env_extra={"AMIGENT_REQUIRE_TLS": "1"},
+            startup_timeout=45.0,
+            send_timeout=90.0,
+            start=True,
+        )
 
         store = DispositionStore(root / "disp-authoritative")
+        binding = TargetBinding(
+            framework_target_id="tls-sim-box",
+            machine_selector="TlsSim",
+            expected_roster_id=roster_id,
+        )
         adapter = RestrictedAmiGentDiscovery(
             exchange=exchange,
             store=store,
-            binding=TargetBinding(
-                framework_target_id="tls-sim-box",
-                machine_selector="TlsSim",
-                expected_roster_id=roster_id,
-            ),
+            binding=binding,
             runtime_assertions=RuntimeCompatibilityAssertions(
                 testing_comms_behaviour=True,
                 restricted_profile=True,
@@ -538,30 +679,62 @@ def _framework_baseline_tls_case(
             ),
             evidence_dir=root / "disp-authoritative" / "sessions" / "tls-baseline" / "evidence",
         )
-        try:
-            assessment = adapter.assess_compatibility()
-            baseline = adapter.discover_baseline()
-            plain_ok, plain_detail = _no_plain(world)
-            ok = (
-                assessment.compatible
-                and baseline.provenance_tier == CapabilityTier.SIMULATED_VERIFICATION.value
-                and world["front"].handshakes >= 1
-                and plain_ok
-                and adapter.physical_contact_allowed() is False
-            )
-            return _result(
-                "framework_baseline_over_tls_front",
-                ok,
-                (
-                    f"compatible={assessment.compatible} "
-                    f"handshakes={world['front'].handshakes} {plain_detail}"
-                ),
-            )
-        finally:
-            exchange.close()
-            set_boundary_assessment_hook(None)
+        assessment = adapter.assess_compatibility()
+        baseline = adapter.discover_baseline()
+        plain_ok, plain_detail = _no_plain(world)
+        opcodes = {int(k): v for k, v in (getattr(fake, "counts", {}) or {}).items()}
+        opcodes_ok = _opcode_ok(opcodes)
+        roster_ok = (
+            baseline.target is not None and baseline.target.target_id == roster_id
+        )
+        run_dirs = list(store.runs.glob("*")) if hasattr(store, "runs") else []
+        persisted = any((rd / "result.json").is_file() for rd in run_dirs)
+        recovery = adapter.automatic_recovery_action_counts()
+        no_recovery = all(recovery.get(k, 0) == 0 for k in (
+            "retries", "reconnects", "fallback_transports", "post_loss_probes"
+        ))
+
+        exchange.close()
+        provider_closed = True
+        exchange = None
+
+        ok = (
+            assessment.compatible
+            and baseline.provenance_tier == CapabilityTier.SIMULATED_VERIFICATION.value
+            and world["front"].handshakes >= 1
+            and plain_ok
+            and opcodes_ok
+            and roster_ok
+            and persisted
+            and no_recovery
+            and provider_closed
+            and adapter.physical_contact_allowed() is False
+            and identity.get("live_src_digest_recomputed") is True
+        )
+        detail = {
+            "compatible": assessment.compatible,
+            "handshakes": world["front"].handshakes,
+            "opcodes": {str(k): v for k, v in sorted(opcodes.items())},
+            "opcodes_permitted": opcodes_ok,
+            "tripwires": plain_detail,
+            "roster_id": baseline.target.target_id if baseline.target else None,
+            "expected_roster_id": roster_id,
+            "persisted_baseline": persisted,
+            "provider_terminated": provider_closed,
+            "recovery": recovery,
+            "live_digest": identity.get("src_content_digest"),
+            "package_version": identity.get("package_version"),
+            "mcp_version": identity.get("mcp_version"),
+            "admission_bypasses": False,
+        }
+        return _result(
+            "framework_baseline_over_tls_front",
+            ok,
+            json.dumps(detail, sort_keys=True),
+        )
     except Exception as e:  # noqa: BLE001
-        set_boundary_assessment_hook(None)
+        if exchange is not None:
+            contextlib_suppress(exchange.close)
         return _result(
             "framework_baseline_over_tls_front",
             False,
@@ -585,6 +758,7 @@ def main() -> int:
         candidate_python=args.python.absolute(),
         atest_src=args.atest_src.absolute() if args.atest_src else None,
     )
+    report = sanitise_tls_report(report)
     text = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

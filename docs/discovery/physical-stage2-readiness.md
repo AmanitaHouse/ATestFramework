@@ -1,6 +1,6 @@
 # Physical Stage 2 Preparation — Readiness Record
 
-> **Status:** Host-only preparation for review (R51–R53 close-out). **Does not authorise** physical target contact, enable physical admission in the framework, upgrade production AmiGent, or alter production MCP configuration.
+> **Status:** Host-only preparation for review (R51–R53; TLS admission-integrity correction). **Does not authorise** physical target contact, enable physical admission in the framework, upgrade production AmiGent, or alter production MCP configuration.
 >
 > **Basis:** Merged Increment 4 on `main` (`b2d97092e9b56b3b6b75a5add53fab79a80badc3`, tree ≡ reviewed PR #12 head `2ef9d79…`). AmiGent Areas A/B reference `f3990b6bcb1c08155da50701eea488d9ecf748ff`. Area C remains parked.
 >
@@ -76,9 +76,11 @@ AmiGent TLS is **certificate-pin** based (`tls.py`): no CA/DNS hostname check; p
 
 Harness: `tools/physical_stage2_prep/host_tls_assessment.py` + `tls_front_reuse.py`, under Increment 4 `unshare -Urmn` via `run_isolated_tls.sh`.
 
-Reuses AmiGent test facilities from pin `f3990b6` (`tests/test_mcp_safety.py`): **TlsFront**, Tripwire, KeyedFake, temporary certificates, plaintext/control-channel tripwires. Dedicated XDG and controlled env are set **before** AmiGent import. Candidate interpreter identity (pin/tree/digest + path) is verified explicitly. Fictional loopback only; no production secrets; no physical contact.
+Reuses AmiGent test facilities from pin `f3990b6` (`tests/test_mcp_safety.py`): **TlsFront**, Tripwire, KeyedFake, temporary certificates, plaintext/control-channel tripwires. Dedicated XDG and controlled env are set **before** AmiGent import. Fictional loopback only; no production secrets; no physical contact.
 
-Fixture: [`fixtures/physical-stage2-prep/host_tls_assessment.json`](fixtures/physical-stage2-prep/host_tls_assessment.json).
+**Admission integrity (corrected):** the framework-baseline TLS path uses intact Increment 4 checks — live `require_current_isolation` / `require_tls_assessment_isolation`, live `require_live_candidate_digest` / candidate-interpreter probe (package path, package version, MCP version). It does **not** patch `compute_src_content_digest` or install a fictional boundary hook. Pin/tree/digest files alone are preliminary; failed gates stop and record the real blocker.
+
+Fixture: [`fixtures/physical-stage2-prep/host_tls_assessment.json`](fixtures/physical-stage2-prep/host_tls_assessment.json) (paths sanitised).
 
 ### 3.3 Actual host outcomes (isolated run)
 
@@ -94,7 +96,7 @@ Fixture: [`fixtures/physical-stage2-prep/host_tls_assessment.json`](fixtures/phy
 | Connection / handshake failure | Connection refused; no plaintext diagnostic; no rediscovery | Host Simulated |
 | No plaintext diagnostic under testing | Tripwires quiet after TLS refuse | Host Simulated |
 | No automatic rediscovery/retry | `not_attempted` / hold semantics; no follow-up | Host Simulated |
-| Framework baseline over TlsFront | Increment 4 sealed path + `RestrictedAmiGentDiscovery`; `compatible=True`; handshakes≥1 | Host Simulated |
+| Framework baseline over TlsFront | Intact Increment 4 admission + `RestrictedAmiGentDiscovery`; live digest/isolation; handshake; permitted opcodes; quiet tripwires; roster bind; persisted baseline; provider terminated | Host Simulated |
 
 ### 3.4 Remaining TLS gap
 
@@ -260,7 +262,8 @@ After operator acceptance of this preparation:
 
 ## 10. Verification notes
 
-- Ordinary CI remains independent of physical targets, production credentials, AmiGent installs, and privileged isolation (**retain 201-test regression baseline**).
-- Host TLS assessment runs **separately** from ordinary CI (`run_isolated_tls.sh`).
+- Ordinary CI remains independent of physical targets, production credentials, AmiGent installs, and privileged isolation (**retain prior regression baseline**; Stage 2 prep adds focused refusal tests).
+- Host TLS assessment runs **separately** from ordinary CI (`run_isolated_tls.sh`) under live Increment 4 isolation with intact admission (no digest patch / no fictional boundary).
+- Published TLS fixture paths are sanitised (`<CANDIDATE_SRC>`, `<CANDIDATE_PYTHON>`, …).
 - No fabricated physical observations.
 - No merge without operator approval.

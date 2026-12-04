@@ -100,13 +100,62 @@ def test_clean_disposition_allows_session_inspect(tmp_path: Path) -> None:
     )
 
 
-def test_host_tls_assessment_module_exports_assess() -> None:
+def _load_tls_assessment_module():
     spec = importlib.util.spec_from_file_location("host_tls_assessment_under_test", TLS_TOOL)
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    return mod
+
+
+def test_host_tls_assessment_module_exports_assess() -> None:
+    mod = _load_tls_assessment_module()
     assert callable(mod.assess)
     assert mod.PIN.startswith("f3990b6")
+    assert callable(mod.require_tls_assessment_isolation)
+    assert callable(mod.require_tls_assessment_src_digest)
+
+
+def test_tls_assessment_source_has_no_admission_bypasses() -> None:
+    """Actual harness must not patch digest or invent isolation success."""
+    text = TLS_TOOL.read_text(encoding="utf-8")
+    assert "set_boundary_assessment_hook" not in text
+    assert "compute_src_content_digest =" not in text
+    assert "lambda _s: PINNED_CANDIDATE_SRC_DIGEST" not in text
+    assert "net:[tls-assessment-fictional]" not in text
+    assert "require_live_candidate_digest" in text
+    assert "require_tls_assessment_isolation" in text
+
+
+def test_require_tls_assessment_isolation_refuses_failed_boundary() -> None:
+    """Simulated unit input: failed live isolation must refuse (no fictional ok)."""
+    from atestframework.adapt.mcp.isolation_boundary import set_boundary_assessment_hook
+
+    mod = _load_tls_assessment_module()
+    set_boundary_assessment_hook(
+        lambda: {
+            "ok": False,
+            "error": "simulated_failed_isolation_for_unit_test",
+            "confirmation_flag_only": False,
+            "windows_cmd_blocked": False,
+            "net_ns": None,
+        }
+    )
+    try:
+        with pytest.raises(PermissionError, match="isolation boundary not established"):
+            mod.require_tls_assessment_isolation()
+    finally:
+        set_boundary_assessment_hook(None)
+
+
+def test_require_tls_assessment_src_digest_refuses_mismatch(tmp_path: Path) -> None:
+    """Simulated unit input: mismatched/empty candidate src must refuse."""
+    mod = _load_tls_assessment_module()
+    empty = tmp_path / "empty-candidate"
+    (empty / "src").mkdir(parents=True)
+    (empty / "src" / "placeholder.txt").write_text("not-the-pinned-tree\n", encoding="utf-8")
+    with pytest.raises(PermissionError, match="pinned digest|does not match"):
+        mod.require_tls_assessment_src_digest(empty)
 
 
 def test_tls_fixture_records_actual_tlsfront_outcomes() -> None:
@@ -115,6 +164,8 @@ def test_tls_fixture_records_actual_tlsfront_outcomes() -> None:
     assert data["production_secrets_used"] is False
     assert data["actionable_ok"] is True
     assert data["candidate_identity"]["ok"] is True
+    assert data.get("admission_integrity", {}).get("digest_patch_used") is False
+    assert data.get("admission_integrity", {}).get("fictional_boundary_hook_used") is False
     cases = {c["case"]: c for c in data["cases"]}
     for name in (
         "authenticated_tls_success",
@@ -127,8 +178,23 @@ def test_tls_fixture_records_actual_tlsfront_outcomes() -> None:
         "missing_pin",
     ):
         assert cases[name]["ok"] is True, name
+    baseline_detail = json.loads(cases["framework_baseline_over_tls_front"]["detail"])
+    assert baseline_detail["admission_bypasses"] is False
+    assert baseline_detail["compatible"] is True
+    assert baseline_detail["handshakes"] >= 1
+    assert baseline_detail["opcodes_permitted"] is True
+    assert baseline_detail["persisted_baseline"] is True
+    assert baseline_detail["provider_terminated"] is True
+    assert baseline_detail["live_digest"] == (
+        "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c"
+    )
     assert any(g["case"] == "physical_daemon_tls" for g in data["gaps"])
     assert "TlsFront" in data.get("facilities", "")
+    # Sanitised published evidence: no raw home paths.
+    blob = json.dumps(data)
+    assert "/home/ami/" not in blob
+    assert "D:/Development" not in blob
+    assert "D:\\\\Development" not in blob
 
 
 def test_readiness_document_exists_and_disclaims_authorisation() -> None:
