@@ -143,6 +143,11 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
             _require_arg(op, field, "recursive")
             _check_path(field, op.args["path"])
             _require_type(op.args["recursive"], bool, field, "recursive")
+            if op.args["recursive"] is not False:
+                raise ValidationError(
+                    f"{field}: observe_directory_listing admits recursive=false only "
+                    "(recursive simulation is not implemented in this slice)"
+                )
             if field in {"prepare", "cleanup"}:
                 raise ValidationError(
                     f"{field}: observe_directory_listing is only admitted in execute"
@@ -247,9 +252,40 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
             raise ValidationError(
                 "observe_directory_listing requires at least one observation_* assertion"
             )
+        unrelated_assertions = [
+            a.kind for a in defn.assertions if a.kind not in OBSERVATION_ASSERTIONS
+        ]
+        if unrelated_assertions:
+            raise ValidationError(
+                "observation-only tests refuse unrelated assertions: "
+                f"{sorted(set(unrelated_assertions))}"
+            )
         if not any(e.kind == "directory_listing_observation" for e in defn.evidence):
             raise ValidationError(
                 "observe_directory_listing requires directory_listing_observation evidence"
+            )
+        allowed_evidence = {"directory_listing_observation", "baseline"}
+        bad_evidence = [
+            e.kind for e in defn.evidence if e.kind not in allowed_evidence
+        ]
+        if bad_evidence:
+            raise ValidationError(
+                "observation-only tests refuse unrelated evidence kinds: "
+                f"{sorted(set(bad_evidence))}"
+            )
+
+    has_observation_op = any(
+        op.op.lower() == "observe_directory_listing" for op in defn.execute
+    )
+    if not has_observation_op:
+        if any(a.kind in OBSERVATION_ASSERTIONS for a in defn.assertions):
+            raise ValidationError(
+                "observation_* assertions require observe_directory_listing execute"
+            )
+        if any(e.kind == "directory_listing_observation" for e in defn.evidence):
+            raise ValidationError(
+                "directory_listing_observation evidence requires "
+                "observe_directory_listing execute"
             )
 
     needed = required_capabilities_for(defn)

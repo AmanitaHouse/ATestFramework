@@ -6,6 +6,7 @@ import pytest
 
 from atestframework.adapt.observation import (
     ObservationError,
+    bind_observation_to_request,
     public_directory_listing_observation,
     validate_public_directory_listing_observation,
 )
@@ -36,6 +37,34 @@ def test_validate_rejects_sensitive_fields():
     bad["entry_names"] = ["x"]
     with pytest.raises(ObservationError, match="unknown fields|non-public"):
         validate_public_directory_listing_observation(bad)
+
+
+def test_validate_does_not_coerce_entry_count_string():
+    obs = public_directory_listing_observation(
+        path="RAM:atest/fixture/",
+        recursive=False,
+        empty_directory=False,
+        entry_count=2,
+    )
+    bad = dict(obs)
+    bad["entry_count"] = "2"
+    with pytest.raises(ObservationError, match="entry_count"):
+        validate_public_directory_listing_observation(bad)
+
+
+def test_bind_rejects_path_mismatch():
+    obs = public_directory_listing_observation(
+        path="RAM:atest/fixture/",
+        recursive=False,
+        empty_directory=False,
+        entry_count=2,
+    )
+    with pytest.raises(ObservationError, match="path"):
+        bind_observation_to_request(
+            obs,
+            requested_path="RAM:atest/other/",
+            requested_recursive=False,
+        )
 
 
 def test_observation_definition_requires_zero_scratch_and_evidence():
