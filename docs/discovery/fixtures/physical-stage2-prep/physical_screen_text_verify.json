@@ -44,7 +44,7 @@
           "successful_baseline_collection": true
         },
         "empty_text": true,
-        "error": null,
+        "error": "<redacted>",
         "further_request_refused": true,
         "handshakes": 1,
         "label": "empty_success",
@@ -75,7 +75,8 @@
             "not_exec_or_area_c_readiness",
             "custom_pixel_text_invisible",
             "pre_daemon_windows_may_omit_text",
-            "behind_front_screens_unreadable"
+            "behind_front_screens_unreadable",
+            "status_templates_not_applied_inside_window_text"
           ],
           "note_line_count": 0,
           "provenance_source": "restricted_physical_path_verification",
@@ -92,7 +93,7 @@
       "case": "populated_screen_text_success",
       "ok": true,
       "outcome": {
-        "char_count": 204,
+        "char_count": 238,
         "collection_kind": "successful_non_empty",
         "disposition": {
           "autonomous_discovery": true,
@@ -103,7 +104,7 @@
           "successful_baseline_collection": true
         },
         "empty_text": false,
-        "error": null,
+        "error": "<redacted>",
         "further_request_refused": true,
         "handshakes": 1,
         "label": "populated",
@@ -121,7 +122,7 @@
           "verified_exited": true
         },
         "public_summary": {
-          "char_count": 204,
+          "char_count": 238,
           "collection_kind": "successful_non_empty",
           "contents_sensitivity": "operational_local_screen_text",
           "empty_text": false,
@@ -134,7 +135,8 @@
             "not_exec_or_area_c_readiness",
             "custom_pixel_text_invisible",
             "pre_daemon_windows_may_omit_text",
-            "behind_front_screens_unreadable"
+            "behind_front_screens_unreadable",
+            "status_templates_not_applied_inside_window_text"
           ],
           "note_line_count": 1,
           "provenance_source": "restricted_physical_path_verification",
@@ -161,7 +163,7 @@
           "permitted_operation": "amiga_screen_text",
           "successful_baseline_collection": false
         },
-        "error": "RestrictedAdapterError: screen text unsupported or unavailable on target (NOTEXT / missing hooks / pre-1.3.0); not a successful Observed capture",
+        "error": "<redacted>",
         "further_request_refused": true,
         "handshakes": 1,
         "label": "unsupported",
@@ -192,7 +194,7 @@
           "permitted_operation": "amiga_screen_text",
           "successful_baseline_collection": false
         },
-        "error": "RestrictedAdapterError: Error executing tool amiga_screen_text: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:56819: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.",
+        "error": "<redacted>",
         "further_request_refused": true,
         "handshakes": 0,
         "label": "connection_failure",
@@ -205,6 +207,68 @@
           "verified_exited": true
         },
         "text_seen": false
+      }
+    },
+    {
+      "case": "screen_text_post_text_communications_loss_hold",
+      "ok": true,
+      "outcome": {
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "is_verified_operational_baseline": false,
+          "permitted_operation": "amiga_screen_text",
+          "successful_baseline_collection": false
+        },
+        "error": "<redacted>",
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "post_text_drop",
+        "opcodes": {
+          "20": 1,
+          "30": 1,
+          "32": 1
+        },
+        "opcodes_ok": true,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "text_seen": true
+      }
+    },
+    {
+      "case": "screen_text_malformed_response_hold",
+      "ok": true,
+      "outcome": {
+        "disposition": {
+          "autonomous_discovery": true,
+          "exclusion_retained": true,
+          "fully_complete": false,
+          "is_verified_operational_baseline": false,
+          "permitted_operation": "amiga_screen_text",
+          "successful_baseline_collection": false
+        },
+        "error": "<redacted>",
+        "further_request_refused": true,
+        "handshakes": 1,
+        "label": "malformed_text",
+        "opcodes": {
+          "20": 1,
+          "30": 1,
+          "32": 1
+        },
+        "opcodes_ok": true,
+        "plaintext_knocks": 0,
+        "provider_termination": {
+          "is_target_recovery": false,
+          "returncode": 0,
+          "verified_exited": true
+        },
+        "text_seen": true
       }
     }
   ],

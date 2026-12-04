@@ -3,6 +3,11 @@
 Preserves the original text for local operational evidence. Public summaries
 expose counts and classification only — never screen content.
 
+Status recognition uses AmiGent ``screentext.render`` whole-response templates
+only when the body has **no** window/row capture structure. Marker phrases that
+appear inside ordinary displayed window text remain successful non-empty
+captures.
+
 Does **not** infer Workbench state, OS identity, volume layout, verified
 operational baseline, or EXEC readiness from returned text.
 """
@@ -20,16 +25,15 @@ CollectionKind = Literal[
     "unsupported_unavailable",
 ]
 
-# AmiGent screentext.render / error messages that indicate hooks unavailable.
-_UNSUPPORTED_MARKERS = (
+# Whole-response status templates from AmiGent screentext.render / server errors.
+# Matched only when the body has no window/row capture structure.
+_UNSUPPORTED_STATUS_PREFIXES = (
     "amigentd records no text on this Amiga",
-    "started with NOTEXT",
     "reading the screen's text needs amigentd",
-    "needs amigentd 1.3.0",
 )
 
-_EMPTY_FRONT_MARKERS = (
-    "no text recorded on the front screen",
+_EMPTY_STATUS_PREFIXES = (
+    "no text recorded on the front screen:",
 )
 
 INTERPRETATION_LIMITS = (
@@ -42,6 +46,7 @@ INTERPRETATION_LIMITS = (
     "custom_pixel_text_invisible",
     "pre_daemon_windows_may_omit_text",
     "behind_front_screens_unreadable",
+    "status_templates_not_applied_inside_window_text",
 )
 
 
@@ -56,8 +61,8 @@ class ProviderIndependentScreenText:
     empty_text: bool
     window_header_count: int
     row_line_count: int
-    char_count: int
     note_line_count: int
+    char_count: int
     provenance_tier: str
     provenance_source: str
     interpretation_limits: tuple[str, ...] = field(
@@ -97,19 +102,6 @@ class ProviderIndependentScreenText:
         }
 
 
-def _classify(text: str) -> CollectionKind:
-    lowered = text.lower()
-    for marker in _UNSUPPORTED_MARKERS:
-        if marker.lower() in lowered:
-            return "unsupported_unavailable"
-    if text == "":
-        return "successful_empty"
-    for marker in _EMPTY_FRONT_MARKERS:
-        if marker.lower() in lowered:
-            return "successful_empty"
-    return "successful_non_empty"
-
-
 def _count_structure(text: str) -> tuple[int, int, int]:
     """Heuristic structure counts from AmiGent render layout (not identity)."""
     windows = 0
@@ -123,6 +115,43 @@ def _count_structure(text: str) -> tuple[int, int, int]:
         elif line.startswith("note:"):
             notes += 1
     return windows, rows, notes
+
+
+def _is_notes_only(text: str) -> bool:
+    lines = [ln for ln in text.splitlines() if ln.strip() != ""]
+    if not lines:
+        return False
+    return all(ln.startswith("note:") for ln in lines)
+
+
+def _starts_with_any(text: str, prefixes: tuple[str, ...]) -> bool:
+    lowered = text.lstrip()
+    for prefix in prefixes:
+        if lowered.startswith(prefix) or lowered.lower().startswith(prefix.lower()):
+            return True
+    return False
+
+
+def _classify(text: str) -> CollectionKind:
+    if text == "":
+        return "successful_empty"
+
+    windows, rows, _notes = _count_structure(text)
+    # Capture structure present → content, never status-by-substring.
+    if windows > 0 or rows > 0:
+        return "successful_non_empty"
+
+    # Structure-free whole-response status templates only.
+    if _starts_with_any(text, _UNSUPPORTED_STATUS_PREFIXES):
+        return "unsupported_unavailable"
+    if _starts_with_any(text, _EMPTY_STATUS_PREFIXES):
+        return "successful_empty"
+    if _is_notes_only(text):
+        # AmiGent may return only note: lines when windows exist but have no rows.
+        return "successful_empty"
+
+    # Unrecognised structure-free body: do not invent unsupported/empty status.
+    return "successful_non_empty"
 
 
 def map_amiga_screen_text(

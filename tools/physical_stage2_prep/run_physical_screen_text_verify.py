@@ -28,10 +28,12 @@ PERMITTED_SCREEN_OPS = frozenset({20, 30, 31, 34, OP_TEXT})
 # Recording active, no windows → AmiGent "no text recorded on the front screen…"
 WIRE_EMPTY = "I\t5\t0\t0\t0\n"
 # Recording + one window + one row (synthetic; fixture redacts rendered text).
+# Includes a privacy canary that must never appear in public fixture outcomes.
+SCREEN_TEXT_CANARY = "ATEST_SCREEN_TEXT_CANARY_7f3c9e2a"
 WIRE_POPULATED = (
     "I\t5\t0\t0\t0\n"
     "W\t1\t10\t10\t200\t100\ta\tShell\n"
-    "L\t1\t20\t30\t80\t10\tSyntheticShellPrompt\n"
+    f"L\t1\t20\t30\t80\t10\tSyntheticShellPrompt {SCREEN_TEXT_CANARY}\n"
 )
 
 
@@ -46,22 +48,28 @@ def _opcode_ok(counts: dict[int, int]) -> bool:
 
 
 def _redact_outcome(outcome: dict) -> dict:
-    """Strip screen-content bodies from committed fixture outcomes."""
-    out = dict(outcome)
-    for key in (
-        "raw_text",
-        "formatted_text",
-        "screen_text_local",
-        "capture_local",
-        "sample_text",
+    """Strip screen-content bodies from committed fixture outcomes.
+
+    Uses structure-aware scrubbing (not truncation alone) so canaries and
+    free-form provider/screen text cannot remain in public fixture trees.
+    """
+    from atestframework.adapt.amigent.screen_text_privacy import (  # noqa: PLC0415
+        contains_screen_text_canary,
+        scrub_public_structure,
+    )
+
+    out = scrub_public_structure(dict(outcome))
+    if isinstance(out, dict) and "public_summary" in out and isinstance(
+        out["public_summary"], dict
     ):
-        if key in out:
-            out[key] = "<redacted>"
-    if "public_summary" in out and isinstance(out["public_summary"], dict):
         summary = dict(out["public_summary"])
         summary.pop("raw_text", None)
         summary["raw_text_redacted"] = True
         out["public_summary"] = summary
+    if contains_screen_text_canary(out):
+        raise RuntimeError(
+            "screen-text canary escaped into public fixture outcome after scrub"
+        )
     return out
 
 
@@ -462,16 +470,19 @@ def main() -> int:
                 outcome["path_verification"] = bool(auth_p.path_verification)
                 outcome["restricted_physical_exchange"] = bool(is_phys_p)
                 # Confirm local text existed but do not publish it.
+                local_raw = getattr(capture_p, "raw_text", "") or ""
                 local_has_text = bool(
-                    getattr(capture_p, "raw_text", "")
-                    and "SyntheticShellPrompt" in getattr(capture_p, "raw_text", "")
+                    "SyntheticShellPrompt" in local_raw and SCREEN_TEXT_CANARY in local_raw
                 )
+                public_blob = json.dumps(outcome, sort_keys=True)
+                canary_public = SCREEN_TEXT_CANARY in public_blob
                 add(
                     "populated_screen_text_success",
                     bool(
                         outcome["collection_kind"] == "successful_non_empty"
                         and outcome["empty_text"] is False
                         and local_has_text
+                        and not canary_public
                         and (outcome["window_header_count"] or 0) >= 1
                         and outcome["text_seen"]
                         and outcome["opcodes_ok"]
@@ -581,6 +592,96 @@ def main() -> int:
             except Exception as e:  # noqa: BLE001
                 add(
                     "screen_text_connection_failure_hold",
+                    False,
+                    {"error": f"{type(e).__name__}: {e}"},
+                )
+
+            # --- Communications loss after TEXT transmission ---
+            session_drop = None
+            try:
+                world_d = build()
+                world_d["fake"].info = dict(rich_info)
+                world_d["fake"].volume_lines = ["RAM Disk:\t1024\t2048\t3072\t512"]
+                world_d["fake"].screen_text_wire = WIRE_EMPTY
+                world_d["fake"].drop_after_text = True
+                _prepare_xdg(world_d["certificate"], roster_id)
+                session_drop, world_d, _, _auth_d = _open_st_session(
+                    auth_root=root / "authoritative-posttext-drop",
+                    world=world_d,
+                    identity=identity,
+                    session_id="sess-st-posttext-drop",
+                    authorisation_id="auth-st-posttext-drop",
+                    cert=world_d["certificate"],
+                )
+                err = None
+                try:
+                    session_drop.discover_screen_text_once()
+                    err = "unexpected success"
+                except Exception as exc:  # noqa: BLE001
+                    err = f"{type(exc).__name__}: {exc}"
+                outcome = _close_outcome(
+                    session_drop, world_d, error=err, label="post_text_drop"
+                )
+                public_err_ok = SCREEN_TEXT_CANARY not in (err or "")
+                add(
+                    "screen_text_post_text_communications_loss_hold",
+                    err is not None
+                    and "unexpected" not in err
+                    and public_err_ok
+                    and outcome.get("text_seen") is True
+                    and outcome["provider_termination"]["verified_exited"] is True
+                    and outcome["disposition"].get("exclusion_retained") is True,
+                    outcome,
+                )
+            except Exception as e:  # noqa: BLE001
+                add(
+                    "screen_text_post_text_communications_loss_hold",
+                    False,
+                    {"error": f"{type(e).__name__}: {e}"},
+                )
+
+            # --- Malformed TEXT reply after transmission ---
+            session_m = None
+            try:
+                world_m = build()
+                world_m["fake"].info = dict(rich_info)
+                world_m["fake"].volume_lines = ["RAM Disk:\t1024\t2048\t3072\t512"]
+                # Truncated / non-framed reply after TEXT accept.
+                world_m["fake"].malformed_text_reply = (
+                    b"\xff\xfe" + SCREEN_TEXT_CANARY.encode("ascii") + b"\x00\x01"
+                )
+                _prepare_xdg(world_m["certificate"], roster_id)
+                session_m, world_m, _, _auth_m = _open_st_session(
+                    auth_root=root / "authoritative-malformed",
+                    world=world_m,
+                    identity=identity,
+                    session_id="sess-st-malformed",
+                    authorisation_id="auth-st-malformed",
+                    cert=world_m["certificate"],
+                )
+                err = None
+                try:
+                    session_m.discover_screen_text_once()
+                    err = "unexpected success"
+                except Exception as exc:  # noqa: BLE001
+                    err = f"{type(exc).__name__}: {exc}"
+                outcome = _close_outcome(
+                    session_m, world_m, error=err, label="malformed_text"
+                )
+                add(
+                    "screen_text_malformed_response_hold",
+                    err is not None
+                    and "unexpected" not in err
+                    and SCREEN_TEXT_CANARY not in (err or "")
+                    and SCREEN_TEXT_CANARY not in json.dumps(outcome, sort_keys=True)
+                    and outcome.get("text_seen") is True
+                    and outcome["provider_termination"]["verified_exited"] is True
+                    and outcome["disposition"].get("exclusion_retained") is True,
+                    outcome,
+                )
+            except Exception as e:  # noqa: BLE001
+                add(
+                    "screen_text_malformed_response_hold",
                     False,
                     {"error": f"{type(e).__name__}: {e}"},
                 )

@@ -50,6 +50,10 @@ from atestframework.adapt.amigent.screen_text_map import (
     ScreenTextMappingError,
     map_amiga_screen_text,
 )
+from atestframework.adapt.amigent.screen_text_privacy import (
+    public_failure_category,
+    public_failure_message,
+)
 from atestframework.adapt.mcp.baseline_extract import (
     BaselineExtractionError,
     extract_baseline_or_error,
@@ -828,6 +832,7 @@ class RestrictedAmiGentDiscovery:
                         exchange, runtime_assertions=self.runtime_assertions
                     )
                 except McpError as e:
+                    # Classify full provider text; expose only the public category.
                     raise self._handle_provider_failure(
                         run_id,
                         evidence_root,
@@ -836,18 +841,33 @@ class RestrictedAmiGentDiscovery:
                         error_kind=e.error_kind,
                         mcp_error=e,
                         pre_operation_setup=True,
+                        public_detail=public_failure_message(
+                            public_failure_category(
+                                framework_kind=(
+                                    "interrupted"
+                                    if e.interrupted
+                                    else "not_attempted"
+                                ),
+                                is_communications_loss=True,
+                                interrupted=e.interrupted,
+                            )
+                        ),
+                        local_diagnostic=str(e),
                     ) from e
                 except TypeError as e:
+                    pub = public_failure_message("screen_text_setup_failed")
                     result = self._finish_blocked(
                         run_id,
                         evidence_root,
-                        self._brief(str(e)),
+                        pub,
                         infrastructure=InfrastructureOutcome.PREREQUISITE_BLOCKED,
+                        extra={
+                            "kind": "local_diagnostic",
+                            "sensitivity": "operational_local",
+                            "text": self._brief(str(e)),
+                        },
                     )
-                    raise RestrictedAdapterError(
-                        result.messages[0] if result.messages else str(e),
-                        result=result,
-                    ) from e
+                    raise RestrictedAdapterError(pub, result=result) from e
                 self._compatibility = assessment
             try:
                 self._durable_preserve(
@@ -864,22 +884,27 @@ class RestrictedAmiGentDiscovery:
             except OSError as e:
                 raise self._host_persist_error(run_id, e) from e
             if not assessment.compatible:
+                pub = public_failure_message("screen_text_setup_failed")
                 result = self._finish_blocked(
                     run_id,
                     evidence_root,
-                    "compatibility contract not satisfied: "
-                    + "; ".join(assessment.refusal_reasons or ["unspecified"]),
+                    pub,
                     infrastructure=InfrastructureOutcome.PREREQUISITE_BLOCKED,
+                    extra={
+                        "kind": "local_diagnostic",
+                        "sensitivity": "operational_local",
+                        "refusal_reasons": list(
+                            assessment.refusal_reasons or ["unspecified"]
+                        ),
+                    },
                 )
-                raise RestrictedAdapterError(
-                    result.messages[0] if result.messages else "incompatible",
-                    result=result,
-                )
+                raise RestrictedAdapterError(pub, result=result)
 
             gate = assess_amiga_screen_text_arguments(
                 screen_args, require_machine=self.binding.machine_selector
             )
             if not gate.admitted or gate.normalised_arguments is None:
+                # Admission reasons are framework-owned (no screen content).
                 result = self._finish_blocked(
                     run_id,
                     evidence_root,
@@ -899,6 +924,13 @@ class RestrictedAmiGentDiscovery:
                     interrupted=e.interrupted,
                     error_kind=e.error_kind,
                     mcp_error=e,
+                    public_detail=public_failure_message(
+                        public_failure_category(
+                            is_communications_loss=True,
+                            interrupted=e.interrupted,
+                        )
+                    ),
+                    local_diagnostic=str(e),
                 ) from e
             except Exception as e:  # noqa: BLE001
                 raise self._handle_provider_failure(
@@ -907,6 +939,10 @@ class RestrictedAmiGentDiscovery:
                     str(e) or type(e).__name__,
                     interrupted=False,
                     error_kind=McpErrorKind.PROTOCOL_ERROR,
+                    public_detail=public_failure_message(
+                        "screen_text_communications_loss"
+                    ),
+                    local_diagnostic=str(e) or type(e).__name__,
                 ) from e
 
             try:
@@ -919,8 +955,13 @@ class RestrictedAmiGentDiscovery:
                         {
                             "kind": "raw_screen_text_response",
                             "raw": _safe_raw(raw),
-                            "extraction_error": str(e),
-                            "screen_content_redacted_from_error_path": True,
+                            "local_diagnostic": {
+                                "sensitivity": "operational_local",
+                                "extraction_error": self._brief(str(e), limit=2000),
+                            },
+                            "public_failure_category": (
+                                "screen_text_malformed_or_ambiguous"
+                            ),
                         },
                     )
                 except OSError as persist_err:
@@ -929,18 +970,29 @@ class RestrictedAmiGentDiscovery:
                     run_id,
                     evidence_root,
                     host_baseline_processing_failure(
-                        f"screen_text response malformed/ambiguous: {e}"
+                        public_failure_message("screen_text_malformed_or_ambiguous")
                     ),
                     retain_exclusion_on_taint_failure=True,
+                    extra_evidence={
+                        "local_diagnostic": {
+                            "sensitivity": "operational_local",
+                            "extraction_error": self._brief(str(e), limit=2000),
+                        }
+                    },
                 ) from e
 
             if extraction.is_error:
+                err_text = extraction.error_text or "tool error"
                 raise self._handle_provider_failure(
                     run_id,
                     evidence_root,
-                    extraction.error_text or "tool error",
+                    err_text,
                     interrupted=False,
                     error_kind=McpErrorKind.TOOL_ERROR,
+                    public_detail=public_failure_message(
+                        public_failure_category(framework_kind="unsupported")
+                    ),
+                    local_diagnostic=err_text,
                 )
 
             try:
@@ -971,9 +1023,15 @@ class RestrictedAmiGentDiscovery:
                     run_id,
                     evidence_root,
                     host_baseline_processing_failure(
-                        f"screen_text mapping failed on host: {e}"
+                        public_failure_message("screen_text_malformed_or_ambiguous")
                     ),
                     retain_exclusion_on_taint_failure=True,
+                    extra_evidence={
+                        "local_diagnostic": {
+                            "sensitivity": "operational_local",
+                            "mapping_error": self._brief(str(e), limit=2000),
+                        }
+                    },
                 ) from e
 
             if capture.collection_kind == "unsupported_unavailable":
@@ -995,11 +1053,17 @@ class RestrictedAmiGentDiscovery:
                     run_id,
                     evidence_root,
                     host_baseline_processing_failure(
-                        "screen text unsupported or unavailable on target "
-                        "(NOTEXT / missing hooks / pre-1.3.0); not a successful "
-                        "Observed capture"
+                        public_failure_message(
+                            "screen_text_unsupported_or_unavailable"
+                        )
                     ),
                     retain_exclusion_on_taint_failure=True,
+                    extra_evidence={
+                        "local_diagnostic": {
+                            "sensitivity": "operational_local",
+                            "collection_kind": "unsupported_unavailable",
+                        }
+                    },
                 )
 
             if (
@@ -1266,6 +1330,8 @@ class RestrictedAmiGentDiscovery:
         error_kind: McpErrorKind | str | None,
         mcp_error: McpError | None = None,
         pre_operation_setup: bool = False,
+        public_detail: str | None = None,
+        local_diagnostic: str | None = None,
     ) -> RestrictedAdapterError:
         # Classify the complete provider response before any diagnostic truncation
         # so later conflicting markers beyond the brief limit are not discarded.
@@ -1274,10 +1340,15 @@ class RestrictedAmiGentDiscovery:
         classification = classify_provider_failure(
             message, interrupted=interrupted, error_kind=error_kind
         )
-        classification = replace(
-            classification,
-            detail=self._brief(classification.detail),
-        )
+        if public_detail is not None:
+            # Keep kind/comms classification from the full message; expose only
+            # the safe public detail in ordinary result / exception text.
+            classification = replace(classification, detail=public_detail)
+        else:
+            classification = replace(
+                classification,
+                detail=self._brief(classification.detail),
+            )
         # Pre-operation initialise/enumeration failures are setup failures unless
         # already classified as interruption/comms-loss from the exchange.
         if (
@@ -1287,15 +1358,25 @@ class RestrictedAmiGentDiscovery:
             and classification.infrastructure
             != InfrastructureOutcome.HOST_PERSISTENCE_FAILED
         ):
+            setup_detail = (
+                public_detail
+                if public_detail is not None
+                else self._brief(
+                    f"pre-operation setup failed before baseline call: "
+                    f"{classification.detail}"
+                )
+            )
             classification = replace(
                 classification,
                 infrastructure=InfrastructureOutcome.SETUP_FAILED,
-                detail=self._brief(
-                    f"pre-operation setup failed before baseline call: "
-                    f"{classification.detail}"
-                ),
+                detail=setup_detail,
             )
         extra: dict[str, Any] = {}
+        if local_diagnostic is not None:
+            extra["local_diagnostic"] = {
+                "sensitivity": "operational_local",
+                "text": self._brief(local_diagnostic, limit=4000),
+            }
         if mcp_error is not None:
             if mcp_error.raw_evidence is not None:
                 if isinstance(mcp_error.raw_evidence, BoundedPayload):
@@ -1305,6 +1386,7 @@ class RestrictedAmiGentDiscovery:
                 else:
                     extra["raw"] = mcp_error.raw_evidence
             if mcp_error.stderr_diagnostics is not None:
+                # Keep stderr locally; do not copy into public result messages.
                 extra["stderr_diagnostics"] = mcp_error.stderr_diagnostics.to_dict()
                 if mcp_error.stderr_diagnostics.truncated:
                     self._run_evidence_truncated = True
