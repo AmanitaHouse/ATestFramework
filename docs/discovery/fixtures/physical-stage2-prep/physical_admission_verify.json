@@ -1,5 +1,6 @@
 {
   "actionable_ok": true,
+  "admission_path": true,
   "cases": [
     {
       "case": "outer_gates",
@@ -12,23 +13,52 @@
       "ok": true
     },
     {
+      "case": "adapter_not_exposed",
+      "detail": "refused",
+      "ok": true
+    },
+    {
       "case": "second_baseline_refused",
       "detail": "single amiga_baseline already used; additional target requests require a separate authorisation",
       "ok": true
     },
     {
       "case": "authenticated_baseline_success",
-      "detail": "handshakes=1 tier=simulated_verification term={'verified_exited': True, 'returncode': 0, 'pid': 495, 'note': 'process-exit verified via wait/poll; not target recovery', 'is_target_recovery': False, 'is_verified_operational_baseline': False} opcodes={20: 1, 30: 2, 31: 1}",
+      "detail": "handshakes=1 tier=simulated_verification term={'verified_exited': True, 'returncode': 0, 'pid': 1030, 'note': 'process-exit verified via wait/poll; not target recovery', 'is_target_recovery': False, 'is_verified_operational_baseline': False, 'lifetime': {'wall_seconds': 120.0, 'remaining': 119.12864128800015, 'fired': False, 'stopped': True, 'expire_detail': {}, 'terminates_process': True}, 'final_disposition': {'run_id': '1306d419-d820-40b9-ae93-22b71d43c5fb', 'fully_complete': True, 'interrupt_reason': None, 'result_present': True, 'exclusion_holder': None, 'provider_termination': {'verified_exited': True, 'returncode': 0, 'pid': 1030, 'note': 'process-exit verified via wait/poll; not target recovery', 'is_target_recovery': False, 'is_verified_operational_baseline': False, 'lifetime': {'wall_seconds': 120.0, 'remaining': 119.12864128800015, 'fired': False, 'stopped': True, 'expire_detail': {}, 'terminates_process': True}}}} opcodes={20: 1, 30: 2, 31: 1}",
+      "ok": true
+    },
+    {
+      "case": "sparse_baseline",
+      "detail": "tier=simulated_verification term={'verified_exited': True, 'returncode': 0, 'pid': 1057, 'note': 'process-exit verified via wait/poll; not target recovery', 'is_target_recovery': False, 'is_verified_operational_baseline': False, 'lifetime': {'wall_seconds': 120.0, 'remaining': 119.14733172399997, 'fired': False, 'stopped': True, 'expire_detail': {}, 'terminates_process': True}, 'final_disposition': {'run_id': '53e5f309-9072-4c47-ac48-7eaa508d68e1', 'fully_complete': True, 'interrupt_reason': None, 'result_present': True, 'exclusion_holder': None, 'provider_termination': {'verified_exited': True, 'returncode': 0, 'pid': 1057, 'note': 'process-exit verified via wait/poll; not target recovery', 'is_target_recovery': False, 'is_verified_operational_baseline': False, 'lifetime': {'wall_seconds': 120.0, 'remaining': 119.14733172399997, 'fired': False, 'stopped': True, 'expire_detail': {}, 'terminates_process': True}}}}",
       "ok": true
     },
     {
       "case": "wrong_certificate",
-      "detail": "AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:30762: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.",
+      "detail": "RestrictedAdapterError: Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:29487: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1029). No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before furthe\u2026[detail truncated]",
+      "ok": true
+    },
+    {
+      "case": "connection_failure",
+      "detail": "dead_port_ref=21852 unused=58377 RestrictedAdapterError: Error executing tool amiga_baseline: AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): AMIGENT_TESTING_ERR=not_attempted AMIGENT_TESTING: not attempted (before transmission): cannot reach amigentd at amiga-ffffffffffffffffffffffffffffffff:58377: [Errno 111] Connection refused. No reconnect, repeat, fallback, rediscovery or follow-up was attempted. Call amigent.safety.resume(...) before further operations on this Amiga.. No reconnect, repeat, fallback, redisc\u2026[detail truncated]",
+      "ok": true
+    },
+    {
+      "case": "interrupted_baseline",
+      "detail": "TimeoutError: physical session lifetime expired before baseline; conservative interrupt, hold, no retry; fired=True; hold=active",
+      "ok": true
+    },
+    {
+      "case": "deadline_expiry",
+      "detail": "TimeoutError: physical session lifetime expired before baseline; conservative interrupt, hold, no retry; fired=True",
+      "ok": true
+    },
+    {
+      "case": "durable_claim_reuse_refused",
+      "detail": "authorisation 'auth-sim-1' already claimed; reuse across reconstruction/restart/concurrent admission refused",
       "ok": true
     }
   ],
   "contact_mode": "host_simulated_tls",
   "expected_digest": "26752f2e0d570f35d2ca7f8148d16575afc0034ffb8d061a145b52d5aa0edd1c",
-  "physical_contact": false,
-  "pin": "f3990b6bcb1c08155da50701eea488d9ecf748ff"
+  "physical_contact": false
 }

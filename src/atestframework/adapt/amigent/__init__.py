@@ -27,7 +27,7 @@ from .physical_authorisation import (
     mint_fictional_host_authorisation,
 )
 from .physical_binding import PhysicalTargetBinding
-from .physical_limits import LIMIT_CATALOG, SessionDeadline
+from .physical_limits import LIMIT_CATALOG, ProviderLifetimeGuard, SessionDeadline
 from .physical_network import NetworkAdmissionContract
 from .physical_preflight import (
     OperatorPreflightRecord,
@@ -65,6 +65,7 @@ __all__ = [
     "PhysicalRegistrationStore",
     "PhysicalSessionLayout",
     "PhysicalTargetBinding",
+    "ProviderLifetimeGuard",
     "RestrictedAdapterError",
     "RestrictedAmiGentDiscovery",
     "RuntimeCompatibilityAssertions",

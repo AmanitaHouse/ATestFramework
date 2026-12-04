@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -12,16 +15,21 @@ from atestframework.adapt.amigent.physical_admission import (
 )
 from atestframework.adapt.amigent.physical_authorisation import (
     SessionAuthorisation,
+    claim_authorisation_durably,
     mint_fictional_host_authorisation,
+    _tls_fingerprint,
 )
 from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
 from atestframework.adapt.amigent.physical_limits import (
     LIMIT_CATALOG,
+    ProviderLifetimeGuard,
     SessionDeadline,
 )
 from atestframework.adapt.amigent.physical_network import NetworkAdmissionContract
 from atestframework.adapt.amigent.physical_preflight import (
+    OperatorPreflightRecord,
     PreflightField,
+    REQUIRED_FIELD_NAMES,
     fictional_complete_preflight,
 )
 from atestframework.adapt.amigent.physical_registration import (
@@ -30,6 +38,18 @@ from atestframework.adapt.amigent.physical_registration import (
 )
 from atestframework.disposition.store import DispositionStore
 
+PIN_MATERIAL = b"fictional-tls-certificate-material"
+FP = _tls_fingerprint(PIN_MATERIAL)
+
+
+def _runtime_identity(tmp_path: Path) -> dict:
+    return {
+        "src_content_digest": "digest-abc",
+        "package_file": str(tmp_path / "pkg" / "amigent" / "__init__.py"),
+        "package_version": "1.5.0",
+        "mcp_version": "1.30.0",
+    }
+
 
 def _binding(**kwargs) -> PhysicalTargetBinding:
     base = dict(
@@ -37,7 +57,7 @@ def _binding(**kwargs) -> PhysicalTargetBinding:
         amigent_roster_id="amiga-ffffffffffffffffffffffffffffffff",
         machine_selector="FictionalBox",
         network_endpoint="127.0.0.1:6801",
-        tls_peer_identity="tls-pin:fictional",
+        tls_peer_identity=FP,
         operator_hardware_identity="operator-label:desk-1",
         status="draft",
         notes=("fictional",),
@@ -46,40 +66,68 @@ def _binding(**kwargs) -> PhysicalTargetBinding:
     return PhysicalTargetBinding(**base)
 
 
+def _mint(tmp_path: Path, binding: PhysicalTargetBinding | None = None, **kwargs):
+    binding = binding or _binding()
+    pre = fictional_complete_preflight(framework_target_id=binding.framework_target_id)
+    auth = mint_fictional_host_authorisation(
+        binding=binding,
+        preflight=pre,
+        runtime_identity=_runtime_identity(tmp_path),
+        authoritative_root=tmp_path,
+        session_id=kwargs.pop("session_id", "sess-1"),
+        tls_pin_material=PIN_MATERIAL,
+        **kwargs,
+    )
+    return auth, pre, binding
+
+
 def test_default_physical_admission_refused() -> None:
     assert DEFAULT_PHYSICAL_CONTACT_ALLOWED is False
     with pytest.raises(PermissionError, match="refused by default"):
         refuse_default_physical_admission()
 
 
-def test_authorisation_reuse_refused(tmp_path: Path) -> None:
-    binding = _binding()
-    pre = fictional_complete_preflight(framework_target_id=binding.framework_target_id)
-    auth = mint_fictional_host_authorisation(
-        binding=binding,
-        preflight=pre,
-        runtime_identity_digest="digest",
-        authoritative_root=tmp_path,
-        session_id="sess-1",
-    )
-    auth.consume()
-    with pytest.raises(PermissionError, match="already consumed"):
-        auth.consume()
+def test_durable_authorisation_claim_refuses_reuse(tmp_path: Path) -> None:
+    auth, _pre, _binding = _mint(tmp_path)
+    claim_authorisation_durably(authoritative_root=tmp_path, authorisation=auth)
+    with pytest.raises(PermissionError, match="already claimed|already exists"):
+        claim_authorisation_durably(authoritative_root=tmp_path, authorisation=auth)
+
+
+def test_durable_claim_refuses_existing_session_dir(tmp_path: Path) -> None:
+    auth, _pre, _binding = _mint(tmp_path, session_id="sess-exist")
+    (tmp_path / "sessions" / "sess-exist").mkdir(parents=True)
+    with pytest.raises(PermissionError, match="already exists"):
+        claim_authorisation_durably(authoritative_root=tmp_path, authorisation=auth)
 
 
 def test_authorisation_mismatch_refused(tmp_path: Path) -> None:
     binding = _binding()
     other = _binding(network_endpoint="127.0.0.1:9999")
-    pre = fictional_complete_preflight(framework_target_id=binding.framework_target_id)
-    auth = mint_fictional_host_authorisation(
-        binding=binding,
-        preflight=pre,
-        runtime_identity_digest="digest",
-        authoritative_root=tmp_path,
-        session_id="sess-1",
-    )
+    auth, _pre, _ = _mint(tmp_path, binding=binding)
     with pytest.raises(PermissionError, match="network_endpoint"):
         auth.assert_matches_binding(other)
+
+
+def test_authorisation_binds_full_preflight_digest(tmp_path: Path) -> None:
+    auth, pre, binding = _mint(tmp_path)
+    # Mutate a copy with same record_id but different content.
+    fields = list(pre.fields)
+    changed = []
+    for f in fields:
+        if f.name == "O1_session_header":
+            changed.append(PreflightField(f.name, f.availability, "different-header"))
+        else:
+            changed.append(f)
+    other = OperatorPreflightRecord(
+        record_id=pre.record_id,
+        framework_target_id=pre.framework_target_id,
+        fields=tuple(changed),
+        no_concurrent_amigents_confirmed=True,
+        fictional=True,
+    )
+    with pytest.raises(PermissionError, match="preflight_contract_digest"):
+        auth.assert_matches_preflight(other)
 
 
 def test_physical_contact_mode_cannot_be_minted_nonfictional(tmp_path: Path) -> None:
@@ -91,14 +139,24 @@ def test_physical_contact_mode_cannot_be_minted_nonfictional(tmp_path: Path) -> 
             amigent_roster_id="amiga-ffffffffffffffffffffffffffffffff",
             machine_selector="FictionalBox",
             network_endpoint="192.0.2.10:6801",
-            tls_peer_identity="tls-pin:x",
+            tls_certificate_fingerprint=FP,
             operator_hardware_identity="hw",
             runtime_identity_digest="d",
+            runtime_package_file="p",
+            runtime_package_version="1",
+            runtime_mcp_version="1",
             authoritative_root=str(tmp_path),
-            preflight_record_id="p",
+            preflight_contract_digest="p",
+            registration_contract_digest="r",
             session_id="s1",
             fictional=False,
         )
+
+
+def test_frozen_authorisation_refuses_mutation(tmp_path: Path) -> None:
+    auth, _pre, _ = _mint(tmp_path)
+    with pytest.raises(Exception):
+        auth.process_wall_s = 1.0  # type: ignore[misc]
 
 
 def test_tainted_disposition_refuses_fresh_dir(tmp_path: Path) -> None:
@@ -122,7 +180,7 @@ def test_registration_identity_change_blocked_while_tainted(tmp_path: Path) -> N
     binding = _binding()
     reg.register(binding)
     DispositionStore(auth_root).mark_tainted(binding.framework_target_id, "taint")
-    changed = _binding(tls_peer_identity="tls-pin:other")
+    changed = _binding(tls_peer_identity=_tls_fingerprint(b"other-cert"))
     with pytest.raises(PermissionError, match="bypass"):
         reg.register(changed)
 
@@ -131,33 +189,57 @@ def test_network_refuses_non_loopback_for_simulated() -> None:
     contract = NetworkAdmissionContract(
         contact_mode="host_simulated_tls",
         authorised_endpoint="127.0.0.1:6801",
-        tls_peer_identity="tls-pin:x",
+        tls_certificate_fingerprint=FP,
     )
-    contract.assert_host_allowed("127.0.0.1")
+    contract.assert_endpoint_match(host="127.0.0.1", base_port=6801, tls_listen_port=6802)
     with pytest.raises(PermissionError):
-        contract.assert_host_allowed("192.0.2.10")
+        contract.assert_endpoint_match(host="192.0.2.10", base_port=6801)
 
 
 def test_network_physical_mode_refused() -> None:
     contract = NetworkAdmissionContract(
         contact_mode="physical",
         authorised_endpoint="192.0.2.10:6801",
-        tls_peer_identity="tls-pin:x",
+        tls_certificate_fingerprint=FP,
     )
     with pytest.raises(PermissionError, match="not authorised in this increment"):
-        contract.assert_host_allowed("192.0.2.10")
+        contract.assert_endpoint_match(host="192.0.2.10", base_port=6801)
+
+
+def test_network_distinguishes_tls_port() -> None:
+    contract = NetworkAdmissionContract(
+        contact_mode="host_simulated_tls",
+        authorised_endpoint="127.0.0.1:6801",
+        tls_certificate_fingerprint=FP,
+    )
+    data = contract.to_dict()
+    assert data["amigentd_base_port"] == 6801
+    assert data["amigent_tls_port"] == 6802
+    with pytest.raises(PermissionError, match="TLS listen port"):
+        contract.assert_endpoint_match(
+            host="127.0.0.1", base_port=6801, tls_listen_port=6801
+        )
 
 
 def test_missing_preflight_reserve_blocks() -> None:
-    fields = (
-        PreflightField("O7_memory_and_reserve", "unavailable", "", True, True),
-    )
-    from atestframework.adapt.amigent.physical_preflight import OperatorPreflightRecord
-
+    rebuilt = []
+    for n in REQUIRED_FIELD_NAMES:
+        if n == "O7_memory_and_reserve":
+            rebuilt.append(PreflightField(n, "unavailable", ""))
+        elif n in {"O4_T_assign", "O5_daemon_flags"}:
+            rebuilt.append(PreflightField(n, "unavailable", ""))
+        elif n == "O2_environment":
+            rebuilt.append(PreflightField(n, "confirmed", "Workbench"))
+        elif n == "O8_responsiveness_and_ram":
+            rebuilt.append(PreflightField(n, "confirmed", "responsive=yes; ram_usable=yes"))
+        elif n == "O9_physical_recovery":
+            rebuilt.append(PreflightField(n, "confirmed", "recovery_available=yes"))
+        else:
+            rebuilt.append(PreflightField(n, "confirmed", "ok"))
     rec = OperatorPreflightRecord(
         record_id="p",
         framework_target_id="fictional-v4-1",
-        fields=fields,
+        fields=tuple(rebuilt),
         no_concurrent_amigents_confirmed=True,
         fictional=True,
     )
@@ -165,19 +247,108 @@ def test_missing_preflight_reserve_blocks() -> None:
         rec.assert_admissible()
 
 
+def test_preflight_refuses_negative_judgements() -> None:
+    fields = []
+    for n in REQUIRED_FIELD_NAMES:
+        if n in {"O4_T_assign", "O5_daemon_flags"}:
+            fields.append(PreflightField(n, "unavailable", ""))
+        elif n == "O2_environment":
+            fields.append(PreflightField(n, "confirmed", "Workbench"))
+        elif n == "O7_memory_and_reserve":
+            fields.append(PreflightField(n, "confirmed", "operator_reserve=inadequate"))
+        elif n == "O8_responsiveness_and_ram":
+            fields.append(PreflightField(n, "confirmed", "responsive=yes; ram_usable=yes"))
+        elif n == "O9_physical_recovery":
+            fields.append(PreflightField(n, "confirmed", "recovery_available=yes"))
+        else:
+            fields.append(PreflightField(n, "confirmed", "ok"))
+    with pytest.raises(PermissionError, match="negative|affirmative|O7"):
+        OperatorPreflightRecord(
+            record_id="p",
+            framework_target_id="fictional-v4-1",
+            fields=tuple(fields),
+            no_concurrent_amigents_confirmed=True,
+        ).assert_admissible()
+
+
+def test_preflight_refuses_missing_concurrent_confirmation() -> None:
+    pre = fictional_complete_preflight(framework_target_id="fictional-v4-1")
+    bad = OperatorPreflightRecord(
+        record_id=pre.record_id,
+        framework_target_id=pre.framework_target_id,
+        fields=pre.fields,
+        no_concurrent_amigents_confirmed=False,
+        fictional=True,
+    )
+    with pytest.raises(PermissionError, match="concurrent"):
+        bad.assert_admissible()
+
+
+def test_preflight_refuses_optional_note_on_indispensable() -> None:
+    fields = []
+    for f in fictional_complete_preflight(framework_target_id="fictional-v4-1").fields:
+        if f.name == "O7_memory_and_reserve":
+            fields.append(
+                PreflightField(
+                    f.name,
+                    f.availability,
+                    f.value,
+                    notes="optional for this run",
+                )
+            )
+        else:
+            fields.append(f)
+    with pytest.raises(PermissionError, match="optional"):
+        OperatorPreflightRecord(
+            record_id="p",
+            framework_target_id="fictional-v4-1",
+            fields=tuple(fields),
+            no_concurrent_amigents_confirmed=True,
+        )
+
+
 def test_session_deadline_caps_and_expires() -> None:
     d = SessionDeadline(wall_seconds=0.01)
-    import time
-
     time.sleep(0.02)
     with pytest.raises(TimeoutError, match="wall clock"):
         d.raise_if_expired(phase="test")
+    assert d.to_dict()["terminates_process"] is False
 
 
-def test_limit_catalog_documents_tcp_tls_limitation() -> None:
+def test_provider_lifetime_guard_terminates_subprocess() -> None:
+    """Controlled short-duration subprocess — not merely SessionDeadline.expired()."""
+    import subprocess
+    import sys
+
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+    )
+    terminated = {"ok": False}
+
+    def force() -> None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except Exception:  # noqa: BLE001
+            proc.kill()
+            proc.wait(timeout=5)
+        terminated["ok"] = proc.poll() is not None
+
+    guard = ProviderLifetimeGuard(wall_seconds=0.2, force_terminate=force)
+    guard.start()
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline and proc.poll() is None:
+        time.sleep(0.05)
+    guard.stop()
+    assert guard.fired is True
+    assert terminated["ok"] is True
+    assert proc.poll() is not None
+
+
+def test_limit_catalog_does_not_claim_hard_until_verified() -> None:
     by_name = {s.name: s for s in LIMIT_CATALOG}
-    assert by_name["provider_process_wall"].enforcement == "hard"
-    assert by_name["baseline_operation"].enforcement == "hard"
+    assert by_name["provider_process_wall"].enforcement == "intended_pending_verification"
+    assert by_name["baseline_operation"].enforcement == "intended_pending_verification"
     assert by_name["tcp_connect"].enforcement == "not_independently_available"
     assert by_name["tls_handshake"].enforcement == "not_independently_available"
 
@@ -195,6 +366,40 @@ def test_stdio_verify_terminated_on_never_started() -> None:
     from atestframework.adapt.mcp.stdio import StdioProcessTransport
 
     t = StdioProcessTransport(command=["python", "-c", "pass"], env={})
-    # Not started — verify_terminated should report no process.
     info = t.verify_terminated()
     assert info["verified_exited"] is True
+
+
+def test_roster_resolution_required(tmp_path: Path) -> None:
+    xdg = tmp_path / "xdg"
+    cfg = xdg / "amigent"
+    cfg.mkdir(parents=True)
+    (cfg / "amigas.json").write_text(
+        json.dumps(
+            [
+                {
+                    "id": "amiga-ffffffffffffffffffffffffffffffff",
+                    "name": "FictionalBox",
+                    "host": "127.0.0.1",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    contract = NetworkAdmissionContract(
+        contact_mode="host_simulated_tls",
+        authorised_endpoint="127.0.0.1:6801",
+        tls_certificate_fingerprint=FP,
+    )
+    entry = contract.assert_roster_resolves(
+        xdg_config_home=xdg,
+        machine_selector="FictionalBox",
+        roster_id="amiga-ffffffffffffffffffffffffffffffff",
+    )
+    assert entry["host"] == "127.0.0.1"
+    with pytest.raises(PermissionError, match="does not resolve|do not both match"):
+        contract.assert_roster_resolves(
+            xdg_config_home=xdg,
+            machine_selector="Other",
+            roster_id="amiga-ffffffffffffffffffffffffffffffff",
+        )
