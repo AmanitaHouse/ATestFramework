@@ -21,6 +21,7 @@ from atestframework.adapt.amigent.observation_privacy import (
 from atestframework.adapt.errors import (
     AdapterError,
     BaselineError,
+    ClassifiedLifecycleError,
     CleanupError,
     CommunicationsError,
 )
@@ -137,6 +138,8 @@ class IsolatedAmigentObservationAdapter:
         self._contact(3)
         try:
             provider = self.ops.capture_baseline()
+        except ClassifiedLifecycleError:
+            raise
         except CommunicationsError:
             raise
         except LifecycleBridgeError as e:
@@ -198,6 +201,8 @@ class IsolatedAmigentObservationAdapter:
             )
         try:
             _listing, public = self.ops.observe_ram_list()
+        except ClassifiedLifecycleError:
+            raise
         except CommunicationsError:
             raise
         except ObservationError:

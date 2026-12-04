@@ -12,7 +12,7 @@ no silent reset of consumed or held session state (R85–R86).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as dc_replace
 from typing import Any
 
 from atestframework.adapt.amigent.admission import assess_operation_admission
@@ -26,7 +26,12 @@ from atestframework.adapt.amigent.compatibility import (
     RuntimeCompatibilityAssertions,
     assess_restricted_compatibility,
 )
-from atestframework.adapt.amigent.failures import classify_provider_failure
+from atestframework.adapt.amigent.failures import (
+    FailureClassification,
+    classify_provider_failure,
+    host_baseline_processing_failure,
+    identity_uncertainty,
+)
 from atestframework.adapt.amigent.list_admission import (
     ADMITTED_LIST_PATH,
     ADMITTED_LIST_TOOL,
@@ -41,7 +46,12 @@ from atestframework.adapt.amigent.observation_privacy import (
     public_observation_failure_category_from_classification,
     public_observation_failure_message,
 )
-from atestframework.adapt.errors import AdapterError, BaselineError, CommunicationsError
+from atestframework.adapt.errors import (
+    AdapterError,
+    BaselineError,
+    ClassifiedLifecycleError,
+    CommunicationsError,
+)
 from atestframework.adapt.mcp.baseline_extract import (
     BaselineExtractionError,
     extract_baseline_or_error,
@@ -94,6 +104,51 @@ class AdmittedLifecycleObservationOps:
     tool_call_args: list[dict[str, Any]] = field(default_factory=list)
     ordinary_requests_after_hold: int = 0
     wire_requests_at_hold: int | None = None
+
+    def __post_init__(self) -> None:
+        self._admit_fresh_session()
+
+    def _admit_fresh_session(self) -> None:
+        """Refuse already-started or previously consumed sessions (R88)."""
+        exchange = self.exchange
+        if getattr(exchange, "_lifecycle_observation_bound", False):
+            raise LifecycleBridgeError(
+                "isolated observation bridge refuses an exchange already bound "
+                "to another formal lifecycle run"
+            )
+        if is_authorised_isolated_amigent_exchange(exchange):
+            if bool(getattr(exchange, "_started", False)):
+                raise LifecycleBridgeError(
+                    "isolated observation bridge refuses an already-started "
+                    "provider session; open with start=False for deferred launch"
+                )
+            transport = getattr(exchange, "transport", None)
+            poll = getattr(transport, "poll", None) if transport is not None else None
+            if callable(poll) and poll() is not None:
+                raise LifecycleBridgeError(
+                    "isolated observation bridge refuses a previously consumed "
+                    "provider session (subprocess already exited)"
+                )
+            pid_attr = getattr(transport, "pid", None) if transport is not None else None
+            pid = pid_attr() if callable(pid_attr) else pid_attr
+            if pid is not None and not bool(getattr(exchange, "_started", False)):
+                # Live process without this bridge owning start — foreign session.
+                raise LifecycleBridgeError(
+                    "isolated observation bridge refuses a provider session that "
+                    "already has a live subprocess"
+                )
+        if isinstance(exchange, SimulatedMcpExchange):
+            req = getattr(exchange, "request_count", None)
+            if callable(req) and int(req()) > 0:
+                raise LifecycleBridgeError(
+                    "observation bridge refuses a previously consumed simulated "
+                    "exchange session"
+                )
+            if bool(getattr(exchange, "is_held", lambda: False)()):
+                raise LifecycleBridgeError(
+                    "observation bridge refuses a held simulated exchange session"
+                )
+        object.__setattr__(exchange, "_lifecycle_observation_bound", True)
 
     def reset_session(self) -> None:
         """Explicitly refused — one bridge/exchange per formal run (R85)."""
@@ -155,42 +210,46 @@ class AdmittedLifecycleObservationOps:
         if isinstance(exchange, CapturedFixtureExchange):
             self._provider_started = True
             return
+        if is_authorised_isolated_amigent_exchange(exchange):
+            if bool(getattr(exchange, "_started", False)):
+                raise LifecycleBridgeError(
+                    "isolated observation bridge refuses a provider session "
+                    "started outside deferred admission for this formal run"
+                )
+            start = getattr(exchange, "start", None)
+            if not callable(start):
+                raise LifecycleBridgeError(
+                    "isolated observation bridge missing start() for deferred launch"
+                )
+            start()
+            self._provider_started = True
+            return
+        # Authorised fixture stdio: start only if still deferred.
         started = bool(getattr(exchange, "_started", True))
         start = getattr(exchange, "start", None)
         if not started and callable(start):
             start()
         self._provider_started = True
 
-    def _public_raise_from_mcp(self, exc: McpError, *, stage: str) -> None:
-        classification = classify_provider_failure(
-            str(exc),
-            interrupted=bool(getattr(exc, "interrupted", False)),
-            error_kind=getattr(exc, "error_kind", None),
-        )
+    def _raise_classified(self, classification: FailureClassification) -> None:
+        """Hold when required, then raise with public detail only (R86/R88)."""
         if classification.refuse_further_ordinary_ops:
             self._mark_terminal_hold()
         category = public_observation_failure_category_from_classification(
             classification
         )
         message = public_observation_failure_message(category)
-        if (
-            classification.refuse_further_ordinary_ops
-            or classification.is_communications_loss
-            or classification.kind.value
-            in {
-                "interrupted",
-                "uncertain_completion",
-                "held",
-                "not_attempted",
-                "conflicting_markers",
-                "malformed_marker",
-                "unknown_ambiguous",
-            }
-        ):
-            raise CommunicationsError(message) from None
-        if stage == "baseline":
-            raise BaselineError(message) from None
-        raise ObservationError(message) from None
+        public_cls = dc_replace(classification, detail=message)
+        raise ClassifiedLifecycleError(message, classification=public_cls) from None
+
+    def _public_raise_from_mcp(self, exc: McpError, *, stage: str) -> None:
+        del stage  # classification owns infrastructure; stage is runner concern
+        classification = classify_provider_failure(
+            str(exc),
+            interrupted=bool(getattr(exc, "interrupted", False)),
+            error_kind=getattr(exc, "error_kind", None),
+        )
+        self._raise_classified(classification)
 
     def _ensure_compatibility(self, exchange: McpExchange) -> None:
         # Cached incompatible assessments must refuse without re-contact (R85).
@@ -296,10 +355,12 @@ class AdmittedLifecycleObservationOps:
         try:
             extraction = extract_baseline_or_error(raw)
         except BaselineExtractionError:
-            self._mark_terminal_hold()
-            raise BaselineError(
-                public_observation_failure_message("observation_identity_uncertain")
-            ) from None
+            self._raise_classified(
+                identity_uncertainty(
+                    "baseline response malformed/ambiguous; identity uncertain"
+                )
+            )
+            raise  # pragma: no cover
         if extraction.is_error:
             # Treat tool-error text through the classifier (no raw leak).
             fake = McpError(
@@ -317,30 +378,38 @@ class AdmittedLifecycleObservationOps:
                 provenance_source=source,
             )
         except BaselineIdentityError:
-            self._mark_terminal_hold()
-            raise BaselineError(
-                public_observation_failure_message("observation_identity_uncertain")
-            ) from None
+            self._raise_classified(
+                identity_uncertainty(
+                    "baseline target identity malformed; identity uncertain"
+                )
+            )
+            raise  # pragma: no cover
         except BaselineMappingError:
-            self._mark_terminal_hold()
-            raise BaselineError(
-                public_observation_failure_message("observation_host_processing_failed")
-            ) from None
+            self._raise_classified(
+                host_baseline_processing_failure(
+                    "baseline mapping failed on host (not target identity validation)"
+                )
+            )
+            raise  # pragma: no cover
         if baseline.provenance_tier != CapabilityTier.SIMULATED_VERIFICATION.value:
-            raise BaselineError(
-                public_observation_failure_message("observation_host_processing_failed")
+            self._raise_classified(
+                host_baseline_processing_failure(
+                    "simulated verification must not be recorded as Exposed or Observed"
+                )
             )
+            raise  # pragma: no cover
         if baseline.provenance_source != source:
-            raise BaselineError(
-                public_observation_failure_message("observation_host_processing_failed")
+            self._raise_classified(
+                host_baseline_processing_failure(
+                    "baseline provenance_source mismatch vs exchange context"
+                )
             )
+            raise  # pragma: no cover
         # Roster identity must match before the sequence may proceed to listing.
         identity_error = self._verify_roster_binding(baseline)
         if identity_error is not None:
-            self._mark_terminal_hold()
-            raise BaselineError(
-                public_observation_failure_message("observation_identity_uncertain")
-            ) from None
+            self._raise_classified(identity_uncertainty(identity_error))
+            raise  # pragma: no cover
         self._provider_baseline = baseline
         self._baseline_done = True
         return baseline
@@ -383,15 +452,21 @@ class AdmittedLifecycleObservationOps:
             self._public_raise_from_mcp(e, stage="list")
             raise  # pragma: no cover
         except Exception:
-            raise ObservationError(
-                public_observation_failure_message("observation_host_processing_failed")
-            ) from None
+            self._raise_classified(
+                host_baseline_processing_failure(
+                    "list host processing failed after provider call"
+                )
+            )
+            raise  # pragma: no cover
         try:
             extraction = extract_list_or_error(raw)
         except ListExtractionError:
-            raise ObservationError(
-                public_observation_failure_message("observation_malformed_or_ambiguous")
-            ) from None
+            self._raise_classified(
+                host_baseline_processing_failure(
+                    "list response malformed on host (extraction)"
+                )
+            )
+            raise  # pragma: no cover
         if extraction.is_error:
             fake = McpError(
                 extraction.error_text or "list tool error",
@@ -411,17 +486,26 @@ class AdmittedLifecycleObservationOps:
                 provenance_source=source,
             )
         except ListMappingError:
-            raise ObservationError(
-                public_observation_failure_message("observation_host_processing_failed")
-            ) from None
+            self._raise_classified(
+                host_baseline_processing_failure(
+                    "list mapping failed on host (not target identity validation)"
+                )
+            )
+            raise  # pragma: no cover
         if listing.provenance_tier != CapabilityTier.SIMULATED_VERIFICATION.value:
-            raise ObservationError(
-                public_observation_failure_message("observation_host_processing_failed")
+            self._raise_classified(
+                host_baseline_processing_failure(
+                    "simulated verification must not be recorded as Exposed or Observed"
+                )
             )
+            raise  # pragma: no cover
         if listing.provenance_source != source:
-            raise ObservationError(
-                public_observation_failure_message("observation_host_processing_failed")
+            self._raise_classified(
+                host_baseline_processing_failure(
+                    "listing provenance_source mismatch vs exchange context"
+                )
             )
+            raise  # pragma: no cover
         public = public_directory_listing_observation_from_listing(listing)
         self._list_done = True
         return listing, public

@@ -5,6 +5,7 @@ from typing import Any
 from atestframework.adapt.errors import (
     AdapterError,
     BaselineError,
+    ClassifiedLifecycleError,
     CleanupError,
     CommunicationsError,
     ResourceBreach,
@@ -172,6 +173,11 @@ class LifecycleRunner:
                         self._stage(result, s, "skipped", "baseline unavailable")
                     return self._finish(result, evidence, run_id, durable_complete)
                 self._stage(result, 3, "completed")
+            except ClassifiedLifecycleError as e:
+                self._classified_failure(
+                    result, evidence, 3, e, mutated=False
+                )
+                return self._finish(result, evidence, run_id, durable_complete)
             except CommunicationsError as e:
                 self._comms_mid(result, evidence, 3, str(e), mutated=False)
                 return self._finish(result, evidence, run_id, durable_complete)
@@ -300,6 +306,12 @@ class LifecycleRunner:
                         )
                         return self._finish(result, evidence, run_id, durable_complete)
                 self._stage(result, 5, "completed")
+            except ClassifiedLifecycleError as e:
+                mutated = mutated or execute_mutates
+                self._classified_failure(
+                    result, evidence, 5, e, mutated=mutated
+                )
+                return self._finish(result, evidence, run_id, durable_complete)
             except ObservationError as e:
                 mutated = mutated or execute_mutates
                 return self._observation_integrity_failure(
@@ -828,6 +840,47 @@ class LifecycleRunner:
             self._stage(result, s, "skipped", "communications lost")
         result.cleanup = CleanupDisposition.CLEANUP_NOT_REQUIRED
         self._taint(result, msg, disposition=TargetDisposition.UNKNOWN)
+
+    def _classified_failure(
+        self,
+        result: RunResult,
+        evidence: EvidenceBundle,
+        stage: int,
+        exc: ClassifiedLifecycleError,
+        *,
+        mutated: bool,
+    ) -> None:
+        """Apply shared FailureClassification without collapsing to COMMS_LOST."""
+        cls = exc.classification
+        msg = str(exc)
+        result.infrastructure = cls.infrastructure
+        result.functional = cls.functional
+        result.cleanup = cls.cleanup
+        result.messages.append(msg)
+        self._stage(result, stage, "failed", msg)
+        for s in range(stage + 1, 9):
+            if s == 8:
+                if cls.cleanup == CleanupDisposition.CLEANUP_WITHHELD:
+                    self._stage(result, 8, "withheld", "classified terminal failure")
+                else:
+                    self._stage(result, 8, "skipped", "classified failure")
+            else:
+                self._stage(result, s, "skipped", "classified failure")
+        if cls.is_communications_loss or cls.kind.value in {
+            "interrupted",
+            "uncertain_completion",
+            "not_attempted",
+            "held",
+            "conflicting_markers",
+            "malformed_marker",
+            "unknown_ambiguous",
+        }:
+            evidence.mark_inaccessible(f"stage_{stage}", stage, msg)
+        if cls.refuse_further_ordinary_ops:
+            disposition = cls.durable_disposition or TargetDisposition.UNKNOWN
+            if mutated and disposition == TargetDisposition.UNKNOWN:
+                disposition = TargetDisposition.RECOVERY_REQUIRED
+            self._taint(result, msg, disposition=disposition)
 
     def _comms_mid(
         self, result: RunResult, evidence: EvidenceBundle, stage: int, msg: str,

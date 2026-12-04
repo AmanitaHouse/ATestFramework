@@ -16,7 +16,11 @@ from atestframework.adapt.amigent.observation_privacy import (
     OBSERVATION_SENSITIVE_CANARY,
     contains_observation_canary,
 )
-from atestframework.adapt.errors import BaselineError, CommunicationsError
+from atestframework.adapt.errors import (
+    BaselineError,
+    ClassifiedLifecycleError,
+    CommunicationsError,
+)
 from atestframework.adapt.mcp.exchange import McpError, McpErrorKind
 from atestframework.adapt.mcp.failure_contract import (
     MARKER_HELD,
@@ -208,6 +212,9 @@ def test_malformed_unparsed_integrity(store):
     )
     assert result.functional == FunctionalVerdict.NOT_EXECUTED
     assert result.infrastructure == InfrastructureOutcome.SETUP_FAILED
+    assert result.tainted
+    assert any("observation_host_processing_failed" in m for m in result.messages)
+    assert store.load_target("sim-target").disposition != TargetDisposition.CLEAN
 
 
 def test_comms_loss_hold_blocks_further_requests(store):
@@ -344,11 +351,19 @@ def test_mismatched_roster_identity_stops_before_list(store):
     )
     assert result.functional == FunctionalVerdict.NOT_EXECUTED
     assert result.infrastructure == InfrastructureOutcome.SETUP_FAILED
+    assert result.tainted
     assert any("observation_identity_uncertain" in m for m in result.messages)
+    assert "AMIGENT_TESTING_ERR" not in " ".join(result.messages)
     assert adapter.ops.tool_calls == ["amiga_baseline"]
     assert adapter.ops._list_allowance == 1  # list never consumed
+    assert store.load_target("sim-target").disposition != TargetDisposition.CLEAN
     with pytest.raises(CommunicationsError, match="observation_held"):
         adapter.ops.observe_ram_list()
+    # Reconstructed ordinary path must remain refused (queue suspend).
+    q = SequentialQueue(store, SimulatedAdapter())
+    q.enqueue(_observe_def(id="after-identity-hold"))
+    assert q.run() == []
+    assert q.state == QueueState.SUSPENDED
 
 
 def test_wrong_framework_target_binding_blocked(store):
@@ -418,11 +433,32 @@ def test_consumed_baseline_allowance_not_reusable(store):
         baseline_error_kind=McpErrorKind.TOOL_ERROR,
     )
     adapter = _adapter(store, scen)
-    with pytest.raises((BaselineError, CommunicationsError, LifecycleBridgeError)):
+    with pytest.raises(
+        (BaselineError, CommunicationsError, LifecycleBridgeError, ClassifiedLifecycleError)
+    ):
         adapter.ops.capture_baseline()
     assert adapter.ops._baseline_allowance == 0
     with pytest.raises(LifecycleBridgeError, match="already consumed"):
         adapter.ops.capture_baseline()
+
+
+def test_refuse_previously_consumed_simulated_session(store):
+    scen = SimulatedScenario(
+        require_machine_selector="Box",
+        list_payload="DIR          0 2026-11-02 10:00:00 T",
+    )
+    exchange = SimulatedMcpExchange(scen)
+    exchange.initialize()
+    with pytest.raises(LifecycleBridgeError, match="previously consumed"):
+        IsolatedAmigentObservationAdapter(exchange=exchange, binding=_binding())
+
+
+def test_refuse_rebinding_same_exchange(store):
+    adapter = _adapter(store)
+    with pytest.raises(LifecycleBridgeError, match="already bound"):
+        IsolatedAmigentObservationAdapter(
+            exchange=adapter.exchange, binding=_binding()
+        )
 
 
 def test_post_dir_communications_loss_rehearsal(store):
@@ -524,16 +560,16 @@ def test_adversarial_traceback_redacts_provider_text(store):
         adapter.ops.capture_baseline()
         adapter.ops.observe_ram_list()
         raise AssertionError("expected failure")
-    except Exception as exc:
+    except ClassifiedLifecycleError as exc:
         rendered = "".join(
             traceback.format_exception(type(exc), exc, exc.__traceback__)
         )
         assert OBSERVATION_PROVIDER_ERROR_CANARY not in rendered
         assert OBSERVATION_SENSITIVE_CANARY not in rendered
-        assert "observation_held" in str(exc) or "observation_" in str(exc)
-        # from None suppresses cause and context in public rendering.
+        assert "observation_held" in str(exc)
         assert exc.__cause__ is None
         assert getattr(exc, "__suppress_context__", False) is True
+        assert exc.classification.refuse_further_ordinary_ops is True
 
 
 def test_held_not_matched_by_substring_alone(store):
