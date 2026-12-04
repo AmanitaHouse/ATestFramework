@@ -22,13 +22,11 @@ from atestframework.adapt.amigent.binding import TargetBinding
 from atestframework.adapt.amigent.compatibility import RuntimeCompatibilityAssertions
 from atestframework.adapt.amigent.physical_authorisation import (
     PERMITTED_OPERATION,
-    REAL_PHYSICAL_EXECUTION_AVAILABLE,
     AdmittedExecutionOwnership,
     IssuedSessionApproval,
     SessionAuthorisation,
     associate_claim_with_run,
     claim_authorisation_durably,
-    refuse_frozen_real_physical_execution,
     require_issued_approval_for_nonfictional,
     requires_issued_approval,
     seal_admitted_execution_ownership,
@@ -656,9 +654,9 @@ def open_restricted_physical_admission_session(
     - ``host_simulated_tls`` → Increment 4 isolated launcher (unchanged boundary).
     - ``physical`` + ``path_verification`` → restricted physical launcher (loopback
       FakeAmiga exercise; Simulated provenance).
-    - ``physical`` + non-fictional → **frozen** in PR #15 (real operator issuance
-      unavailable). Explicit refusal at this boundary; not enabled by approval
-      shapes or Boolean flags.
+    - ``physical`` + non-fictional → restricted physical launcher only when a
+      durable **real** IssuedSessionApproval exists (issuance gate; not a Boolean
+      freeze toggle). This increment does not mint that approval.
 
     Enablement for simulated paths is the issued/path-verification authorisation,
     not a Boolean flag flip. Unsigned / default admission remains refused.
@@ -673,8 +671,10 @@ def open_restricted_physical_admission_session(
         validate_session_id(authorisation.session_id)
         authorisation.assert_matches_binding(binding)
         authorisation.assert_matches_preflight(preflight)
-        # Freeze real physical before any issuance / launch side effects.
-        refuse_frozen_real_physical_execution(authorisation)
+        if requires_issued_approval(authorisation) and preflight.fictional is not False:
+            raise PermissionError(
+                "non-fictional physical admission refuses fictional preflight"
+            )
 
         if authorisation.contact_mode == "physical":
             if authorisation.path_verification:
@@ -690,12 +690,9 @@ def open_restricted_physical_admission_session(
                     "(use path_verification for simulated physical-launch exercise)"
                 )
             else:
-                # Unreachable while REAL_PHYSICAL_EXECUTION_AVAILABLE is False.
-                raise PermissionError(
-                    "non-fictional physical execution is frozen in this increment "
-                    f"(REAL_PHYSICAL_EXECUTION_AVAILABLE="
-                    f"{REAL_PHYSICAL_EXECUTION_AVAILABLE})"
-                )
+                # Real physical path: gated by durable real issuance below.
+                use_physical_launch = True
+                claim_tier = CapabilityTier.OBSERVED
         elif authorisation.contact_mode == "host_simulated_tls":
             if claim_tier != CapabilityTier.SIMULATED_VERIFICATION:
                 claim_tier = CapabilityTier.SIMULATED_VERIFICATION
@@ -725,11 +722,6 @@ def open_restricted_physical_admission_session(
         if authorisation.runtime_mcp_version != str(identity["mcp_version"]):
             raise PermissionError("authorisation runtime_mcp_version mismatch")
 
-        # Non-fictional physical: durable issued approval required (not object alone).
-        issued_approval = require_issued_approval_for_nonfictional(
-            authoritative_root=registration.root,
-            authorisation=authorisation,
-        )
         runtime_interpreter = str(
             Path(
                 identity.get("executable")
@@ -744,6 +736,39 @@ def open_restricted_physical_admission_session(
                 "runtime identity must include executable / candidate_python "
                 "for session-bound interpreter"
             )
+        # Non-fictional physical: durable issued approval required (not object alone).
+        # Revalidates proposal / volatile refresh / attestation associations.
+        from atestframework.adapt.amigent.physical_authorisation import (
+            load_issued_approval_payload,
+            revalidate_issued_approval_associations,
+        )
+
+        issued_approval = require_issued_approval_for_nonfictional(
+            authoritative_root=registration.root,
+            authorisation=authorisation,
+            runtime_interpreter=runtime_interpreter,
+            dedicated_xdg_config_home=xdg_config_home,
+        )
+        if issued_approval is None:
+            # Path-verification FakeAmiga acceptance may carry a durable simulated
+            # approval with operator attestation; revalidate when present.
+            try:
+                payload = load_issued_approval_payload(
+                    authoritative_root=registration.root,
+                    authorisation=authorisation,
+                )
+            except PermissionError:
+                payload = None
+            if payload is not None:
+                issued_approval = revalidate_issued_approval_associations(
+                    authoritative_root=registration.root,
+                    authorisation=authorisation,
+                    runtime_interpreter=runtime_interpreter,
+                    dedicated_xdg_config_home=xdg_config_home,
+                    require_attestation=isinstance(
+                        payload.get("operator_approval_attestation"), dict
+                    ),
+                )
         if issued_approval is not None:
             if Path(issued_approval.runtime_interpreter).expanduser().absolute() != Path(
                 runtime_interpreter
@@ -1059,10 +1084,59 @@ def finalize_physical_session_confirmation(
         if observations_ok
         else "hold retained: " + "; ".join(reasons)
     )
+
+    # R65: verify target / run / session / authorisation associations before CLEAN.
+    marker_path = store.runs / run_id / "marker.json"
+    if not marker_path.is_file():
+        raise PermissionError(f"post-session confirmation refused: run {run_id!r} missing")
+    try:
+        run_marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(f"post-session confirmation run marker unreadable: {e}") from e
+    if run_marker.get("target_id") != framework_target_id:
+        raise PermissionError(
+            "post-session confirmation refused: run target_id mismatch "
+            f"(got {run_marker.get('target_id')!r})"
+        )
+    if run_marker.get("session_id") != session_id:
+        raise PermissionError(
+            "post-session confirmation refused: run session_id mismatch "
+            f"(got {run_marker.get('session_id')!r})"
+        )
+    authorisation_id = run_marker.get("authorisation_id")
+    session_auth_path = (
+        Path(store.root) / "sessions" / session_id / "authorisation.json"
+    )
+    if not session_auth_path.is_file():
+        raise PermissionError(
+            "post-session confirmation refused: session authorisation evidence missing"
+        )
+    try:
+        session_auth = json.loads(session_auth_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(
+            f"post-session confirmation session authorisation unreadable: {e}"
+        ) from e
+    if not isinstance(session_auth, dict):
+        raise PermissionError("session authorisation evidence must be an object")
+    if session_auth.get("session_id") != session_id:
+        raise PermissionError(
+            "post-session confirmation refused: authorisation session_id mismatch"
+        )
+    if session_auth.get("framework_target_id") != framework_target_id:
+        raise PermissionError(
+            "post-session confirmation refused: authorisation framework_target_id mismatch"
+        )
+    if authorisation_id and session_auth.get("authorisation_id") != authorisation_id:
+        raise PermissionError(
+            "post-session confirmation refused: authorisation_id mismatch vs run marker"
+        )
+
     payload = {
         "framework_target_id": framework_target_id,
         "session_id": session_id,
         "run_id": run_id,
+        "authorisation_id": session_auth.get("authorisation_id"),
         "observations": assessments,
         "observations_ok": observations_ok,
         "reason": reason,
@@ -1070,13 +1144,45 @@ def finalize_physical_session_confirmation(
     if evidence_dir is not None:
         out = Path(evidence_dir) / "post_session_confirmation.json"
         Path(evidence_dir).mkdir(parents=True, exist_ok=True)
+        # Refuse overwrite of another session's confirmation evidence.
+        if out.is_file():
+            try:
+                existing = json.loads(out.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as e:
+                raise PermissionError(
+                    f"existing post-session confirmation unreadable: {e}"
+                ) from e
+            if (
+                existing.get("session_id") != session_id
+                or existing.get("run_id") != run_id
+                or existing.get("framework_target_id") != framework_target_id
+            ):
+                raise PermissionError(
+                    "refuse overwrite of another session's post-session confirmation evidence"
+                )
         atomic_write_json(out, payload)
         evidence_path = str(out)
     else:
         evidence_path = str(
             store.recovery / f"post-session-{framework_target_id}-{run_id}.json"
         )
-        atomic_write_json(Path(evidence_path), payload)
+        out = Path(evidence_path)
+        if out.is_file():
+            try:
+                existing = json.loads(out.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as e:
+                raise PermissionError(
+                    f"existing post-session confirmation unreadable: {e}"
+                ) from e
+            if (
+                existing.get("session_id") != session_id
+                or existing.get("run_id") != run_id
+                or existing.get("framework_target_id") != framework_target_id
+            ):
+                raise PermissionError(
+                    "refuse overwrite of another session's post-session confirmation evidence"
+                )
+        atomic_write_json(out, payload)
 
     disposition = store.resolve_pending_operator_confirmation(
         framework_target_id,

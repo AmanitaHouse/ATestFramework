@@ -11,7 +11,10 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from pathlib import Path
+from typing import Any, Literal, Mapping
+
+from atestframework.persist import atomic_write_json
 
 Availability = Literal["confirmed", "unavailable", "not_applicable"]
 VALID_AVAILABILITY = frozenset({"confirmed", "unavailable", "not_applicable"})
@@ -239,11 +242,260 @@ BASELINE_RESOURCE_EFFECTS = (
     "protocol 5+ deflate measurement on first SYSINFO",
 )
 
+# Volatile operator observations that must be refreshed immediately before an
+# eventual authorised physical session (not during host-only development).
+VOLATILE_PREFLIGHT_FIELDS: tuple[str, ...] = (
+    "O7_memory_and_reserve",
+    "O8_responsiveness_and_ram",
+)
+
+
+@dataclass(frozen=True)
+class SessionVolatileRefresh:
+    """Session-time volatile observations bound into the eventual session contract.
+
+    Does not invent freshness thresholds. Values must be operator-supplied.
+    """
+
+    o7_memory_and_reserve: str
+    o8_responsiveness_and_ram: str
+    continued_supervision: bool
+    no_competing_clients: bool
+    stable_conditions_unchanged: bool
+    o5_daemon_tls_uncertainty_accepted: bool
+    recorded_at_utc: str = ""
+
+    def __post_init__(self) -> None:
+        if self.continued_supervision is not True:
+            raise PermissionError(
+                "continued_supervision must be Boolean True (strict)"
+            )
+        if self.no_competing_clients is not True:
+            raise PermissionError(
+                "no_competing_clients must be Boolean True (strict)"
+            )
+        if self.stable_conditions_unchanged is not True:
+            raise PermissionError(
+                "stable_conditions_unchanged must be Boolean True (strict)"
+            )
+        if self.o5_daemon_tls_uncertainty_accepted is not True:
+            raise PermissionError(
+                "o5_daemon_tls_uncertainty_accepted must be Boolean True (strict)"
+            )
+        if not self.o7_memory_and_reserve.strip():
+            raise PermissionError("o7_memory_and_reserve required")
+        if not self.o8_responsiveness_and_ram.strip():
+            raise PermissionError("o8_responsiveness_and_ram required")
+        o7 = PreflightField(
+            "O7_memory_and_reserve", "confirmed", self.o7_memory_and_reserve
+        )
+        o8 = PreflightField(
+            "O8_responsiveness_and_ram", "confirmed", self.o8_responsiveness_and_ram
+        )
+        # Reuse affirmative patterns without inventing thresholds.
+        _, o7_pat = _FIELD_SPEC["O7_memory_and_reserve"]
+        _, o8_pat = _FIELD_SPEC["O8_responsiveness_and_ram"]
+        assert o7_pat is not None and o8_pat is not None
+        if _NEGATIVE.search(o7.value) or not o7_pat.search(o7.value):
+            raise PermissionError("session O7 refresh lacks required affirmative form")
+        if _NEGATIVE.search(o8.value) or not o8_pat.search(o8.value):
+            raise PermissionError("session O8 refresh lacks required affirmative form")
+
+    def contract_digest(self) -> str:
+        payload = {
+            "o7_memory_and_reserve": self.o7_memory_and_reserve,
+            "o8_responsiveness_and_ram": self.o8_responsiveness_and_ram,
+            "continued_supervision": self.continued_supervision,
+            "no_competing_clients": self.no_competing_clients,
+            "stable_conditions_unchanged": self.stable_conditions_unchanged,
+            "o5_daemon_tls_uncertainty_accepted": self.o5_daemon_tls_uncertainty_accepted,
+            "recorded_at_utc": self.recorded_at_utc,
+        }
+        blob = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(blob).hexdigest()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "o7_memory_and_reserve": self.o7_memory_and_reserve,
+            "o8_responsiveness_and_ram": self.o8_responsiveness_and_ram,
+            "continued_supervision": self.continued_supervision,
+            "no_competing_clients": self.no_competing_clients,
+            "stable_conditions_unchanged": self.stable_conditions_unchanged,
+            "o5_daemon_tls_uncertainty_accepted": self.o5_daemon_tls_uncertainty_accepted,
+            "recorded_at_utc": self.recorded_at_utc,
+            "contract_digest": self.contract_digest(),
+            "epistemic_label": "operator-confirmed-session-refresh",
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "SessionVolatileRefresh":
+        if not isinstance(data, Mapping):
+            raise PermissionError("volatile refresh must be a mapping")
+        refresh = cls(
+            o7_memory_and_reserve=str(data.get("o7_memory_and_reserve") or ""),
+            o8_responsiveness_and_ram=str(data.get("o8_responsiveness_and_ram") or ""),
+            continued_supervision=data.get("continued_supervision"),  # type: ignore[arg-type]
+            no_competing_clients=data.get("no_competing_clients"),  # type: ignore[arg-type]
+            stable_conditions_unchanged=data.get("stable_conditions_unchanged"),  # type: ignore[arg-type]
+            o5_daemon_tls_uncertainty_accepted=data.get(
+                "o5_daemon_tls_uncertainty_accepted"
+            ),  # type: ignore[arg-type]
+            recorded_at_utc=str(data.get("recorded_at_utc") or ""),
+        )
+        stored = data.get("contract_digest")
+        if stored is not None and stored != refresh.contract_digest():
+            raise PermissionError(
+                "persisted volatile refresh contract_digest mismatch "
+                "(record contents altered)"
+            )
+        return refresh
+
+
+def volatile_refresh_path(authoritative_root: Path, session_id: str) -> Path:
+    """Durable path for the session-bound SessionVolatileRefresh record."""
+    return (
+        Path(authoritative_root).resolve()
+        / "auth_volatile"
+        / f"{session_id}.refresh.json"
+    )
+
+
+def persist_session_volatile_refresh(
+    *,
+    authoritative_root: Path,
+    session_id: str,
+    refresh: SessionVolatileRefresh,
+) -> Path:
+    """Persist the actual SessionVolatileRefresh (digest alone is insufficient)."""
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise PermissionError("session_id required for volatile refresh persistence")
+    path = volatile_refresh_path(authoritative_root, session_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        raise PermissionError(
+            f"volatile refresh for session {session_id!r} already persisted"
+        )
+    atomic_write_json(path, refresh.to_dict())
+    return path
+
+
+def load_session_volatile_refresh(
+    *,
+    authoritative_root: Path,
+    session_id: str,
+) -> SessionVolatileRefresh:
+    """Load and validate the persisted SessionVolatileRefresh record."""
+    path = volatile_refresh_path(authoritative_root, session_id)
+    if not path.is_file():
+        raise PermissionError(
+            f"no durable SessionVolatileRefresh for session {session_id!r}; "
+            "a non-empty digest alone is insufficient"
+        )
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(f"volatile refresh unreadable: {e}") from e
+    if not isinstance(data, dict):
+        raise PermissionError("volatile refresh must be a JSON object")
+    return SessionVolatileRefresh.from_dict(data)
+
+
+def validate_session_volatile_refresh_for_authorisation(
+    refresh: SessionVolatileRefresh,
+    *,
+    authorisation_volatile_digest: str,
+    o5_daemon_tls_uncertainty_accepted: bool,
+) -> None:
+    """Verify refresh contents and digest against the authorised session contract."""
+    if refresh.contract_digest() != authorisation_volatile_digest:
+        raise PermissionError(
+            "SessionVolatileRefresh digest mismatch vs authorised session"
+        )
+    if o5_daemon_tls_uncertainty_accepted is not True:
+        raise PermissionError(
+            "authorisation o5_daemon_tls_uncertainty_accepted must be Boolean True"
+        )
+    if refresh.o5_daemon_tls_uncertainty_accepted is not True:
+        raise PermissionError(
+            "SessionVolatileRefresh o5_daemon_tls_uncertainty_accepted must be True"
+        )
+
+
+def build_operator_preflight_from_console_package(
+    *,
+    framework_target_id: str,
+    record_id: str,
+    o1_session_header: str,
+    o2_environment: str,
+    o3_os_identity: str,
+    o6_host_runtime: str,
+    o7_memory_and_reserve: str,
+    o8_responsiveness_and_ram: str,
+    o9_physical_recovery: str,
+    o10_binding: str,
+    o11_package_seal: str,
+    no_concurrent_amigents_confirmed: bool,
+    o4_notes: str = "baseline-only; EXEC remains blocked",
+    o5_notes: str = (
+        "baseline-only; daemon TLS/identity unknown until authorised observation"
+    ),
+    notes: tuple[str, ...] = (),
+) -> OperatorPreflightRecord:
+    """Build a non-fictional preflight from operator-confirmed console records.
+
+    Does not invent freshness. Volatile O7/O8 values are recorded as supplied;
+    callers must refresh them immediately before any eventual authorised session.
+    """
+    fields = (
+        PreflightField("O1_session_header", "confirmed", o1_session_header),
+        PreflightField("O2_environment", "confirmed", o2_environment),
+        PreflightField("O3_os_identity", "confirmed", o3_os_identity),
+        PreflightField("O4_T_assign", "unavailable", "", notes=o4_notes),
+        PreflightField("O5_daemon_flags", "unavailable", "", notes=o5_notes),
+        PreflightField("O6_host_runtime", "confirmed", o6_host_runtime),
+        PreflightField(
+            "O7_memory_and_reserve",
+            "confirmed",
+            o7_memory_and_reserve,
+            notes="operator-confirmed; volatile — refresh before eventual session",
+        ),
+        PreflightField(
+            "O8_responsiveness_and_ram",
+            "confirmed",
+            o8_responsiveness_and_ram,
+            notes="operator-confirmed; volatile — refresh before eventual session",
+        ),
+        PreflightField("O9_physical_recovery", "confirmed", o9_physical_recovery),
+        PreflightField("O10_binding", "confirmed", o10_binding),
+        PreflightField("O11_package_seal", "confirmed", o11_package_seal),
+    )
+    record = OperatorPreflightRecord(
+        record_id=record_id,
+        framework_target_id=framework_target_id,
+        fields=fields,
+        no_concurrent_amigents_confirmed=no_concurrent_amigents_confirmed,
+        fictional=False,
+        notes=notes
+        + (
+            "operator-confirmed console package; not framework Observed telemetry",
+            "volatile fields: " + ", ".join(VOLATILE_PREFLIGHT_FIELDS),
+        ),
+    )
+    record.assert_admissible()
+    return record
+
 
 __all__ = [
     "BASELINE_RESOURCE_EFFECTS",
     "REQUIRED_FIELD_NAMES",
+    "VOLATILE_PREFLIGHT_FIELDS",
     "OperatorPreflightRecord",
     "PreflightField",
+    "SessionVolatileRefresh",
+    "build_operator_preflight_from_console_package",
+    "load_session_volatile_refresh",
+    "persist_session_volatile_refresh",
+    "validate_session_volatile_refresh_for_authorisation",
+    "volatile_refresh_path",
     "fictional_complete_preflight",
 ]

@@ -82,3 +82,9 @@ Observed on host Windows while exercising the full unit suite locally during PR 
 | Treatment | **Deferred** — recorded here; not quarantined, skipped, or silenced. Not treated as a blocker for the intended **Linux** dedicated execution path (`/home/ami/atestframework-inc4-candidate` + venv). Do **not** start a general Windows debugging project unless further evidence shows a Linux-path blocker. |
 
 This entry does not close items 1–5 above.
+
+**Retained** for the first-physical-session-preparation increment: same qualification applies; do not treat intermittent local Windows MCP EOF as a Linux dedicated-path blocker.
+
+## Provider-lifetime guard unit-test synchronisation (recorded)
+
+One Ubuntu 3.11 push-run failure on `test_provider_lifetime_guard_terminates_subprocess` (`terminated["ok"] is False` while `guard.fired` was True) was investigated as **timer/main-thread synchronisation instability**, not a weakened termination assertion: the close-out test now waits on a `force_terminate` completion Event before asserting process exit. Safety assertion unchanged. Re-run was green.
