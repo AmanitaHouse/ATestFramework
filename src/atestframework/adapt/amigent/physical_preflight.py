@@ -421,6 +421,186 @@ def validate_session_volatile_refresh_for_authorisation(
         )
 
 
+@dataclass(frozen=True)
+class BootstrapPreTelemetryRecord:
+    """Pre-baseline uncertainty for unattended bounded bootstrap discovery.
+
+    Does **not** require current console memory/responsiveness observations.
+    Historical preflight timestamps may be referenced but are not current.
+    Current telemetry is obtained by the authorised ``amiga_baseline``.
+    """
+
+    historical_preflight_record_id: str
+    historical_o7_observed_at_utc: str
+    historical_o8_observed_at_utc: str
+    unattended_bootstrap_accepted: bool
+    no_competing_clients_policy: bool
+    residual_host_egress_accepted_for_bootstrap: bool
+    o5_daemon_tls_uncertainty_accepted: bool
+    limited_resource_effects_acknowledged: bool
+    physical_recovery_known_available: bool
+    recorded_at_utc: str = ""
+    current_memory_telemetry: str = "deferred_to_amiga_baseline"
+    current_responsiveness_telemetry: str = "deferred_to_amiga_baseline"
+
+    def __post_init__(self) -> None:
+        for name in (
+            "unattended_bootstrap_accepted",
+            "no_competing_clients_policy",
+            "residual_host_egress_accepted_for_bootstrap",
+            "o5_daemon_tls_uncertainty_accepted",
+            "limited_resource_effects_acknowledged",
+            "physical_recovery_known_available",
+        ):
+            if getattr(self, name) is not True:
+                raise PermissionError(f"{name} must be Boolean True (strict)")
+        if self.current_memory_telemetry != "deferred_to_amiga_baseline":
+            raise PermissionError(
+                "bootstrap current_memory_telemetry must be deferred_to_amiga_baseline"
+            )
+        if self.current_responsiveness_telemetry != "deferred_to_amiga_baseline":
+            raise PermissionError(
+                "bootstrap current_responsiveness_telemetry must be "
+                "deferred_to_amiga_baseline"
+            )
+        if not self.historical_preflight_record_id.strip():
+            raise PermissionError("historical_preflight_record_id required")
+
+    def _digest_payload(self) -> dict[str, Any]:
+        return {
+            "historical_preflight_record_id": self.historical_preflight_record_id,
+            "historical_o7_observed_at_utc": self.historical_o7_observed_at_utc,
+            "historical_o8_observed_at_utc": self.historical_o8_observed_at_utc,
+            "current_memory_telemetry": self.current_memory_telemetry,
+            "current_responsiveness_telemetry": self.current_responsiveness_telemetry,
+            "unattended_bootstrap_accepted": self.unattended_bootstrap_accepted,
+            "no_competing_clients_policy": self.no_competing_clients_policy,
+            "residual_host_egress_accepted_for_bootstrap": (
+                self.residual_host_egress_accepted_for_bootstrap
+            ),
+            "o5_daemon_tls_uncertainty_accepted": (
+                self.o5_daemon_tls_uncertainty_accepted
+            ),
+            "limited_resource_effects_acknowledged": (
+                self.limited_resource_effects_acknowledged
+            ),
+            "physical_recovery_known_available": self.physical_recovery_known_available,
+            "recorded_at_utc": self.recorded_at_utc,
+        }
+
+    def contract_digest(self) -> str:
+        blob = json.dumps(
+            self._digest_payload(), sort_keys=True, separators=(",", ":")
+        ).encode()
+        return hashlib.sha256(blob).hexdigest()
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = self._digest_payload()
+        payload["contract_digest"] = self.contract_digest()
+        payload["epistemic_label"] = "bootstrap-pre-telemetry-uncertainty"
+        return payload
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "BootstrapPreTelemetryRecord":
+        if not isinstance(data, Mapping):
+            raise PermissionError("bootstrap pre-telemetry must be a mapping")
+        record = cls(
+            historical_preflight_record_id=str(
+                data.get("historical_preflight_record_id") or ""
+            ),
+            historical_o7_observed_at_utc=str(
+                data.get("historical_o7_observed_at_utc") or ""
+            ),
+            historical_o8_observed_at_utc=str(
+                data.get("historical_o8_observed_at_utc") or ""
+            ),
+            unattended_bootstrap_accepted=data.get("unattended_bootstrap_accepted"),  # type: ignore[arg-type]
+            no_competing_clients_policy=data.get("no_competing_clients_policy"),  # type: ignore[arg-type]
+            residual_host_egress_accepted_for_bootstrap=data.get(
+                "residual_host_egress_accepted_for_bootstrap"
+            ),  # type: ignore[arg-type]
+            o5_daemon_tls_uncertainty_accepted=data.get(
+                "o5_daemon_tls_uncertainty_accepted"
+            ),  # type: ignore[arg-type]
+            limited_resource_effects_acknowledged=data.get(
+                "limited_resource_effects_acknowledged"
+            ),  # type: ignore[arg-type]
+            physical_recovery_known_available=data.get(
+                "physical_recovery_known_available"
+            ),  # type: ignore[arg-type]
+            recorded_at_utc=str(data.get("recorded_at_utc") or ""),
+            current_memory_telemetry=str(
+                data.get("current_memory_telemetry") or "deferred_to_amiga_baseline"
+            ),
+            current_responsiveness_telemetry=str(
+                data.get("current_responsiveness_telemetry")
+                or "deferred_to_amiga_baseline"
+            ),
+        )
+        stored = data.get("contract_digest")
+        if stored is not None and stored != record.contract_digest():
+            raise PermissionError(
+                "persisted bootstrap pre-telemetry contract_digest mismatch"
+            )
+        return record
+
+
+def bootstrap_pre_telemetry_path(authoritative_root: Path, session_id: str) -> Path:
+    return (
+        Path(authoritative_root).resolve()
+        / "auth_volatile"
+        / f"{session_id}.bootstrap.json"
+    )
+
+
+def persist_bootstrap_pre_telemetry(
+    *,
+    authoritative_root: Path,
+    session_id: str,
+    record: BootstrapPreTelemetryRecord,
+) -> Path:
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise PermissionError("session_id required for bootstrap pre-telemetry")
+    path = bootstrap_pre_telemetry_path(authoritative_root, session_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        raise PermissionError(
+            f"bootstrap pre-telemetry for session {session_id!r} already persisted"
+        )
+    atomic_write_json(path, record.to_dict())
+    return path
+
+
+def load_bootstrap_pre_telemetry(
+    *,
+    authoritative_root: Path,
+    session_id: str,
+) -> BootstrapPreTelemetryRecord:
+    path = bootstrap_pre_telemetry_path(authoritative_root, session_id)
+    if not path.is_file():
+        raise PermissionError(
+            f"no durable BootstrapPreTelemetryRecord for session {session_id!r}"
+        )
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(f"bootstrap pre-telemetry unreadable: {e}") from e
+    if not isinstance(data, dict):
+        raise PermissionError("bootstrap pre-telemetry must be a JSON object")
+    return BootstrapPreTelemetryRecord.from_dict(data)
+
+
+def validate_bootstrap_pre_telemetry_for_authorisation(
+    record: BootstrapPreTelemetryRecord,
+    *,
+    authorisation_volatile_digest: str,
+) -> None:
+    if record.contract_digest() != authorisation_volatile_digest:
+        raise PermissionError(
+            "BootstrapPreTelemetryRecord digest mismatch vs authorised session"
+        )
+
+
 def build_operator_preflight_from_console_package(
     *,
     framework_target_id: str,
@@ -489,13 +669,18 @@ __all__ = [
     "BASELINE_RESOURCE_EFFECTS",
     "REQUIRED_FIELD_NAMES",
     "VOLATILE_PREFLIGHT_FIELDS",
+    "BootstrapPreTelemetryRecord",
     "OperatorPreflightRecord",
     "PreflightField",
     "SessionVolatileRefresh",
+    "bootstrap_pre_telemetry_path",
     "build_operator_preflight_from_console_package",
+    "fictional_complete_preflight",
+    "load_bootstrap_pre_telemetry",
     "load_session_volatile_refresh",
+    "persist_bootstrap_pre_telemetry",
     "persist_session_volatile_refresh",
+    "validate_bootstrap_pre_telemetry_for_authorisation",
     "validate_session_volatile_refresh_for_authorisation",
     "volatile_refresh_path",
-    "fictional_complete_preflight",
 ]

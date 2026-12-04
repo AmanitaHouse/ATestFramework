@@ -1,61 +1,94 @@
-# ADR-0011: Initial Supervised Physical Stage 2 Operating Model
+# ADR-0011: Physical Stage 2 Operating Model (Supervised and Bootstrap)
 
-- **Status:** Accepted
+- **Status:** Accepted (amended)
 - **Decision Basis:** Agreed Requirement
 - **Date:** 2026-12-04
+- **Amended:** 2026-12-04 — autonomous bounded bootstrap discovery
 
 ## Context
 
 PR #14 delivered restricted physical admission under host-simulated TLS verification.
-Independent review proposed an initial supervised physical operating model. The
-operator has now accepted a specific policy for the **first supervised physical
-Stage 2 session** only. Future unattended operation remains a separate decision.
+ADR-0011 originally ratified the **initial supervised** physical Stage 2 session.
+The operator has since rejected continuous physical supervision and repeated manual
+collection of telemetry the restricted baseline already obtains. The operating
+model is amended to distinguish bounded **bootstrap discovery** from ordinary
+test execution and from operations that require physical intervention.
 
 ## Decision
 
-Agreed requirements for the **initial supervised** physical Stage 2 session:
+### Operation classes
 
-| Requirement | Approved policy |
+| Class | Purpose | Operator availability |
+| --- | --- | --- |
+| **Bounded bootstrap discovery** | Establish current target telemetry via one authorised `amiga_baseline` | Unattended; operator may leave; single execution approval |
+| **Ordinary test execution** | Later framework tests after bootstrap/discovery evidence exists | As separately authorised |
+| **Physical intervention** | Console/power recovery or other human action on the target | Required when held for intervention |
+
+The **initial restricted baseline** is a **bootstrap discovery** operation. It
+exists to obtain current identity, OS, memory, volume, daemon and responsiveness
+telemetry. It must **not** require the operator to manually obtain the same
+telemetry beforehand.
+
+### Shared restricted boundary (all physical contact classes)
+
+| Requirement | Policy |
 | --- | --- |
 | Network enforcement | Tightly restricted application-level admission |
-| Residual host-egress risk | Accepted for the initial supervised session only |
-| OS-level network allow-list | Deferred for consideration before unattended operation |
+| Exact target / endpoint / dedicated runtime / TLS pin | Required |
 | Provider lifetime | Maximum 120 seconds |
 | Baseline operation | Maximum 60 seconds, including connection and TLS handshake |
-| Independent TCP/TLS limits | Previous 10 s / 15 s requirements **withdrawn** for this initial session |
 | Preliminary physical TLS probe | Not required |
-| Physical TLS compatibility | Established during the first authorised baseline exchange |
-| Permitted operation | `amiga_baseline` only |
-| Operator supervision | Required |
-| Automatic recovery | Prohibited |
+| Permitted operation | `amiga_baseline` only (one request) |
+| Automatic retry / reconnect / fallback / rediscovery / recovery | Prohibited |
+| EXEC / NOTE / additional discovery | Prohibited |
+| Single-use authorisation and launch ownership | Required |
+| Durable evidence and disposition | Required |
 
-These decisions **do not** authorise physical contact, mint a session authorisation,
-or flip default physical enablement.
+### Bootstrap discovery (amended)
+
+| Requirement | Policy |
+| --- | --- |
+| Continuous operator supervision | **Not required** |
+| Manual current Avail / RAM: console refresh | **Not required** — obtained by `amiga_baseline` |
+| Historical preflight observations | Retained with actual timestamps; **not** represented as current |
+| Pre-baseline uncertainty | Explicitly recorded (memory/responsiveness unknown until baseline; limited resource effects; O5 daemon TLS/identity unknown) |
+| Residual host-egress risk | **Accepted for this narrowly bounded unattended bootstrap** under the same time and tool limits; OS allow-list remains deferred (not a general networking project) |
+| On loss / uncertain completion / abnormal condition | Stop target ops; terminate provider; persist evidence; retain hold; **defer physical intervention** until the operator is available |
+| Successful collection + provider exit | May complete discovery disposition **autonomously** |
+| Verified operational baseline | **Not** implied by successful discovery; retain pending confirmation only where independent physical confirmation is genuinely required for that stronger claim |
+
+### Supervised session (original, retained where applicable)
+
+Operator supervision for the entire provider lifetime remains the policy for
+session classes that are not bootstrap discovery (for example physical
+intervention follow-up or any future supervised ordinary session that re-adopts
+it). Continuous supervision is **not** a bootstrap prerequisite.
 
 ## Rationale
 
-- Application-level admission with explicit residual egress acceptance enables a
-  supervised first exchange without a general networking project.
-- A single combined 60 s operation budget matches MCP interface limits (no
-  independent connect/handshake deadlines without AmiGent changes).
-- Establishing TLS compatibility during the authorised baseline avoids a separate
-  preliminary probe that would itself be a target contact.
-- Deferring OS allow-lists keeps unattended hardening distinct from the first
-  supervised session.
+- Bootstrap discovery removes contradictory requirements to hand-collect the
+  same telemetry the authorised baseline returns.
+- Unattended bounded execution matches operator availability without inventing
+  automatic recovery.
+- Residual egress acceptance for bootstrap is explicit and narrowly scoped;
+  it does not ratify general unattended production networking.
+- Separating discovery completion from verified operational baseline preserves
+  epistemic honesty.
 
 ## Consequences
 
 ### Positive
-- Clear ratified limits for enablement implementation and operator procedure.
-- Removes obsolete mandatory 10 s / 15 s independent deadline claims for this
-  initial session.
+- Single meaningful execution approval; exceptional physical intervention only when held.
+- Automated telemetry via existing restricted capability.
 
 ### Negative and Trade-Offs
-- Residual host-egress risk remains until an OS allow-list (or equivalent) is
-  accepted for unattended operation.
-- Physical TLS compatibility is only Observed after the authorised first exchange.
+- Residual host-egress risk remains during the unattended bootstrap window.
+- Physical TLS compatibility and daemon identity remain unknown until the
+  authorised exchange (or stay unavailable).
+- Verified operational baseline may still wait on later independent confirmation.
 
 ## Scope limit
 
-This ADR applies to the **initial supervised** physical Stage 2 session. It does
-not ratify unattended execution, production AmiGent upgrades, Area C, or EXEC.
+This ADR does not authorise physical contact by itself, mint a live-target
+authorisation, flip default physical enablement, upgrade production AmiGent,
+open Area C, or commence a general containment/security infrastructure project.
