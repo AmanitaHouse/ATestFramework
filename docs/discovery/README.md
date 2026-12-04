@@ -61,7 +61,10 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`physical-stage2-readiness.md`](physical-stage2-readiness.md) | Physical Stage 2 preparation: proposed runtime, host TLS assessment, binding, procedure, checklist, first-session proposal (no physical contact; admission not enabled). |
 | [`stage2-ram-list-closeout.md`](stage2-ram-list-closeout.md) | Sanitised close-out of Observed non-recursive `amiga_list` on `RAM:` (associations, consumed auth, CLEAN; no directory names). |
 | [`stage2-next-amiga-screen-text-assessment.md`](stage2-next-amiga-screen-text-assessment.md) | Accepted host-only assessment for defaults-only `amiga_screen_text`. |
-| [`stage2-screen-text-physical-contract-proposal.md`](stage2-screen-text-physical-contract-proposal.md) | Redacted physical session contract proposal for defaults-only screen text (privacy implications; not minted). |
+| [`stage2-screen-text-physical-contract-proposal.md`](stage2-screen-text-physical-contract-proposal.md) | Redacted physical session contract proposal for defaults-only screen text (executed; see close-out). |
+| [`stage2-screen-text-closeout.md`](stage2-screen-text-closeout.md) | Sanitised close-out of Observed defaults-only `amiga_screen_text` (associations, consumed auth, CLEAN; no screen bodies). |
+| [`stage2-discovery-review.md`](stage2-discovery-review.md) | Bounded Stage 2 discovery review: established capabilities, timings, exit-criteria status (no verified operational baseline). |
+| [`phase3-next-functional-test-increment.md`](phase3-next-functional-test-increment.md) | Phase 3 host-only increment: simulated structured `observe_directory_listing` in `LifecycleRunner` (public summaries; fictional fixtures). |
 
 ---
 

@@ -11,6 +11,7 @@ from atestframework.model.types import (
     KNOWN_CLEANUP_VERIFY,
     KNOWN_EVIDENCE,
     KNOWN_OPS,
+    OBSERVATION_OPS,
     AssertionSpec,
     CleanupVerifySpec,
     EvidenceReq,
@@ -27,9 +28,19 @@ OP_CAPABILITIES = {
     "write": "sim.filesystem",
     "rmdir": "sim.filesystem",
     "consume_memory": "sim.filesystem",
+    "observe_directory_listing": "obs.directory_listing",
 }
 
 MUTATING_OPS = frozenset({"mkdir", "write", "rmdir", "consume_memory"})
+
+OBSERVATION_ASSERTIONS = frozenset({
+    "observation_entry_count_equals",
+    "observation_empty_directory_equals",
+    "observation_path_equals",
+    "observation_recursive_equals",
+})
+
+OBSERVE_DIRECTORY_LISTING_ARGS = frozenset({"path", "recursive"})
 
 ALLOWED_SAFETY_FIELDS = frozenset({"write_scope", "allow_unclassified_writes"})
 ALLOWED_RESOURCE_FIELDS = frozenset({"min_free_bytes", "max_scratch_bytes"})
@@ -121,6 +132,26 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
             _require_type(op.args["bytes"], int, field, "bytes")
             if op.args["bytes"] < 0:
                 raise ValidationError(f"{field}: consume_memory bytes must be >= 0")
+        elif name == "observe_directory_listing":
+            unknown = set(op.args) - OBSERVE_DIRECTORY_LISTING_ARGS
+            if unknown:
+                raise ValidationError(
+                    f"{field}: observe_directory_listing unknown args "
+                    f"refused: {sorted(unknown)}"
+                )
+            _require_arg(op, field, "path")
+            _require_arg(op, field, "recursive")
+            _check_path(field, op.args["path"])
+            _require_type(op.args["recursive"], bool, field, "recursive")
+            if op.args["recursive"] is not False:
+                raise ValidationError(
+                    f"{field}: observe_directory_listing admits recursive=false only "
+                    "(recursive simulation is not implemented in this slice)"
+                )
+            if field in {"prepare", "cleanup"}:
+                raise ValidationError(
+                    f"{field}: observe_directory_listing is only admitted in execute"
+                )
 
 
 def reject_unknown_fields(raw: dict[str, Any]) -> None:
@@ -188,6 +219,75 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
         if not defn.cleanup_verify:
             raise ValidationError("mutating tests require cleanup_verify entries")
 
+    observation_ops = [
+        op for op in (*defn.prepare, *defn.execute, *defn.cleanup)
+        if op.op.lower() in OBSERVATION_OPS
+    ]
+    if observation_ops:
+        if defn.resources.max_scratch_bytes != 0:
+            raise ValidationError(
+                "observation tests require resources.max_scratch_bytes == 0"
+            )
+        if mutating:
+            raise ValidationError(
+                "observation operations cannot mix with mutating prepare/execute"
+            )
+        if defn.prepare or defn.cleanup or defn.cleanup_verify:
+            raise ValidationError(
+                "observation-only tests must declare empty prepare, cleanup "
+                "and cleanup_verify"
+            )
+        if defn.safety.write_scope != "none":
+            raise ValidationError(
+                "observation-only tests require safety.write_scope none"
+            )
+        listing_ops = [
+            op for op in defn.execute if op.op.lower() == "observe_directory_listing"
+        ]
+        if len(listing_ops) != 1 or len(defn.execute) != 1:
+            raise ValidationError(
+                "observe_directory_listing requires exactly one execute operation"
+            )
+        if not any(a.kind in OBSERVATION_ASSERTIONS for a in defn.assertions):
+            raise ValidationError(
+                "observe_directory_listing requires at least one observation_* assertion"
+            )
+        unrelated_assertions = [
+            a.kind for a in defn.assertions if a.kind not in OBSERVATION_ASSERTIONS
+        ]
+        if unrelated_assertions:
+            raise ValidationError(
+                "observation-only tests refuse unrelated assertions: "
+                f"{sorted(set(unrelated_assertions))}"
+            )
+        if not any(e.kind == "directory_listing_observation" for e in defn.evidence):
+            raise ValidationError(
+                "observe_directory_listing requires directory_listing_observation evidence"
+            )
+        allowed_evidence = {"directory_listing_observation", "baseline"}
+        bad_evidence = [
+            e.kind for e in defn.evidence if e.kind not in allowed_evidence
+        ]
+        if bad_evidence:
+            raise ValidationError(
+                "observation-only tests refuse unrelated evidence kinds: "
+                f"{sorted(set(bad_evidence))}"
+            )
+
+    has_observation_op = any(
+        op.op.lower() == "observe_directory_listing" for op in defn.execute
+    )
+    if not has_observation_op:
+        if any(a.kind in OBSERVATION_ASSERTIONS for a in defn.assertions):
+            raise ValidationError(
+                "observation_* assertions require observe_directory_listing execute"
+            )
+        if any(e.kind == "directory_listing_observation" for e in defn.evidence):
+            raise ValidationError(
+                "directory_listing_observation evidence requires "
+                "observe_directory_listing execute"
+            )
+
     needed = required_capabilities_for(defn)
     undeclared = needed - set(defn.required_capabilities)
     if undeclared:
@@ -208,6 +308,27 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
             if "path" not in a.args:
                 raise ValidationError(f"assertion {a.kind} requires path")
             _check_path("assertions", a.args["path"])
+        if a.kind in OBSERVATION_ASSERTIONS:
+            if "value" not in a.args:
+                raise ValidationError(f"assertion {a.kind} requires value")
+            if set(a.args) - {"value"}:
+                raise ValidationError(
+                    f"assertion {a.kind} only admits 'value' (got {sorted(a.args)})"
+                )
+            if a.kind == "observation_entry_count_equals":
+                _require_type(a.args["value"], int, "assertions", "value")
+                if a.args["value"] < 0:
+                    raise ValidationError(
+                        "observation_entry_count_equals value must be non-negative"
+                    )
+            elif a.kind in {
+                "observation_empty_directory_equals",
+                "observation_recursive_equals",
+            }:
+                _require_type(a.args["value"], bool, "assertions", "value")
+            elif a.kind == "observation_path_equals":
+                _require_type(a.args["value"], str, "assertions", "value")
+                _check_path("assertions", a.args["value"])
     for e in defn.evidence:
         if e.kind not in KNOWN_EVIDENCE:
             raise ValidationError(f"unknown evidence kind {e.kind!r}")

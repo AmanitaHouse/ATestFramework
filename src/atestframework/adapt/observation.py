@@ -1,0 +1,307 @@
+"""Provider-independent structured observations for formal lifecycle tests.
+
+Public summaries deliberately omit directory entry names and raw listing bodies.
+Validation is fail-closed and does not coerce malformed values.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+PUBLIC_DIRECTORY_LISTING_FIELDS = frozenset(
+    {
+        "observation_kind",
+        "path",
+        "recursive",
+        "empty_directory",
+        "entry_count",
+        "unparsed_line_count",
+        "provenance_tier",
+        "provenance_source",
+        "contents_sensitivity",
+        "raw_listing_redacted",
+        "interpretation_limits",
+    }
+)
+
+# Observation-only execute evidence: framework-owned metadata + observation.
+PUBLIC_OBSERVATION_EXECUTE_FIELDS = frozenset(
+    {
+        "phase",
+        "operation",
+        "observation",
+    }
+)
+
+PUBLIC_OBSERVATION_RETRIEVED_FIELDS = frozenset(
+    {
+        "directory_listing_observation",
+        "baseline",
+    }
+)
+
+PUBLIC_BASELINE_FIELDS = frozenset(
+    {
+        "free_bytes",
+        "paths",
+        "owned_paths",
+        "environment",
+        "fictional",
+    }
+)
+
+OBSERVATION_KIND_DIRECTORY_LISTING = "directory_listing"
+
+SIMULATED_PROVENANCE_TIER = "simulated"
+SIMULATED_PROVENANCE_SOURCE = "simulated_adapter"
+
+DEFAULT_INTERPRETATION_LIMITS = (
+    "successful_listing_only",
+    "no_ram_write_usability_inference",
+    "no_t_assign_from_ram_t_presence",
+    "no_cleanup_safety_inference",
+    "not_verified_operational_baseline",
+    "not_exec_or_area_c_readiness",
+    "simulated_verification_only",
+)
+
+
+class ObservationError(ValueError):
+    """Malformed, missing, or unbound structured observation (integrity)."""
+
+
+def public_directory_listing_observation(
+    *,
+    path: str,
+    recursive: bool,
+    empty_directory: bool,
+    entry_count: int,
+    unparsed_line_count: int = 0,
+    provenance_tier: str = SIMULATED_PROVENANCE_TIER,
+    provenance_source: str = SIMULATED_PROVENANCE_SOURCE,
+    interpretation_limits: tuple[str, ...] | list[str] = DEFAULT_INTERPRETATION_LIMITS,
+) -> dict[str, Any]:
+    """Build a public directory-listing observation (no entry names / raw body)."""
+    if not isinstance(path, str) or not path.strip():
+        raise ObservationError("path must be a non-empty string")
+    if not isinstance(recursive, bool):
+        raise ObservationError("recursive must be bool")
+    if recursive is not False:
+        raise ObservationError(
+            "recursive listings are not admitted in this observation slice"
+        )
+    if not isinstance(empty_directory, bool):
+        raise ObservationError("empty_directory must be bool")
+    if not isinstance(entry_count, int) or isinstance(entry_count, bool) or entry_count < 0:
+        raise ObservationError("entry_count must be a non-negative int")
+    if (
+        not isinstance(unparsed_line_count, int)
+        or isinstance(unparsed_line_count, bool)
+        or unparsed_line_count < 0
+    ):
+        raise ObservationError("unparsed_line_count must be a non-negative int")
+    if empty_directory and entry_count != 0:
+        raise ObservationError("empty_directory requires entry_count == 0")
+    if not empty_directory and entry_count == 0:
+        raise ObservationError("non-empty listing requires entry_count > 0")
+    if not isinstance(provenance_tier, str) or provenance_tier != SIMULATED_PROVENANCE_TIER:
+        raise ObservationError(
+            f"provenance_tier must be {SIMULATED_PROVENANCE_TIER!r} for simulated "
+            "observations"
+        )
+    if (
+        not isinstance(provenance_source, str)
+        or provenance_source != SIMULATED_PROVENANCE_SOURCE
+    ):
+        raise ObservationError(
+            f"provenance_source must be {SIMULATED_PROVENANCE_SOURCE!r} for "
+            "simulated observations"
+        )
+    if not isinstance(interpretation_limits, (list, tuple)):
+        raise ObservationError("interpretation_limits must be a list or tuple")
+    if tuple(interpretation_limits) != DEFAULT_INTERPRETATION_LIMITS:
+        raise ObservationError("interpretation_limits metadata mismatch")
+    if any(not isinstance(x, str) for x in interpretation_limits):
+        raise ObservationError("interpretation_limits entries must be strings")
+    return {
+        "observation_kind": OBSERVATION_KIND_DIRECTORY_LISTING,
+        "path": path,
+        "recursive": False,
+        "empty_directory": empty_directory,
+        "entry_count": entry_count,
+        "unparsed_line_count": unparsed_line_count,
+        "provenance_tier": SIMULATED_PROVENANCE_TIER,
+        "provenance_source": SIMULATED_PROVENANCE_SOURCE,
+        "contents_sensitivity": "operational_local",
+        "raw_listing_redacted": True,
+        "interpretation_limits": list(DEFAULT_INTERPRETATION_LIMITS),
+    }
+
+
+def validate_public_directory_listing_observation(value: Any) -> dict[str, Any]:
+    """Fail closed if *value* is not a well-formed public directory listing.
+
+    Does not coerce types: malformed values raise ``ObservationError``.
+    """
+    if not isinstance(value, dict):
+        raise ObservationError("observation must be an object")
+    unknown = set(value) - PUBLIC_DIRECTORY_LISTING_FIELDS
+    if unknown:
+        raise ObservationError(
+            f"observation contains non-public or unknown fields: {sorted(unknown)}"
+        )
+    missing = PUBLIC_DIRECTORY_LISTING_FIELDS - set(value)
+    if missing:
+        raise ObservationError(f"observation missing required fields: {sorted(missing)}")
+    if value.get("observation_kind") != OBSERVATION_KIND_DIRECTORY_LISTING:
+        raise ObservationError("observation_kind must be directory_listing")
+    if value.get("raw_listing_redacted") is not True:
+        raise ObservationError("raw_listing_redacted must be true")
+    if value.get("contents_sensitivity") != "operational_local":
+        raise ObservationError("contents_sensitivity must be operational_local")
+    # Pass values through without coercion (constructor enforces types).
+    return public_directory_listing_observation(
+        path=value["path"],
+        recursive=value["recursive"],
+        empty_directory=value["empty_directory"],
+        entry_count=value["entry_count"],
+        unparsed_line_count=value["unparsed_line_count"],
+        provenance_tier=value["provenance_tier"],
+        provenance_source=value["provenance_source"],
+        interpretation_limits=value["interpretation_limits"],
+    )
+
+
+def bind_observation_to_request(
+    observation: dict[str, Any],
+    *,
+    requested_path: str,
+    requested_recursive: bool,
+) -> dict[str, Any]:
+    """Require observation path/recursion to match the requested execute operation."""
+    validated = validate_public_directory_listing_observation(observation)
+    if not isinstance(requested_path, str) or not requested_path.strip():
+        raise ObservationError("requested path must be a non-empty string")
+    if not isinstance(requested_recursive, bool):
+        raise ObservationError("requested recursive must be bool")
+    if requested_recursive is not False:
+        raise ObservationError(
+            "recursive listings are not admitted in this observation slice"
+        )
+    if validated["path"] != requested_path:
+        raise ObservationError(
+            "observation path does not match requested observe_directory_listing path"
+        )
+    if validated["recursive"] is not False:
+        raise ObservationError("observation recursive must be false")
+    if validated["recursive"] != requested_recursive:
+        raise ObservationError(
+            "observation recursive does not match requested operation"
+        )
+    return dict(validated)
+
+
+def observation_supports_exact_count_assertions(observation: dict[str, Any]) -> bool:
+    """Exact count/emptiness assertions require a fully parsed listing."""
+    validated = validate_public_directory_listing_observation(observation)
+    return validated["unparsed_line_count"] == 0
+
+
+def build_observation_only_execute_evidence(
+    observation: dict[str, Any],
+) -> dict[str, Any]:
+    """Stage-5 execute evidence for observation-only tests.
+
+    Uses the validated authoritative observation plus framework-owned metadata.
+    Does not retain generic adapter output strings or filesystem scratch fields.
+    """
+    payload = {
+        "phase": "execute",
+        "operation": "observe_directory_listing",
+        "observation": validate_public_directory_listing_observation(observation),
+    }
+    unknown = set(payload) - PUBLIC_OBSERVATION_EXECUTE_FIELDS
+    if unknown:
+        raise ObservationError(
+            f"observation execute evidence unknown fields: {sorted(unknown)}"
+        )
+    return payload
+
+
+def build_public_baseline_payload(
+    *,
+    free_bytes: Any,
+    paths: Any,
+    owned_paths: Any,
+    environment: Any,
+    fictional: Any = True,
+) -> dict[str, Any]:
+    """Validate and construct an explicitly permitted public baseline payload."""
+    if not isinstance(free_bytes, int) or isinstance(free_bytes, bool):
+        raise ObservationError("baseline free_bytes must be int")
+    if not isinstance(paths, tuple) and not isinstance(paths, list):
+        raise ObservationError("baseline paths must be a list or tuple")
+    if not isinstance(owned_paths, tuple) and not isinstance(owned_paths, list):
+        raise ObservationError("baseline owned_paths must be a list or tuple")
+    # Fail closed on element types — no list() coercion of a non-iterable string.
+    path_items = []
+    for p in paths:
+        if not isinstance(p, str):
+            raise ObservationError("baseline paths entries must be strings")
+        path_items.append(p)
+    owned_items = []
+    for p in owned_paths:
+        if not isinstance(p, str):
+            raise ObservationError("baseline owned_paths entries must be strings")
+        owned_items.append(p)
+    if not isinstance(environment, str) or not environment.strip():
+        raise ObservationError("baseline environment must be a non-empty string")
+    if fictional is not True:
+        raise ObservationError("baseline fictional must be true for simulated runs")
+    payload = {
+        "free_bytes": free_bytes,
+        "paths": path_items,
+        "owned_paths": owned_items,
+        "environment": environment,
+        "fictional": True,
+    }
+    unknown = set(payload) - PUBLIC_BASELINE_FIELDS
+    if unknown:
+        raise ObservationError(f"baseline payload unknown fields: {sorted(unknown)}")
+    return payload
+
+
+def build_observation_retrieved_evidence(
+    *,
+    observation: dict[str, Any],
+    baseline: dict[str, Any] | None,
+    include_observation: bool,
+    include_baseline: bool,
+) -> dict[str, Any]:
+    """Stage-7 retrieved evidence for observation-only tests.
+
+    Observation comes only from the authoritative snapshot. Baseline must be an
+    explicitly permitted payload (typically rebuilt from the stage-3 snapshot).
+    """
+    payload: dict[str, Any] = {}
+    if include_observation:
+        payload["directory_listing_observation"] = (
+            validate_public_directory_listing_observation(observation)
+        )
+    if include_baseline:
+        if baseline is None:
+            raise ObservationError("baseline evidence required but baseline missing")
+        # Re-validate permitted baseline shape; do not accept arbitrary dicts.
+        payload["baseline"] = build_public_baseline_payload(
+            free_bytes=baseline.get("free_bytes") if isinstance(baseline, dict) else None,
+            paths=baseline.get("paths") if isinstance(baseline, dict) else None,
+            owned_paths=baseline.get("owned_paths") if isinstance(baseline, dict) else None,
+            environment=baseline.get("environment") if isinstance(baseline, dict) else None,
+            fictional=baseline.get("fictional") if isinstance(baseline, dict) else None,
+        )
+    unknown = set(payload) - PUBLIC_OBSERVATION_RETRIEVED_FIELDS
+    if unknown:
+        raise ObservationError(
+            f"observation retrieved evidence unknown fields: {sorted(unknown)}"
+        )
+    return payload

@@ -1,7 +1,9 @@
 # Physical Session Contract Proposal — defaults-only `amiga_screen_text`
 
-> **Proposal only.** Does **not** mint authorisation or permit target contact.
-> Binding, runtime paths and TLS fingerprint remain **local** operational records.
+> **Historical proposal.** Authorised physical session was executed and closed
+> out under this contract ([`stage2-screen-text-closeout.md`](stage2-screen-text-closeout.md)).
+> Binding, runtime paths, TLS fingerprint and screen bodies remain **local**
+> operational records. Do not reuse this proposal to mint a new session.
 
 ## Operation class
 
