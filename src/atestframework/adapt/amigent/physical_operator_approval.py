@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
+from atestframework.adapt.amigent.list_admission import assert_exact_list_contract_arguments
 from atestframework.adapt.amigent.physical_authorisation import SessionAuthorisation
 from atestframework.persist import atomic_write_json
 
@@ -451,6 +452,19 @@ def validate_operator_approval_attestation(
         authorisation.volatile_session_refresh_digest
     ):
         raise PermissionError("attestation volatile_session_refresh_digest mismatch")
+    if attestation.get("permitted_operation") != authorisation.permitted_operation:
+        raise PermissionError("attestation permitted_operation mismatch")
+    if attestation.get("operation_class") != authorisation.operation_class:
+        raise PermissionError("attestation operation_class mismatch")
+    if dict(attestation.get("permitted_arguments") or {}) != dict(
+        authorisation.permitted_arguments or {}
+    ):
+        raise PermissionError("attestation permitted_arguments mismatch")
+    if authorisation.permitted_operation == "amiga_list":
+        assert_exact_list_contract_arguments(
+            attestation.get("permitted_arguments"),
+            label="attestation amiga_list",
+        )
 
     proposal: SessionApprovalProposal | None = None
     if authoritative_root is not None:
@@ -554,29 +568,38 @@ def validate_complete_approved_contract(
         raise PermissionError("approved contract permitted_arguments mismatch")
     if proposal.operation_class != authorisation.operation_class:
         raise PermissionError("approved contract operation_class mismatch")
-    # Enforce intended operation/class pairing at the approval boundary.
+    # Enforce intended operation/class pairing and validate the proposal's own
+    # arguments (not only the authorisation copy).
     if authorisation.permitted_operation == "amiga_list":
         if authorisation.operation_class != "readonly_discovery":
             raise PermissionError(
                 "approved contract refuses amiga_list without readonly_discovery"
             )
-        expected_args = {"path": "RAM:", "recursive": False}
-        if dict(authorisation.permitted_arguments) != expected_args:
+        if proposal.operation_class != "readonly_discovery":
             raise PermissionError(
-                "approved contract amiga_list arguments must be exact "
-                f"{expected_args!r}"
+                "approved proposal refuses amiga_list without readonly_discovery"
             )
-        recursive = dict(authorisation.permitted_arguments).get("recursive")
-        if type(recursive) is not bool or recursive is not False:  # noqa: E721
-            raise PermissionError(
-                "approved contract recursive must be Boolean False (strict)"
-            )
+        assert_exact_list_contract_arguments(
+            authorisation.permitted_arguments,
+            label="approved contract authorisation amiga_list",
+        )
+        assert_exact_list_contract_arguments(
+            proposal.permitted_arguments,
+            label="approved contract proposal amiga_list",
+        )
     if (
         authorisation.permitted_operation == "amiga_baseline"
         and authorisation.operation_class == "readonly_discovery"
     ):
         raise PermissionError(
             "approved contract refuses amiga_baseline with readonly_discovery"
+        )
+    if (
+        proposal.permitted_operation == "amiga_baseline"
+        and proposal.operation_class == "readonly_discovery"
+    ):
+        raise PermissionError(
+            "approved proposal refuses amiga_baseline with readonly_discovery"
         )
     if float(proposal.process_wall_s) != float(authorisation.process_wall_s):
         raise PermissionError("approved contract process_wall_s mismatch")

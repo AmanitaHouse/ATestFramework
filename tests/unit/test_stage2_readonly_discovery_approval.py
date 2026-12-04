@@ -1,7 +1,8 @@
-"""R71–R73: autonomous readonly_discovery approval lifecycle (no physical contact)."""
+"""R71–R75: autonomous readonly_discovery approval lifecycle (no physical contact)."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from types import MappingProxyType
@@ -23,6 +24,8 @@ from atestframework.adapt.amigent.physical_operator_approval import (
     persist_session_approval_proposal,
     proposal_path,
     record_operator_approval_response,
+    validate_complete_approved_contract,
+    validate_operator_approval_attestation,
 )
 from atestframework.adapt.amigent.physical_preflight import (
     ReadonlyDiscoveryPreEvidence,
@@ -31,14 +34,19 @@ from atestframework.adapt.amigent.physical_preflight import (
     persist_readonly_discovery_pre_evidence,
     persist_session_volatile_refresh,
 )
+from atestframework.adapt.amigent.physical_registration import PhysicalRegistrationStore
+from atestframework.results.types import (
+    EvidenceCompleteness,
+    FunctionalVerdict,
+    InfrastructureOutcome,
+    RunResult,
+)
 
 PIN_MATERIAL = b"-----BEGIN CERTIFICATE-----\nREADONLY\n-----END CERTIFICATE-----\n"
-# Retained first physical Observed baseline (local STATE); timestamps are actual.
 RETAINED_RUN = "44d9f78a-9d54-4207-80fe-9aabf564eee6"
+RETAINED_SESSION = "sess-retained-baseline-1"
 RETAINED_AT = "2026-12-04T06:00:00Z"
-RETAINED_REF = (
-    f"local-evidence/runs/{RETAINED_RUN}/baseline_result.json"
-)
+RETAINED_REF = f"sessions/{RETAINED_SESSION}/evidence/baseline_result.json"
 
 
 def _identity(tmp_path: Path) -> dict:
@@ -58,12 +66,88 @@ def _identity(tmp_path: Path) -> dict:
     }
 
 
-def _readonly_pre_evidence() -> ReadonlyDiscoveryPreEvidence:
+def _plant_retained_observed_baseline(
+    tmp_path: Path,
+    *,
+    binding: PhysicalTargetBinding,
+    run_id: str = RETAINED_RUN,
+    session_id: str = RETAINED_SESSION,
+    observed_at: str = RETAINED_AT,
+    provenance_tier: str = "observed",
+    provenance_source: str = "restricted_physical_observation",
+    successful: bool = True,
+    infrastructure: str = InfrastructureOutcome.COMPLETED.value,
+    tainted: bool = False,
+    register: bool = True,
+) -> str:
+    """Construct temporary underlying Observed baseline evidence under the store."""
+    if register:
+        PhysicalRegistrationStore(tmp_path).register(binding)
+    evidence = tmp_path / "sessions" / session_id / "evidence"
+    evidence.mkdir(parents=True, exist_ok=True)
+    ref = f"sessions/{session_id}/evidence/baseline_result.json"
+    (evidence / "baseline_result.json").write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "session_id": session_id,
+                "framework_target_id": binding.framework_target_id,
+                "observed_at_utc": observed_at,
+                "baseline": {
+                    "ok": True,
+                    "provenance_tier": provenance_tier,
+                    "provenance_source": provenance_source,
+                },
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (evidence / "final_disposition.json").write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "session_id": session_id,
+                "framework_target_id": binding.framework_target_id,
+                "successful_baseline_collection": successful,
+                "is_verified_operational_baseline": False,
+                "fully_complete": True,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    runs = tmp_path / "runs" / run_id
+    runs.mkdir(parents=True, exist_ok=True)
+    result = RunResult(
+        run_id=run_id,
+        test_id="physical:restricted_admission",
+        target_id=binding.framework_target_id,
+        functional=FunctionalVerdict.NOT_EXECUTED,
+        infrastructure=InfrastructureOutcome(infrastructure)
+        if infrastructure in InfrastructureOutcome._value2member_map_
+        else InfrastructureOutcome.COMPLETED,
+        evidence_completeness=EvidenceCompleteness.COMPLETE,
+        messages=["retained observed baseline"],
+        tainted=tainted,
+    )
+    # Allow injecting arbitrary infrastructure strings for negative tests.
+    result_payload = result.to_dict()
+    result_payload["infrastructure"] = infrastructure
+    (runs / "result.json").write_text(
+        json.dumps(result_payload, indent=2) + "\n", encoding="utf-8"
+    )
+    return ref
+
+
+def _readonly_pre_evidence(*, evidence_ref: str = RETAINED_REF) -> ReadonlyDiscoveryPreEvidence:
     return ReadonlyDiscoveryPreEvidence(
         retained_observed_baseline_run_id=RETAINED_RUN,
         retained_baseline_observed_at_utc=RETAINED_AT,
         retained_baseline_provenance_tier="observed",
-        retained_baseline_evidence_ref=RETAINED_REF,
+        retained_baseline_evidence_ref=evidence_ref,
         unattended_readonly_discovery_accepted=True,
         no_competing_clients_policy=True,
         residual_host_egress_accepted_for_readonly_discovery=True,
@@ -76,7 +160,7 @@ def _readonly_pre_evidence() -> ReadonlyDiscoveryPreEvidence:
     )
 
 
-def _readonly_bundle(tmp_path: Path):
+def _readonly_bundle(tmp_path: Path, *, plant_evidence: bool = True):
     binding = PhysicalTargetBinding(
         framework_target_id="apollo-v4-sa-phys-list",
         amigent_roster_id="amiga-list-1",
@@ -103,7 +187,10 @@ def _readonly_bundle(tmp_path: Path):
         o11_package_seal="historical sealed",
         no_concurrent_amigents_confirmed=True,
     )
-    evidence = _readonly_pre_evidence()
+    evidence_ref = RETAINED_REF
+    if plant_evidence:
+        evidence_ref = _plant_retained_observed_baseline(tmp_path, binding=binding)
+    evidence = _readonly_pre_evidence(evidence_ref=evidence_ref)
     identity = _identity(tmp_path)
     auth = SessionAuthorisation(
         authorisation_id="auth-list-ro-1",
@@ -134,14 +221,37 @@ def _readonly_bundle(tmp_path: Path):
     return auth, pre, binding, identity, evidence
 
 
+def _issue_readonly(tmp_path: Path, auth, identity, evidence) -> None:
+    xdg = tmp_path / "xdg"
+    xdg.mkdir(exist_ok=True)
+    persist_readonly_discovery_pre_evidence(
+        authoritative_root=tmp_path, session_id=auth.session_id, record=evidence
+    )
+    proposal = build_session_approval_proposal(
+        authorisation=auth,
+        runtime_interpreter=identity["executable"],
+        dedicated_xdg_config_home=xdg,
+    )
+    persist_session_approval_proposal(authoritative_root=tmp_path, proposal=proposal)
+    att = record_operator_approval_response(
+        proposal=proposal,
+        operator_response_text=f"I approve session contract {proposal.proposal_digest}",
+    )
+    return issue_real_session_approval(
+        authoritative_root=tmp_path,
+        authorisation=auth,
+        runtime_interpreter=identity["executable"],
+        dedicated_xdg_config_home=xdg,
+        operator_approval_attestation=att,
+    ), proposal, att, xdg
+
+
 def test_readonly_args_immutable_and_strict(tmp_path: Path) -> None:
     auth, *_rest = _readonly_bundle(tmp_path)
     assert isinstance(auth.permitted_arguments, MappingProxyType)
     with pytest.raises(TypeError):
         auth.permitted_arguments["recursive"] = True  # type: ignore[index]
-    for bad in (0, 0.0, None, "False", False):  # False alone is ok only with exact dict
-        if bad is False:
-            continue
+    for bad in (0, 0.0, None, "False"):
         with pytest.raises(PermissionError):
             SessionAuthorisation(
                 authorisation_id="auth-bad-args",
@@ -169,64 +279,6 @@ def test_readonly_args_immutable_and_strict(tmp_path: Path) -> None:
                 volatile_session_refresh_digest=auth.volatile_session_refresh_digest,
                 o5_daemon_tls_uncertainty_accepted=True,
             )
-    with pytest.raises(PermissionError, match="exact argument keys"):
-        SessionAuthorisation(
-            authorisation_id="auth-extra",
-            contact_mode="physical",
-            framework_target_id=auth.framework_target_id,
-            amigent_roster_id=auth.amigent_roster_id,
-            machine_selector=auth.machine_selector,
-            network_endpoint=auth.network_endpoint,
-            tls_certificate_fingerprint=auth.tls_certificate_fingerprint,
-            operator_hardware_identity=auth.operator_hardware_identity,
-            runtime_identity_digest=auth.runtime_identity_digest,
-            runtime_package_file=auth.runtime_package_file,
-            runtime_package_version=auth.runtime_package_version,
-            runtime_mcp_version=auth.runtime_mcp_version,
-            authoritative_root=auth.authoritative_root,
-            preflight_contract_digest=auth.preflight_contract_digest,
-            registration_contract_digest=auth.registration_contract_digest,
-            session_id="sess-extra",
-            fictional=False,
-            permitted_operation="amiga_list",
-            permitted_arguments={
-                "path": "RAM:",
-                "recursive": False,
-                "extra": 1,
-            },
-            operation_class="readonly_discovery",
-            operator_supervision_confirmed=False,
-            residual_host_egress_acknowledged=True,
-            volatile_session_refresh_digest=auth.volatile_session_refresh_digest,
-            o5_daemon_tls_uncertainty_accepted=True,
-        )
-    with pytest.raises(PermissionError, match="exact argument keys"):
-        SessionAuthorisation(
-            authorisation_id="auth-missing",
-            contact_mode="physical",
-            framework_target_id=auth.framework_target_id,
-            amigent_roster_id=auth.amigent_roster_id,
-            machine_selector=auth.machine_selector,
-            network_endpoint=auth.network_endpoint,
-            tls_certificate_fingerprint=auth.tls_certificate_fingerprint,
-            operator_hardware_identity=auth.operator_hardware_identity,
-            runtime_identity_digest=auth.runtime_identity_digest,
-            runtime_package_file=auth.runtime_package_file,
-            runtime_package_version=auth.runtime_package_version,
-            runtime_mcp_version=auth.runtime_mcp_version,
-            authoritative_root=auth.authoritative_root,
-            preflight_contract_digest=auth.preflight_contract_digest,
-            registration_contract_digest=auth.registration_contract_digest,
-            session_id="sess-missing",
-            fictional=False,
-            permitted_operation="amiga_list",
-            permitted_arguments={"path": "RAM:"},
-            operation_class="readonly_discovery",
-            operator_supervision_confirmed=False,
-            residual_host_egress_acknowledged=True,
-            volatile_session_refresh_digest=auth.volatile_session_refresh_digest,
-            o5_daemon_tls_uncertainty_accepted=True,
-        )
 
 
 def test_list_refuses_bootstrap_relabel(tmp_path: Path) -> None:
@@ -264,32 +316,10 @@ def test_readonly_issuance_without_supervision_or_manual_telemetry(
     tmp_path: Path,
 ) -> None:
     auth, _pre, _binding, identity, evidence = _readonly_bundle(tmp_path)
-    xdg = tmp_path / "xdg"
-    xdg.mkdir()
-    persist_readonly_discovery_pre_evidence(
-        authoritative_root=tmp_path, session_id=auth.session_id, record=evidence
-    )
-    proposal = build_session_approval_proposal(
-        authorisation=auth,
-        runtime_interpreter=identity["executable"],
-        dedicated_xdg_config_home=xdg,
-    )
+    issued, proposal, _att, xdg = _issue_readonly(tmp_path, auth, identity, evidence)
+    assert issued.simulated_issuance is False
     assert proposal.operation_class == "readonly_discovery"
     assert proposal.operator_supervision_confirmed is False
-    assert proposal.permitted_arguments == {"path": "RAM:", "recursive": False}
-    persist_session_approval_proposal(authoritative_root=tmp_path, proposal=proposal)
-    att = record_operator_approval_response(
-        proposal=proposal,
-        operator_response_text=f"I approve session contract {proposal.proposal_digest}",
-    )
-    issued = issue_real_session_approval(
-        authoritative_root=tmp_path,
-        authorisation=auth,
-        runtime_interpreter=identity["executable"],
-        dedicated_xdg_config_home=xdg,
-        operator_approval_attestation=att,
-    )
-    assert issued.simulated_issuance is False
     loaded = require_issued_approval_for_nonfictional(
         authoritative_root=tmp_path,
         authorisation=auth,
@@ -338,9 +368,15 @@ def test_readonly_refuses_supervision_claim(tmp_path: Path) -> None:
 
 
 def test_readonly_issuance_refuses_missing_retained_evidence(tmp_path: Path) -> None:
-    auth, _pre, _binding, identity, _evidence = _readonly_bundle(tmp_path)
+    auth, _pre, binding, identity, evidence = _readonly_bundle(
+        tmp_path, plant_evidence=False
+    )
+    PhysicalRegistrationStore(tmp_path).register(binding)
     xdg = tmp_path / "xdg"
     xdg.mkdir()
+    persist_readonly_discovery_pre_evidence(
+        authoritative_root=tmp_path, session_id=auth.session_id, record=evidence
+    )
     proposal = build_session_approval_proposal(
         authorisation=auth,
         runtime_interpreter=identity["executable"],
@@ -351,7 +387,7 @@ def test_readonly_issuance_refuses_missing_retained_evidence(tmp_path: Path) -> 
         proposal=proposal,
         operator_response_text=f"I approve session contract {proposal.proposal_digest}",
     )
-    with pytest.raises(PermissionError, match="ReadonlyDiscoveryPreEvidence"):
+    with pytest.raises(PermissionError, match="baseline evidence missing"):
         issue_real_session_approval(
             authoritative_root=tmp_path,
             authorisation=auth,
@@ -361,7 +397,169 @@ def test_readonly_issuance_refuses_missing_retained_evidence(tmp_path: Path) -> 
         )
 
 
-def test_readonly_issuance_refuses_altered_arguments(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "mutator,match",
+    [
+        (
+            lambda p, b: _plant_retained_observed_baseline(
+                p, binding=b, provenance_tier="simulated_verification",
+                provenance_source="isolated_amigent_fakeamiga",
+            ),
+            "observed",
+        ),
+        (
+            lambda p, b: _plant_retained_observed_baseline(
+                p, binding=b, successful=False
+            ),
+            "successful",
+        ),
+        (
+            lambda p, b: _plant_retained_observed_baseline(
+                p, binding=b, infrastructure="COMMUNICATIONS_LOST"
+            ),
+            "COMPLETED",
+        ),
+        (
+            lambda p, b: _plant_retained_observed_baseline(
+                p, binding=b, observed_at="2099-01-01T00:00:00Z"
+            ),
+            "observed_at_utc",
+        ),
+    ],
+)
+def test_readonly_issuance_refuses_bad_underlying_baseline(
+    tmp_path: Path, mutator, match: str
+) -> None:
+    binding = PhysicalTargetBinding(
+        framework_target_id="apollo-v4-sa-phys-list",
+        amigent_roster_id="amiga-list-1",
+        machine_selector="V4SA",
+        network_endpoint="192.0.2.80:6801",
+        tls_peer_identity=tls_fingerprint(PIN_MATERIAL),
+        operator_hardware_identity="particular-instance:list-board",
+        status="operator_confirmed",
+    )
+    ref = mutator(tmp_path, binding)
+    auth, _pre, _binding, identity, evidence = _readonly_bundle(
+        tmp_path, plant_evidence=False
+    )
+    # Rebuild evidence/auth against the mutated planted ref.
+    evidence = _readonly_pre_evidence(evidence_ref=ref)
+    auth = SessionAuthorisation(
+        authorisation_id=auth.authorisation_id,
+        contact_mode="physical",
+        framework_target_id=binding.framework_target_id,
+        amigent_roster_id=binding.amigent_roster_id,
+        machine_selector=binding.machine_selector,
+        network_endpoint=binding.network_endpoint,
+        tls_certificate_fingerprint=binding.tls_peer_identity,
+        operator_hardware_identity=binding.operator_hardware_identity,
+        runtime_identity_digest=auth.runtime_identity_digest,
+        runtime_package_file=auth.runtime_package_file,
+        runtime_package_version=auth.runtime_package_version,
+        runtime_mcp_version=auth.runtime_mcp_version,
+        authoritative_root=str(tmp_path.resolve()),
+        preflight_contract_digest=auth.preflight_contract_digest,
+        registration_contract_digest=registration_contract_digest(binding),
+        session_id=auth.session_id,
+        fictional=False,
+        permitted_operation="amiga_list",
+        permitted_arguments={"path": "RAM:", "recursive": False},
+        operation_class="readonly_discovery",
+        operator_supervision_confirmed=False,
+        residual_host_egress_acknowledged=True,
+        volatile_session_refresh_digest=evidence.contract_digest(),
+        o5_daemon_tls_uncertainty_accepted=True,
+    )
+    xdg = tmp_path / "xdg"
+    xdg.mkdir()
+    persist_readonly_discovery_pre_evidence(
+        authoritative_root=tmp_path, session_id=auth.session_id, record=evidence
+    )
+    proposal = build_session_approval_proposal(
+        authorisation=auth,
+        runtime_interpreter=identity["executable"],
+        dedicated_xdg_config_home=xdg,
+    )
+    persist_session_approval_proposal(authoritative_root=tmp_path, proposal=proposal)
+    att = record_operator_approval_response(
+        proposal=proposal,
+        operator_response_text=f"I approve session contract {proposal.proposal_digest}",
+    )
+    with pytest.raises(PermissionError, match=match):
+        issue_real_session_approval(
+            authoritative_root=tmp_path,
+            authorisation=auth,
+            runtime_interpreter=identity["executable"],
+            dedicated_xdg_config_home=xdg,
+            operator_approval_attestation=att,
+        )
+
+
+def test_readonly_issuance_refuses_altered_underlying_baseline_file(
+    tmp_path: Path,
+) -> None:
+    auth, _pre, binding, identity, evidence = _readonly_bundle(tmp_path)
+    xdg = tmp_path / "xdg"
+    xdg.mkdir()
+    persist_readonly_discovery_pre_evidence(
+        authoritative_root=tmp_path, session_id=auth.session_id, record=evidence
+    )
+    proposal = build_session_approval_proposal(
+        authorisation=auth,
+        runtime_interpreter=identity["executable"],
+        dedicated_xdg_config_home=xdg,
+    )
+    persist_session_approval_proposal(authoritative_root=tmp_path, proposal=proposal)
+    att = record_operator_approval_response(
+        proposal=proposal,
+        operator_response_text=f"I approve session contract {proposal.proposal_digest}",
+    )
+    # Alter underlying baseline after reference digest was sealed.
+    path = tmp_path / RETAINED_REF
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["baseline"]["provenance_tier"] = "simulated_verification"
+    data["baseline"]["provenance_source"] = "isolated_amigent_fakeamiga"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(PermissionError, match="observed"):
+        issue_real_session_approval(
+            authoritative_root=tmp_path,
+            authorisation=auth,
+            runtime_interpreter=identity["executable"],
+            dedicated_xdg_config_home=xdg,
+            operator_approval_attestation=att,
+        )
+
+
+def test_proposal_own_arguments_validated_at_approval_boundary(tmp_path: Path) -> None:
+    auth, _pre, _binding, identity, evidence = _readonly_bundle(tmp_path)
+    xdg = tmp_path / "xdg"
+    xdg.mkdir()
+    persist_readonly_discovery_pre_evidence(
+        authoritative_root=tmp_path, session_id=auth.session_id, record=evidence
+    )
+    proposal = build_session_approval_proposal(
+        authorisation=auth,
+        runtime_interpreter=identity["executable"],
+        dedicated_xdg_config_home=xdg,
+    )
+    # Malformed proposal object (not re-digested) must be refused by contract check.
+    bad = proposal.__class__(
+        **{
+            **{k: getattr(proposal, k) for k in proposal.__dataclass_fields__},
+            "permitted_arguments": {"path": "RAM:", "recursive": 0},
+        }
+    )
+    with pytest.raises(PermissionError, match="Boolean False|proposal amiga_list"):
+        validate_complete_approved_contract(
+            authorisation=auth,
+            proposal=bad,
+            runtime_interpreter=identity["executable"],
+            dedicated_xdg_config_home=xdg,
+        )
+
+
+def test_attestation_argument_fields_must_match_contract(tmp_path: Path) -> None:
     auth, _pre, _binding, identity, evidence = _readonly_bundle(tmp_path)
     xdg = tmp_path / "xdg"
     xdg.mkdir()
@@ -379,27 +577,46 @@ def test_readonly_issuance_refuses_altered_arguments(tmp_path: Path) -> None:
         operator_response_text=f"I approve session contract {proposal.proposal_digest}",
     )
     att = dict(att)
-    att["permitted_arguments"] = {"path": "SYS:", "recursive": False}
-    # Attestation alteration alone is not enough if proposal still matches;
-    # mutate persisted proposal arguments and digest check must fail.
-    path = proposal_path(tmp_path, proposal.proposal_id)
-    data = json.loads(path.read_text(encoding="utf-8"))
-    data["permitted_arguments"] = {"path": "SYS:", "recursive": False}
-    path.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(PermissionError, match="proposal_digest mismatch"):
-        issue_real_session_approval(
-            authoritative_root=tmp_path,
+    att["permitted_arguments"] = {"path": "RAM:", "recursive": 0}
+    with pytest.raises(PermissionError, match="permitted_arguments|Boolean False"):
+        validate_operator_approval_attestation(
+            att,
             authorisation=auth,
             runtime_interpreter=identity["executable"],
             dedicated_xdg_config_home=xdg,
-            operator_approval_attestation=att,
+            authoritative_root=tmp_path,
+        )
+    att["permitted_arguments"] = {"path": "RAM:", "recursive": False, "extra": 1}
+    with pytest.raises(PermissionError, match="permitted_arguments|exact argument"):
+        validate_operator_approval_attestation(
+            att,
+            authorisation=auth,
+            runtime_interpreter=identity["executable"],
+            dedicated_xdg_config_home=xdg,
+            authoritative_root=tmp_path,
+        )
+    att["permitted_arguments"] = {"path": "RAM:", "recursive": False}
+    att["operation_class"] = "bootstrap_discovery"
+    with pytest.raises(PermissionError, match="operation_class"):
+        validate_operator_approval_attestation(
+            att,
+            authorisation=auth,
+            runtime_interpreter=identity["executable"],
+            dedicated_xdg_config_home=xdg,
+            authoritative_root=tmp_path,
         )
 
 
 def test_historical_baseline_proposal_without_permitted_arguments(
     tmp_path: Path,
 ) -> None:
-    """Pre-list proposals omit permitted_arguments; digests stay valid."""
+    """Pre-list proposals omit permitted_arguments; digests stay readable historical-only.
+
+    Historical baseline authorisation digests that were sealed before
+    ``permitted_arguments`` entered the proposal payload remain loadable for
+    provenance. They are not rewritten and must not be reused for new list
+    authorisations (which require exact immutable arguments).
+    """
     binding = PhysicalTargetBinding(
         framework_target_id="apollo-v4-sa-hist",
         amigent_roster_id="amiga-hist-1",
@@ -455,15 +672,14 @@ def test_historical_baseline_proposal_without_permitted_arguments(
         runtime_interpreter=identity["executable"],
         dedicated_xdg_config_home=xdg,
     )
-    # Simulate a historical on-disk proposal that never stored permitted_arguments.
     path = proposal_path(tmp_path, proposal.proposal_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     stored = proposal.to_dict()
     digest_body = {
-        k: v for k, v in stored.items() if k not in {"proposal_digest", "permitted_arguments"}
+        k: v
+        for k, v in stored.items()
+        if k not in {"proposal_digest", "permitted_arguments"}
     }
-    import hashlib
-
     historical_digest = hashlib.sha256(
         json.dumps(digest_body, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

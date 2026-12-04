@@ -791,14 +791,241 @@ def load_readonly_discovery_pre_evidence(
     return ReadonlyDiscoveryPreEvidence.from_dict(data)
 
 
+def _resolve_retained_baseline_path(
+    *,
+    authoritative_root: Path,
+    evidence_ref: str,
+) -> Path:
+    """Resolve a retained baseline evidence ref under the authoritative root."""
+    if not isinstance(evidence_ref, str) or not evidence_ref.strip():
+        raise PermissionError("retained_baseline_evidence_ref required")
+    ref = evidence_ref.strip().replace("\\", "/")
+    if ref.startswith("/") or Path(ref).is_absolute():
+        raise PermissionError(
+            "retained_baseline_evidence_ref must be relative to authoritative root"
+        )
+    parts = Path(ref).parts
+    if ".." in parts or parts[:1] == ("",):
+        raise PermissionError(
+            "retained_baseline_evidence_ref must not escape authoritative root"
+        )
+    root = Path(authoritative_root).resolve()
+    path = (root / ref).resolve()
+    try:
+        path.relative_to(root)
+    except ValueError as e:
+        raise PermissionError(
+            "retained_baseline_evidence_ref escapes authoritative root"
+        ) from e
+    if path.name != "baseline_result.json":
+        raise PermissionError(
+            "retained baseline evidence must be baseline_result.json "
+            f"(got {path.name!r})"
+        )
+    if not path.is_file():
+        raise PermissionError(
+            f"retained Observed baseline evidence missing at {ref!r}"
+        )
+    return path
+
+
 def validate_readonly_discovery_pre_evidence_for_authorisation(
     record: ReadonlyDiscoveryPreEvidence,
     *,
     authorisation_volatile_digest: str,
+    authoritative_root: Path,
+    authorisation: Any,
 ) -> None:
+    """Validate the reference digest **and** underlying retained baseline evidence.
+
+    Resolves ``retained_baseline_evidence_ref`` under the authoritative root and
+    checks run/session/result/disposition associations, Observed physical
+    provenance, successful baseline collection, target/registration match, and
+    observation timestamp equality. Does not invent freshness or rewrite history.
+    """
     if record.contract_digest() != authorisation_volatile_digest:
         raise PermissionError(
             "ReadonlyDiscoveryPreEvidence digest mismatch vs authorised session"
+        )
+
+    from atestframework.adapt.amigent.baseline_map import (
+        ADMITTED_PHYSICAL_OBSERVATION_SOURCES,
+        resolve_baseline_provenance_tier,
+    )
+    from atestframework.adapt.amigent.physical_authorisation import (
+        registration_contract_digest,
+    )
+    from atestframework.adapt.amigent.physical_registration import (
+        PhysicalRegistrationStore,
+    )
+    from atestframework.capability.classification import CapabilityTier
+    from atestframework.results.types import InfrastructureOutcome
+
+    root = Path(authoritative_root).resolve()
+    baseline_path = _resolve_retained_baseline_path(
+        authoritative_root=root,
+        evidence_ref=record.retained_baseline_evidence_ref,
+    )
+    try:
+        payload = json.loads(baseline_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(
+            f"retained baseline_result.json unreadable: {e}"
+        ) from e
+    if not isinstance(payload, dict):
+        raise PermissionError("retained baseline_result.json must be a JSON object")
+
+    if payload.get("run_id") != record.retained_observed_baseline_run_id:
+        raise PermissionError(
+            "retained baseline run_id mismatch vs ReadonlyDiscoveryPreEvidence"
+        )
+    if payload.get("framework_target_id") != authorisation.framework_target_id:
+        raise PermissionError(
+            "retained baseline framework_target_id mismatch vs authorisation"
+        )
+    session_id = payload.get("session_id")
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise PermissionError("retained baseline_result.json missing session_id")
+    # Evidence path must stay under sessions/<session_id>/evidence/.
+    expected_rel = Path("sessions") / session_id / "evidence" / "baseline_result.json"
+    try:
+        actual_rel = baseline_path.relative_to(root)
+    except ValueError as e:
+        raise PermissionError(
+            "retained baseline path not under authoritative root"
+        ) from e
+    if actual_rel != expected_rel and actual_rel.as_posix() != expected_rel.as_posix():
+        raise PermissionError(
+            "retained baseline evidence path does not match session association "
+            f"(expected {expected_rel.as_posix()!r}, got {actual_rel.as_posix()!r})"
+        )
+
+    observed_at = payload.get("observed_at_utc")
+    if observed_at != record.retained_baseline_observed_at_utc:
+        raise PermissionError(
+            "retained baseline observed_at_utc mismatch vs "
+            "ReadonlyDiscoveryPreEvidence timestamp"
+        )
+
+    baseline_obj = payload.get("baseline")
+    if not isinstance(baseline_obj, dict):
+        raise PermissionError(
+            "retained baseline_result.json missing baseline outcome payload"
+        )
+    tier = baseline_obj.get("provenance_tier", payload.get("provenance_tier"))
+    source = baseline_obj.get("provenance_source", payload.get("provenance_source"))
+    if tier != "observed":
+        raise PermissionError(
+            "retained baseline provenance_tier must be 'observed'; "
+            f"got {tier!r}"
+        )
+    if tier != record.retained_baseline_provenance_tier:
+        raise PermissionError(
+            "retained baseline provenance_tier mismatch vs "
+            "ReadonlyDiscoveryPreEvidence"
+        )
+    if not isinstance(source, str) or not source.strip():
+        raise PermissionError(
+            "retained baseline provenance_source required for Observed validation"
+        )
+    if source not in ADMITTED_PHYSICAL_OBSERVATION_SOURCES:
+        raise PermissionError(
+            "retained baseline provenance_source is not an admitted physical "
+            f"observation path: {source!r}"
+        )
+    # Reuse baseline mapping gate (caller Observed cannot promote simulated).
+    resolve_baseline_provenance_tier(
+        provenance_tier=CapabilityTier.OBSERVED,
+        provenance_source=source,
+    )
+
+    # Associated run result under the authoritative disposition store.
+    result_path = root / "runs" / record.retained_observed_baseline_run_id / "result.json"
+    if not result_path.is_file():
+        raise PermissionError(
+            "retained baseline run result.json missing under authoritative store"
+        )
+    try:
+        result = json.loads(result_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(f"retained baseline result.json unreadable: {e}") from e
+    if not isinstance(result, dict):
+        raise PermissionError("retained baseline result.json must be a JSON object")
+    if result.get("run_id") != record.retained_observed_baseline_run_id:
+        raise PermissionError("retained baseline result.json run_id mismatch")
+    if result.get("target_id") != authorisation.framework_target_id:
+        raise PermissionError(
+            "retained baseline result.json target_id mismatch vs authorisation"
+        )
+    if result.get("tainted") is True:
+        raise PermissionError("retained baseline run result is tainted")
+    if result.get("infrastructure") != InfrastructureOutcome.COMPLETED.value:
+        raise PermissionError(
+            "retained baseline run infrastructure must be COMPLETED; "
+            f"got {result.get('infrastructure')!r}"
+        )
+
+    # Session final disposition — successful collection, not verified operational.
+    final_path = baseline_path.parent / "final_disposition.json"
+    if not final_path.is_file():
+        raise PermissionError(
+            "retained baseline final_disposition.json missing beside baseline_result"
+        )
+    try:
+        final = json.loads(final_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PermissionError(
+            f"retained baseline final_disposition.json unreadable: {e}"
+        ) from e
+    if not isinstance(final, dict):
+        raise PermissionError("retained baseline final_disposition.json must be an object")
+    if final.get("run_id") != record.retained_observed_baseline_run_id:
+        raise PermissionError("retained baseline final_disposition run_id mismatch")
+    if final.get("session_id") != session_id:
+        raise PermissionError("retained baseline final_disposition session_id mismatch")
+    if final.get("framework_target_id") != authorisation.framework_target_id:
+        raise PermissionError(
+            "retained baseline final_disposition framework_target_id mismatch"
+        )
+    if final.get("successful_baseline_collection") is not True:
+        raise PermissionError(
+            "retained baseline final_disposition did not record successful "
+            "baseline collection"
+        )
+    if final.get("is_verified_operational_baseline") is True:
+        # Epistemic honesty: collection success must not be treated as verified
+        # operational baseline; refuse inconsistent retained records.
+        raise PermissionError(
+            "retained baseline final_disposition claims verified operational "
+            "baseline; refusing inconsistent historical record"
+        )
+
+    # Registration association with the intended physical target.
+    try:
+        registered = PhysicalRegistrationStore(root).load(
+            authorisation.framework_target_id
+        )
+    except FileNotFoundError as e:
+        raise PermissionError(
+            "retained baseline target has no durable registration under "
+            "authoritative root"
+        ) from e
+    binding = registered.binding
+    if binding.framework_target_id != authorisation.framework_target_id:
+        raise PermissionError("registration framework_target_id mismatch")
+    if binding.amigent_roster_id != authorisation.amigent_roster_id:
+        raise PermissionError("registration amigent_roster_id mismatch vs authorisation")
+    if binding.machine_selector != authorisation.machine_selector:
+        raise PermissionError("registration machine_selector mismatch vs authorisation")
+    if binding.network_endpoint != authorisation.network_endpoint:
+        raise PermissionError("registration network_endpoint mismatch vs authorisation")
+    if binding.tls_peer_identity != authorisation.tls_certificate_fingerprint:
+        raise PermissionError(
+            "registration tls_peer_identity mismatch vs authorisation pin"
+        )
+    if registration_contract_digest(binding) != authorisation.registration_contract_digest:
+        raise PermissionError(
+            "registration_contract_digest mismatch vs authorisation"
         )
 
 

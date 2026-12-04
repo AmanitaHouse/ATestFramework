@@ -198,15 +198,22 @@ class PhysicalAdmissionSession:
         baseline, _budget, _applied, _started = self._run_timed_operation(
             self._adapter.discover_baseline
         )
+        from datetime import datetime, timezone
+
+        baseline_dict = (
+            baseline.to_dict() if hasattr(baseline, "to_dict") else str(baseline)
+        )
         atomic_write_json(
             self.evidence_dir / "baseline_result.json",
             {
                 "run_id": self.run_id,
                 "session_id": self.authorisation.session_id,
                 "framework_target_id": self.authorisation.framework_target_id,
-                "baseline": baseline.to_dict()
-                if hasattr(baseline, "to_dict")
-                else str(baseline),
+                "observed_at_utc": datetime.now(timezone.utc)
+                .replace(microsecond=0)
+                .isoformat()
+                .replace("+00:00", "Z"),
+                "baseline": baseline_dict,
                 "lifetime": self._lifetime.to_dict(),
                 "operation_timing": dict(self._operation_timing),
             },

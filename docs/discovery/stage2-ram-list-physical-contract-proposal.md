@@ -18,11 +18,17 @@
 | --- | --- |
 | Record type | `ReadonlyDiscoveryPreEvidence` under the authoritative root |
 | Retained baseline | Observed `amiga_baseline` run id + **actual** observation timestamp |
+| Underlying evidence | `sessions/<session>/evidence/baseline_result.json` + sibling `final_disposition.json` + `runs/<run>/result.json` resolved under the authoritative store |
+| Associations | Target identity, registration digest, successful collection, Observed physical provenance_source |
 | Provenance | Must remain `observed` — do not rewrite historical evidence |
 | Fresh console refresh | Refused |
 | Re-bootstrap solely for telemetry | Refused |
 
 Reference (local STATE; not minted here): run `44d9f78a-9d54-4207-80fe-9aabf564eee6`.
+
+### Historical digest compatibility
+
+Pre-list baseline proposals that omit `permitted_arguments` remain **readable** for provenance (digest recomputed without inventing the key). They are **historical-only**: not rewritten and not reusable for new `amiga_list` authorisations, which require exact immutable arguments.
 
 ## Permitted operation (exact, immutable)
 
@@ -33,7 +39,7 @@ Reference (local STATE; not minted here): run `44d9f78a-9d54-4207-80fe-9aabf564e
 | `recursive` | `False` (**strict Boolean** — refuse `0` / `0.0` / `None` / strings / missing / extras) |
 | Machine selector | Registered target machine selector (exact) |
 
-Bound arguments are frozen after construction. Refuse SYS:/other paths, recursive listing, additional ops and argument substitution before transmission and at approval boundaries.
+Bound arguments are frozen after construction. Refuse SYS:/other paths, recursive listing, additional ops and argument substitution before transmission. At approval boundaries, validate the **proposal's** and **attestation's** own operation/argument fields (not only the authorisation copy), rejecting numeric Boolean substitutes, missing keys and extras.
 
 ## Reuse (unchanged)
 

@@ -26,6 +26,7 @@ from typing import Any, Literal, Mapping
 
 from atestframework.adapt.amigent.list_admission import (
     ADMITTED_LIST_TOOL,
+    assert_exact_list_contract_arguments,
     canonical_list_contract_arguments,
 )
 from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
@@ -179,37 +180,10 @@ class SessionAuthorisation:
                 self, "permitted_arguments", MappingProxyType({})
             )
         elif self.permitted_operation == ADMITTED_LIST_TOOL:
-            expected = canonical_list_contract_arguments()
-            # Exact key set + strict Boolean False — refuse 0/None/strings/extras.
-            if not isinstance(self.permitted_arguments, Mapping):
-                raise PermissionError(
-                    "amiga_list permitted_arguments must be a mapping"
-                )
-            supplied = dict(self.permitted_arguments)
-            if set(supplied) != set(expected):
-                raise PermissionError(
-                    "amiga_list contract requires exact argument keys "
-                    f"{sorted(expected)}; got {sorted(supplied)}"
-                )
-            if type(supplied.get("path")) is not str or supplied.get("path") != expected["path"]:  # noqa: E721
-                raise PermissionError(
-                    "amiga_list contract requires exact path='RAM:'; "
-                    f"got {supplied.get('path')!r}"
-                )
-            if type(supplied.get("recursive")) is not bool:  # noqa: E721
-                raise PermissionError(
-                    "amiga_list contract recursive must be Boolean False "
-                    f"(strict); got {supplied.get('recursive')!r}"
-                )
-            if supplied.get("recursive") is not False:
-                raise PermissionError(
-                    "amiga_list contract requires recursive=False (strict Boolean)"
-                )
-            if supplied != expected:
-                raise PermissionError(
-                    "amiga_list contract requires exact arguments "
-                    f"{expected!r}; got {supplied!r}"
-                )
+            expected = assert_exact_list_contract_arguments(
+                self.permitted_arguments,
+                label="amiga_list contract",
+            )
             object.__setattr__(
                 self, "permitted_arguments", MappingProxyType(dict(expected))
             )
@@ -547,6 +521,8 @@ def validate_pre_operation_evidence_for_authorisation(
         validate_readonly_discovery_pre_evidence_for_authorisation(
             evidence,
             authorisation_volatile_digest=authorisation.volatile_session_refresh_digest,
+            authoritative_root=root,
+            authorisation=authorisation,
         )
         return
     from atestframework.adapt.amigent.physical_preflight import (

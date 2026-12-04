@@ -136,3 +136,43 @@ def assert_list_contract_arguments(arguments: Mapping[str, Any] | None) -> dict[
         "path": decision.normalised_arguments["path"],
         "recursive": decision.normalised_arguments["recursive"],
     }
+
+
+def assert_exact_list_contract_arguments(
+    arguments: Mapping[str, Any] | None,
+    *,
+    label: str = "amiga_list contract",
+) -> dict[str, Any]:
+    """Strict exact ``path``/``recursive`` for authorisation and approval boundaries.
+
+    Refuses omitted keys, extras, and non-Boolean substitutes for ``False``
+    (including ``0``, ``0.0``, ``None`` and strings).
+    """
+    if not isinstance(arguments, Mapping):
+        raise PermissionError(f"{label} arguments must be a mapping")
+    expected = canonical_list_contract_arguments()
+    supplied = dict(arguments)
+    if set(supplied) != set(expected):
+        raise PermissionError(
+            f"{label} requires exact argument keys {sorted(expected)}; "
+            f"got {sorted(supplied)}"
+        )
+    if type(supplied.get("path")) is not str or supplied.get("path") != expected["path"]:  # noqa: E721
+        raise PermissionError(
+            f"{label} requires exact path={expected['path']!r}; "
+            f"got {supplied.get('path')!r}"
+        )
+    if type(supplied.get("recursive")) is not bool:  # noqa: E721
+        raise PermissionError(
+            f"{label} recursive must be Boolean False (strict); "
+            f"got {supplied.get('recursive')!r}"
+        )
+    if supplied.get("recursive") is not False:
+        raise PermissionError(
+            f"{label} requires recursive=False (strict Boolean)"
+        )
+    if supplied != expected:
+        raise PermissionError(
+            f"{label} requires exact arguments {expected!r}; got {supplied!r}"
+        )
+    return dict(expected)
