@@ -367,6 +367,7 @@ class PhysicalFormalObservationAdapter:
             reserve_bytes=0,
             scratch_used_bytes=0,
             volumes={},
+            verified=True,  # zeros are explicit "no telemetry", not fabricated figures
         )
 
     def _retained_baseline_markers(self) -> dict[str, Any]:

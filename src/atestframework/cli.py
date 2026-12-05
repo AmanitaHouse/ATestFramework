@@ -11,6 +11,10 @@ from atestframework.extensions.registry import clear_extensions, import_extensio
 from atestframework.lifecycle.runner import LifecycleRunner
 from atestframework.model.load import load_test_file
 from atestframework.orchestrate.queue import SequentialQueue
+from atestframework.results.success import (
+    assertion_fail_with_clean_infra,
+    dimensions_fully_successful,
+)
 from atestframework.results.types import (
     CleanupDisposition,
     FunctionalVerdict,
@@ -29,28 +33,13 @@ def default_state_dir() -> Path:
 def exit_code_for(result) -> int:
     """Provisional CLI exit convention — does not collapse result dimensions.
 
-    0 = entirely successful execution
+    0 = entirely successful execution (all dimensions)
     2 = functional assertion FAIL with otherwise successful infra/cleanup
-    1 = infrastructure failure, taint, cleanup failure, or blocked execution
+    1 = infrastructure failure, taint, cleanup failure, uncertainty, or blocked
     """
-    clean_ok = result.cleanup in {
-        CleanupDisposition.CLEAN,
-        CleanupDisposition.CLEANUP_NOT_REQUIRED,
-    }
-    infra_ok = result.infrastructure == InfrastructureOutcome.COMPLETED
-    if (
-        result.functional == FunctionalVerdict.PASS
-        and infra_ok
-        and clean_ok
-        and not result.tainted
-    ):
+    if dimensions_fully_successful(result):
         return 0
-    if (
-        result.functional == FunctionalVerdict.FAIL
-        and infra_ok
-        and clean_ok
-        and not result.tainted
-    ):
+    if assertion_fail_with_clean_infra(result):
         return 2
     return 1
 

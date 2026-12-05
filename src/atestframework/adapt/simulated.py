@@ -182,6 +182,8 @@ class SimulatedAdapter:
             reserve_bytes=self.reserve_bytes,
             scratch_used_bytes=self.scratch_used_bytes,
             volumes={"RAM:": self.free_bytes},
+            # Simulated figures are explicitly fictional; paired with fictional caps.
+            verified=True,
         )
 
     def capture_baseline(self) -> BaselineSnapshot:

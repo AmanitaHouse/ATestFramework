@@ -11,6 +11,7 @@ retries after uncertain physical outcomes. No unrestricted EXEC.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -199,6 +200,13 @@ def _write_consumer(dest: Path, demo_app: Path) -> None:
                 "objective_authorised": True,
                 "require_tls": False,
                 "app_binary_path": str(dest / "native" / "demo_app"),
+                "workload_id": "consumer.demo_app",
+                "expected_binary_sha256": hashlib.sha256(
+                    (dest / "native" / "demo_app").read_bytes()
+                ).hexdigest()
+                if (dest / "native" / "demo_app").is_file()
+                else "",
+                "max_binary_bytes": 65536,
             },
         },
         "physical_echo.json": {
@@ -326,17 +334,7 @@ def _main_impl(report: dict, started: dict) -> int:
 
     atest = "/mnt/d/Development/per/atest-consumer-demo/.venv-live/bin/atest"
     consumer_wsl = "/mnt/d/Development/per/atest-consumer-demo"
-    # Fresh disposition/evidence trees for this demonstration (persist after run).
-    for sub in (
-        "simulated-echo",
-        "simulated-app",
-        "disposable-echo",
-        "disposable-app",
-        "physical-echo",
-    ):
-        d = CONSUMER / ".atestframework" / "host-state" / sub
-        if d.exists():
-            shutil.rmtree(d)
+    # Preserve prior evidence and persistent target disposition across invocations.
 
     def atest_run(test_rel: str, target_rel: str, *, xdg: str | None = None) -> subprocess.CompletedProcess:
         env_prefix = "export PYTHONPATH=; unset PYTHONPATH; "
@@ -443,9 +441,16 @@ def _main_impl(report: dict, started: dict) -> int:
                 "disposable-shell-route.key"
             )
             if "app_binary_path" in raw["adapter_options"]:
+                app_path = CONSUMER / "native" / "demo_app"
                 raw["adapter_options"]["app_binary_path"] = (
                     "/mnt/d/Development/per/atest-consumer-demo/native/demo_app"
                 )
+                raw["adapter_options"]["workload_id"] = "consumer.demo_app"
+                raw["adapter_options"]["max_binary_bytes"] = 65536
+                if app_path.is_file():
+                    raw["adapter_options"]["expected_binary_sha256"] = (
+                        hashlib.sha256(app_path.read_bytes()).hexdigest()
+                    )
             path.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
 
         for label, test, target in (
@@ -454,14 +459,18 @@ def _main_impl(report: dict, started: dict) -> int:
         ):
             if label.startswith("app_") and not demo_out.is_file():
                 report["executions"].append(
-                    {"id": label, "status": "skipped", "reason": "demo_app binary missing"}
+                    {
+                        "id": label,
+                        "status": "failed",
+                        "reason": "demo_app binary missing (mandatory live)",
+                    }
                 )
                 continue
             if not win_host_probe:
                 report["executions"].append(
                     {
                         "id": label,
-                        "status": "skipped",
+                        "status": "failed",
                         "reason": "disposable MCP port not reachable from WSL",
                     }
                 )
@@ -482,39 +491,38 @@ def _main_impl(report: dict, started: dict) -> int:
         report["executions"].append(
             {
                 "id": "echo_disposable_live",
-                "status": "skipped",
-                "reason": winuae.get("reason", "winuae not live"),
+                "status": "failed",
+                "reason": winuae.get("reason", "winuae not live (mandatory)"),
             }
         )
         report["executions"].append(
             {
                 "id": "app_disposable_live",
-                "status": "skipped",
-                "reason": winuae.get("reason", "winuae not live"),
+                "status": "failed",
+                "reason": winuae.get("reason", "winuae not live (mandatory)"),
             }
         )
 
-    # Summarise.
+    # Summarise — all mandatory live executions must be live (no skip).
     statuses = {e["id"]: e["status"] for e in report["executions"]}
     report["status_summary"] = statuses
-    required_ok = (
-        statuses.get("echo_simulated") == "simulated"
-        and statuses.get("app_simulated") == "simulated"
-        and statuses.get("echo_physical_apolloos_live") == "live"
-    )
-    disposable_ok = statuses.get("echo_disposable_live") in {"live", "skipped"}
-    if required_ok and disposable_ok and statuses.get("echo_disposable_live") != "failed":
-        # Prefer live disposable when restored; skipped only if restore failed.
-        if winuae.get("status") == "live" and statuses.get("echo_disposable_live") != "live":
-            report["outcome"] = "DISPOSABLE_LIVE_FAIL"
-            _write_report(report)
-            print("LIVE_CONSUMER_PORTABILITY_FAIL", flush=True)
-            return 1
+    mandatory = {
+        "echo_simulated": "simulated",
+        "app_simulated": "simulated",
+        "echo_physical_apolloos_live": "live",
+        "echo_disposable_live": "live",
+        "app_disposable_live": "live",
+    }
+    report["mandatory"] = mandatory
+    if all(statuses.get(k) == v for k, v in mandatory.items()):
         report["outcome"] = "PASS"
         _write_report(report)
         print("LIVE_CONSUMER_PORTABILITY_PASS", flush=True)
         return 0
     report["outcome"] = "FAIL"
+    report["mandatory_failures"] = [
+        k for k, v in mandatory.items() if statuses.get(k) != v
+    ]
     _write_report(report)
     print("LIVE_CONSUMER_PORTABILITY_FAIL", flush=True)
     return 1

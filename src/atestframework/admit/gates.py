@@ -120,8 +120,15 @@ def admit_capabilities(
 def admit_resources_and_safety(
     defn: TestDefinition,
     resources: ResourceSnapshot,
+    *,
+    fictional_capabilities: bool = True,
 ) -> None:
     """Stage-2 resource and write-scope admission (after resource query)."""
+    if not fictional_capabilities and not getattr(resources, "verified", False):
+        raise AdmissionError(
+            "non-fictional adapter refused unverified/fictional resource snapshot",
+            test_specific=False,
+        )
     usable = resources.free_bytes - resources.reserve_bytes
     if usable < defn.resources.min_free_bytes:
         raise AdmissionError(
@@ -158,4 +165,8 @@ def admit_test(
 ) -> None:
     check_disposition(store, target_id)
     admit_capabilities(defn, caps)
-    admit_resources_and_safety(defn, resources)
+    admit_resources_and_safety(
+        defn,
+        resources,
+        fictional_capabilities=caps.fictional,
+    )

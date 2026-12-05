@@ -12,6 +12,7 @@ from atestframework.adapt.amigent.dos_regression_shell_route import (
     DosRegressionEvidence,
     run_dos_regression_suite,
 )
+from atestframework.adapt.amigent.resource_measure import measure_via_channel
 from atestframework.adapt.errors import AdapterError, CommunicationsError
 from atestframework.adapt.protocol import (
     AdapterStateView,
@@ -38,7 +39,7 @@ class PhysicalDosRegressionAdapter:
     last_route: DosRegressionEvidence | None = None
     paths: set[str] = field(default_factory=set)
     owned_paths: set[str] = field(default_factory=set)
-    free_bytes: int = 8 * 1024 * 1024
+    free_bytes: int = 0
     scratch_used_bytes: int = 0
     _contact_count: int = 0
 
@@ -53,11 +54,48 @@ class PhysicalDosRegressionAdapter:
         )
 
     def read_resources(self) -> ResourceSnapshot:
-        return ResourceSnapshot(
-            free_bytes=self.free_bytes,
-            reserve_bytes=1024 * 1024,
-            scratch_used_bytes=self.scratch_used_bytes,
-        )
+        """Measure free memory via AmiGent sysinfo; refuse fictional figures."""
+        self._contact_count += 1
+        os.environ["AMIGENT_TESTING"] = "1"
+        os.environ["AMIGENT_REQUIRE_TLS"] = "1"
+        os.environ["AMIGENT_TLS"] = "on"
+        os.environ.pop("AMIGENT_READ_ONLY", None)
+        os.environ["AMIGENT_HOST"] = self.roster
+        os.environ["AMIGENT_KEY"] = self.key
+        import sys
+
+        sys.path.insert(0, str(self.amigent_src))
+        from amigent import safety
+        from amigent.channel import AmigaChannel
+
+        safety.resume(self.host)
+        time.sleep(0.2)
+
+        def open_channel():
+            ch = AmigaChannel(
+                self.roster,
+                self.port,
+                timeout=60.0,
+                key=self.key,
+                address=self.host,
+            )
+            ch.connect()
+            return ch
+
+        try:
+            snap, _source = measure_via_channel(
+                open_channel,
+                scratch_used_bytes=self.scratch_used_bytes,
+                reserve_bytes=1024 * 1024,
+            )
+        except CommunicationsError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise CommunicationsError(
+                f"resource measurement failed: {exc}"
+            ) from exc
+        self.free_bytes = snap.free_bytes
+        return snap
 
     def capture_baseline(self) -> BaselineSnapshot:
         self._contact_count += 1

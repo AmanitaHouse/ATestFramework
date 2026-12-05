@@ -194,6 +194,7 @@ class PhysicalNativeCoverageAdapter:
                 reserve_bytes=0,
                 scratch_used_bytes=0,
                 volumes=volumes,
+                verified=True,
             )
         except CommunicationsError:
             raise

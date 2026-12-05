@@ -128,12 +128,42 @@ def _factory_confined_echo_shell(options: Mapping[str, Any]) -> Any:
     else:
         require_tls = bool(require_tls)
     app_binary_path = None
+    workload_id = None
+    expected_binary_sha256 = None
+    max_binary_bytes = None
     if options.get("app_binary_path"):
         app_binary_path = resolve_path_option(options, "app_binary_path")
         if not app_binary_path.is_file():
             raise TargetConfigError(
                 f"adapter_options.app_binary_path not a file: {app_binary_path}"
             )
+        workload_id = str(options.get("workload_id") or "").strip()
+        if not workload_id:
+            raise TargetConfigError(
+                "adapter_options.workload_id required when app_binary_path is set "
+                "(native apps are trusted target code, not sandboxed)"
+            )
+        expected_binary_sha256 = str(
+            options.get("expected_binary_sha256")
+            or options.get("app_binary_sha256")
+            or ""
+        ).strip()
+        if not expected_binary_sha256:
+            raise TargetConfigError(
+                "adapter_options.expected_binary_sha256 required when "
+                "app_binary_path is set"
+            )
+        if "max_binary_bytes" in options and options.get("max_binary_bytes") is not None:
+            try:
+                max_binary_bytes = int(options["max_binary_bytes"])
+            except (TypeError, ValueError) as exc:
+                raise TargetConfigError(
+                    "adapter_options.max_binary_bytes must be an integer"
+                ) from exc
+            if max_binary_bytes < 1:
+                raise TargetConfigError(
+                    "adapter_options.max_binary_bytes must be positive"
+                )
     return PhysicalEchoShellAdapter(
         host=host,
         port=port,
@@ -145,6 +175,9 @@ def _factory_confined_echo_shell(options: Mapping[str, Any]) -> Any:
         objective_authorised=authorised,
         require_tls=require_tls,
         app_binary_path=app_binary_path,
+        workload_id=workload_id,
+        expected_binary_sha256=expected_binary_sha256,
+        max_binary_bytes=max_binary_bytes,
     )
 
 

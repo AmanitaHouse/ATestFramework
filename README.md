@@ -4,7 +4,9 @@
 framework for functional, integration, compatibility, stability, and regression testing of
 **Amiga-compatible operating systems and their applications**.
 
-> **Project status:** Phase 1 complete. Host simulated lifecycle runner accepted
+> **Project status:** Developer-preview release candidate **`0.1.0rc1`**
+> ([`docs/releases/0.1.0rc1-developer-preview.md`](docs/releases/0.1.0rc1-developer-preview.md)).
+> Host simulated lifecycle runner accepted
 > ([`ADR-0010`](docs/adr/0010-initial-implementation-technology-stack.md)). Physical Stage 2
 > discovery and Phase 3 formal observation / behavioural paths have produced a substantial
 > **ApolloOS validation baseline** (138-case native catalogue accounting; defects retained).
@@ -62,8 +64,9 @@ atest run examples/tests/observe_directory_listing_ram_pass.json --adapter isola
 
 Evidence defaults to `.atestframework/host-state/runs/<run_id>/` (gitignored).
 
-Provisional CLI exits: `0` entirely successful; `2` assertion FAIL with clean infra/cleanup;
-`1` infrastructure, taint, cleanup failure, or blocked.
+Provisional CLI exits: `0` entirely successful (all dimensions); `2` assertion FAIL with
+clean infra/cleanup; `1` infrastructure, taint, cleanup failure, uncertainty, or blocked.
+Functional PASS does not mask other dimension failures.
 
 ### Out-of-tree installed-package demo
 

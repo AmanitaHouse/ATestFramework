@@ -20,6 +20,9 @@ class ResourceSnapshot:
     reserve_bytes: int
     scratch_used_bytes: int = 0
     volumes: dict[str, int] = field(default_factory=dict)
+    # False = fictional / unobserved figures. Non-fictional adapters must
+    # present verified=True or admission fails closed.
+    verified: bool = False
 
 
 @dataclass

@@ -198,6 +198,10 @@ native-app Shell-route; no unrestricted EXEC).
 - `objective_authorised` defaults to **false** (fail closed).
 - Optional `app_binary_path` enables `observe_confined_shell_app` for a native
   micro-app via the same confined Shell-route (still no `amiga_exec`).
+  When set, also require `workload_id`, `expected_binary_sha256`, and optionally
+  `max_binary_bytes`. Native apps are **trusted target code**, not sandboxed.
+- Non-fictional adapters measure free memory via AmiGent `sysinfo` and refuse
+  unverified / fictional resource snapshots.
 
 ## Portable observation and Echo
 

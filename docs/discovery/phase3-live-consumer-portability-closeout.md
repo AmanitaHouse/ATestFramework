@@ -31,6 +31,11 @@ python tools/bootstrap_live_consumer_portability.py
 - No automatic retries after uncertain/failed live outcomes.
 - Disposable WinUAE is quit after the run (host CPU).
 - Report statuses distinguish `live` / `simulated` / `skipped` / `failed`.
+- Evidence and target disposition are **preserved** across invocations (not wiped).
+- `LIVE_CONSUMER_PORTABILITY_PASS` requires all mandatory live executions to be
+  `live` (physical Echo, disposable Echo, disposable app) — skips count as fail.
+- Native `demo_app` targets bind `workload_id`, `expected_binary_sha256` and
+  `max_binary_bytes` (trusted target code; not sandboxed).
 
 ## Artefacts (local, not committed)
 

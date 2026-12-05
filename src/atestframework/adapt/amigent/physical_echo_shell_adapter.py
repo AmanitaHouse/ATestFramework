@@ -2,10 +2,16 @@
 
 Uses tip AmiGent UI + file ops only. Classic ``amiga_exec`` is never called.
 Requires ``AMIGENT_TESTING=1`` and an authorised objective (ADR-0012).
+
+Native applications executed through this adapter are **trusted target code**,
+not sandboxed: binding to ``workload_id``, binary SHA-256 and size limits
+authenticates *which* binary is authorised, but does not isolate the process
+from the Amiga-compatible OS once it runs.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import time
 from dataclasses import dataclass, field
@@ -20,6 +26,7 @@ from atestframework.adapt.amigent.echo_shell_route_runner import (
     EchoShellRouteEvidence,
     run_echo_shell_route,
 )
+from atestframework.adapt.amigent.resource_measure import measure_via_channel
 from atestframework.adapt.errors import AdapterError, CommunicationsError
 from atestframework.adapt.protocol import (
     AdapterStateView,
@@ -52,13 +59,18 @@ class PhysicalEchoShellAdapter:
     require_tls: bool = True
     # Host path to independently authored native micro-app (optional).
     app_binary_path: Path | None = None
+    # Authorised native-app binding (required when app_binary_path is set).
+    workload_id: str | None = None
+    expected_binary_sha256: str | None = None
+    max_binary_bytes: int | None = None
     last_output: str = ""
     last_rc: int | None = None
     last_route: EchoShellRouteEvidence | None = None
+    resource_source: str = ""
     _contact_count: int = 0
     paths: set[str] = field(default_factory=set)
     owned_paths: set[str] = field(default_factory=set)
-    free_bytes: int = 8 * 1024 * 1024
+    free_bytes: int = 0
     scratch_used_bytes: int = 0
 
     def physical_contact_allowed(self) -> bool:
@@ -75,11 +87,44 @@ class PhysicalEchoShellAdapter:
         )
 
     def read_resources(self) -> ResourceSnapshot:
-        return ResourceSnapshot(
-            free_bytes=self.free_bytes,
-            reserve_bytes=1024 * 1024,
-            scratch_used_bytes=self.scratch_used_bytes,
-        )
+        """Measure free memory via AmiGent sysinfo; fail closed if unverified."""
+        self._contact_count += 1
+        self._env()
+        import sys
+
+        sys.path.insert(0, str(self.amigent_src))
+        from amigent import safety
+        from amigent.channel import AmigaChannel
+
+        safety.resume(self.host)
+        time.sleep(0.2)
+
+        def open_channel():
+            ch = AmigaChannel(
+                self.roster,
+                self.port,
+                timeout=60.0,
+                key=self.key,
+                address=self.host,
+            )
+            ch.connect()
+            return ch
+
+        try:
+            snap, source = measure_via_channel(
+                open_channel,
+                scratch_used_bytes=self.scratch_used_bytes,
+                reserve_bytes=1024 * 1024,
+            )
+        except CommunicationsError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise CommunicationsError(
+                f"resource measurement failed: {exc}"
+            ) from exc
+        self.free_bytes = snap.free_bytes
+        self.resource_source = source
+        return snap
 
     def capture_baseline(self) -> BaselineSnapshot:
         self._contact_count += 1
@@ -113,6 +158,7 @@ class PhysicalEchoShellAdapter:
         elif op_name == "observe_confined_shell_app":
             if self.app_binary_path is None:
                 raise AdapterError("app_binary_path required for confined shell app")
+            self._require_app_binding(Path(self.app_binary_path), max_scratch_bytes)
             ev = self._run_app_route(Path(self.app_binary_path))
         else:
             raise AdapterError(
@@ -284,6 +330,42 @@ class PhysicalEchoShellAdapter:
             "screen_text": screen_text,
             "screen": screen,
         }
+
+    def _require_app_binding(self, binary: Path, max_scratch_bytes: int) -> None:
+        """Bind authorised native execution to workload identity, hash and limits.
+
+        Native apps are trusted target code (not sandboxed). This check only
+        ensures the authorised binary identity and size before transfer.
+        """
+        if not self.workload_id or not str(self.workload_id).strip():
+            raise AdapterError(
+                "workload_id required for authorised native application execution"
+            )
+        if not self.expected_binary_sha256 or not str(self.expected_binary_sha256).strip():
+            raise AdapterError(
+                "expected_binary_sha256 required for authorised native "
+                "application execution"
+            )
+        if not binary.is_file():
+            raise AdapterError(f"app binary missing: {binary}")
+        data = binary.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        expected = str(self.expected_binary_sha256).strip().lower()
+        if expected.startswith("sha256:"):
+            expected = expected[7:]
+        if digest != expected:
+            raise AdapterError(
+                f"app binary sha256 mismatch for workload {self.workload_id!r}: "
+                f"got {digest}, expected {expected}"
+            )
+        limit = self.max_binary_bytes
+        if limit is None:
+            limit = max_scratch_bytes
+        if len(data) > int(limit):
+            raise AdapterError(
+                f"app binary exceeds resource limit for workload "
+                f"{self.workload_id!r}: {len(data)} > {limit}"
+            )
 
     def _run_app_route(self, binary: Path) -> EchoShellRouteEvidence:
         from atestframework.adapt.amigent.app_shell_route import (

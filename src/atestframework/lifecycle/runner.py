@@ -257,7 +257,11 @@ class LifecycleRunner:
             # ---- Stage 2: resources and safety ----
             try:
                 resources = self.adapter.read_resources()
-                admit_resources_and_safety(defn, resources)
+                admit_resources_and_safety(
+                    defn,
+                    resources,
+                    fictional_capabilities=caps.fictional,
+                )
                 self._stage(result, 2, "completed")
             except CommunicationsError as e:
                 self._comms_early(result, evidence, 2, str(e))
@@ -1110,6 +1114,8 @@ class LifecycleRunner:
         run_id: str,
         prefer_complete: bool,
     ) -> RunResult:
+        from atestframework.results.success import annotate_non_masking
+
         result.evidence_completeness = evidence.completeness()
         # Build stage 9 into the result *before* durable write so persisted == returned.
         stage9_status = "completed"
@@ -1156,14 +1162,27 @@ class LifecycleRunner:
                 result.stages[-1].detail = str(e)
                 result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
                 self._taint(result, "host persistence failed during record")
+                annotate_non_masking(result)
                 return result
 
         if not can_complete:
             # Incomplete exclusion retained (taint and/or write failure).
+            annotate_non_masking(result)
+            if can_write_result:
+                try:
+                    atomic_write_json(path, result.to_dict())
+                except OSError:
+                    pass
             return result
 
         if self._defer_completion:
             # Lease run: the physical finaliser is the sole completion owner.
+            annotate_non_masking(result)
+            if can_write_result:
+                try:
+                    atomic_write_json(path, result.to_dict())
+                except OSError:
+                    pass
             return result
 
         try:
@@ -1174,6 +1193,7 @@ class LifecycleRunner:
             result.stages[-1].detail = str(e)
             result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
             self._taint(result, "completion-record persistence failed")
+            annotate_non_masking(result)
             # Rewrite result so inspection cannot treat this as a full success.
             if can_write_result:
                 try:
@@ -1183,4 +1203,11 @@ class LifecycleRunner:
                         f"could not amend result after completion failure: {e2}"
                     )
             # Exclusion and incomplete marker remain.
+            return result
+        annotate_non_masking(result)
+        if can_write_result:
+            try:
+                atomic_write_json(path, result.to_dict())
+            except OSError:
+                pass
         return result
