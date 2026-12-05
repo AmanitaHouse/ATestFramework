@@ -94,7 +94,7 @@ this is not a measured AKB fact.
 
 | Broader item | Defer |
 | --- | --- |
-| Full Area C general resource-safe capture for arbitrary `SystemTags` workloads (C-REQ-3 hard runtime bounds) | Needed before **general** EXEC admission; Echo may still be blocked by current park policy until a **narrow** exception is explicitly accepted |
+| Full Area C general command resource safety beyond a bounded capture Write ceiling | Broader than C-REQ-3 option D; not required to close the Echo capture bound. Physical EXEC stays blocked until C-REQ-3 is honestly satisfied — no exception path |
 | `amiga_run` / native ApolloCrossDev binaries / `RAM:atest` staging trees | Later vertical-slice items |
 | Automated non-`EXEC` volume/assign tooling | Nice; operator `T:` confirmation suffices for Echo |
 | `amiga_tasks` / `amiga_loaded` / environment discrimination | Separate |
@@ -111,25 +111,32 @@ mint waits on honest `resource_safe_ready()`.
 
 ## 5. Smallest implementation path (after assessment acceptance)
 
-Ordered, reuse-first; stop for review between steps:
+Ordered, reuse-first; stop for review between steps. Distinguish a **bounded
+capture Write ceiling** (C-REQ-3 option D) from **general command resource
+safety** (arbitrary SystemTags workloads, native binaries, broader Area C).
 
 1. **Host-only model:** add a formal op (e.g. `observe_amiga_dos_command` /
-   `amiga_dos_exec`) with assertions `return_code_equals` +
-   `output_contains`, public evidence without ambient noise secrets; refuse
-   redirects and multi-line scripts at validation.
+   `amiga_dos_exec`) with assertions `return_code_equals` + **exact normalised
+   output equality** (`output_equals` after trailing CR/LF/CRLF strip only —
+   see [`phase3-amiga-dos-echo-oracle.md`](phase3-amiga-dos-echo-oracle.md));
+   refuse redirects and multi-line scripts at validation.
 2. **Simulated + FakeAmiga:** LifecycleRunner PASS/FAIL/timeout/hold cases with
    Simulated provenance only (same spine as observation increments).
 3. **Operator `T:` record:** durable pre-evidence that `T:` assigns to `RAM:`
    (operator-assisted), bound into the session volatile digest — no EXEC probe.
-4. **Narrow EXEC admission design:** exact-command authorisation class;
-   document whether it is a parked-Area-C exception or waits on Area C subset.
-5. **Physical proposal only after** (1)–(4) and explicit operator approve —
+4. **C-REQ-3 bounded capture:** close option D (native Write-ceiling under
+   SystemTags) so `resource_safe_ready()` can become true for confined capture
+   only — not a claim of general command resource safety.
+5. **Exact-command authorisation** for `Echo ATEST_ORACLE_OK` under that
+   bounded-capture admission (still no physical EXEC until step 4 is honest).
+6. **Physical proposal only after** the above and explicit operator approve —
    one session, no discovery refresh, no baseline refresh.
 
 Out of scope for that path: redesign of disposition/queue ADRs; another
-readonly discovery programme; daemon redeploy solely to enable Echo.
+readonly discovery programme; daemon redeploy solely to enable Echo; any
+physical EXEC exception.
 
 ## 6. Stop condition
 
-This document stops at **assessment review**. No mint, no physical contact, no
-Area C code, no EXEC enablement, and no repeated formal smoke.
+Assessment accepted; oracle locked; C-REQ-3 remains open. No mint, no physical
+contact, no physical EXEC, and no repeated formal smoke from this document.
