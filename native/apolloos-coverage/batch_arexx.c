@@ -18,26 +18,34 @@ static BOOL ensure_rexxmast(void)
     if (rexx)
         return TRUE;
     /* Safe when this harness is executed from RUN_ROOT (Shell-route). Launching
-     * RexxMast while the program directory is RAM:atest-apollo-cov holds
-     * that drawer as CurrentDir until reboot — do not stage-run the binary. */
+     * RexxMast while CurrentDir is RUN_ROOT/staging holds that drawer until
+     * reboot — switch to SYS: before async start so the lock cannot migrate. */
     cov_write_mem_sample("rexxmast.before_start");
-    SystemTags(
-        (CONST_STRPTR) "SYS:System/RexxMast",
-        SYS_Asynch, TRUE,
-        SYS_Input, (ULONG)0,
-        SYS_Output, (ULONG)0,
-        TAG_DONE);
-    Delay(50);
-    rexx = FindPort((CONST_STRPTR) "REXX");
-    if (!rexx) {
+    {
+        BPTR sys_lock = Lock((CONST_STRPTR) "SYS:", SHARED_LOCK);
+        BPTR old_cd = CurrentDir(sys_lock);
+
         SystemTags(
-            (CONST_STRPTR) "C:RexxMast",
+            (CONST_STRPTR) "SYS:System/RexxMast",
             SYS_Asynch, TRUE,
             SYS_Input, (ULONG)0,
             SYS_Output, (ULONG)0,
             TAG_DONE);
         Delay(50);
         rexx = FindPort((CONST_STRPTR) "REXX");
+        if (!rexx) {
+            SystemTags(
+                (CONST_STRPTR) "C:RexxMast",
+                SYS_Asynch, TRUE,
+                SYS_Input, (ULONG)0,
+                SYS_Output, (ULONG)0,
+                TAG_DONE);
+            Delay(50);
+            rexx = FindPort((CONST_STRPTR) "REXX");
+        }
+        CurrentDir(old_cd);
+        if (sys_lock)
+            UnLock(sys_lock);
     }
     cov_write_mem_sample("rexxmast.after_start");
     return (rexx != NULL);
@@ -95,15 +103,17 @@ LONG run_batch_arexx(void)
 
     ok = FALSE;
     if (mast_ok) {
-        BPTR run_cd = Lock((CONST_STRPTR) RUN_ROOT, SHARED_LOCK);
-        BPTR oldcd2 = CurrentDir(run_cd);
+        /* Absolute script paths; keep CurrentDir on SYS: so rx/RexxMast
+         * cannot retain a lock on RUN_ROOT. */
+        BPTR sys_cd = Lock((CONST_STRPTR) "SYS:", SHARED_LOCK);
+        BPTR oldcd2 = CurrentDir(sys_cd);
         rc = System(
             (CONST_STRPTR) "C:rx " RUN_ROOT "/atest_ping.rexx >"
             RUN_ROOT "/atest_rexx_out",
             NULL);
         CurrentDir(oldcd2);
-        if (run_cd)
-            UnLock(run_cd);
+        if (sys_cd)
+            UnLock(sys_cd);
         ok = (rc == 0);
         cov_case(&st, "arexx_script_exec", ok, ok ? NULL : "rx rc nonzero");
         if (ok) {
