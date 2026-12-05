@@ -104,6 +104,7 @@ class PhysicalDosRegressionAdapter:
                     "detail": c.detail,
                     "rc": c.rc,
                     "evidence": c.evidence,
+                    "classification": c.classification,
                 }
                 for c in ev.cases
             ],

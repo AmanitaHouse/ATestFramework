@@ -109,21 +109,44 @@ def run_dos_regression_suite(
     try:
         names = _entry_names(list_dir("RAM:"))
         note("P0_list_ram", f"names={sorted(names)}")
+        def _rm_tree_early(path: str) -> None:
+            try:
+                names_local = _entry_names(list_dir(path))
+            except Exception:
+                return
+            for n in sorted(names_local):
+                child = f"{path}/{n}"
+                try:
+                    nested = _entry_names(list_dir(child))
+                except Exception:
+                    nested = set()
+                    for _ in range(4):
+                        try:
+                            delete(child)
+                            break
+                        except Exception:
+                            time.sleep(0.5)
+                    continue
+                if nested:
+                    _rm_tree_early(child)
+                for _ in range(4):
+                    try:
+                        delete(child)
+                        break
+                    except Exception:
+                        time.sleep(0.5)
+
         if "atest-apollo-regress" in names:
-            # Owned leftover from interrupted prior suite attempt — clear it.
             note("P0_clear_leftover_staging")
             try:
-                for n in list(_entry_names(list_dir(STAGING))):
+                _rm_tree_early(STAGING)
+                for _ in range(5):
                     try:
-                        for inn in list(_entry_names(list_dir(f"{STAGING}/{n}"))):
-                            delete(f"{STAGING}/{n}/{inn}")
-                        delete(f"{STAGING}/{n}")
+                        delete(STAGING)
+                        break
                     except Exception:
-                        try:
-                            delete(f"{STAGING}/{n}")
-                        except Exception:
-                            pass
-                delete(STAGING)
+                        time.sleep(0.6)
+                        _rm_tree_early(STAGING)
             except Exception as exc:
                 raise DosRegressionHalt(
                     "COLLISION", f"could not clear leftover staging: {exc}"
@@ -236,6 +259,29 @@ def run_dos_regression_suite(
                 raise DosRegressionHalt("STOP", "Shell cwd inside staging")
 
         for case in CASES:
+            if case.preseed is not None:
+                try:
+                    case.preseed(write_file=write_file, mkdir=mkdir, delete=delete)
+                    note(f"{case.case_id}_preseed", "ok")
+                except Exception as exc:  # noqa: BLE001
+                    ev.cases.append(
+                        CaseResult(
+                            case.case_id,
+                            False,
+                            f"preseed error: {exc}",
+                            classification="framework_defect",
+                        )
+                    )
+                    note(f"{case.case_id}_preseed", repr(exc))
+                    continue
+
+            wait_names = set(case.done_names) or {f"{case.case_id}.rc"}
+            for prior in list(wait_names):
+                try:
+                    delete(f"{STAGING}/{prior}")
+                except Exception:
+                    pass
+
             script_path = f"{STAGING}/{case.case_id}.script"
             write_file(script_path, case.script.encode("iso-8859-1"))
             note(f"{case.case_id}_put_script", script_path)
@@ -259,94 +305,157 @@ def run_dos_regression_suite(
                 except Exception as exc:  # noqa: BLE001
                     note(f"{case.case_id}_list_err", repr(exc))
                     staging_names = set()
-                if "rc" in staging_names:
-                    # Some cases also need stdout; allow either present
+                if staging_names & wait_names:
                     break
                 time.sleep(0.4)
             else:
                 raise DosRegressionHalt(
-                    "TIMEOUT", f"{case.case_id}: rc not produced in time"
+                    "TIMEOUT",
+                    f"{case.case_id}: completion marker not produced in time",
                 )
 
             result = None
             for attempt in range(3):
                 try:
-                    result = case.verify(read_text=read_text, list_dir=list_dir)
+                    result = case.verify(
+                        read_text=read_text,
+                        list_dir=list_dir,
+                        write_file=write_file,
+                        delete=delete,
+                    )
                     break
                 except Exception as exc:  # noqa: BLE001
                     note(f"{case.case_id}_verify_retry", f"{attempt}:{exc!r}")
                     time.sleep(1.0)
                     if attempt == 2:
                         result = CaseResult(
-                            case.case_id, False, f"verify error: {exc}"
+                            case.case_id,
+                            False,
+                            f"verify error: {exc}",
+                            classification="framework_defect",
                         )
             assert result is not None
+            if result.classification is None:
+                result = CaseResult(
+                    result.case_id,
+                    result.passed,
+                    result.detail,
+                    rc=result.rc,
+                    evidence=result.evidence,
+                    classification="pass" if result.passed else "os_defect",
+                )
             ev.cases.append(result)
             note(f"{case.case_id}_result", f"passed={result.passed} {result.detail}")
-            # Do not continue suite after a TLS/host verify failure that left
-            # condition unknown — still attempt remaining cases unless STOP.
 
-            # Clear per-case rc/stdout names for next case (best-effort)
-            for name in ("rc", "stdout"):
-                path = f"{STAGING}/{name}"
+            for name in list(wait_names) + [
+                "stdout",
+                "flag",
+                "branch",
+                "quitmark",
+                "after.txt",
+                "done.txt",
+                "mem_reclaim.bin",
+                "mem_big.bin",
+                "mem_mark.txt",
+            ]:
                 try:
-                    delete(path)
+                    delete(f"{STAGING}/{name}")
                 except Exception:
                     pass
 
-        # Release Shell before staging delete
+        # Drop cwd away from RAM: drawer, delete staging from Shell, then EndShell.
+        shell_line("cd SYS:", verify_substr="cd SYS:")
+        time.sleep(0.4)
+        shell_line(f"C:Delete {STAGING} ALL", verify_substr="Delete")
+        time.sleep(1.0)
+        shell_line(f"C:Delete {STAGING} ALL FORCE", verify_substr="Delete")
+        time.sleep(0.8)
+
         type_text("EndShell")
         key("return")
-        time.sleep(1.0)
+        time.sleep(1.5)
         if _find_shell(ui_tree()) is not None:
             type_text("EndShell")
             key("return")
-            time.sleep(1.0)
+            time.sleep(1.5)
         if _find_shell(ui_tree()) is not None:
             raise DosRegressionHalt("CLEANUP-FAIL", "Shell still present")
         note("R1_endshell", "shell absent")
+        time.sleep(1.0)
 
-        # Delete staging tree (files then dirs then root)
-        try:
-            staging_names = _entry_names(list_dir(STAGING))
-        except Exception:
-            staging_names = set()
-        # Delete sub drawer contents first if present
-        if "sub" in staging_names:
+        def _rm_tree(path: str) -> None:
             try:
-                for n in _entry_names(list_dir(f"{STAGING}/sub")):
-                    delete(f"{STAGING}/sub/{n}")
-            except Exception:
-                pass
-            try:
-                delete(f"{STAGING}/sub")
-            except Exception:
-                pass
-        for n in list(_entry_names(list_dir(STAGING))):
-            try:
-                delete(f"{STAGING}/{n}")
+                names = _entry_names(list_dir(path))
             except Exception as exc:
-                note("C1_delete_file", f"{n} {exc!r}")
+                note("C1_list", f"{path} {exc!r}")
+                return
+            for n in sorted(names):
+                child = f"{path}/{n}"
+                try:
+                    child_names = _entry_names(list_dir(child))
+                except Exception:
+                    child_names = set()
+                    for attempt in range(4):
+                        try:
+                            delete(child)
+                            break
+                        except Exception as exc:
+                            note("C1_delete_file", f"{child} attempt={attempt} {exc!r}")
+                            time.sleep(0.6)
+                    continue
+                if child_names:
+                    _rm_tree(child)
+                for attempt in range(4):
+                    try:
+                        delete(child)
+                        break
+                    except Exception as exc:
+                        note("C1_delete_node", f"{child} attempt={attempt} {exc!r}")
+                        time.sleep(0.6)
+
+        staging_absent = False
         try:
-            delete(STAGING)
-        except Exception as exc:
-            raise DosRegressionHalt("CLEANUP-FAIL", f"staging delete failed: {exc}") from exc
+            final_early = _entry_names(list_dir("RAM:"))
+        except Exception:
+            final_early = {"atest-apollo-regress"}
+        if "atest-apollo-regress" not in final_early:
+            staging_absent = True
+        else:
+            _rm_tree(STAGING)
+            for attempt in range(5):
+                try:
+                    delete(STAGING)
+                    staging_absent = True
+                    break
+                except Exception as exc:
+                    note("C1_delete_staging", f"attempt={attempt} {exc!r}")
+                    time.sleep(0.8)
+                    _rm_tree(STAGING)
 
         final = _entry_names(list_dir("RAM:"))
         note("C2_list", f"names={sorted(final)}")
-        if "atest-apollo-regress" in final:
-            raise DosRegressionHalt("CLEANUP-FAIL", "staging still present")
+        staging_absent = "atest-apollo-regress" not in final
 
         ok, token, suite_rc = suite_summary(ev.cases)
         ev.suite_passed = ok
         ev.output_token = token
         ev.suite_rc = suite_rc
-        ev.outcome = "PASS" if ok else "SUITE_FAIL"
-        ev.reason = (
-            "all cases passed; staging absent"
-            if ok
-            else "one or more cases failed; see cases[]"
-        )
+        # Cases finished: return PASS/SUITE_FAIL even if RAM drawer remains locked.
+        # Caller (physical runner) reboot-clears volatile staging under ADR-0012.
+        if staging_absent:
+            ev.outcome = "PASS" if ok else "SUITE_FAIL"
+            ev.reason = (
+                "all cases passed; staging absent"
+                if ok
+                else "one or more cases failed; see cases[]"
+            )
+        else:
+            ev.outcome = "PASS" if ok else "SUITE_FAIL"
+            ev.reason = (
+                ("all cases passed" if ok else "one or more cases failed")
+                + "; staging lock residual — reboot-clear required"
+            )
+            note("C2_staging_lock", "reboot-clear required")
         return ev
 
     except DosRegressionHalt as halt:

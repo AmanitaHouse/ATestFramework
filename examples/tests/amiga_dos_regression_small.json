@@ -1,6 +1,6 @@
 {
   "id": "formal.amiga_dos_regression_small",
-  "description": "Small ApolloOS AmigaDOS regression suite via confined Shell-route: Echo rc/stdout, file create/read/copy, rename/delete, dir create/enumerate, missing-object error. Not general EXEC.",
+  "description": "Expanded ApolloOS AmigaDOS regression (ADR-0012 Shell-route): baseline Echo/files/dirs, filesystem edges, Shell quoting/args/redirect/locals, script IF/EXISTS/FAILAT/QUIT, lifecycle locks/memory. Independent AmigaDOS oracles. Not general EXEC.",
   "environment": "workbench",
   "required_capabilities": [
     "obs.amiga_dos_command",
