@@ -26,10 +26,11 @@ defect reports. Binary books stay outside the repository.
 | ID | Title / artefact | Location (operator host) | Use for |
 | --- | --- | --- | --- |
 | `P96-API` | Picasso96API.library Autodocs | ApolloCrossDev `Compilers/_archives/P96/autodocs/Picasso96API.doc` | Hi/TrueColor vs pen APIs; `p96ReadPixel` / bitmap rules |
-| `CGX-H` | cybergraphics.library protos | ApolloCrossDev archives / NDK-adjacent headers | `ReadRGBPixel` / `WriteRGBPixel` / pixel arrays |
+| `CGX-H` | cybergraphics.library protos / headers | ApolloCrossDev archives; crosstools `include/cybergraphics*` | Constants / LVO shapes |
+| `CGX-DOC` | **cybergraphics.library AutoDocs** (`cybergraphics.doc`) | Operator host: crosstools-rootfs `…/doc/cybergraphics.doc` (not under Books) | Return values, depth preconditions, `GetCyberMapAttr` NOTES/BUGS — see [`cgx-autodoc-requirements.md`](cgx-autodoc-requirements.md) |
 
 Classic Books do **not** document Picasso96/CyberGraphX. RTG conclusions must
-cite `P96-API`/`CGX-H` (or ApolloOS-specific docs when available), not RKRM alone.
+cite `P96-API` / `CGX-DOC` / `CGX-H` (or ApolloOS-specific docs), not RKRM alone.
 
 ## Secondary / language / ARexx
 

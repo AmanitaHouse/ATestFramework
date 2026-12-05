@@ -279,6 +279,34 @@ LONG run_batch_exec(void)
                  ok ? NULL : "AvailMem not recovered");
     }
 
+    /* AllocMem error handling: impossible size must return NULL. */
+    {
+        APTR huge;
+
+        huge = AllocMem(0x7FFFFFF0UL, MEMF_ANY);
+        ok = (huge == NULL);
+        if (huge)
+            FreeMem(huge, 0x7FFFFFF0UL);
+        cov_case(&st, "exec_allocmem_fail", ok, ok ? NULL : "AllocMem non-NULL");
+    }
+
+    /* AllocSignal / FreeSignal lifecycle (resource ownership). */
+    {
+        BYTE sig;
+        BYTE sig2;
+
+        sig = AllocSignal(-1);
+        ok = (sig >= 0);
+        if (ok) {
+            FreeSignal(sig);
+            sig2 = AllocSignal(sig);
+            ok = (sig2 == sig);
+            if (sig2 >= 0)
+                FreeSignal(sig2);
+        }
+        cov_case(&st, "exec_signal_free", ok, ok ? NULL : "AllocSignal/FreeSignal");
+    }
+
     cov_finish_batch(&st, "exec");
     cov_close(&st);
     cov_write_done("exec.done");

@@ -288,6 +288,22 @@ LONG run_batch_intuition(void)
         cov_case(&st, "intui_screen_wb_lock", ok, ok ? NULL : fail);
     }
 
+    /* LockPubScreen(NULL) locks the default public screen (ownership unlock). */
+    {
+        struct Screen *pub;
+
+        pub = LockPubScreen(NULL);
+        ok = (pub != NULL);
+        if (ok)
+            UnlockPubScreen(NULL, pub);
+        cov_case(&st, "intui_lockpub_default", ok, ok ? NULL : "LockPubScreen NULL");
+    }
+
+    /* RefreshWindowFrame is a no-crash lifecycle call on an open window. */
+    RefreshWindowFrame(win);
+    Delay(2);
+    cov_case(&st, "intui_refresh_frame", TRUE, NULL);
+
     CloseWindow(win);
     cov_case(&st, "intui_window_close", TRUE, NULL);
 

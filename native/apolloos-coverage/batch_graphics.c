@@ -14,7 +14,28 @@
 #include <stdio.h>
 #include <string.h>
 
-/* CyberGraphX ReadRGBPixel LVO −108 (no NDK header in Stable tree). */
+/* CyberGraphX AutoDoc LVOs (CGX-DOC / cybergraphics.fd; Stable NDK lacks protos). */
+#define CYBRMATTR_BPPIX      (0x80000002UL)
+#define CYBRMATTR_PIXFMT     (0x80000004UL)
+#define CYBRMATTR_DEPTH      (0x80000007UL)
+#define CYBRMATTR_ISCYBERGFX (0x80000008UL)
+
+static ULONG cgx_get_map_attr(struct Library *base, struct BitMap *bm, ULONG attr)
+{
+    ULONG result;
+
+    __asm__ __volatile__(
+        "move.l %1,%%a6\n\t"
+        "move.l %2,%%a0\n\t"
+        "move.l %3,%%d0\n\t"
+        "jsr -96(%%a6)\n\t"
+        "move.l %%d0,%0"
+        : "=g"(result)
+        : "g"(base), "g"(bm), "g"(attr)
+        : "d0", "d1", "a0", "a1", "a6", "memory", "cc");
+    return result;
+}
+
 static ULONG cgx_read_rgb_pixel(struct Library *base, struct RastPort *rp,
                                 WORD x, WORD y)
 {
@@ -33,7 +54,7 @@ static ULONG cgx_read_rgb_pixel(struct Library *base, struct RastPort *rp,
     return result;
 }
 
-/* CyberGraphX WriteRGBPixel LVO −114. */
+/* WriteRGBPixel: 0 success, -1 if (x,y) outside RastPort (CGX-DOC). */
 static ULONG cgx_write_rgb_pixel(struct Library *base, struct RastPort *rp,
                                  WORD x, WORD y, ULONG argb)
 {
@@ -401,7 +422,9 @@ LONG run_batch_graphics(void)
             cov_inconclusive(&st, "gfx_win_bitmap_attrs", "no intuition");
             cov_inconclusive(&st, "gfx_rtg_api_presence", "no intuition");
             cov_inconclusive(&st, "gfx_win_direct_readback", "no intuition");
+            cov_inconclusive(&st, "gfx_cgx_map_classify", "no intuition");
             cov_inconclusive(&st, "gfx_win_cgx_readrgb", "no intuition");
+            cov_inconclusive(&st, "gfx_cgx_write_oob", "no intuition");
             cov_inconclusive(&st, "gfx_win_host_draw", "no intuition");
             cov_inconclusive(&st, "gfx_win_host_clear", "no intuition");
             cov_inconclusive(&st, "gfx_win_host_clip", "no intuition");
@@ -430,7 +453,9 @@ LONG run_batch_graphics(void)
             cov_inconclusive(&st, "gfx_win_bitmap_attrs", "OpenWindowTags");
             cov_inconclusive(&st, "gfx_rtg_api_presence", "OpenWindowTags");
             cov_inconclusive(&st, "gfx_win_direct_readback", "OpenWindowTags");
+            cov_inconclusive(&st, "gfx_cgx_map_classify", "OpenWindowTags");
             cov_inconclusive(&st, "gfx_win_cgx_readrgb", "OpenWindowTags");
+            cov_inconclusive(&st, "gfx_cgx_write_oob", "OpenWindowTags");
             cov_inconclusive(&st, "gfx_win_host_draw", "OpenWindowTags");
             cov_inconclusive(&st, "gfx_win_host_clear", "OpenWindowTags");
             cov_inconclusive(&st, "gfx_win_host_clip", "OpenWindowTags");
@@ -526,37 +551,82 @@ LONG run_batch_graphics(void)
         }
 
         /*
-         * Applicable RTG readback on this WB (CGX present, BMA_DEPTH>8):
-         * CyberGraphX ReadRGBPixel / WriteRGBPixel (CGX-H), not classic pens.
+         * CGX-DOC: classify via GetCyberMapAttr (ISCYBERGFX first), then
+         * Read/WriteRGBPixel only when depth > 8; Write returns 0 / -1 OOB.
          */
         {
             struct Library *cgx;
+            ULONG is_cgx, cdepth, pixfmt, bppix;
             ULONG c0, c1;
-            ULONG wr;
+            ULONG wr, wr0, oob;
+            BOOL depth_ok;
 
             cgx = OpenLibrary((CONST_STRPTR) "cybergraphics.library", 40);
             if (!cgx) {
+                cov_inconclusive(&st, "gfx_cgx_map_classify", "no cybergraphics");
                 cov_inconclusive(&st, "gfx_win_cgx_readrgb", "no cybergraphics");
+                cov_inconclusive(&st, "gfx_cgx_write_oob", "no cybergraphics");
             } else {
-                wr = cgx_write_rgb_pixel(cgx, wrp, 24, 20, 0x00FFFFFFUL);
-                WaitBlit();
-                c1 = cgx_read_rgb_pixel(cgx, wrp, 24, 20);
-                wr = cgx_write_rgb_pixel(cgx, wrp, 24, 20, 0x00000000UL);
-                WaitBlit();
-                c0 = cgx_read_rgb_pixel(cgx, wrp, 24, 20);
-                CloseLibrary(cgx);
-                (void)wr;
-                /* Expect bright then dark in low 24 bits. */
-                if (((c1 & 0x00FFFFFFu) >= 0x00C0C0C0u) &&
-                    ((c0 & 0x00FFFFFFu) <= 0x00202020u)) {
-                    sprintf(detail, "ok c1=0x%08lx c0=0x%08lx",
-                            (unsigned long)c1, (unsigned long)c0);
-                    cov_case(&st, "gfx_win_cgx_readrgb", TRUE, detail);
+                is_cgx = cgx_get_map_attr(cgx, wrp->BitMap, CYBRMATTR_ISCYBERGFX);
+                if (is_cgx == 0) {
+                    cov_inconclusive(&st, "gfx_cgx_map_classify", "not_cybergfx_bm");
+                    cov_inconclusive(&st, "gfx_win_cgx_readrgb",
+                                    "CGX-DOC depth precondition: not cybergfx");
+                    cov_inconclusive(&st, "gfx_cgx_write_oob", "not_cybergfx_bm");
                 } else {
-                    sprintf(detail, "CGX_RGB_mismatch c1=0x%08lx c0=0x%08lx",
-                            (unsigned long)c1, (unsigned long)c0);
-                    cov_case(&st, "gfx_win_cgx_readrgb", FALSE, detail);
+                    cdepth = cgx_get_map_attr(cgx, wrp->BitMap, CYBRMATTR_DEPTH);
+                    pixfmt = cgx_get_map_attr(cgx, wrp->BitMap, CYBRMATTR_PIXFMT);
+                    bppix = cgx_get_map_attr(cgx, wrp->BitMap, CYBRMATTR_BPPIX);
+                    sprintf(detail,
+                            "is=%ld depth=%lu pixfmt=%lu bpp=%lu",
+                            (long)is_cgx, (unsigned long)cdepth,
+                            (unsigned long)pixfmt, (unsigned long)bppix);
+                    cov_case(&st, "gfx_cgx_map_classify", TRUE, detail);
+
+                    depth_ok = (cdepth > 8);
+                    if (!depth_ok) {
+                        cov_inconclusive(
+                            &st, "gfx_win_cgx_readrgb",
+                            "CGX-DOC: ReadRGBPixel only depth>8");
+                        cov_inconclusive(
+                            &st, "gfx_cgx_write_oob",
+                            "CGX-DOC: WriteRGBPixel only depth>8");
+                    } else {
+                        wr = cgx_write_rgb_pixel(cgx, wrp, 24, 20,
+                                                 0x00FFFFFFUL);
+                        WaitBlit();
+                        c1 = cgx_read_rgb_pixel(cgx, wrp, 24, 20);
+                        wr0 = cgx_write_rgb_pixel(cgx, wrp, 24, 20,
+                                                  0x00000000UL);
+                        WaitBlit();
+                        c0 = cgx_read_rgb_pixel(cgx, wrp, 24, 20);
+                        if (wr == 0 && wr0 == 0 &&
+                            ((c1 & 0x00FFFFFFu) >= 0x00C0C0C0u) &&
+                            ((c0 & 0x00FFFFFFu) <= 0x00202020u)) {
+                            sprintf(detail, "ok c1=0x%08lx c0=0x%08lx wr=0",
+                                    (unsigned long)c1, (unsigned long)c0);
+                            cov_case(&st, "gfx_win_cgx_readrgb", TRUE, detail);
+                        } else {
+                            sprintf(detail,
+                                    "CGX_RGB_mismatch c1=0x%08lx c0=0x%08lx "
+                                    "wr=%ld wr0=%ld",
+                                    (unsigned long)c1, (unsigned long)c0,
+                                    (long)wr, (long)wr0);
+                            cov_case(&st, "gfx_win_cgx_readrgb", FALSE, detail);
+                        }
+
+                        /* Autodoc: -1 if (x,y) outside the rastport. */
+                        oob = cgx_write_rgb_pixel(cgx, wrp, 4000, 4000,
+                                                  0x00FF0000UL);
+                        if ((LONG)oob == -1) {
+                            cov_case(&st, "gfx_cgx_write_oob", TRUE, "oob=-1");
+                        } else {
+                            sprintf(detail, "oob=%ld expected=-1", (long)oob);
+                            cov_case(&st, "gfx_cgx_write_oob", FALSE, detail);
+                        }
+                    }
                 }
+                CloseLibrary(cgx);
             }
         }
 

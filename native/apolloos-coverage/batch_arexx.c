@@ -160,6 +160,15 @@ LONG run_batch_arexx(void)
         cov_case(&st, "arexx_reclaim", ok, detail);
     }
 
+    /* Error path: FindPort of a never-registered name must return NULL. */
+    {
+        struct MsgPort *absent;
+
+        absent = FindPort((CONST_STRPTR) "ATEST_REXX_ABSENT_XYZ");
+        ok = (absent == NULL);
+        cov_case(&st, "arexx_findport_absent", ok, ok ? NULL : "FindPort hit");
+    }
+
     if (RexxSysBase) {
         CloseLibrary(RexxSysBase);
         RexxSysBase = NULL;

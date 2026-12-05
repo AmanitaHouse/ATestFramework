@@ -42,6 +42,10 @@ def test_catalogue_covers_requested_domains() -> None:
     assert "gfx_win_bitmap_attrs" in EXPECTED_CASES["graphics"]
     assert "gfx_rtg_api_presence" in EXPECTED_CASES["graphics"]
     assert "gfx_win_cgx_readrgb" in EXPECTED_CASES["graphics"]
+    assert "gfx_cgx_map_classify" in EXPECTED_CASES["graphics"]
+    assert "gfx_cgx_write_oob" in EXPECTED_CASES["graphics"]
+    assert "dos_namefromlock" in EXPECTED_CASES["dos"]
+    assert "exec_signal_free" in EXPECTED_CASES["exec"]
     assert expected_case_count() >= 108
 
 

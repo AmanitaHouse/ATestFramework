@@ -45,6 +45,8 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "exec_mem_reclaim_stress",
         "exec_concurrent_workers",
         "exec_alloc_release_cycles",
+        "exec_allocmem_fail",
+        "exec_signal_free",
     ),
     "dos": (
         "dos_fh_write_read",
@@ -67,6 +69,9 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "dos_delete_file",
         "dos_create_delete_dir",
         "dos_setcomment",
+        "dos_ioerr_delete_missing",
+        "dos_namefromlock",
+        "dos_setfiledate",
     ),
     "intuition": (
         "intui_openlib",
@@ -85,6 +90,8 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "intui_window_depth",
         "intui_window_move",
         "intui_screen_wb_lock",
+        "intui_lockpub_default",
+        "intui_refresh_frame",
     ),
     "graphics": (
         "gfx_openlib",
@@ -106,7 +113,9 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "gfx_win_bitmap_attrs",
         "gfx_rtg_api_presence",
         "gfx_win_direct_readback",
+        "gfx_cgx_map_classify",
         "gfx_win_cgx_readrgb",
+        "gfx_cgx_write_oob",
         "gfx_win_host_draw",
         "gfx_win_host_clear",
         "gfx_win_host_clip",
@@ -157,6 +166,7 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "arexx_host_port_find",
         "arexx_host_port_delete",
         "arexx_reclaim",
+        "arexx_findport_absent",
     ),
     "apps": (
         "app_open_intuition",

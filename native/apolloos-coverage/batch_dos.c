@@ -1,6 +1,7 @@
 /* dos.library behavioural batch — handles, locks, seek, IoErr. */
 #include "common.h"
 
+#include <dos/datetime.h>
 #include <dos/dos.h>
 #include <dos/dosextens.h>
 #include <proto/dos.h>
@@ -576,6 +577,97 @@ LONG run_batch_dos(void)
         SetComment((CONST_STRPTR)PATH_FILE, (CONST_STRPTR) "");
         DeleteFile((CONST_STRPTR)PATH_FILE);
         cov_case(&st, "dos_setcomment", ok, ok ? NULL : fail);
+    }
+
+    /* DeleteFile missing object: FALSE and IoErr set (error handling). */
+    {
+        const char *miss = STAGING_ROOT "/dos_no_such_delete_xyz";
+        LONG ierr;
+
+        DeleteFile((CONST_STRPTR)miss);
+        SetIoErr(0);
+        ok = !DeleteFile((CONST_STRPTR)miss);
+        ierr = IoErr();
+        if (ok && ierr == 0)
+            ok = FALSE;
+        cov_case(&st, "dos_ioerr_delete_missing", ok,
+                 ok ? NULL : "DeleteFile/IoErr");
+    }
+
+    /* NameFromLock ownership: lock → name buffer → UnLock. */
+    {
+        char nbuf[108];
+        const char *fail = "NameFromLock";
+
+        fh = Open((CONST_STRPTR)PATH_FILE, MODE_NEWFILE);
+        ok = (fh != 0);
+        if (ok) {
+            Write(fh, (APTR) "N", 1);
+            Close(fh);
+        }
+        if (ok) {
+            lock = Lock((CONST_STRPTR)PATH_FILE, SHARED_LOCK);
+            ok = (lock != 0);
+            if (!ok)
+                fail = "Lock";
+        }
+        if (ok) {
+            memset(nbuf, 0, sizeof(nbuf));
+            ok = NameFromLock(lock, (STRPTR)nbuf, (LONG)sizeof(nbuf));
+            if (!ok)
+                fail = "NameFromLock FALSE";
+            else if (strstr(nbuf, "dos_probe") == NULL) {
+                ok = FALSE;
+                fail = "name missing dos_probe";
+            }
+            UnLock(lock);
+        }
+        DeleteFile((CONST_STRPTR)PATH_FILE);
+        cov_case(&st, "dos_namefromlock", ok, ok ? NULL : fail);
+    }
+
+    /* SetFileDate lifecycle: stamp → Examine DateStamp compare. */
+    {
+        struct DateStamp ds;
+        const char *fail = "SetFileDate";
+
+        fh = Open((CONST_STRPTR)PATH_FILE, MODE_NEWFILE);
+        ok = (fh != 0);
+        if (ok) {
+            Write(fh, (APTR) "T", 1);
+            Close(fh);
+        }
+        if (ok) {
+            DateStamp(&ds);
+            ds.ds_Tick = 0;
+            ok = SetFileDate((CONST_STRPTR)PATH_FILE, &ds);
+            if (!ok)
+                fail = "SetFileDate FALSE";
+        }
+        if (ok) {
+            lock = Lock((CONST_STRPTR)PATH_FILE, SHARED_LOCK);
+            ok = (lock != 0);
+            if (!ok)
+                fail = "Lock";
+            if (ok) {
+                fib = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+                ok = (fib != NULL);
+                if (ok) {
+                    ok = Examine(lock, fib);
+                    if (!ok)
+                        fail = "Examine";
+                    else if (fib->fib_Date.ds_Days != ds.ds_Days ||
+                             fib->fib_Date.ds_Minute != ds.ds_Minute) {
+                        ok = FALSE;
+                        fail = "DateStamp mismatch";
+                    }
+                    FreeDosObject(DOS_FIB, fib);
+                }
+                UnLock(lock);
+            }
+        }
+        DeleteFile((CONST_STRPTR)PATH_FILE);
+        cov_case(&st, "dos_setfiledate", ok, ok ? NULL : fail);
     }
 
     /* Delete probe artefacts (best-effort). */
