@@ -380,6 +380,107 @@ LONG run_batch_dos(void)
         cov_case(&st, "dos_system_echo_rc", ok, ok ? NULL : fail);
     }
 
+    /* ExNext enumerates directory entries after Examine. */
+    {
+        BPTR dlock;
+        BOOL saw_probe = FALSE;
+        const char *fail = "ExNext";
+
+        DeleteFile((CONST_STRPTR)PATH_FILE);
+        fh = Open((CONST_STRPTR)PATH_FILE, MODE_NEWFILE);
+        if (fh) {
+            Write(fh, (APTR) "E", 1);
+            Close(fh);
+        }
+        lock = CreateDir((CONST_STRPTR)PATH_DIR);
+        if (lock)
+            UnLock(lock);
+        /* Place a file inside PATH_DIR for ExNext. */
+        {
+            char child[96];
+            strcpy(child, PATH_DIR);
+            strcat(child, "/child.bin");
+            fh = Open((CONST_STRPTR)child, MODE_NEWFILE);
+            if (fh) {
+                Write(fh, (APTR) "C", 1);
+                Close(fh);
+            }
+            dlock = Lock((CONST_STRPTR)PATH_DIR, SHARED_LOCK);
+            ok = (dlock != 0);
+            if (!ok)
+                fail = "Lock dir";
+            if (ok) {
+                fib = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+                ok = (fib != NULL);
+                if (!ok)
+                    fail = "AllocDosObject";
+                if (ok) {
+                    ok = Examine(dlock, fib);
+                    if (!ok)
+                        fail = "Examine";
+                    while (ok && ExNext(dlock, fib)) {
+                        if (strstr((char *)fib->fib_FileName, "child") != NULL)
+                            saw_probe = TRUE;
+                    }
+                    /* ExNext ends with ERROR_NO_MORE_ENTRIES. */
+                    err = IoErr();
+                    ok = saw_probe && (err == ERROR_NO_MORE_ENTRIES);
+                    if (!saw_probe)
+                        fail = "child not listed";
+                    else if (err != ERROR_NO_MORE_ENTRIES)
+                        fail = "IoErr!=NO_MORE_ENTRIES";
+                    FreeDosObject(DOS_FIB, fib);
+                }
+                UnLock(dlock);
+            }
+            DeleteFile((CONST_STRPTR)child);
+        }
+        DeleteFile((CONST_STRPTR)PATH_DIR);
+        DeleteFile((CONST_STRPTR)PATH_FILE);
+        cov_case(&st, "dos_exnext_enumerate", ok, ok ? NULL : fail);
+    }
+
+    /* SetProtection round-trip on a probe file. */
+    {
+        LONG prot;
+        const char *fail = "SetProtection";
+
+        fh = Open((CONST_STRPTR)PATH_FILE, MODE_NEWFILE);
+        ok = (fh != 0);
+        if (ok) {
+            Write(fh, (APTR) "P", 1);
+            Close(fh);
+        }
+        if (ok) {
+            ok = SetProtection((CONST_STRPTR)PATH_FILE, FIBF_ARCHIVE);
+            if (!ok)
+                fail = "SetProtection archive";
+        }
+        if (ok) {
+            lock = Lock((CONST_STRPTR)PATH_FILE, SHARED_LOCK);
+            ok = (lock != 0);
+            if (!ok)
+                fail = "Lock";
+            if (ok) {
+                fib = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+                ok = (fib != NULL);
+                if (ok) {
+                    ok = Examine(lock, fib);
+                    prot = fib->fib_Protection;
+                    /* ARCHIVE bit set in protection word. */
+                    ok = ok && ((prot & FIBF_ARCHIVE) != 0);
+                    if (!ok)
+                        fail = "FIBF_ARCHIVE not set";
+                    FreeDosObject(DOS_FIB, fib);
+                }
+                UnLock(lock);
+            }
+        }
+        SetProtection((CONST_STRPTR)PATH_FILE, 0);
+        DeleteFile((CONST_STRPTR)PATH_FILE);
+        cov_case(&st, "dos_setprotection", ok, ok ? NULL : fail);
+    }
+
     /* Delete probe artefacts (best-effort). */
     DeleteFile((CONST_STRPTR)PATH_FILE);
     DeleteFile((CONST_STRPTR)PATH_DIR);

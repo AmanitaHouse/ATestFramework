@@ -61,6 +61,8 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "dos_currentdir_restore",
         "dos_duplock",
         "dos_system_echo_rc",
+        "dos_exnext_enumerate",
+        "dos_setprotection",
     ),
     "intuition": (
         "intui_openlib",
