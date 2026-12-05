@@ -48,17 +48,19 @@ ran from staging.
 
 ## 5. Correction
 
-1. Shell-route copies the harness to **`RAM:atest-run/atest_apolloos_cov`** and
-   invokes it there (`cd RAM:atest-run`); evidence outputs remain under
-   `RAM:atest-apollo-cov/`. Global `T:` is **not** reassigned.
-2. Optional Shell `Run` of RexxMast from `SYS:` before invoke.
-3. Harness may still `SystemTags`-start RexxMast when absent — safe only because
-   the process program directory is `RAM:atest-run` (not staging).
-4. ARexx script/stdout under `RAM:atest-run/`; delete after assertion.
-5. Quarantine rename **removed**; locked staging ⇒ reboot-assisted, not cleanup.
-6. AppWindow host path: one observation-driven drag after positive icon and
-   destination identification. Destination-window disappearance is a lifecycle
-   observation only; the native AppMessage assertion remains authoritative.
+1. Shell-route verifies **`T:` → `RAM:T`** without Assign (else explicit
+   `RAM:T/`), copies the harness there, and invokes with Shell `cd SYS:`.
+   Evidence remains under `RAM:atest-apollo-cov/`. **`RAM:atest-run` is a
+   session-owned marker only — never execute from it** (program-dir lock
+   migrates the staging-lock class onto that drawer).
+2. Shell `Run` of RexxMast from `SYS:` before invoke; harness may
+   `SystemTags`-start with CurrentDir=`SYS:` if the port is absent.
+3. ARexx script/stdout under `T:`; delete after assertion.
+4. Quarantine rename **removed**; locked session drawers ⇒ reboot-assisted.
+5. AppWindow host path: one observation-driven drag; destination disappearance
+   is lifecycle-only; native AppMessage remains authoritative.
+6. Warm campaign validation: see
+   [`phase3-apolloos-native-warm-runroot-campaign-closeout.md`](phase3-apolloos-native-warm-runroot-campaign-closeout.md).
 
 ## 6. Verified warm-state recovery
 
