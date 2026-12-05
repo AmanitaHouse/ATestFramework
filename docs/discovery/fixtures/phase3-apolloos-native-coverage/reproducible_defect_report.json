@@ -1,0 +1,30 @@
+{
+  "generated_at_utc": "2026-12-05T07:08:06.571306+00:00",
+  "campaign": "apolloos_native_sustained_regression",
+  "reproducible_case_oracle_failures": [],
+  "single_occurrence_case_oracle_failures": [],
+  "operational_reproducible_issues": [
+    {
+      "id": "staging_lock_after_suite_delete",
+      "summary": "RAM:atest-apollo-cov remains 'object in use' after Shell Delete ALL; empty leftover then COLLISION without session.owned",
+      "classification": "operational_cleanup",
+      "comparison": "Matches prior disposable/standalone lock residual pattern — suite verdict independent of lock; autonomous reboot-clear between campaign runs",
+      "mitigation": "Prep fails closed if staging remains; campaign invokes reboot-clear when lock/COLLISION detected"
+    },
+    {
+      "id": "free_bytes_delta_after_campaign_run",
+      "summary": "Consistent approximately -280KiB AvailMem delta across successful runs",
+      "classification": "measured_residual",
+      "comparison": "Correlates with RexxMast async start when REXX port absent plus staging-lock residual; not an intermittent case fail",
+      "mitigation": "Reported in campaign metrics; recovery slack 512KiB for gating"
+    }
+  ],
+  "framework_changes_validated": [
+    "Empty leftover without session.owned is COLLISION (empty-drawer ownership exception removed)",
+    "AppWindow OS drop requires wa_Name identity containing atest_drop"
+  ],
+  "comparison_notes": [
+    "Case oracles compared to AmigaOS 3.x timer.device, Exec SendIO/WaitIO, rexxsyslib/RexxMast, System() behaviour",
+    "Disposable reference: physical-enablement/disposable-r92-a4000/ retained for lock-residual vs suite-verdict separation"
+  ]
+}

@@ -242,10 +242,14 @@ def run_native_coverage_suite(
                     time.sleep(0.5)
 
     def _staging_owned_by_ledger(contents: set[str]) -> tuple[bool, str]:
-        """Ownership from session.owned record + host ledger — not filenames alone."""
-        if not contents:
-            return True, "empty-drawer"
+        """Ownership from session.owned record + host ledger — not filenames alone.
+
+        Empty leftover drawers are **not** treated as owned: absence of
+        ``session.owned`` is a collision (prep must clear empties explicitly).
+        """
         if "session.owned" not in contents:
+            if not contents:
+                return False, "empty leftover without session.owned"
             return False, "missing session.owned record"
         try:
             sid = read_text(f"{STAGING}/session.owned").strip().splitlines()[0].strip()

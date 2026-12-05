@@ -4,6 +4,7 @@
 #include <dos/dos.h>
 #include <intuition/intuition.h>
 #include <workbench/workbench.h>
+#include <workbench/startup.h>
 #include <workbench/icon.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
@@ -290,8 +291,21 @@ LONG run_batch_workbench(void)
                             fail = "AppMessage wrong am_Type";
                         else if (got->am_NumArgs < 1)
                             fail = "AppMessage NumArgs=0 (SYNTHETIC-like)";
-                        else
-                            fail = NULL;
+                        else if (got->am_ArgList == NULL)
+                            fail = "AppMessage am_ArgList NULL";
+                        else {
+                            /* Argument identity: dropped object name must match. */
+                            struct WBArg *arg0 = &got->am_ArgList[0];
+                            const char *nm = arg0->wa_Name
+                                ? (const char *)arg0->wa_Name
+                                : "";
+                            if (nm[0] == '\0')
+                                fail = "AppMessage wa_Name empty";
+                            else if (strstr(nm, "atest_drop") == NULL)
+                                fail = "AppMessage wa_Name mismatch";
+                            else
+                                fail = NULL;
+                        }
                         ok = (fail == NULL);
                         if (got)
                             ReplyMsg((struct Message *)got);
@@ -316,7 +330,8 @@ LONG run_batch_workbench(void)
             CloseLibrary((struct Library *)IntuitionBase);
             IntuitionBase = NULL;
         }
-        cov_case(&st, "wb_appwindow_os_drop", ok, ok ? "OS_GENERATED" : fail);
+        cov_case(&st, "wb_appwindow_os_drop", ok,
+                 ok ? "OS_GENERATED arg_identity" : fail);
     }
 
     /* Drawer lock interaction: shared lock while reading file. */

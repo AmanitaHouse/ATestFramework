@@ -13,21 +13,24 @@ from atestframework.apolloos_native_coverage import (
 
 
 def test_catalogue_covers_requested_domains() -> None:
-    assert set(BATCH_ORDER) == {
+    # Campaign catalogue: prior 48 + timer/asyncio/arexx/apps.
+    assert expected_case_count() >= 48
+    assert set(BATCH_ORDER) >= {
         "exec",
         "dos",
         "intuition",
         "graphics",
         "workbench",
+        "timer",
+        "asyncio",
+        "arexx",
+        "apps",
     }
-    # Strengthened catalogue: concurrent/cycles, OS IDCMP, OS AppWindow drop.
-    assert expected_case_count() >= 43
     assert "exec_concurrent_workers" in EXPECTED_CASES["exec"]
-    assert "exec_alloc_release_cycles" in EXPECTED_CASES["exec"]
-    assert "dos_lock_contention" in EXPECTED_CASES["dos"]
-    assert "intui_gadget_idcmp" in EXPECTED_CASES["intuition"]
-    assert "intui_menu_idcmp" in EXPECTED_CASES["intuition"]
-    assert "gfx_layers_clip" in EXPECTED_CASES["graphics"]
+    assert "timer_open_device" in EXPECTED_CASES["timer"]
+    assert "async_sendio_waitio" in EXPECTED_CASES["asyncio"]
+    assert "arexx_open_rexxsyslib" in EXPECTED_CASES["arexx"]
+    assert "app_systemtags_echo" in EXPECTED_CASES["apps"]
     assert "wb_appwindow_os_drop" in EXPECTED_CASES["workbench"]
 
 

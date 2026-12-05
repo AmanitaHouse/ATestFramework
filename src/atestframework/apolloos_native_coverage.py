@@ -87,8 +87,39 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "wb_drawer_icon_present",
         # Expansion
         "wb_appwindow_add_remove",  # SYNTHETIC PutMsg baseline
-        "wb_appwindow_os_drop",  # OS-generated Workbench drop
+        "wb_appwindow_os_drop",  # OS-generated Workbench drop + arg identity
         "wb_drawer_lock_interact",
+    ),
+    "timer": (
+        "timer_msgport",
+        "timer_iorequest",
+        "timer_open_device",
+        "timer_addrequest_vblank",
+        "timer_addrequest_repeat",
+        "timer_close_reclaim",
+    ),
+    "asyncio": (
+        "async_setup",
+        "async_open_timer",
+        "async_sendio_waitio",
+        "async_checkio_complete",
+        "async_overlap_two_requests",
+        "async_abortio",
+    ),
+    "arexx": (
+        "arexx_open_rexxsyslib",
+        "arexx_find_rexx_port",
+        "arexx_host_port_create",
+        "arexx_host_port_find",
+        "arexx_host_port_delete",
+        "arexx_reclaim",
+    ),
+    "apps": (
+        "app_open_intuition",
+        "app_window_ephemeral_open",
+        "app_window_ephemeral_close",
+        "app_systemtags_echo",
+        "app_availmem_recovery",
     ),
 }
 
@@ -98,6 +129,10 @@ BATCH_ORDER: tuple[str, ...] = (
     "intuition",
     "graphics",
     "workbench",
+    "timer",
+    "asyncio",
+    "arexx",
+    "apps",
 )
 
 _VALID_STATUS = frozenset({"PASS", "FAIL"})
@@ -334,7 +369,18 @@ def oracle_basis() -> dict[str, Any]:
         ),
         "workbench": (
             "SYNTHETIC AppMessage injection (tagged SYNTHETIC) distinct from "
-            "OS-generated AppWindow drop (am_NumArgs>=1, tagged OS_GENERATED)"
+            "OS-generated AppWindow drop (am_NumArgs>=1 + wa_Name identity, "
+            "tagged OS_GENERATED)"
+        ),
+        "timer": "timer.device OpenDevice; TR_ADDREQUEST DoIO; CloseDevice reclaim",
+        "asyncio": "SendIO/CheckIO/WaitIO/AbortIO overlapping timer requests",
+        "arexx": (
+            "rexxsyslib.library OpenLibrary; FindPort REXX; ephemeral host "
+            "MsgPort AddPort/RemPort reclaim"
+        ),
+        "apps": (
+            "ephemeral Intuition window open/close; SystemTags Echo; AvailMem "
+            "recovery (non-persistent)"
         ),
         "not": "ApolloOS observation replay; not classic amiga_exec",
         "classification": {

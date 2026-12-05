@@ -13,7 +13,8 @@ INCLUDES := -I$(HERE) \
 	-I$(PREFIX)/m68k-amigaos/ndk-include
 
 SRCS := common.c batch_exec.c batch_dos.c batch_intuition.c \
-	batch_graphics.c batch_workbench.c main.c
+	batch_graphics.c batch_workbench.c batch_timer.c batch_asyncio.c \
+	batch_arexx.c batch_apps.c main.c
 OBJS := $(SRCS:.c=.o)
 OUT := $(HERE)/out/atest_apolloos_cov
 
