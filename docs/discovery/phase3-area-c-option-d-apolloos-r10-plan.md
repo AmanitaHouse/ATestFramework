@@ -1,44 +1,76 @@
-# Phase 3 — ApolloOS R10 bounded-capture verification plan
+# Phase 3 — ApolloOS R10 verification plan (revised)
 
 > **Plan only.** Do **not** deploy or execute on the registered physical
-> ApolloOS target yet. `resource_safe_ready()` stays false. No live EXEC,
-> mint, or production daemon install.
+> ApolloOS target. `resource_safe_ready()` stays false. No live EXEC on the
+> physical target, mint, production daemon install, unrestricted MCP, or
+> Area C merge.
 
-## Purpose
+## Two verification tracks (do not conflate)
 
-Separate the remaining compatibility and resource-safety questions that
-AmigaOS 3.1 WinUAE success does **not** answer for ApolloOS R10.
+| Track | Where | What it proves | What it does **not** prove |
+| --- | --- | --- | --- |
+| **A. Standalone native compatibility** | Disposable AmigaOS 3.1 WinUAE (and later ApolloOS only when authorised) | Bounded capture module + SystemTags FH semantics; Echo oracle availability | Integrated daemon wire behaviour; ApolloOS R10 |
+| **B. Integrated daemon verification** | Disposable AmigaOS 3.1 WinUAE with private `bsdsocket_emu` loopback (`127.0.0.1:16801` only) | Real `c_exec` / `runner_main` / `send_output` path: exact bytes, flood, COMPRESS on/off, cleanup, timeout/orphan, interrupt, capture failures | ApolloOS R10; arbitrary-command resource safety; physical target readiness |
 
-## Preconditions (when authorised)
+AmigaOS 3.1 emulator success on either track does **not** satisfy ApolloOS R10.
 
-1. Draft AmiGent spike with bounded confined EXEC (PR #33 line) reviewed.
-2. Operator-authorised ApolloOS R10 session (not assumed by this plan).
-3. Isolated scratch under attested `RAM:` / ram-handler rules already used by
-   Area C draft.
-4. External `C:Echo` (or ApolloOS-documented Echo that hits `SYS_Output`) and a
-   finite flood writer on the target path.
+## Explicit exclusions
 
-## Questions to answer
+- **No classic unconfined EXEC (`arg=0` / T: capture) on the registered physical target.**
+  Legacy interactive behaviour is verified only in the disposable emulator
+  (track B classic path / non-confined smoke), never as a physical ApolloOS
+  exercise.
+- No contact with `10.20.20.199:6801` or the production/physical network during
+  disposable protocol runs.
+- Keep AmiGent PRs #32/#33 draft/unmerged until review acceptance.
+
+## Track A — standalone (module / harness)
+
+Harness + daemon-shaped smoke using `bounded_output_capture.h`:
+
+- Finalize-before-materialise; post-flush `final_*` metrics; exact materialised bytes.
+- Heap-owned capture (`AllocVec`); uncertain retain + admission gate.
+- Budget admit / refuse-zero / Echo reserve accounting.
+- External `C:Echo` oracle (Shell-internal Echo does not hit custom `SYS_Output`
+  on AmigaOS 3.1). On ApolloOS, keep `C:Echo` **subject to command availability
+  and independent oracle confirmation** before treating it as the accepted path.
+
+## Track B — integrated daemon (native protocol)
+
+Disposable WinUAE + `bsdsocket_emu` private host-emulator network only:
+
+1. Short confined success with exact captured bytes + cleanup byte.
+2. Finite flood → sticky overflow / `output limit` independent of command rc.
+3. COMPRESS off and on parity for confined body + cleanup.
+4. Timeout/orphan ownership (no use-after-free; post-orphan session still works).
+5. Interrupted transfer / abrupt channel drop; reconnect succeeds.
+6. Capture/materialisation failure surfaces (overflow / incomplete / uncertain)
+   must not return ordinary successful EXEC results.
+
+Retain sanitised evidence: OS/dos versions, binary SHA-256, per-case metrics,
+protocol JSON, source association. No secrets from the physical key store.
+
+## ApolloOS R10 (future, authorised only)
+
+When an operator-authorised ApolloOS R10 session exists, re-run **track A then
+track B** questions against Apollo dos.library / `-nostdlib` `amigentd.apollo`.
+Still no classic unconfined EXEC on the physical target.
 
 | ID | Question | Pass criterion |
 | --- | --- | --- |
-| A1 | Does `-nostdlib` `amigentd.apollo` open bounded capture (handler Wait/UserData, MsgPort, FH fields) without hang? | Ready/dead ack; no requester hang (`pr_WindowPtr=-1`) |
-| A2 | Exact-limit + spanning DOS `Write` rejection under Apollo dos.library? | Same fail-closed semantics as AmigaOS 3.1 harness |
-| A3 | SystemTags `SYS_Output` + `NP_CloseOutput FALSE` + NIL: error stream? | Short command rc preserved; capture bytes materialised |
-| A4 | Shell-internal vs external Echo on ApolloOS? | Documented finding; oracle path chosen deliberately |
-| A5 | Sticky overflow independent of command rc under confined EXEC wire? | Host sees `output limit` / equivalent when tripped; rc not forged |
-| A6 | Orphan/timeout: no use-after-free; owned-only dispose; uncertain retain? | Matches Area C cleanup wire bytes |
-| A7 | COMPRESS on/off parity for confined body + cleanup byte? | FakeAmiga-equivalent packing on real link |
-| A8 | Overhead: store + DOS buf + 4096 handler stack + process/FH bands fit policy? | Measured / accounted; no silent under-count |
-| A9 | Classic interactive EXEC (non-confined) unchanged? | T: path behaviour preserved |
+| A1 | Bounded capture open (handler Wait/UserData, MsgPort, FH) without hang? | Ready/dead ack; `pr_WindowPtr=-1` |
+| A2 | Exact-limit + spanning DOS Write rejection? | Fail-closed like AmigaOS 3.1 |
+| A3 | SystemTags SYS_Output + finalize→materialise? | Short rc preserved; exact bytes |
+| A4 | Shell-internal vs external Echo on ApolloOS? | Documented; oracle independently confirmed |
+| A5 | Sticky overflow independent of rc on confined wire? | Host sees `output limit` |
+| A6 | Orphan/timeout ownership + uncertain retain? | Matches cleanup wire; no UAF |
+| A7 | COMPRESS on/off parity? | Body + cleanup intact |
+| A8 | Budget: 2×ceiling + stacks + bands + protocol? | Accounted; Echo reserve defined |
+| A9 | Classic interactive EXEC unchanged in emulator? | T: path preserved (emulator only) |
+| B1 | Integrated `c_exec`/`send_output` on disposable loopback? | Track B cases pass |
 
-## Explicit non-goals of the first ApolloOS run
+## Non-goals
 
-- Flipping `resource_safe_ready()` without human acceptance of A1–A9.
+- Flipping `resource_safe_ready()` without human acceptance.
 - Claiming arbitrary-command resource safety from capture ceiling alone.
-- Unrestricted MCP or Area C merge.
-
-## Evidence to retain
-
-OS/dos.library versions; daemon binary digest; per-case metrics (packets,
-accepted/rejected, overflow, rc, cleanup); termination/orphan markers.
+- Physical ApolloOS contact from this plan document's execution notes.
