@@ -51,8 +51,8 @@ from atestframework.results.types import (
     RunResult,
     StageRecord,
 )
+from atestframework.extensions.registry import get_assertion, is_mutating_op
 from atestframework.validate.validate import (
-    MUTATING_OPS,
     OBSERVATION_ASSERTIONS,
     validate_test_definition,
 )
@@ -71,7 +71,7 @@ STAGE_NAMES = {
 
 
 def _ops_mutate(ops) -> bool:
-    return any(op.op.lower() in MUTATING_OPS for op in ops)
+    return any(is_mutating_op(op.op) for op in ops)
 
 
 def evaluate_assertions(
@@ -93,6 +93,15 @@ def evaluate_assertions(
             needle = str(a.args.get("value", ""))
             if needle not in output:
                 return False, f"output_contains: missing {needle!r}"
+        elif a.kind == "return_code_equals":
+            expected_rc = a.args.get("value")
+            actual_rc = getattr(view, "last_rc", None)
+            if actual_rc is None:
+                return False, "return_code_equals: adapter did not record last_rc"
+            if actual_rc != expected_rc:
+                return False, (
+                    f"return_code_equals: got {actual_rc!r} want {expected_rc!r}"
+                )
         elif a.kind == "path_absent":
             path = str(a.args.get("path", ""))
             if any(is_path_under(p, path) for p in view.paths):
@@ -120,6 +129,13 @@ def evaluate_assertions(
                     f"{a.kind}: field {field} mismatch "
                     f"(expected {expected!r}, got {actual!r})"
                 )
+        else:
+            ext = get_assertion(a.kind)
+            if ext is None:
+                return False, f"unknown assertion kind {a.kind!r}"
+            ok, detail = ext.evaluate(a, output, view, observation)
+            if not ok:
+                return False, detail
     return True, "assertions satisfied"
 
 
@@ -810,11 +826,15 @@ class LifecycleRunner:
         out: dict = {"phase": exe.get("phase", "execute")}
         for key in (
             "output",
+            "rc",
             "paths",
             "owned_paths",
             "allocations",
             "scratch_used_bytes",
             "free_bytes",
+            "route_outcome",
+            "route_reason",
+            "cases",
         ):
             if key in exe:
                 out[key] = exe[key]

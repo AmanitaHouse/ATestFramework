@@ -40,6 +40,9 @@ class AdapterStateView:
     owned_paths: tuple[str, ...]
     last_output: str
     scratch_used_bytes: int
+    # AmigaDOS-style return code from the last execute op when the adapter
+    # records one; None means the adapter does not expose rc (assertion must fail).
+    last_rc: int | None = None
 
 
 @runtime_checkable

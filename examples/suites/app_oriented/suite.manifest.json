@@ -1,0 +1,14 @@
+{
+  "id": "app.oriented",
+  "description": "Small independent application-oriented suite (banner, scratch lifecycle, portable observe).",
+  "tests": [
+    "tests/app_banner.json",
+    "tests/app_scratch_roundtrip.json",
+    "tests/app_workspace_observe.json"
+  ],
+  "expected": {
+    "app.banner": {"functional": "PASS"},
+    "app.scratch_roundtrip": {"functional": "PASS"},
+    "app.workspace_observe": {"functional": "PASS"}
+  }
+}

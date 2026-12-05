@@ -1,0 +1,74 @@
+{
+  "generated_at_utc": "2026-12-05T08:00:00+00:00",
+  "campaign": "apolloos_staging_lock_rootcause",
+  "accepted_prior": {
+    "functional_74x3_warm": true,
+    "campaign_71x5": true,
+    "amiga_dos_25": true
+  },
+  "reproducible_case_oracle_failures": [],
+  "framework_defects_fixed": [
+    {
+      "id": "appwindow_wa_lock_unlock",
+      "summary": "UnLock of AppMessage wa_Lock (Workbench-owned); prior FreeVec(wa_Name) caused 0x0100000F",
+      "resolution": "ReplyMsg only; drain GetMsg before DeleteMsgPort"
+    },
+    {
+      "id": "staging_lock_rexxmast_program_dir",
+      "summary": "Empty RAM:atest-apollo-cov in use after suite when RexxMast started from harness under staging",
+      "resolution": "Execute harness from T:; keep evidence under staging; forbid quarantine accumulation"
+    },
+    {
+      "id": "quarantine_rename_as_cleanup",
+      "summary": "Rename of locked drawer treated as allowing warm continuation without cleanup",
+      "resolution": "Removed; locked staging requires reboot-assisted recovery; not scored as normal cleanup"
+    }
+  ],
+  "operational_reproducible_issues": [
+    {
+      "id": "rexxmast_one_time_resident",
+      "summary": "RexxMast startup approximately -48KiB once per boot",
+      "classification": "measured_resident_service",
+      "mitigation": "Reported separately from cumulative leakage"
+    },
+    {
+      "id": "newshell_endshell_unreclaimed_53208",
+      "summary": "Each Workbench NewShell→EndShell cycle loses ≈53208 bytes of sysinfo.total_free after Shell is verified absent; idle Shell-route −53896; warm all −55152",
+      "classification": "apolloos_defect_candidate",
+      "smallest_reproducer": "NewShell then EndShell; measure free; RAM: clean",
+      "not": "subsystem batch leak; staging file leak; soft_prep; RexxMast cumulative after warm baseline",
+      "evidence": [
+        ".atestframework/.../leak-isolation-55152-r3/",
+        ".atestframework/.../leak-minimal-repro/MINIMAL_REPRO_SUMMARY.json",
+        "docs/.../warm_ramt_r6_memory_finding.json"
+      ],
+      "disposable_compare": "AmigaOS 3.1 WinUAE reclaim |Δ|≤512 for NewShell and NewCLI; ApolloOS NewShell −53208 / NewCLI −53224",
+      "oracle": "reclaim within 512 B (quantum is diagnostic only)",
+      "process_termination_physical": "unverified",
+      "environment": "ApolloOS Kickstart 51.51 Workbench 40.0 exec 51.3 V4-SA 68080",
+      "mitigation": "ATEST_REUSE_SHELL=1 / reuse_shell for routine regression",
+      "defect_report": "docs/discovery/phase3-apolloos-newshell-reclaim-defect.md"
+    },
+    {
+      "id": "gfx_scroll_raster_destroys_ink",
+      "summary": "Offscreen ScrollRaster with dy<0 vacates source but deposits no ink (ReadPixel+planar); dx-only and dy>=0 PASS; AmigaOS 3.1 12/12 PASS; ApolloOS window RTG ReadPixel inconclusive",
+      "classification": "apolloos_defect_candidate",
+      "smallest_reproducer": "native/scrollraster-repro; or suite gfx_scroll_raster (dx=-5,dy=-3)",
+      "not": "BltBitMap failure; positive-dy ScrollRaster; NewShell reclaim",
+      "evidence": [
+        "docs/discovery/fixtures/.../scrollraster_apolloos_physical_report.txt",
+        "docs/discovery/fixtures/.../scrollraster_amigaos31_disposable_report.txt",
+        "docs/discovery/fixtures/.../scrollraster_defect.json"
+      ],
+      "disposable_compare": "AmigaOS 3.1 WinUAE 12/12 PASS (offscreen+window)",
+      "oracle": "Autodocs ScrollRaster displace/vacate/exterior with WaitBlit",
+      "environment": "ApolloOS Kickstart 51.51 Workbench 40.0 exec 51.3 V4-SA 68080",
+      "defect_report": "docs/discovery/phase3-apolloos-scrollraster-defect.md"
+    }
+  ],
+  "comparison_notes": [
+    "Disposable WinUAE lock-vs-verdict separation retained; physical isolation identified arexx/RexxMast program-dir as holder",
+    "Disposable AmigaOS 3.1 NewShell/NewCLI reclaim within slack; ApolloOS NewShell unreclaimed 53208 B confirmed",
+    "Expansion campaign 2026-12-05: catalogue 90; suite 89/90; new cases 15/16; gfx_scroll_raster new candidate separate from NewShell reclaim"
+  ]
+}

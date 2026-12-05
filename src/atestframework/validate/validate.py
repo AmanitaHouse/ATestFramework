@@ -3,14 +3,31 @@ from __future__ import annotations
 from typing import Any
 
 from atestframework.adapt.paths import WORKSPACE_PREFIX, validate_sim_path
+from atestframework.amiga_dos_oracle import (
+    ORACLE_COMMAND_ABSOLUTE,
+    ORACLE_RC,
+    ORACLE_STDOUT,
+)
+from atestframework.amiga_dos_regression import SUITE_PASS_TOKEN
+from atestframework.apolloos_native_coverage import (
+    SUITE_PASS_TOKEN as NATIVE_SUITE_PASS_TOKEN,
+)
+from atestframework.extensions.registry import (
+    get_assertion,
+    get_operation,
+    is_mutating_op,
+    known_assertions,
+    known_ops,
+    mutating_ops,
+    operation_capability,
+)
 from atestframework.model.types import (
     ALLOWED_ENVIRONMENTS,
     ALLOWED_WRITE_SCOPES,
+    BEHAVIOURAL_OPS,
     BLOCKED_PHYSICAL_OPS,
-    KNOWN_ASSERTIONS,
     KNOWN_CLEANUP_VERIFY,
     KNOWN_EVIDENCE,
-    KNOWN_OPS,
     OBSERVATION_OPS,
     AssertionSpec,
     CleanupVerifySpec,
@@ -21,17 +38,13 @@ from atestframework.model.types import (
     TestDefinition,
 )
 
-OP_CAPABILITIES = {
-    "echo": "sim.echo",
-    "noop": "sim.echo",
-    "mkdir": "sim.filesystem",
-    "write": "sim.filesystem",
-    "rmdir": "sim.filesystem",
-    "consume_memory": "sim.filesystem",
-    "observe_directory_listing": "obs.directory_listing",
-}
+def _refresh_mutating_ops() -> frozenset[str]:
+    """Effective mutating ops (built-ins + registered extensions)."""
+    return mutating_ops()
 
-MUTATING_OPS = frozenset({"mkdir", "write", "rmdir", "consume_memory"})
+
+# Imported by lifecycle/runner; always recompute via mutating_ops() for extensions.
+MUTATING_OPS = mutating_ops()
 
 OBSERVATION_ASSERTIONS = frozenset({
     "observation_entry_count_equals",
@@ -41,6 +54,9 @@ OBSERVATION_ASSERTIONS = frozenset({
 })
 
 OBSERVE_DIRECTORY_LISTING_ARGS = frozenset({"path", "recursive"})
+OBSERVE_AMIGA_DOS_COMMAND_ARGS = frozenset({"command"})
+OBSERVE_AMIGA_DOS_REGRESSION_ARGS = frozenset({"suite"})
+OBSERVE_APOLLOOS_NATIVE_COVERAGE_ARGS = frozenset({"suite"})
 
 ALLOWED_SAFETY_FIELDS = frozenset({"write_scope", "allow_unclassified_writes"})
 ALLOWED_RESOURCE_FIELDS = frozenset({"min_free_bytes", "max_scratch_bytes"})
@@ -58,11 +74,11 @@ class ValidationError(ValueError):
 def required_capabilities_for(defn: TestDefinition) -> set[str]:
     needed: set[str] = set(defn.required_capabilities)
     for op in (*defn.prepare, *defn.execute, *defn.cleanup):
-        cap = OP_CAPABILITIES.get(op.op.lower())
+        cap = operation_capability(op.op)
         if cap:
             needed.add(cap)
     needed.add("sim.baseline")
-    if any(op.op.lower() in MUTATING_OPS for op in (*defn.prepare, *defn.execute)):
+    if any(is_mutating_op(op.op) for op in (*defn.prepare, *defn.execute)):
         needed.add("sim.cleanup")
     return needed
 
@@ -111,15 +127,34 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                 f"{field}: physical EXEC operation {op.op!r} is blocked "
                 "(AmiGent Area C incomplete)"
             )
-        if name not in KNOWN_OPS:
+        if name not in known_ops():
             raise ValidationError(f"{field}: unknown operation {op.op!r}")
-        if name in MUTATING_OPS and write_scope != "ram_volatile":
+        ext = get_operation(name)
+        if ext is not None:
+            if ext.mutating and write_scope != "ram_volatile":
+                raise ValidationError(
+                    f"{field}: operation {op.op!r} requires write_scope ram_volatile"
+                )
+            if write_scope == "none" and ext.write_scope == "ram_volatile":
+                raise ValidationError(
+                    f"{field}: operation {op.op!r} requires write_scope ram_volatile"
+                )
+            if field == "cleanup" and not ext.allow_in_cleanup and ext.mutating:
+                raise ValidationError(
+                    f"{field}: extension operation {op.op!r} refused in cleanup"
+                )
+            if ext.validate is not None:
+                ext.validate(op, field)
+            continue
+        if is_mutating_op(name) and write_scope != "ram_volatile":
             raise ValidationError(
                 f"{field}: operation {op.op!r} requires write_scope ram_volatile"
             )
         if name == "echo":
             _require_arg(op, field, "text")
             _require_type(op.args["text"], str, field, "text")
+            if "rc" in op.args:
+                _require_type(op.args["rc"], int, field, "rc")
         elif name == "mkdir":
             _require_arg(op, field, "path")
             _check_path(field, op.args["path"])
@@ -163,6 +198,70 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
             if field in {"prepare", "cleanup"}:
                 raise ValidationError(
                     f"{field}: observe_directory_listing is only admitted in execute"
+                )
+        elif name == "observe_amiga_dos_command":
+            unknown = set(op.args) - OBSERVE_AMIGA_DOS_COMMAND_ARGS
+            if unknown:
+                raise ValidationError(
+                    f"{field}: observe_amiga_dos_command unknown args "
+                    f"refused: {sorted(unknown)}"
+                )
+            _require_arg(op, field, "command")
+            _require_type(op.args["command"], str, field, "command")
+            if op.args["command"] != ORACLE_COMMAND_ABSOLUTE:
+                raise ValidationError(
+                    f"{field}: observe_amiga_dos_command admits only "
+                    f"{ORACLE_COMMAND_ABSOLUTE!r} (absolute locked Echo oracle)"
+                )
+            if field in {"prepare", "cleanup"}:
+                raise ValidationError(
+                    f"{field}: observe_amiga_dos_command is only admitted in execute"
+                )
+        elif name == "observe_confined_shell_app":
+            unknown = set(op.args) - set()
+            if unknown:
+                raise ValidationError(
+                    f"{field}: observe_confined_shell_app unknown args "
+                    f"refused: {sorted(unknown)}"
+                )
+            if field in {"prepare", "cleanup"}:
+                raise ValidationError(
+                    f"{field}: observe_confined_shell_app is only admitted in execute"
+                )
+        elif name == "observe_amiga_dos_regression":
+            unknown = set(op.args) - OBSERVE_AMIGA_DOS_REGRESSION_ARGS
+            if unknown:
+                raise ValidationError(
+                    f"{field}: observe_amiga_dos_regression unknown args "
+                    f"refused: {sorted(unknown)}"
+                )
+            _require_arg(op, field, "suite")
+            _require_type(op.args["suite"], str, field, "suite")
+            if op.args["suite"] != "amiga_dos_small":
+                raise ValidationError(
+                    f"{field}: only suite 'amiga_dos_small' is admitted"
+                )
+            if field in {"prepare", "cleanup"}:
+                raise ValidationError(
+                    f"{field}: observe_amiga_dos_regression is only admitted in execute"
+                )
+        elif name == "observe_apolloos_native_coverage":
+            unknown = set(op.args) - OBSERVE_APOLLOOS_NATIVE_COVERAGE_ARGS
+            if unknown:
+                raise ValidationError(
+                    f"{field}: observe_apolloos_native_coverage unknown args "
+                    f"refused: {sorted(unknown)}"
+                )
+            _require_arg(op, field, "suite")
+            _require_type(op.args["suite"], str, field, "suite")
+            if op.args["suite"] != "apolloos_native_coverage":
+                raise ValidationError(
+                    f"{field}: only suite 'apolloos_native_coverage' is admitted"
+                )
+            if field in {"prepare", "cleanup"}:
+                raise ValidationError(
+                    f"{field}: observe_apolloos_native_coverage is only "
+                    "admitted in execute"
                 )
 
 
@@ -223,7 +322,7 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
     _check_ops(defn.cleanup, "cleanup", defn.safety.write_scope)
 
     mutating = any(
-        op.op.lower() in MUTATING_OPS for op in (*defn.prepare, *defn.execute)
+        is_mutating_op(op.op) for op in (*defn.prepare, *defn.execute)
     )
     if mutating:
         if not defn.cleanup:
@@ -300,6 +399,96 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
                 "observe_directory_listing execute"
             )
 
+    behavioural_ops = [
+        op for op in defn.execute if op.op.lower() in BEHAVIOURAL_OPS
+    ]
+    if behavioural_ops:
+        if len(behavioural_ops) != 1 or len(defn.execute) != 1:
+            raise ValidationError(
+                "amiga_dos behavioural ops require exactly one execute operation"
+            )
+        if defn.prepare or defn.cleanup or defn.cleanup_verify:
+            raise ValidationError(
+                "amiga_dos behavioural tests must declare empty prepare, cleanup "
+                "and cleanup_verify (adapter owns confined RAM staging lifecycle)"
+            )
+        if defn.safety.write_scope != "ram_volatile":
+            raise ValidationError(
+                "amiga_dos behavioural ops require safety.write_scope ram_volatile"
+            )
+        if defn.resources.max_scratch_bytes < 4096:
+            raise ValidationError(
+                "amiga_dos behavioural ops require max_scratch_bytes >= 4096"
+            )
+        kinds = {a.kind: a for a in defn.assertions}
+        if "return_code_equals" not in kinds or "output_equals" not in kinds:
+            raise ValidationError(
+                "amiga_dos behavioural ops require return_code_equals and "
+                "output_equals assertions"
+            )
+        op_name = behavioural_ops[0].op.lower()
+        if op_name == "observe_amiga_dos_command":
+            if kinds["return_code_equals"].args.get("value") != ORACLE_RC:
+                raise ValidationError(
+                    f"return_code_equals must be {ORACLE_RC} for locked Echo oracle"
+                )
+            if kinds["output_equals"].args.get("value") != ORACLE_STDOUT:
+                raise ValidationError(
+                    f"output_equals must be {ORACLE_STDOUT!r} for locked Echo oracle"
+                )
+        elif op_name == "observe_confined_shell_app":
+            from atestframework.adapt.amigent.app_shell_route import APP_TOKEN
+
+            if kinds["return_code_equals"].args.get("value") != ORACLE_RC:
+                raise ValidationError(
+                    f"return_code_equals must be {ORACLE_RC} for confined shell app"
+                )
+            if kinds["output_equals"].args.get("value") != APP_TOKEN:
+                raise ValidationError(
+                    f"output_equals must be {APP_TOKEN!r} for confined shell app"
+                )
+        elif op_name == "observe_amiga_dos_regression":
+            if kinds["return_code_equals"].args.get("value") != ORACLE_RC:
+                raise ValidationError(
+                    f"return_code_equals must be {ORACLE_RC} for regression suite"
+                )
+            if kinds["output_equals"].args.get("value") != SUITE_PASS_TOKEN:
+                raise ValidationError(
+                    f"output_equals must be {SUITE_PASS_TOKEN!r} for regression suite"
+                )
+        elif op_name == "observe_apolloos_native_coverage":
+            if kinds["return_code_equals"].args.get("value") != ORACLE_RC:
+                raise ValidationError(
+                    f"return_code_equals must be {ORACLE_RC} for native coverage"
+                )
+            if kinds["output_equals"].args.get("value") != NATIVE_SUITE_PASS_TOKEN:
+                raise ValidationError(
+                    f"output_equals must be {NATIVE_SUITE_PASS_TOKEN!r} "
+                    "for native coverage"
+                )
+        allowed_assert = {"return_code_equals", "output_equals"}
+        bad_a = [a.kind for a in defn.assertions if a.kind not in allowed_assert]
+        if bad_a:
+            raise ValidationError(
+                "amiga_dos behavioural tests refuse unrelated assertions: "
+                f"{sorted(set(bad_a))}"
+            )
+        if not any(e.kind == "stdout" for e in defn.evidence):
+            raise ValidationError(
+                "amiga_dos behavioural ops require stdout evidence"
+            )
+        allowed_ev = {"stdout", "baseline"}
+        bad_e = [e.kind for e in defn.evidence if e.kind not in allowed_ev]
+        if bad_e:
+            raise ValidationError(
+                "amiga_dos behavioural tests refuse unrelated evidence: "
+                f"{sorted(set(bad_e))}"
+            )
+        if has_observation_op:
+            raise ValidationError(
+                "amiga_dos behavioural ops cannot mix with observe_directory_listing"
+            )
+
     needed = required_capabilities_for(defn)
     undeclared = needed - set(defn.required_capabilities)
     if undeclared:
@@ -309,13 +498,23 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
         )
 
     for a in defn.assertions:
-        if a.kind not in KNOWN_ASSERTIONS:
+        if a.kind not in known_assertions():
             raise ValidationError(f"unknown assertion kind {a.kind!r}")
+        ext_a = get_assertion(a.kind)
+        if ext_a is not None:
+            if ext_a.validate is not None:
+                ext_a.validate(a)
+            continue
         if a.kind in {"output_equals", "output_contains"}:
             if "value" not in a.args:
                 raise ValidationError(f"assertion {a.kind} requires value")
             if not isinstance(a.args["value"], str):
                 raise ValidationError(f"assertion {a.kind} value must be str")
+        if a.kind == "return_code_equals":
+            if "value" not in a.args:
+                raise ValidationError("assertion return_code_equals requires value")
+            if not isinstance(a.args["value"], int) or isinstance(a.args["value"], bool):
+                raise ValidationError("assertion return_code_equals value must be int")
         if a.kind in {"path_absent", "path_present"}:
             if "path" not in a.args:
                 raise ValidationError(f"assertion {a.kind} requires path")

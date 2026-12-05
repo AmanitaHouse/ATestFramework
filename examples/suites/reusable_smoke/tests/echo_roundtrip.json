@@ -1,0 +1,38 @@
+{
+  "id": "reusable.smoke.echo_roundtrip",
+  "description": "Independent suite: simulated echo round-trip via public LifecycleRunner.",
+  "environment": "cli_without_workbench",
+  "required_capabilities": [
+    "sim.echo",
+    "sim.filesystem",
+    "sim.baseline",
+    "sim.cleanup"
+  ],
+  "resources": {
+    "min_free_bytes": 1024,
+    "max_scratch_bytes": 4096
+  },
+  "safety": {
+    "write_scope": "ram_volatile"
+  },
+  "prepare": [
+    {"op": "mkdir", "path": "RAM:atest/reusable-smoke/"}
+  ],
+  "execute": [
+    {"op": "echo", "text": "REUSABLE_SMOKE_OK"}
+  ],
+  "assertions": [
+    {"kind": "output_equals", "value": "REUSABLE_SMOKE_OK"}
+  ],
+  "evidence": [
+    {"kind": "stdout"},
+    {"kind": "baseline"}
+  ],
+  "cleanup": [
+    {"op": "rmdir", "path": "RAM:atest/reusable-smoke/"}
+  ],
+  "cleanup_verify": [
+    {"kind": "path_absent", "path": "RAM:atest/reusable-smoke/"},
+    {"kind": "memory_restored"}
+  ]
+}

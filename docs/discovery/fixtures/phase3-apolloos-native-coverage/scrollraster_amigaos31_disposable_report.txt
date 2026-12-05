@@ -1,0 +1,81 @@
+SCROLL_REPRO v1
+oracle=Autodocs ScrollRaster; +dx left +dy up; vacate=BPen
+marker=(20,16) exterior=(50,28) rect=0,0,39,23
+GROUP offscreen
+  bitmap bpr=8 depth=1 allocbitmap=1
+CASE offscreen dx=5 dy=0 dest=(15,16)
+  pre_src_rp=1 pre_src_pl=1
+  post_src_rp=0 post_dst_rp=1 post_ext_rp=1
+  post_src_pl=0 post_dst_pl=1 post_ext_pl=1
+  displace=1 vacate=1 exterior=1
+  VERDICT=PASS
+CASE offscreen dx=-5 dy=0 dest=(25,16)
+  pre_src_rp=1 pre_src_pl=1
+  post_src_rp=0 post_dst_rp=1 post_ext_rp=1
+  post_src_pl=0 post_dst_pl=1 post_ext_pl=1
+  displace=1 vacate=1 exterior=1
+  VERDICT=PASS
+CASE offscreen dx=0 dy=3 dest=(20,13)
+  pre_src_rp=1 pre_src_pl=1
+  post_src_rp=0 post_dst_rp=1 post_ext_rp=1
+  post_src_pl=0 post_dst_pl=1 post_ext_pl=1
+  displace=1 vacate=1 exterior=1
+  VERDICT=PASS
+CASE offscreen dx=0 dy=-3 dest=(20,19)
+  pre_src_rp=1 pre_src_pl=1
+  post_src_rp=0 post_dst_rp=1 post_ext_rp=1
+  post_src_pl=0 post_dst_pl=1 post_ext_pl=1
+  displace=1 vacate=1 exterior=1
+  VERDICT=PASS
+CASE offscreen dx=-5 dy=-3 dest=(25,19)
+  pre_src_rp=1 pre_src_pl=1
+  post_src_rp=0 post_dst_rp=1 post_ext_rp=1
+  post_src_pl=0 post_dst_pl=1 post_ext_pl=1
+  displace=1 vacate=1 exterior=1
+  VERDICT=PASS
+CASE offscreen dx=5 dy=3 dest=(15,13)
+  pre_src_rp=1 pre_src_pl=1
+  post_src_rp=0 post_dst_rp=1 post_ext_rp=1
+  post_src_pl=0 post_dst_pl=1 post_ext_pl=1
+  displace=1 vacate=1 exterior=1
+  VERDICT=PASS
+GROUP window
+  window bm_depth=2 plane_check=0 bpr=0
+  note: window ReadPixel may be RTG-unreliable; plane_check only if Depth==1
+CASE window dx=5 dy=0 dest=(15,16)
+  pre_src_rp=1 pre_src_pl=-1
+  post_src_rp=0 post_dst_rp=1 post_ext_rp=1
+  post_src_pl=-1 post_dst_pl=-1 post_ext_pl=-1
+  displace=1 vacate=1 exterior=1
+  VERDICT=PASS
+CASE window dx=-5 dy=0 dest=(25,16)
+  pre_src_rp=1 pre_src_pl=-1
+  post_src_rp=0 post_dst_rp=1 post_ext_rp=1
+  post_src_pl=-1 post_dst_pl=-1 post_ext_pl=-1
+  displace=1 vacate=1 exterior=1
+  VERDICT=PASS
+CASE window dx=0 dy=3 dest=(20,13)
+  pre_src_rp=1 pre_src_pl=-1
+  post_src_rp=0 post_dst_rp=1 post_ext_rp=1
+  post_src_pl=-1 post_dst_pl=-1 post_ext_pl=-1
+  displace=1 vacate=1 exterior=1
+  VERDICT=PASS
+CASE window dx=0 dy=-3 dest=(20,19)
+  pre_src_rp=1 pre_src_pl=-1
+  post_src_rp=0 post_dst_rp=1 post_ext_rp=1
+  post_src_pl=-1 post_dst_pl=-1 post_ext_pl=-1
+  displace=1 vacate=1 exterior=1
+  VERDICT=PASS
+CASE window dx=-5 dy=-3 dest=(25,19)
+  pre_src_rp=1 pre_src_pl=-1
+  post_src_rp=0 post_dst_rp=1 post_ext_rp=1
+  post_src_pl=-1 post_dst_pl=-1 post_ext_pl=-1
+  displace=1 vacate=1 exterior=1
+  VERDICT=PASS
+CASE window dx=5 dy=3 dest=(15,13)
+  pre_src_rp=1 pre_src_pl=-1
+  post_src_rp=0 post_dst_rp=1 post_ext_rp=1
+  post_src_pl=-1 post_dst_pl=-1 post_ext_pl=-1
+  displace=1 vacate=1 exterior=1
+  VERDICT=PASS
+SUMMARY cases=12 fails=0 ATEST_SCROLL_PASS

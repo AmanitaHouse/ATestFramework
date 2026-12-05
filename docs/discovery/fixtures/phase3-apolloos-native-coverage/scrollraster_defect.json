@@ -1,0 +1,54 @@
+{
+  "generated_at_utc": "2026-12-05T10:05:00+00:00",
+  "id": "gfx_scroll_raster_destroys_ink",
+  "case_id": "gfx_scroll_raster",
+  "classification": "apolloos_defect_candidate",
+  "status": "open_reproducible",
+  "separate_from": "newshell_endshell_unreclaimed_53208",
+  "oracle": {
+    "source": "graphics.library Autodocs",
+    "setup": "InitRastPort; SetAPen(1)/SetBPen(0)/SetDrMd(JAM2)/SetWriteMask(0xFF); WaitBlit",
+    "marker": [20, 16],
+    "exterior": [50, 28],
+    "scroll_rect": [0, 0, 39, 23],
+    "expect": "displace to (20-dx,16-dy); vacate source to BPen; exterior unchanged; ReadPixel and planar agree on depth-1"
+  },
+  "standalone": {
+    "source": "native/scrollraster-repro/scrollraster_repro.c",
+    "runner": "examples/scripts/scrollraster_repro_run.py",
+    "note": "Same C source; ApolloOS uses -m68080 build, disposable uses -m68020 — not bit-identical",
+    "binary_sha256_m68080": "53a6fc9179943639a4222186084e839876c49fbbf37332e15fb1f2a138379580"
+  },
+  "apolloos_physical": {
+    "route": "ADR-0012 Shell-route",
+    "offscreen": {
+      "pass": ["dx=+5,dy=0", "dx=-5,dy=0", "dx=0,dy=+3", "dx=+5,dy=+3"],
+      "fail": [
+        {
+          "dx": 0,
+          "dy": -3,
+          "detail": "vacate=1 displace=0; post_dst_rp=0 post_dst_pl=0"
+        },
+        {
+          "dx": -5,
+          "dy": -3,
+          "detail": "vacate=1 displace=0; post_dst_rp=0 post_dst_pl=0"
+        }
+      ]
+    },
+    "window": {
+      "bm_depth": 8,
+      "verdict": "inconclusive_rtg_readpixel",
+      "note": "WritePixel/ReadPixel do not round-trip on SAGA/RTG window bitmap"
+    },
+    "report_fixture": "scrollraster_apolloos_physical_report.txt"
+  },
+  "amigaos31_disposable": {
+    "environment": "WinUAE A4000Test-shell-route-disposable; KS 40.68; bsdsocket_emu=true; 127.0.0.1:16801",
+    "offscreen": "6/6 PASS",
+    "window": "6/6 PASS (bm_depth=2)",
+    "summary": "ATEST_SCROLL_PASS",
+    "report_fixture": "scrollraster_amigaos31_disposable_report.txt"
+  },
+  "defect_report": "docs/discovery/phase3-apolloos-scrollraster-defect.md"
+}

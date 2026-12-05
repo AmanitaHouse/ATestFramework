@@ -1,0 +1,30 @@
+{
+  "id": "example.sim.amiga_dos_echo_oracle",
+  "description": "Host-only Simulated rehearsal of the locked AmigaDOS Echo oracle (stdout + rc=0). Not physical; not AmiGent EXEC.",
+  "environment": "cli_without_workbench",
+  "required_capabilities": [
+    "sim.echo",
+    "sim.baseline"
+  ],
+  "resources": {
+    "min_free_bytes": 0,
+    "max_scratch_bytes": 0
+  },
+  "safety": {
+    "write_scope": "none"
+  },
+  "prepare": [],
+  "execute": [
+    {"op": "echo", "text": "ATEST_ORACLE_OK"}
+  ],
+  "assertions": [
+    {"kind": "output_equals", "value": "ATEST_ORACLE_OK"},
+    {"kind": "return_code_equals", "value": 0}
+  ],
+  "evidence": [
+    {"kind": "stdout"},
+    {"kind": "baseline"}
+  ],
+  "cleanup": [],
+  "cleanup_verify": []
+}

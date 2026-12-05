@@ -1,0 +1,39 @@
+{
+  "id": "app.banner",
+  "description": "Application-oriented: tool banner/version string via Echo-style stdout (no EXEC).",
+  "environment": "cli_without_workbench",
+  "required_capabilities": [
+    "sim.echo",
+    "sim.filesystem",
+    "sim.baseline",
+    "sim.cleanup"
+  ],
+  "resources": {
+    "min_free_bytes": 1024,
+    "max_scratch_bytes": 4096
+  },
+  "safety": {
+    "write_scope": "ram_volatile"
+  },
+  "prepare": [
+    {"op": "mkdir", "path": "RAM:atest/app/"}
+  ],
+  "execute": [
+    {"op": "echo", "text": "DemoApp 1.0"}
+  ],
+  "assertions": [
+    {"kind": "output_equals", "value": "DemoApp 1.0"},
+    {"kind": "return_code_equals", "value": 0}
+  ],
+  "evidence": [
+    {"kind": "stdout"},
+    {"kind": "baseline"}
+  ],
+  "cleanup": [
+    {"op": "rmdir", "path": "RAM:atest/app/"}
+  ],
+  "cleanup_verify": [
+    {"kind": "path_absent", "path": "RAM:atest/app/"},
+    {"kind": "memory_restored"}
+  ]
+}

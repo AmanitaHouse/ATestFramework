@@ -1,0 +1,18 @@
+{
+  "id": "reusable.smoke",
+  "description": "Small independent suite demonstrating public framework interfaces without ApolloOS catalogue coupling.",
+  "adapter": "simulated",
+  "target_id": "sim-reusable-smoke",
+  "tests": [
+    "tests/echo_roundtrip.json",
+    "tests/observe_fixture.json",
+    "tests/mkdir_cleanup.json",
+    "tests/echo_assert_fail.json"
+  ],
+  "expected": {
+    "reusable.smoke.echo_roundtrip": {"functional": "PASS"},
+    "reusable.smoke.observe_fixture": {"functional": "PASS"},
+    "reusable.smoke.mkdir_cleanup": {"functional": "PASS"},
+    "reusable.smoke.echo_assert_fail": {"functional": "FAIL"}
+  }
+}

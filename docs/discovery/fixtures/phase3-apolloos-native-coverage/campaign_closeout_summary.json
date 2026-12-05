@@ -1,0 +1,41 @@
+{
+  "campaign": "apolloos_native_sustained_regression",
+  "passed": true,
+  "adr_0012": true,
+  "amiga_dos_baseline_retained": "25/25",
+  "prior_native_baseline_accepted": "48/48",
+  "cases_total": 71,
+  "campaign_runs": 5,
+  "first_attempt_successes": 5,
+  "first_attempt_total": 5,
+  "first_attempt_success_rate": 1.0,
+  "eventual_successes": 5,
+  "eventual_total": 5,
+  "eventual_success_rate": 1.0,
+  "retries_required": 0,
+  "shell_rc": 0,
+  "process_rc": 0,
+  "batches": [
+    "exec",
+    "dos",
+    "intuition",
+    "graphics",
+    "workbench",
+    "timer",
+    "asyncio",
+    "arexx",
+    "apps"
+  ],
+  "framework": {
+    "empty_drawer_ownership_exception_removed": true,
+    "appwindow_arg_identity": true,
+    "shell_rc_formal_pass_gate": true,
+    "preserve_every_attempt": true,
+    "first_attempt_rates_separate": true
+  },
+  "reproducible_case_oracle_failures": [],
+  "operational_notes": [
+    "Staging lock residual after Delete cleared autonomously between runs",
+    "Typical free-bytes delta approximately -280KiB (RexxMast/lock residual)"
+  ]
+}

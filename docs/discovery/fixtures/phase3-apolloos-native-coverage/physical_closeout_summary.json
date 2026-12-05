@@ -1,0 +1,42 @@
+{
+  "test_id": "formal.apolloos_native_coverage",
+  "passed": true,
+  "cases_passed": 48,
+  "cases_total": 48,
+  "suite_token": "ATEST_NATIVE_SUITE_PASS",
+  "process_rc": 0,
+  "shell_rc": 0,
+  "suite_rc": 0,
+  "cleanup_class": "normal_cleanup",
+  "harness_sha256": "6e510cfd3b78cb27e68f0e351d8c7ac6da4b63c771dae7e56d868724894fd7de",
+  "batches": {
+    "exec": "PASS",
+    "dos": "PASS",
+    "intuition": "PASS",
+    "graphics": "PASS",
+    "workbench": "PASS"
+  },
+  "repeated_runs": [
+    "PASS",
+    "PASS"
+  ],
+  "amiga_dos_baseline_retained": "25/25",
+  "adr_0012": true,
+  "general_exec": false,
+  "oracle_strengthened": true,
+  "os_generated_events": {
+    "intui_gadget_idcmp": "OS_GENERATED IDCMP_CLOSEWINDOW",
+    "intui_menu_idcmp": "OS_GENERATED IDCMP_MENUPICK",
+    "wb_appwindow_add_remove": "SYNTHETIC PutMsg baseline",
+    "wb_appwindow_os_drop": "OS_GENERATED AppMessage am_NumArgs>=1"
+  },
+  "framework": {
+    "fail_closed_poll": true,
+    "shell_rc_captured": true,
+    "shell_rc_formal_pass_gate": true,
+    "verify_before_return": true,
+    "owned_staging_only": true,
+    "session_owned_ledger": true,
+    "preserve_failed_attempts": true
+  }
+}

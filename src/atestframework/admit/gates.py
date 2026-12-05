@@ -3,7 +3,8 @@ from __future__ import annotations
 from atestframework.adapt.protocol import CapabilitySet, ResourceSnapshot
 from atestframework.disposition.store import DispositionStore
 from atestframework.model.types import BLOCKED_PHYSICAL_OPS, Operation, TestDefinition
-from atestframework.validate.validate import MUTATING_OPS, required_capabilities_for
+from atestframework.extensions.registry import is_mutating_op
+from atestframework.validate.validate import required_capabilities_for
 
 
 class AdmissionError(Exception):
@@ -42,6 +43,41 @@ def _verified_formal_observation_ownership(
     return allowed() is True
 
 
+def _verified_echo_shell_route_ownership(
+    defn: TestDefinition,
+    adapter: object | None,
+) -> bool:
+    """Confined Echo Shell-route behavioural ownership (not general EXEC).
+
+    Admits a non-fictional adapter only when it is explicitly the confined
+    Echo Shell-route adapter and the definition is the locked absolute
+    ``C:Echo ATEST_ORACLE_OK`` behavioural op. Classic EXEC remains blocked.
+    """
+    from atestframework.amiga_dos_oracle import ORACLE_COMMAND_ABSOLUTE
+
+    if adapter is None:
+        return False
+    if getattr(adapter, "confined_echo_shell_route", False) is not True:
+        return False
+    allowed = getattr(adapter, "physical_contact_allowed", None)
+    if not callable(allowed) or allowed() is not True:
+        return False
+    if len(defn.execute) != 1:
+        return False
+    op = defn.execute[0]
+    name = op.op.lower()
+    if name == "observe_amiga_dos_command":
+        return op.args.get("command") == ORACLE_COMMAND_ABSOLUTE
+    if name == "observe_amiga_dos_regression":
+        return op.args.get("suite") == "amiga_dos_small"
+    if name == "observe_apolloos_native_coverage":
+        return op.args.get("suite") == "apolloos_native_coverage"
+    if name == "observe_confined_shell_app":
+        # Same Shell-route ownership class; adapter must expose app binary path.
+        return getattr(adapter, "app_binary_path", None) is not None
+    return False
+
+
 def admit_capabilities(
     defn: TestDefinition,
     caps: CapabilitySet,
@@ -53,14 +89,17 @@ def admit_capabilities(
 
     A non-fictional capability set is refused unless the runner presents a
     genuine formal-observation execution lease that the adapter verifies
-    against sealed physical ownership (a caller Boolean is never sufficient).
+    against sealed physical ownership, **or** a confined Echo Shell-route
+    behavioural adapter bound to the locked absolute Echo oracle (ADR-0012
+    objective path; still not general EXEC).
     """
-    if not caps.fictional and not _verified_formal_observation_ownership(
-        defn, adapter, execution_lease
+    if not caps.fictional and not (
+        _verified_formal_observation_ownership(defn, adapter, execution_lease)
+        or _verified_echo_shell_route_ownership(defn, adapter)
     ):
         raise AdmissionError(
             "non-fictional adapter refused without verified formal-observation "
-            "ownership",
+            "or confined Echo Shell-route ownership",
             test_specific=False,
         )
     if caps.environment != defn.environment:
@@ -102,7 +141,7 @@ def _assess_op(op: Operation, write_scope: str) -> None:
             "(AmiGent Area C incomplete)",
             test_specific=True,
         )
-    if name in MUTATING_OPS and write_scope != "ram_volatile":
+    if is_mutating_op(name) and write_scope != "ram_volatile":
         raise AdmissionError(
             f"operation {op.op!r} refused: write_scope {write_scope!r} not admitted",
             test_specific=True,

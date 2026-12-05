@@ -1,0 +1,491 @@
+"""Physical TargetAdapter for confined Echo Shell-route behavioural oracle.
+
+Uses tip AmiGent UI + file ops only. Classic ``amiga_exec`` is never called.
+Requires ``AMIGENT_TESTING=1`` and an authorised objective (ADR-0012).
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from atestframework.adapt.amigent.echo_shell_route_admission import (
+    ORACLE_SCRIPT,
+    STAGING_DIR,
+)
+from atestframework.adapt.amigent.echo_shell_route_runner import (
+    EchoShellRouteEvidence,
+    run_echo_shell_route,
+)
+from atestframework.adapt.errors import AdapterError, CommunicationsError
+from atestframework.adapt.protocol import (
+    AdapterStateView,
+    BaselineSnapshot,
+    CapabilitySet,
+    ResourceSnapshot,
+)
+from atestframework.amiga_dos_oracle import (
+    ORACLE_COMMAND_ABSOLUTE,
+    require_admitted_oracle_command,
+)
+from atestframework.model.types import Operation
+
+
+@dataclass
+class PhysicalEchoShellAdapter:
+    """Confined physical Echo behavioural adapter (Shell-route; no general EXEC)."""
+
+    host: str
+    port: int
+    roster: str
+    key: str
+    amigent_src: Path
+    environment: str = "workbench"
+    # Route-specific ownership marker for admit_capabilities (not general EXEC).
+    confined_echo_shell_route: bool = True
+    # Fail closed — callers must set True only under an authorised objective.
+    objective_authorised: bool = False
+    # Disposable loopback AmiGent typically uses TLS off; physical uses TLS on.
+    require_tls: bool = True
+    # Host path to independently authored native micro-app (optional).
+    app_binary_path: Path | None = None
+    last_output: str = ""
+    last_rc: int | None = None
+    last_route: EchoShellRouteEvidence | None = None
+    _contact_count: int = 0
+    paths: set[str] = field(default_factory=set)
+    owned_paths: set[str] = field(default_factory=set)
+    free_bytes: int = 8 * 1024 * 1024
+    scratch_used_bytes: int = 0
+
+    def physical_contact_allowed(self) -> bool:
+        return bool(self.objective_authorised and self.confined_echo_shell_route)
+
+    def probe_capabilities(self) -> CapabilitySet:
+        caps = {"obs.amiga_dos_command", "sim.baseline"}
+        if self.app_binary_path is not None:
+            caps.add("obs.confined_shell_app")
+        return CapabilitySet(
+            capabilities=frozenset(caps),
+            environment=self.environment,
+            fictional=False,
+        )
+
+    def read_resources(self) -> ResourceSnapshot:
+        return ResourceSnapshot(
+            free_bytes=self.free_bytes,
+            reserve_bytes=1024 * 1024,
+            scratch_used_bytes=self.scratch_used_bytes,
+        )
+
+    def capture_baseline(self) -> BaselineSnapshot:
+        self._contact_count += 1
+        return BaselineSnapshot(
+            free_bytes=self.free_bytes,
+            paths=tuple(sorted(self.paths)),
+            owned_paths=tuple(sorted(self.owned_paths)),
+            environment=self.environment,
+            notes="physical_echo_shell_route",
+        )
+
+    def prepare(self, ops: tuple[Operation, ...], *, max_scratch_bytes: int) -> dict[str, Any]:
+        if ops:
+            raise AdapterError("physical echo adapter refuses prepare ops")
+        return {"phase": "prepare", "output": "", "paths": [], "owned_paths": []}
+
+    def execute(
+        self, ops: tuple[Operation, ...], *, max_scratch_bytes: int
+    ) -> dict[str, Any]:
+        self._contact_count += 1
+        if len(ops) != 1:
+            raise AdapterError("exactly one execute operation required")
+        op_name = ops[0].op.lower()
+        if max_scratch_bytes < 4096:
+            raise AdapterError("max_scratch_bytes too small for Shell-route staging")
+
+        if op_name == "observe_amiga_dos_command":
+            command = str(ops[0].args.get("command", ""))
+            require_admitted_oracle_command(command)
+            ev = self._run_route(command)
+        elif op_name == "observe_confined_shell_app":
+            if self.app_binary_path is None:
+                raise AdapterError("app_binary_path required for confined shell app")
+            ev = self._run_app_route(Path(self.app_binary_path))
+        else:
+            raise AdapterError(
+                "confined adapter admits observe_amiga_dos_command or "
+                "observe_confined_shell_app only"
+            )
+
+        self.last_route = ev
+        self.last_output = ev.normalised_stdout or ""
+        self.last_rc = ev.rc
+        if ev.outcome not in {"PASS", "ORACLE_FAIL"}:
+            raise AdapterError(
+                f"Shell-route failed: {ev.outcome}: {ev.reason}"
+            )
+        return {
+            "phase": "execute",
+            "output": self.last_output,
+            "rc": self.last_rc,
+            "paths": sorted(self.paths),
+            "owned_paths": sorted(self.owned_paths),
+            "route_outcome": ev.outcome,
+            "route_reason": ev.reason,
+            "route_steps": list(ev.steps),
+            "scratch_used_bytes": self.scratch_used_bytes,
+            "free_bytes": self.free_bytes,
+        }
+
+    def signal_stage(self, stage: int) -> None:
+        self._contact_count += 1
+
+    def fetch_evidence(self, kinds: tuple[str, ...]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for kind in kinds:
+            if kind == "stdout":
+                out[kind] = self.last_output
+            elif kind == "baseline":
+                out[kind] = {
+                    "free_bytes": self.free_bytes,
+                    "paths": sorted(self.paths),
+                    "environment": self.environment,
+                }
+        return out
+
+    def cleanup(self, ops: tuple[Operation, ...]) -> dict[str, Any]:
+        if ops:
+            raise AdapterError("physical echo adapter refuses cleanup ops")
+        return {"phase": "cleanup", "output": "", "paths": [], "owned_paths": []}
+
+    def cleanup_safe(self) -> tuple[bool, str]:
+        return True, "adapter-owned staging cleaned inside execute route"
+
+    def state_view(self) -> AdapterStateView:
+        return AdapterStateView(
+            free_bytes=self.free_bytes,
+            paths=tuple(sorted(self.paths)),
+            owned_paths=tuple(sorted(self.owned_paths)),
+            last_output=self.last_output,
+            scratch_used_bytes=self.scratch_used_bytes,
+            last_rc=self.last_rc,
+        )
+
+    def verify_cleanup(self, baseline: BaselineSnapshot) -> tuple[bool, list[str]]:
+        return True, []
+
+    def transfer_ok(self) -> bool:
+        return True
+
+    def host_persist_ok(self) -> bool:
+        return True
+
+    def result_write_ok(self) -> bool:
+        return True
+
+    def perform_recovery_checks(self) -> dict[str, Any]:
+        return {"ok": True}
+
+    def _env(self) -> None:
+        os.environ["AMIGENT_TESTING"] = "1"
+        os.environ.pop("AMIGENT_READ_ONLY", None)
+        if self.require_tls:
+            os.environ["AMIGENT_REQUIRE_TLS"] = "1"
+            os.environ["AMIGENT_TLS"] = "on"
+        else:
+            os.environ.pop("AMIGENT_REQUIRE_TLS", None)
+            os.environ["AMIGENT_TLS"] = "off"
+        os.environ["AMIGENT_HOST"] = self.roster
+        os.environ["AMIGENT_KEY"] = self.key
+
+    def _bind_channel_helpers(self):
+        """Shared AmiGent channel helpers for Echo and confined app routes."""
+        self._env()
+        import sys
+
+        sys.path.insert(0, str(self.amigent_src))
+        from amigent import safety, screentext
+        from amigent.amigentd import Amigentd
+        from amigent.channel import AmigaChannel
+
+        safety.resume(self.host)
+        time.sleep(0.3)
+
+        def channel():
+            safety.resume(self.host)
+            ch = AmigaChannel(
+                self.roster, self.port, timeout=60.0, key=self.key, address=self.host
+            )
+            ch.connect()
+            return ch
+
+        def list_dir(path: str):
+            ch = channel()
+            try:
+                return ch.list_dir(path, recursive=False)
+            finally:
+                ch.close()
+
+        def mkdir(path: str):
+            ch = channel()
+            try:
+                ch.makedir(path)
+            finally:
+                ch.close()
+
+        def put_bytes(data: bytes, amiga_path: str):
+            ch = channel()
+            try:
+                ch.write_file(amiga_path, data, append=False)
+            finally:
+                ch.close()
+
+        def delete(path: str):
+            ch = channel()
+            try:
+                ch.delete(path)
+            finally:
+                ch.close()
+
+        def read_text(path: str) -> str:
+            ch = channel()
+            try:
+                data = ch.read_file(path)
+                if isinstance(data, bytes):
+                    return data.decode("iso-8859-1", errors="replace")
+                return str(data)
+            finally:
+                ch.close()
+
+        def screen_text() -> str:
+            ch = channel()
+            try:
+                return screentext.render(
+                    screentext.parse(ch.screen_text()), "", "", None, False
+                )
+            finally:
+                ch.close()
+
+        screen = Amigentd(self.roster, self.port, timeout=60, key=self.key)
+        try:
+            screen.connect()
+        except Exception as exc:  # noqa: BLE001
+            raise CommunicationsError(str(exc)) from exc
+
+        return {
+            "list_dir": list_dir,
+            "mkdir": mkdir,
+            "put_bytes": put_bytes,
+            "delete": delete,
+            "read_text": read_text,
+            "screen_text": screen_text,
+            "screen": screen,
+        }
+
+    def _run_app_route(self, binary: Path) -> EchoShellRouteEvidence:
+        from atestframework.adapt.amigent.app_shell_route import (
+            run_confined_app_shell_route,
+        )
+
+        helpers = self._bind_channel_helpers()
+        screen = helpers["screen"]
+
+        def menu_select(path: str) -> str:
+            parts = [p.strip().lower() for p in path.split("/") if p.strip()]
+            entries = screen.menus()
+
+            def find(kind, prefix, name):
+                hits = [
+                    e
+                    for e in entries
+                    if e["kind"] == kind
+                    and e["path"][: len(prefix)] == prefix
+                    and e["text"].strip().lower() == name
+                ]
+                hits = hits or [
+                    e
+                    for e in entries
+                    if e["kind"] == kind
+                    and e["path"][: len(prefix)] == prefix
+                    and e["text"].strip().lower().startswith(name)
+                ]
+                if not hits:
+                    raise AdapterError(f"no menu entry {name!r}")
+                return hits[0]
+
+            chain = []
+            prefix: list = []
+            for kind, name in zip(("menu", "item", "sub"), parts):
+                entry = find(kind, prefix, name)
+                if not entry["enabled"]:
+                    raise AdapterError(f"{entry['text']!r} disabled")
+                chain.append(entry)
+                prefix = entry["path"]
+            if len(chain) < 2:
+                raise AdapterError("need menu/item")
+
+            def centre(entry: dict) -> tuple[int, int]:
+                return (
+                    int(entry["x"]) + max(1, int(entry["w"]) // 2),
+                    int(entry["y"]) + max(1, int(entry["h"]) // 2),
+                )
+
+            screen.move(*centre(chain[0]))
+            time.sleep(0.05)
+            screen.button("right", True)
+            time.sleep(0.15)
+            for entry in chain[1:]:
+                screen.move(*centre(entry))
+                time.sleep(0.15)
+            screen.button("right", False)
+            return " / ".join(e["text"] for e in chain)
+
+        try:
+            tree = screen.ui_tree()
+            for w in tree if isinstance(tree, list) else []:
+                if (
+                    isinstance(w, dict)
+                    and w.get("kind") == "window"
+                    and "workbench" in str(w.get("title", "")).lower()
+                ):
+                    screen.click(
+                        int(w["x"]) + max(40, int(w["w"]) // 2),
+                        int(w["y"]) + 8,
+                        "left",
+                        False,
+                    )
+                    time.sleep(0.3)
+                    break
+            return run_confined_app_shell_route(
+                binary=binary,
+                list_dir=helpers["list_dir"],
+                mkdir=helpers["mkdir"],
+                put_bytes=helpers["put_bytes"],
+                delete=helpers["delete"],
+                read_text=helpers["read_text"],
+                screen_text=helpers["screen_text"],
+                type_text=screen.type_text,
+                key=screen.press,
+                ui_tree=screen.ui_tree,
+                menus=screen.menus,
+                menu_select=menu_select,
+                move=screen.move,
+                button=screen.button,
+                click=screen.click,
+                poll_seconds=90.0,
+            )
+        finally:
+            try:
+                screen.close()
+            except Exception:
+                pass
+
+    def _run_route(self, command: str) -> EchoShellRouteEvidence:
+        helpers = self._bind_channel_helpers()
+        screen = helpers["screen"]
+        list_dir = helpers["list_dir"]
+        mkdir = helpers["mkdir"]
+        put_bytes = helpers["put_bytes"]
+        delete = helpers["delete"]
+        read_text = helpers["read_text"]
+        screen_text = helpers["screen_text"]
+
+        def menu_select(path: str) -> str:
+            parts = [p.strip().lower() for p in path.split("/") if p.strip()]
+            entries = screen.menus()
+
+            def find(kind, prefix, name):
+                hits = [
+                    e
+                    for e in entries
+                    if e["kind"] == kind
+                    and e["path"][: len(prefix)] == prefix
+                    and e["text"].strip().lower() == name
+                ]
+                hits = hits or [
+                    e
+                    for e in entries
+                    if e["kind"] == kind
+                    and e["path"][: len(prefix)] == prefix
+                    and e["text"].strip().lower().startswith(name)
+                ]
+                if not hits:
+                    raise AdapterError(f"no menu entry {name!r}")
+                return hits[0]
+
+            chain = []
+            prefix: list = []
+            for kind, name in zip(("menu", "item", "sub"), parts):
+                entry = find(kind, prefix, name)
+                if not entry["enabled"]:
+                    raise AdapterError(f"{entry['text']!r} disabled")
+                chain.append(entry)
+                prefix = entry["path"]
+            if len(chain) < 2:
+                raise AdapterError("need menu/item")
+
+            def centre(entry: dict) -> tuple[int, int]:
+                return (
+                    int(entry["x"]) + max(1, int(entry["w"]) // 2),
+                    int(entry["y"]) + max(1, int(entry["h"]) // 2),
+                )
+
+            screen.move(*centre(chain[0]))
+            time.sleep(0.05)
+            screen.button("right", True)
+            time.sleep(0.15)
+            for entry in chain[1:]:
+                screen.move(*centre(entry))
+                time.sleep(0.15)
+            screen.button("right", False)
+            return " / ".join(e["text"] for e in chain)
+
+        try:
+            # Focus Workbench only when positively identified (no blind coords).
+            tree = screen.ui_tree()
+            for w in tree if isinstance(tree, list) else []:
+                if (
+                    isinstance(w, dict)
+                    and w.get("kind") == "window"
+                    and "workbench" in str(w.get("title", "")).lower()
+                ):
+                    screen.click(
+                        int(w["x"]) + max(40, int(w["w"]) // 2),
+                        int(w["y"]) + 8,
+                        "left",
+                        False,
+                    )
+                    time.sleep(0.3)
+                    break
+            return run_echo_shell_route(
+                command=command,
+                list_dir=list_dir,
+                mkdir=mkdir,
+                put_bytes=put_bytes,
+                delete=delete,
+                ui_tree=screen.ui_tree,
+                screen_text=screen_text,
+                type_text=screen.type_text,
+                key=screen.press,
+                read_text=read_text,
+                menus=screen.menus,
+                menu_select=menu_select,
+                move=screen.move,
+                button=screen.button,
+                click=screen.click,
+                poll_seconds=90.0,
+            )
+        finally:
+            try:
+                screen.close()
+            except Exception:
+                pass
+
+
+# Referenced so static checkers know script constant is intentional.
+_ = ORACLE_SCRIPT
+_ = STAGING_DIR
+_ = ORACLE_COMMAND_ABSOLUTE

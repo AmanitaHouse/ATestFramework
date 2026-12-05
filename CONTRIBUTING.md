@@ -2,7 +2,7 @@
 
 This document defines the repository development governance, branching and Pull Request workflow, review standards, and AI-agent responsibilities for **ATestFramework**.
 
-For project mission, scope, and design principles, see [`docs/CHARTER.md`](docs/CHARTER.md) and [`docs/DESIGN-PRINCIPLES.md`](docs/DESIGN-PRINCIPLES.md). For Architectural Decision Record conventions, see [`docs/adr/README.md`](docs/adr/README.md).
+For project mission, scope, and design principles, see [`docs/CHARTER.md`](docs/CHARTER.md) and [`docs/DESIGN-PRINCIPLES.md`](docs/DESIGN-PRINCIPLES.md). For Architectural Decision Record conventions, see [`docs/adr/README.md`](docs/adr/README.md). For Amiga developer-documentation inventory and oracle citations (operator-local Books library; not copied into Git), see [`docs/reference/amiga-dev-library-inventory.md`](docs/reference/amiga-dev-library-inventory.md) and [`docs/reference/oracle-traceability.md`](docs/reference/oracle-traceability.md).
 
 ---
 

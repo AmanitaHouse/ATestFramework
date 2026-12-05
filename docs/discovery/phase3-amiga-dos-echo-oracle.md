@@ -1,8 +1,9 @@
 # Phase 3 — AmigaDOS `Echo ATEST_ORACLE_OK` behavioural oracle
 
-> **Status:** Accepted next behavioural objective. Independent expectation
-> locked here. Physical EXEC remains **blocked** (no exception). Area C /
-> C-REQ-3 option D feasibility is tracked separately
+> **Status:** Oracle locked. Formal confined Shell-route behavioural test
+> executed on ApolloOS (absolute `C:Echo`; not general EXEC). Classic /
+> general physical EXEC remains **blocked**. Area C / C-REQ-3 option D
+> feasibility is tracked separately
 > ([`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md)).
 >
 > **Capture plumbing note (AmigaOS 3.1 SystemTags):** Shell-internal unqualified
@@ -21,6 +22,11 @@ Echo ATEST_ORACLE_OK
 
 No quotes (argument has no spaces), no `NOLINE`, no `TO`, no redirection, no
 wildcards, no multi-command line.
+
+**Admitted absolute invoke (Shell-route / bounded capture):** `C:Echo ATEST_ORACLE_OK`.
+Same utility and argument as the locked command; absolute path is required for
+lock-safe staging and matches the demonstrated ApolloOS capture path. It is
+**not** a different oracle or assertion.
 
 ## 2. Independent expected behaviour
 
@@ -72,6 +78,8 @@ AmiGent synchronous EXEC runs the line via `SystemTags` with
 
 ## 5. Relationship to Area C
 
-This oracle is ready as a **specification**. Live physical execution stays
-blocked until C-REQ-3 (hard runtime storage bounds during capture) is honestly
-satisfied for resource-safe admission. No physical EXEC exception is authorised.
+The locked oracle is the behavioural specification. A **separately confined**
+Shell-route + redirected capture path may exercise it without claiming general
+EXEC readiness or `resource_safe_ready`. Classic / general physical EXEC stays
+blocked until C-REQ-3 is honestly satisfied for resource-safe admission. No
+general EXEC exception is authorised.
