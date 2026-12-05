@@ -38,9 +38,12 @@ class EchoShellRouteEvidence:
     stdout_raw: str = ""
     rc: int | None = None
     normalised_stdout: str = ""
+    # Transport/lifecycle/route outcome only (PASS = route completed cleanly).
     outcome: str = "NOT_STARTED"
     reason: str = ""
+    # Workload-specific oracle evaluation — never rewritten into ``outcome``.
     oracle_ok: bool = False
+    oracle_detail: str = ""
 
 
 class EchoShellRouteHalt(Exception):
@@ -116,8 +119,16 @@ def run_echo_shell_route(
     button: Callable[[str, bool], Any] | None = None,
     click: Callable[..., Any] | None = None,
     poll_seconds: float = 60.0,
+    evaluate_oracle: bool = True,
 ) -> EchoShellRouteEvidence:
-    """Run sealed Echo behavioural Shell-route. Requires AMIGENT_TESTING=1."""
+    """Run sealed Echo behavioural Shell-route. Requires AMIGENT_TESTING=1.
+
+    ``outcome`` reports transport/lifecycle success only. When
+    ``evaluate_oracle`` is true, Echo oracle results are stored in
+    ``oracle_ok`` / ``oracle_detail`` and never rewrite a successful route
+    outcome to ``ORACLE_FAIL``. Callers that supply a different workload
+    (e.g. confined native app) should pass ``evaluate_oracle=False``.
+    """
     if os.environ.get("AMIGENT_TESTING") != "1":
         raise EchoShellRouteHalt("ENV", "AMIGENT_TESTING=1 required")
     require_admitted_oracle_command(command)
@@ -332,9 +343,17 @@ def run_echo_shell_route(
         note("O3_read_rc", "amiga_read_text", f"rc={ev.rc}")
 
         ev.normalised_stdout = normalise_amiga_dos_stdout(ev.stdout_raw)
-        ok, detail = evaluate_oracle_capture(ev.stdout_raw, ev.rc)
-        ev.oracle_ok = ok
-        note("oracle_eval", "host", detail)
+        if evaluate_oracle:
+            ok, detail = evaluate_oracle_capture(ev.stdout_raw, ev.rc)
+            ev.oracle_ok = ok
+            ev.oracle_detail = detail
+            note("oracle_eval", "host", detail)
+        else:
+            # Workload-specific oracle is evaluated by the caller.
+            ok, detail = False, "workload oracle deferred"
+            ev.oracle_ok = False
+            ev.oracle_detail = detail
+            note("oracle_eval", "host", detail)
 
         _require("R1_endshell", "amiga_type", {"text": "EndShell"})
         type_text("EndShell")
@@ -372,13 +391,16 @@ def run_echo_shell_route(
                 "CLEANUP-FAIL", "staging still present after delete"
             )
 
-        if not ok:
-            ev.outcome = "ORACLE_FAIL"
-            ev.reason = detail
-            return ev
-
+        # Route completed: transport/lifecycle PASS regardless of oracle.
         ev.outcome = "PASS"
-        ev.reason = "oracle satisfied; staging absent; Shell released"
+        if evaluate_oracle:
+            ev.reason = (
+                "oracle satisfied; staging absent; Shell released"
+                if ok
+                else f"route complete; oracle failed: {detail}"
+            )
+        else:
+            ev.reason = "route complete; workload oracle deferred"
         return ev
 
     except EchoShellRouteHalt as halt:

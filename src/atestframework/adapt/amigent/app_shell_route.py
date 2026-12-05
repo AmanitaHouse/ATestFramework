@@ -6,7 +6,8 @@ but puts a host binary and an Execute script that invokes it. No amiga_exec.
 **Trust model:** the native binary is trusted target code, not sandboxed. The
 Shell-route confines *transfer and launch* to ``RAM:`` staging; once running,
 the process has ordinary AmigaOS privileges. Callers must bind execution to a
-``workload_id``, binary SHA-256 and size limit before invoking this route.
+``workload_id``, binary SHA-256 and size limit, then transfer the **exact**
+hash-verified bytes.
 """
 from __future__ import annotations
 
@@ -47,7 +48,7 @@ def bind_native_app(
     expected_binary_sha256: str,
     max_binary_bytes: int,
 ) -> bytes:
-    """Validate workload identity, hash and size; return binary bytes.
+    """Validate workload identity, hash and size; return the verified bytes.
 
     Raises ValueError on mismatch. Does not sandbox the application.
     """
@@ -75,7 +76,7 @@ def bind_native_app(
 
 def run_confined_app_shell_route(
     *,
-    binary: Path,
+    app_bytes: bytes,
     list_dir: Callable[..., Any],
     mkdir: Callable[..., Any],
     put_bytes: Callable[..., Any],
@@ -92,16 +93,20 @@ def run_confined_app_shell_route(
     click: Callable[..., Any] | None = None,
     poll_seconds: float = 90.0,
 ) -> EchoShellRouteEvidence:
-    if not binary.is_file():
+    """Transfer ``app_bytes`` (already hash-verified) and evaluate app oracle.
+
+    Route ``outcome`` remains transport/lifecycle only. Workload oracle results
+    are recorded in ``oracle_ok`` / ``oracle_detail``.
+    """
+    if not app_bytes:
         ev = EchoShellRouteEvidence()
         ev.outcome = "ENV"
-        ev.reason = f"app binary missing: {binary}"
+        ev.reason = "app bytes empty"
         return ev
-
-    app_bytes = binary.read_bytes()
 
     def put_wrapped(payload: bytes, amiga_path: str) -> Any:
         if amiga_path == SCRIPT_PATH:
+            # Transfer the exact verified bytes — never re-read from disk.
             put_bytes(app_bytes, APP_PATH)
             return put_bytes(APP_SCRIPT.encode("ascii"), SCRIPT_PATH)
         return put_bytes(payload, amiga_path)
@@ -131,9 +136,10 @@ def run_confined_app_shell_route(
         button=button,
         click=click,
         poll_seconds=poll_seconds,
+        evaluate_oracle=False,
     )
-    # Never upgrade infrastructure/cleanup/uncertainty failures to PASS solely
-    # because the application token matched.
+    # Never upgrade infrastructure/cleanup/uncertainty failures because the
+    # application token matched.
     failure_outcomes = {
         "ENV",
         "COLLISION",
@@ -148,22 +154,17 @@ def run_confined_app_shell_route(
     if ev.outcome in failure_outcomes:
         return ev
 
-    if ev.stdout_raw or ev.rc is not None:
-        normalised = normalise_amiga_dos_stdout(ev.stdout_raw)
-        ev.normalised_stdout = normalised
-        if normalised == APP_TOKEN and ev.rc == 0 and ev.outcome == "PASS":
-            # Echo-route already reported PASS (cleanup verified); retarget reason.
-            ev.oracle_ok = True
+    # Workload oracle — separate from route outcome.
+    normalised = normalise_amiga_dos_stdout(ev.stdout_raw)
+    ev.normalised_stdout = normalised
+    if normalised == APP_TOKEN and ev.rc == 0:
+        ev.oracle_ok = True
+        ev.oracle_detail = "app token satisfied"
+        if ev.outcome == "PASS":
             ev.reason = "app token satisfied; staging cleaned"
-        elif normalised == APP_TOKEN and ev.rc == 0:
-            # Token matched but route did not finish cleanly — keep route outcome.
-            ev.oracle_ok = False
-            ev.reason = (
-                f"app token matched but route outcome {ev.outcome!r} "
-                f"prevents success: {ev.reason}"
-            )
-        else:
-            ev.outcome = "ORACLE_FAIL"
-            ev.oracle_ok = False
-            ev.reason = f"app token mismatch: got {normalised!r} rc={ev.rc}"
+    else:
+        ev.oracle_ok = False
+        ev.oracle_detail = f"app token mismatch: got {normalised!r} rc={ev.rc}"
+        if ev.outcome == "PASS":
+            ev.reason = f"route complete; {ev.oracle_detail}"
     return ev

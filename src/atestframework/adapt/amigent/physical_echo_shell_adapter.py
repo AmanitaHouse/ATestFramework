@@ -11,7 +11,6 @@ from the Amiga-compatible OS once it runs.
 
 from __future__ import annotations
 
-import hashlib
 import os
 import time
 from dataclasses import dataclass, field
@@ -158,8 +157,10 @@ class PhysicalEchoShellAdapter:
         elif op_name == "observe_confined_shell_app":
             if self.app_binary_path is None:
                 raise AdapterError("app_binary_path required for confined shell app")
-            self._require_app_binding(Path(self.app_binary_path), max_scratch_bytes)
-            ev = self._run_app_route(Path(self.app_binary_path))
+            verified = self._require_app_binding(
+                Path(self.app_binary_path), max_scratch_bytes
+            )
+            ev = self._run_app_route(verified)
         else:
             raise AdapterError(
                 "confined adapter admits observe_amiga_dos_command or "
@@ -169,7 +170,8 @@ class PhysicalEchoShellAdapter:
         self.last_route = ev
         self.last_output = ev.normalised_stdout or ""
         self.last_rc = ev.rc
-        if ev.outcome not in {"PASS", "ORACLE_FAIL"}:
+        # Transport/lifecycle only — oracle failure is not an AdapterError.
+        if ev.outcome != "PASS":
             raise AdapterError(
                 f"Shell-route failed: {ev.outcome}: {ev.reason}"
             )
@@ -181,6 +183,8 @@ class PhysicalEchoShellAdapter:
             "owned_paths": sorted(self.owned_paths),
             "route_outcome": ev.outcome,
             "route_reason": ev.reason,
+            "oracle_ok": ev.oracle_ok,
+            "oracle_detail": ev.oracle_detail,
             "route_steps": list(ev.steps),
             "scratch_used_bytes": self.scratch_used_bytes,
             "free_bytes": self.free_bytes,
@@ -331,12 +335,18 @@ class PhysicalEchoShellAdapter:
             "screen": screen,
         }
 
-    def _require_app_binding(self, binary: Path, max_scratch_bytes: int) -> None:
-        """Bind authorised native execution to workload identity, hash and limits.
+    def _require_app_binding(self, binary: Path, max_scratch_bytes: int) -> bytes:
+        """Bind authorised native execution; return exact hash-verified bytes.
 
-        Native apps are trusted target code (not sandboxed). This check only
-        ensures the authorised binary identity and size before transfer.
+        Native apps are trusted target code (not sandboxed). Enforces workload
+        identity, SHA-256 and size against both ``max_binary_bytes`` and the
+        test's ``max_scratch_bytes`` (binary + script must fit).
         """
+        from atestframework.adapt.amigent.app_shell_route import (
+            APP_SCRIPT,
+            bind_native_app,
+        )
+
         if not self.workload_id or not str(self.workload_id).strip():
             raise AdapterError(
                 "workload_id required for authorised native application execution"
@@ -346,28 +356,29 @@ class PhysicalEchoShellAdapter:
                 "expected_binary_sha256 required for authorised native "
                 "application execution"
             )
-        if not binary.is_file():
-            raise AdapterError(f"app binary missing: {binary}")
-        data = binary.read_bytes()
-        digest = hashlib.sha256(data).hexdigest()
-        expected = str(self.expected_binary_sha256).strip().lower()
-        if expected.startswith("sha256:"):
-            expected = expected[7:]
-        if digest != expected:
-            raise AdapterError(
-                f"app binary sha256 mismatch for workload {self.workload_id!r}: "
-                f"got {digest}, expected {expected}"
-            )
         limit = self.max_binary_bytes
         if limit is None:
             limit = max_scratch_bytes
-        if len(data) > int(limit):
-            raise AdapterError(
-                f"app binary exceeds resource limit for workload "
-                f"{self.workload_id!r}: {len(data)} > {limit}"
+        try:
+            data = bind_native_app(
+                binary,
+                workload_id=str(self.workload_id).strip(),
+                expected_binary_sha256=str(self.expected_binary_sha256),
+                max_binary_bytes=int(limit),
             )
+        except ValueError as exc:
+            raise AdapterError(str(exc)) from exc
+        script_len = len(APP_SCRIPT.encode("ascii"))
+        total = len(data) + script_len
+        if total > int(max_scratch_bytes):
+            raise AdapterError(
+                f"app payload exceeds max_scratch_bytes for workload "
+                f"{self.workload_id!r}: {total} > {max_scratch_bytes}"
+            )
+        self.scratch_used_bytes = total
+        return data
 
-    def _run_app_route(self, binary: Path) -> EchoShellRouteEvidence:
+    def _run_app_route(self, app_bytes: bytes) -> EchoShellRouteEvidence:
         from atestframework.adapt.amigent.app_shell_route import (
             run_confined_app_shell_route,
         )
@@ -442,7 +453,7 @@ class PhysicalEchoShellAdapter:
                     time.sleep(0.3)
                     break
             return run_confined_app_shell_route(
-                binary=binary,
+                app_bytes=app_bytes,
                 list_dir=helpers["list_dir"],
                 mkdir=helpers["mkdir"],
                 put_bytes=helpers["put_bytes"],

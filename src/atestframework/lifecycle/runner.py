@@ -146,10 +146,14 @@ class LifecycleRunner:
         adapter: TargetAdapter,
         *,
         target_id: str = "sim-target",
+        machine_id: str | None = None,
     ) -> None:
         self.store = store
         self.adapter = adapter
         self.target_id = validate_target_id(target_id)
+        # Disposition and exclusive execution ownership are keyed by machine.
+        # Workloads that target the same machine share holds and taint.
+        self.ownership_id = validate_target_id(machine_id or target_id)
         # Set per run: a sealed lease defers completion to the physical finaliser.
         self._defer_completion = False
         # Set only after stage-1 admission verified formal-observation ownership.
@@ -205,15 +209,15 @@ class LifecycleRunner:
         else:
             self.store.detect_incomplete()
 
-            # R22: disposition before ANY adapter contact.
+            # R22: disposition before ANY adapter contact (machine ownership).
             try:
-                check_disposition(self.store, self.target_id)
+                check_disposition(self.store, self.ownership_id)
             except AdmissionError as e:
                 return self._blocked_without_adapter(
                     defn, str(e), test_specific=e.test_specific
                 )
 
-            run_id = self.store.begin_execution(self.target_id, defn.id)
+            run_id = self.store.begin_execution(self.ownership_id, defn.id)
         result = RunResult(run_id=run_id, test_id=defn.id, target_id=self.target_id)
         evidence = EvidenceBundle(
             self.store.runs / run_id,
@@ -444,6 +448,24 @@ class LifecycleRunner:
                     result, evidence, 5, str(e), mutated=mutated or execute_mutates,
                 )
                 return self._finish(result, evidence, run_id, durable_complete)
+            except AdapterError as e:
+                mutated = mutated or execute_mutates
+                msg = str(e)
+                result.infrastructure = InfrastructureOutcome.SETUP_FAILED
+                result.messages.append(msg)
+                self._stage(result, 5, "failed", msg)
+                if "CLEANUP-FAIL" in msg:
+                    result.cleanup = CleanupDisposition.CLEANUP_FAILED
+                    self._taint(result, msg)
+                elif "UNCERTAIN" in msg:
+                    result.cleanup = CleanupDisposition.UNCERTAIN
+                    self._taint(result, msg)
+                else:
+                    self._attempt_cleanup(
+                        result, evidence, defn, baseline, mutated=mutated,
+                        skip_if_unpersisted=True,
+                    )
+                return self._finish(result, evidence, run_id, durable_complete)
             except ResourceBreach as e:
                 result.infrastructure = InfrastructureOutcome.RESOURCE_BREACH
                 result.messages.append(str(e))
@@ -643,7 +665,7 @@ class LifecycleRunner:
         self, defn: TestDefinition, message: str, *, test_specific: bool,
     ) -> RunResult:
         """Zero adapter calls: host-only blocked result with unique run id."""
-        run_id = self.store.allocate_blocked_run_id(self.target_id, defn.id)
+        run_id = self.store.allocate_blocked_run_id(self.ownership_id, defn.id)
         result = RunResult(run_id=run_id, test_id=defn.id, target_id=self.target_id)
         result.infrastructure = InfrastructureOutcome.PREREQUISITE_BLOCKED
         result.messages.append(message)
@@ -836,10 +858,12 @@ class LifecycleRunner:
             "allocations",
             "scratch_used_bytes",
             "free_bytes",
-            "route_outcome",
-            "route_reason",
-            "cases",
-        ):
+                "route_outcome",
+                "route_reason",
+                "oracle_ok",
+                "oracle_detail",
+                "cases",
+            ):
             if key in exe:
                 out[key] = exe[key]
         return out
@@ -1089,7 +1113,7 @@ class LifecycleRunner:
         result.tainted = True
         result.taint_reason = reason
         try:
-            self.store.mark_tainted(self.target_id, reason, disposition=disposition)
+            self.store.mark_tainted(self.ownership_id, reason, disposition=disposition)
             return True
         except OSError as e:
             # Keep in-memory taint; exclusion must remain until durable disposition exists.
@@ -1186,7 +1210,7 @@ class LifecycleRunner:
             return result
 
         try:
-            self.store.complete_execution(self.target_id, run_id)
+            self.store.complete_execution(self.ownership_id, run_id)
         except OSError as e:
             result.messages.append(f"completion-record persist failed: {e}")
             result.stages[-1].status = "failed"

@@ -182,6 +182,8 @@ native-app Shell-route; no unrestricted EXEC).
 {
   "adapter": "confined_echo_shell",
   "target_id": "apollo-v4-sa-phys-1",
+  "machine_id": "apollo-v4-sa-phys-1",
+  "state_dir": ".atestframework/host-state/apollo-v4-sa-phys-1",
   "adapter_options": {
     "host": "10.20.20.199",
     "port": 6801,
@@ -202,6 +204,8 @@ native-app Shell-route; no unrestricted EXEC).
   `max_binary_bytes`. Native apps are **trusted target code**, not sandboxed.
 - Non-fictional adapters measure free memory via AmiGent `sysinfo` and refuse
   unverified / fictional resource snapshots.
+- Workloads on the same machine must share `machine_id` and preferably the same
+  `state_dir` so disposition and exclusive execution ownership are shared.
 
 ## Portable observation and Echo
 

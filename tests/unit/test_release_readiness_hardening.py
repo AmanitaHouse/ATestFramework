@@ -168,10 +168,7 @@ def test_bind_native_app_hash_and_size(tmp_path: Path):
         )
 
 
-def test_app_shell_route_does_not_upgrade_cleanup_fail(monkeypatch, tmp_path: Path):
-    binary = tmp_path / "demo_app"
-    binary.write_bytes(b"x")
-
+def test_app_shell_route_does_not_upgrade_cleanup_fail(monkeypatch):
     class FakeEv:
         outcome = "CLEANUP-FAIL"
         reason = "staging residual"
@@ -179,9 +176,11 @@ def test_app_shell_route_does_not_upgrade_cleanup_fail(monkeypatch, tmp_path: Pa
         normalised_stdout = ""
         rc = 0
         oracle_ok = False
+        oracle_detail = ""
         steps: list = []
 
     def fake_run(**_kwargs):
+        assert _kwargs.get("evaluate_oracle") is False
         return FakeEv()
 
     monkeypatch.setattr(
@@ -189,7 +188,7 @@ def test_app_shell_route_does_not_upgrade_cleanup_fail(monkeypatch, tmp_path: Pa
         fake_run,
     )
     ev = run_confined_app_shell_route(
-        binary=binary,
+        app_bytes=b"x",
         list_dir=lambda *_a, **_k: [],
         mkdir=lambda *_a, **_k: None,
         put_bytes=lambda *_a, **_k: None,
@@ -204,10 +203,7 @@ def test_app_shell_route_does_not_upgrade_cleanup_fail(monkeypatch, tmp_path: Pa
     assert ev.oracle_ok is False
 
 
-def test_app_shell_route_token_match_keeps_uncertain(monkeypatch, tmp_path: Path):
-    binary = tmp_path / "demo_app"
-    binary.write_bytes(b"x")
-
+def test_app_shell_route_token_match_keeps_uncertain(monkeypatch):
     class FakeEv:
         outcome = "UNCERTAIN-HALT"
         reason = "shell unclear"
@@ -215,6 +211,7 @@ def test_app_shell_route_token_match_keeps_uncertain(monkeypatch, tmp_path: Path
         normalised_stdout = ""
         rc = 0
         oracle_ok = False
+        oracle_detail = ""
         steps: list = []
 
     monkeypatch.setattr(
@@ -222,7 +219,7 @@ def test_app_shell_route_token_match_keeps_uncertain(monkeypatch, tmp_path: Path
         lambda **_k: FakeEv(),
     )
     ev = run_confined_app_shell_route(
-        binary=binary,
+        app_bytes=b"x",
         list_dir=lambda *_a, **_k: [],
         mkdir=lambda *_a, **_k: None,
         put_bytes=lambda *_a, **_k: None,
@@ -234,6 +231,77 @@ def test_app_shell_route_token_match_keeps_uncertain(monkeypatch, tmp_path: Path
         ui_tree=lambda *_a, **_k: [],
     )
     assert ev.outcome == "UNCERTAIN-HALT"
+
+
+def test_app_shell_transfers_exact_verified_bytes(monkeypatch):
+    transferred: list[tuple[bytes, str]] = []
+
+    class FakeEv:
+        outcome = "PASS"
+        reason = "route complete"
+        stdout_raw = APP_TOKEN + "\n"
+        normalised_stdout = ""
+        rc = 0
+        oracle_ok = False
+        oracle_detail = ""
+        steps: list = []
+
+    def fake_run(**kwargs):
+        # Force the put_wrapped path used for SCRIPT_PATH.
+        from atestframework.adapt.amigent.echo_shell_route_admission import SCRIPT_PATH
+
+        kwargs["put_bytes"](b"ignored-script", SCRIPT_PATH)
+        return FakeEv()
+
+    monkeypatch.setattr(
+        "atestframework.adapt.amigent.app_shell_route.run_echo_shell_route",
+        fake_run,
+    )
+
+    def capture_put(data: bytes, path: str):
+        transferred.append((data, path))
+
+    verified = b"HASH-VERIFIED-BYTES"
+    ev = run_confined_app_shell_route(
+        app_bytes=verified,
+        list_dir=lambda *_a, **_k: [],
+        mkdir=lambda *_a, **_k: None,
+        put_bytes=capture_put,
+        delete=lambda *_a, **_k: None,
+        read_text=lambda *_a, **_k: "",
+        screen_text=lambda *_a, **_k: "",
+        type_text=lambda *_a, **_k: None,
+        key=lambda *_a, **_k: None,
+        ui_tree=lambda *_a, **_k: [],
+    )
+    assert ev.outcome == "PASS"
+    assert ev.oracle_ok is True
+    assert any(data == verified for data, _path in transferred)
+
+
+def test_shared_machine_disposition_blocks_sibling_workload(tmp_path: Path):
+    from atestframework.adapt.simulated import SimulatedAdapter
+    from atestframework.disposition.store import DispositionStore, TargetDisposition
+    from atestframework.lifecycle.runner import LifecycleRunner
+    from atestframework.model.load import load_test_file
+
+    root = Path(__file__).resolve().parents[2]
+    echo = load_test_file(root / "examples" / "tests" / "amiga_dos_echo_oracle_formal.json")
+    store = DispositionStore(tmp_path / "shared-machine")
+    store.mark_tainted(
+        "machine-a",
+        "retained hold from prior workload",
+        disposition=TargetDisposition.TAINTED,
+    )
+    runner = LifecycleRunner(
+        store,
+        SimulatedAdapter(environment="workbench"),
+        target_id="workload-echo",
+        machine_id="machine-a",
+    )
+    result = runner.run(echo)
+    assert result.infrastructure.value == "PREREQUISITE_BLOCKED"
+    assert any("TAINTED" in m or "taint" in m.lower() for m in result.messages)
 
 
 def test_factory_requires_app_binding(tmp_path: Path):

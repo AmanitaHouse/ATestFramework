@@ -13,6 +13,9 @@ class TargetConfig:
 
     adapter: str = "simulated"
     target_id: str = "sim-target"
+    # Disposition / exclusive execution ownership key. Workloads that share a
+    # machine must use the same machine_id (and preferably the same state_dir).
+    machine_id: str | None = None
     state_dir: str | None = None
     extensions: tuple[str, ...] = ()
     adapter_options: dict[str, Any] = field(default_factory=dict)
@@ -21,6 +24,7 @@ class TargetConfig:
         return {
             "adapter": self.adapter,
             "target_id": self.target_id,
+            "machine_id": self.machine_id,
             "state_dir": self.state_dir,
             "extensions": list(self.extensions),
             "adapter_options": dict(self.adapter_options),
@@ -47,6 +51,10 @@ def load_target_config(path: Path | str | None) -> TargetConfig:
     if not adapter:
         raise TargetConfigError("adapter must be a non-empty string")
     target_id = str(raw.get("target_id", "sim-target")).strip() or "sim-target"
+    machine_raw = raw.get("machine_id")
+    machine_id = None
+    if machine_raw is not None:
+        machine_id = str(machine_raw).strip() or None
     state_dir = raw.get("state_dir")
     if state_dir is not None:
         state_dir = str(state_dir)
@@ -59,6 +67,7 @@ def load_target_config(path: Path | str | None) -> TargetConfig:
     unknown = set(raw) - {
         "adapter",
         "target_id",
+        "machine_id",
         "state_dir",
         "extensions",
         "adapter_options",
@@ -68,6 +77,7 @@ def load_target_config(path: Path | str | None) -> TargetConfig:
     return TargetConfig(
         adapter=adapter,
         target_id=target_id,
+        machine_id=machine_id,
         state_dir=state_dir,
         extensions=tuple(exts),
         adapter_options=dict(options),

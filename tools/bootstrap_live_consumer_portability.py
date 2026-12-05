@@ -174,7 +174,8 @@ def _write_consumer(dest: Path, demo_app: Path) -> None:
         "disposable_echo.json": {
             "adapter": "confined_echo_shell",
             "target_id": "disposable-amigaos-echo",
-            "state_dir": ".atestframework/host-state/disposable-echo",
+            "machine_id": "disposable-amigaos-a4000",
+            "state_dir": ".atestframework/host-state/disposable-amigaos",
             "adapter_options": {
                 "host": "127.0.0.1",
                 "port": 16801,
@@ -189,7 +190,8 @@ def _write_consumer(dest: Path, demo_app: Path) -> None:
         "disposable_app.json": {
             "adapter": "confined_echo_shell",
             "target_id": "disposable-amigaos-app",
-            "state_dir": ".atestframework/host-state/disposable-app",
+            "machine_id": "disposable-amigaos-a4000",
+            "state_dir": ".atestframework/host-state/disposable-amigaos",
             "adapter_options": {
                 "host": "127.0.0.1",
                 "port": 16801,
@@ -212,7 +214,8 @@ def _write_consumer(dest: Path, demo_app: Path) -> None:
         "physical_echo.json": {
             "adapter": "confined_echo_shell",
             "target_id": "apollo-v4-sa-phys-1",
-            "state_dir": ".atestframework/host-state/physical-echo",
+            "machine_id": "apollo-v4-sa-phys-1",
+            "state_dir": ".atestframework/host-state/apollo-v4-sa-phys-1",
             "adapter_options": {
                 "host": phys_host,
                 "port": 6801,

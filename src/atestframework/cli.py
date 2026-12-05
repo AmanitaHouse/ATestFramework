@@ -119,6 +119,7 @@ def _resolve_config(args) -> TargetConfig:
     return TargetConfig(
         adapter=adapter,
         target_id=target_id,
+        machine_id=cfg.machine_id,
         state_dir=str(state_dir) if state_dir else None,
         extensions=tuple(extensions),
         adapter_options=options,
@@ -143,19 +144,23 @@ def _prepare_runtime(cfg: TargetConfig):
     framework_id = getattr(adapter, "framework_target_id", None)
     if framework_id:
         target_id = str(framework_id)
-    return store, adapter, target_id, state_dir
+    machine_id = cfg.machine_id or target_id
+    return store, adapter, target_id, machine_id, state_dir
 
 
 def cmd_run(args) -> int:
     cfg = _resolve_config(args)
-    store, adapter, target_id, state_dir = _prepare_runtime(cfg)
-    runner = LifecycleRunner(store, adapter, target_id=target_id)
+    store, adapter, target_id, machine_id, state_dir = _prepare_runtime(cfg)
+    runner = LifecycleRunner(
+        store, adapter, target_id=target_id, machine_id=machine_id
+    )
     defn = load_test_file(args.test)
     result = runner.run(defn)
     evidence_dir = state_dir / "runs" / result.run_id
     print(f"run_id={result.run_id}", file=sys.stderr)
     print(f"adapter={cfg.adapter}", file=sys.stderr)
     print(f"target_id={target_id}", file=sys.stderr)
+    print(f"machine_id={machine_id}", file=sys.stderr)
     print(f"evidence_dir={evidence_dir}", file=sys.stderr)
     print(json.dumps(result.to_dict(), indent=2))
     return exit_code_for(result)
@@ -163,7 +168,7 @@ def cmd_run(args) -> int:
 
 def cmd_suite(args) -> int:
     cfg = _resolve_config(args)
-    store, adapter, target_id, state_dir = _prepare_runtime(cfg)
+    store, adapter, target_id, machine_id, state_dir = _prepare_runtime(cfg)
     manifest_path = Path(args.manifest)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if not isinstance(manifest, dict) or "tests" not in manifest:
@@ -173,7 +178,9 @@ def cmd_suite(args) -> int:
     tests = []
     for rel in manifest["tests"]:
         tests.append(load_test_file(base / rel))
-    queue = SequentialQueue(store, adapter, target_id=target_id)
+    queue = SequentialQueue(
+        store, adapter, target_id=target_id, machine_id=machine_id
+    )
     queue.enqueue(*tests)
     results = queue.run()
     summary = {
