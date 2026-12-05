@@ -69,6 +69,8 @@ def _verified_echo_shell_route_ownership(
         return op.args.get("command") == ORACLE_COMMAND_ABSOLUTE
     if name == "observe_amiga_dos_regression":
         return op.args.get("suite") == "amiga_dos_small"
+    if name == "observe_apolloos_native_coverage":
+        return op.args.get("suite") == "apolloos_native_coverage"
     return False
 
 

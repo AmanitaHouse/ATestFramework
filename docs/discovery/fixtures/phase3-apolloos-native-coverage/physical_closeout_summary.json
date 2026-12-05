@@ -1,0 +1,39 @@
+{
+  "suite": "apolloos_native_coverage",
+  "adr_0012": true,
+  "general_exec": false,
+  "functional": "PASS",
+  "cases_passed": 29,
+  "cases_total": 29,
+  "batches": {
+    "exec": "PASS",
+    "dos": "PASS",
+    "intuition": "PASS",
+    "graphics": "PASS",
+    "workbench": "PASS"
+  },
+  "suite_token": "ATEST_NATIVE_SUITE_PASS",
+  "suite_rc": 0,
+  "staging_lock": {
+    "present": false,
+    "cleanup_class": "normal_cleanup",
+    "reboot_assisted": false
+  },
+  "interim_framework_failures": [
+    {
+      "attempt": 1,
+      "functional": "NOT_EXECUTED",
+      "infrastructure": "COMMUNICATIONS_LOST",
+      "cleanup": "CLEANUP_WITHHELD",
+      "classification": "framework_defect",
+      "note": "No SUT batches executed; retained separately from OS triage"
+    }
+  ],
+  "amiga_dos_regression_baseline": {
+    "cases": "25/25",
+    "accepted": true,
+    "staging_lock_on_accepted_run": "reboot_assisted_recovery"
+  },
+  "harness_sha256": "d9eb9689d8859be9499582e08686771b198c2d8d6fc38074cedc09856b2bfcb0",
+  "harness_size": 14788
+}

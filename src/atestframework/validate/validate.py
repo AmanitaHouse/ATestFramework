@@ -9,6 +9,9 @@ from atestframework.amiga_dos_oracle import (
     ORACLE_STDOUT,
 )
 from atestframework.amiga_dos_regression import SUITE_PASS_TOKEN
+from atestframework.apolloos_native_coverage import (
+    SUITE_PASS_TOKEN as NATIVE_SUITE_PASS_TOKEN,
+)
 from atestframework.model.types import (
     ALLOWED_ENVIRONMENTS,
     ALLOWED_WRITE_SCOPES,
@@ -38,6 +41,7 @@ OP_CAPABILITIES = {
     "observe_directory_listing": "obs.directory_listing",
     "observe_amiga_dos_command": "obs.amiga_dos_command",
     "observe_amiga_dos_regression": "obs.amiga_dos_command",
+    "observe_apolloos_native_coverage": "obs.amiga_dos_command",
 }
 
 MUTATING_OPS = frozenset({"mkdir", "write", "rmdir", "consume_memory"})
@@ -52,6 +56,7 @@ OBSERVATION_ASSERTIONS = frozenset({
 OBSERVE_DIRECTORY_LISTING_ARGS = frozenset({"path", "recursive"})
 OBSERVE_AMIGA_DOS_COMMAND_ARGS = frozenset({"command"})
 OBSERVE_AMIGA_DOS_REGRESSION_ARGS = frozenset({"suite"})
+OBSERVE_APOLLOOS_NATIVE_COVERAGE_ARGS = frozenset({"suite"})
 
 ALLOWED_SAFETY_FIELDS = frozenset({"write_scope", "allow_unclassified_writes"})
 ALLOWED_RESOURCE_FIELDS = frozenset({"min_free_bytes", "max_scratch_bytes"})
@@ -211,6 +216,24 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
             if field in {"prepare", "cleanup"}:
                 raise ValidationError(
                     f"{field}: observe_amiga_dos_regression is only admitted in execute"
+                )
+        elif name == "observe_apolloos_native_coverage":
+            unknown = set(op.args) - OBSERVE_APOLLOOS_NATIVE_COVERAGE_ARGS
+            if unknown:
+                raise ValidationError(
+                    f"{field}: observe_apolloos_native_coverage unknown args "
+                    f"refused: {sorted(unknown)}"
+                )
+            _require_arg(op, field, "suite")
+            _require_type(op.args["suite"], str, field, "suite")
+            if op.args["suite"] != "apolloos_native_coverage":
+                raise ValidationError(
+                    f"{field}: only suite 'apolloos_native_coverage' is admitted"
+                )
+            if field in {"prepare", "cleanup"}:
+                raise ValidationError(
+                    f"{field}: observe_apolloos_native_coverage is only "
+                    "admitted in execute"
                 )
 
 
@@ -393,6 +416,16 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
             if kinds["output_equals"].args.get("value") != SUITE_PASS_TOKEN:
                 raise ValidationError(
                     f"output_equals must be {SUITE_PASS_TOKEN!r} for regression suite"
+                )
+        elif op_name == "observe_apolloos_native_coverage":
+            if kinds["return_code_equals"].args.get("value") != ORACLE_RC:
+                raise ValidationError(
+                    f"return_code_equals must be {ORACLE_RC} for native coverage"
+                )
+            if kinds["output_equals"].args.get("value") != NATIVE_SUITE_PASS_TOKEN:
+                raise ValidationError(
+                    f"output_equals must be {NATIVE_SUITE_PASS_TOKEN!r} "
+                    "for native coverage"
                 )
         allowed_assert = {"return_code_equals", "output_equals"}
         bad_a = [a.kind for a in defn.assertions if a.kind not in allowed_assert]

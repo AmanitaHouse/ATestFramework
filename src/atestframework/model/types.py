@@ -32,6 +32,7 @@ KNOWN_OPS = frozenset({
     "observe_directory_listing",
     "observe_amiga_dos_command",
     "observe_amiga_dos_regression",
+    "observe_apolloos_native_coverage",
 })
 
 # Read-only structured observation ops (never mutate target scratch).
@@ -43,6 +44,7 @@ OBSERVATION_OPS = frozenset({
 BEHAVIOURAL_OPS = frozenset({
     "observe_amiga_dos_command",
     "observe_amiga_dos_regression",
+    "observe_apolloos_native_coverage",
 })
 
 KNOWN_ASSERTIONS = frozenset({

@@ -1,0 +1,29 @@
+/* Shared helpers for ApolloOS native behavioural coverage harnesses. */
+#ifndef ATEST_APOLLOOS_COV_COMMON_H
+#define ATEST_APOLLOOS_COV_COMMON_H
+
+#include <exec/types.h>
+#include <dos/dos.h>
+
+#define STAGING_ROOT "RAM:atest-apollo-cov"
+#define SUITE_PASS_TOKEN "ATEST_NATIVE_SUITE_PASS"
+#define SUITE_FAIL_TOKEN "ATEST_NATIVE_SUITE_FAIL"
+#define BATCH_PASS_TOKEN "ATEST_NATIVE_BATCH_PASS"
+#define BATCH_FAIL_TOKEN "ATEST_NATIVE_BATCH_FAIL"
+
+struct CovState {
+    BPTR out;
+    LONG fails;
+    LONG cases;
+    LONG passes;
+};
+
+void cov_init(struct CovState *st, const char *out_path);
+void cov_close(struct CovState *st);
+void cov_case(struct CovState *st, const char *id, BOOL ok, const char *detail);
+void cov_finish_batch(struct CovState *st, const char *batch_id);
+BOOL cov_ensure_staging(void);
+void cov_write_done(const char *name);
+void cov_write_suite_token(BOOL ok);
+
+#endif

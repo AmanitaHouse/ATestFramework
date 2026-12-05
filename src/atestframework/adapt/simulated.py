@@ -603,6 +603,31 @@ class SimulatedAdapter:
                     self.last_output = SUITE_PASS_TOKEN
                     self.last_rc = 0
                 outputs.append(self.last_output)
+            elif name == "observe_apolloos_native_coverage":
+                if cleanup_mode or phase != "execute":
+                    raise AdapterError(
+                        "observe_apolloos_native_coverage is only admitted "
+                        "during execute"
+                    )
+                from atestframework.apolloos_native_coverage import (
+                    SUITE_FAIL_TOKEN as NATIVE_FAIL,
+                    SUITE_PASS_TOKEN as NATIVE_PASS,
+                )
+
+                if str(op.args.get("suite", "")) != "apolloos_native_coverage":
+                    raise AdapterError(
+                        "only suite apolloos_native_coverage admitted"
+                    )
+                if SimulatedFault.ECHO_TRANSCRIPT in self.faults:
+                    self.last_output = NATIVE_FAIL
+                    self.last_rc = 10
+                elif SimulatedFault.ECHO_BAD_RC in self.faults:
+                    self.last_output = NATIVE_PASS
+                    self.last_rc = 10
+                else:
+                    self.last_output = NATIVE_PASS
+                    self.last_rc = 0
+                outputs.append(self.last_output)
             else:
                 raise ValueError(f"unsupported simulated op {op.op!r}")
         if outputs:

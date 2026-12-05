@@ -1,8 +1,10 @@
 # Phase 3 — ApolloOS AmigaDOS regression suite (close-out)
 
-> **Status:** Expanded suite **PASS** (25/25). Confined Shell-route + LifecycleRunner
-> under ADR-0012. Classic / general EXEC remains **blocked**. Expectations are
-> independent AmigaDOS documentation oracles — not ApolloOS observation replay.
+> **Status:** Expanded suite **PASS** (25/25) — **operator-accepted**. Confined
+> Shell-route + LifecycleRunner under ADR-0012. Classic / general EXEC remains
+> **blocked**. Expectations are independent AmigaDOS documentation oracles —
+> not ApolloOS observation replay. Native library coverage continues in
+> [`phase3-apolloos-native-coverage-closeout.md`](phase3-apolloos-native-coverage-closeout.md).
 
 ## 1. Consolidated result
 
