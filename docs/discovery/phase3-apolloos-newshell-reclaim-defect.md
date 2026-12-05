@@ -1,113 +1,85 @@
 # ApolloOS defect candidate — NewShell/EndShell unreclaimed memory
 
-> **Status:** Open ApolloOS defect candidate (ADR-0012)  
+> **Audience:** ApolloOS developers (triage)  
+> **Status:** Open defect candidate — **known failing** reclaim regression  
 > **ID:** `newshell_endshell_unreclaimed_53208`  
-> **Classification:** ApolloOS defect candidate
+> **Classification:** ApolloOS defect candidate  
+> **Framework:** ATestFramework ADR-0012 Shell-route  
 
-## 1. Oracle (correct behaviour)
+**Oracle (PASS criterion):** after verified open→end with the window absent,
+`|Δ sysinfo.total_free| ≤ 512`. Reproduction of −53208 / −53224 is **not** PASS.
 
-After a verified `NewShell` / `NewCLI` → `EndShell` / `EndCLI` cycle with the
-Shell/CLI **window absent**:
+---
 
-\[
-|\Delta\,\mathtt{sysinfo.total\_free}| \le 512
-\]
+## 1. Summary
 
-The permanent regression oracle asserts **reclamation within 512 bytes**. It does
-**not** treat reproduction of −53208 as success.
+On physical ApolloOS (V4-SA), each Workbench **`NewShell` → `EndShell`** or
+**`NewCLI` → `EndCLI`** cycle leaves ≈**53 KiB** unreclaimed in
+`sysinfo.total_free` after the window is gone. Disposable **AmigaOS 3.1**
+(WinUAE) reclaims to within 512 bytes for both Shell and CLI.
 
-## 2. Diagnostic evidence (not pass criteria)
+## 2. Reproduction
 
-| Observation | Δ free (bytes) |
-| --- | --- |
-| ApolloOS NewShell → EndShell | **−53208** (exact ×3) |
-| ApolloOS NewCLI → EndCLI | **−53224** (exact ×3; within 512 of −53208) |
-| ApolloOS idle Shell-route | −53896 ×3 |
-| ApolloOS warm `all` step (r6) | −55152 ×2 |
-
-These quanta document the open defect only. NewCLI matches NewShell retention on ApolloOS.
-
-## 3. Reproduction
-
-1. Focus Workbench (backdrop click if titles empty).  
+1. Focus Workbench.  
 2. `Workbench` → `Execute command…`  
-3. Type `C:NewShell` (or `C:NewCLI`); **observe complete text** in screen text; Return.  
-4. In the new window: `EndShell` (or `EndCLI`); verify text; Return; confirm window gone.  
-5. Measure `sysinfo.total_free` before step 3 and after step 4.
+3. `C:NewShell` (or `C:NewCLI`) — observe full command text — Return.  
+4. `EndShell` (or `EndCLI`) — observe text — Return — confirm window gone.  
+5. Compare `sysinfo.total_free` before step 3 and after step 4.
 
-Fail-closed: if command text is not observed before Return, or the window remains, halt.
+Fail-closed if command text is missing before Return or the window remains.
 
-Live helper: `examples/scripts/newshell_reclaim_repro.py`  
-(`--require-oracle` for routine regression exit status).
+## 3. Measurements
 
-## 4. Reference comparison (AmigaOS 3.1 disposable)
-
-| Probe | Δ free | Window gone | Process still listed |
+| Probe | Environment | Δ free (bytes) | Reclaim oracle |
 | --- | --- | --- | --- |
-| NewShell → EndShell | −512, +48, −24 | yes | no |
-| NewCLI → EndCLI | +24, −24, +48 | yes | no |
+| NewShell → EndShell | ApolloOS physical | **−53208** ×3 | **FAIL** |
+| NewCLI → EndCLI | ApolloOS physical | **−53224** ×3 | **FAIL** |
+| NewShell → EndShell | AmigaOS 3.1 disposable | −512, +48, −24 | **PASS** |
+| NewCLI → EndCLI | AmigaOS 3.1 disposable | +24, −24, +48 | **PASS** |
 
-Environment: WinUAE `A4000Test-shell-route-disposable.uae`, Kickstart **40.68**,
-`bsdsocket_emu=true`, AmiGent `127.0.0.1:16801`. **Passes reclaim oracle.**
+Controls (ApolloOS): soft_prep Δ0; stage+delete without execute Δ0.
 
-## 5. Physical NewCLI and process termination
+## 4. Process vs window
 
-- Physical **NewCLI → EndCLI**: **−53224** ×3; window gone; fails reclaim oracle;
-  diagnostic match to the NewShell quantum (Δ16 B).
-- **Process termination on physical ApolloOS is unverified.** This investigation
-  does **not** upgrade AmiGent solely for a task list. Window absence is
-  established; process absence is confirmed on the disposable reference only.
+| Environment | Window gone | Process still listed |
+| --- | --- | --- |
+| AmigaOS 3.1 disposable | yes | no (`tasks()`) |
+| ApolloOS physical | yes | **unverified** (no AmiGent upgrade for task list) |
 
-## 6. Environment / versions (physical)
+## 5. Environment (physical ApolloOS)
 
 | Field | Value |
 | --- | --- |
-| OS | ApolloOS |
 | Board | V4-SA |
 | CPU | 68080 |
+| OS | ApolloOS |
 | Kickstart | 51.51 |
-| Workbench (Version) | 40.0 (`Kickstart 51.51, Workbench 40.0`) |
+| Workbench | 40.0 |
 | exec | 51.3 |
 | graphics | 45.1 |
 | bsdsocket | 4.57 |
 
-Local evidence: `.atestframework/.../newcli-reclaim-versions/`.
+Reference: WinUAE A4000Test, Kickstart 40.68, `bsdsocket_emu=true`.
 
-## 7. Controls
+## 6. Asks for ApolloOS developers
 
-| Control | Result |
-| --- | --- |
-| soft_prep only | Δ 0 |
-| stage + delete (no execute) | Δ 0 |
-| Subsystem batches | not required |
-| RexxMast | not required for NewShell quantum |
+- What retains ≈53208 bytes after EndShell with the window gone?  
+- CON: / console.device / Shell segment involvement?
 
-## 8. Framework mitigation (routine regression)
+## 7. Framework handling (not a fix for the OS)
 
-Repeated NewShell→EndShell burns ≈53 KiB per suite on ApolloOS. For routine
-regression, prefer **Shell reuse**:
+- Permanent regression oracle: reclaim ≤512 B (`src/atestframework/newshell_reclaim.py`).  
+- Known-failing evidence retained; diagnostic quanta are not pass criteria.  
+- Routine testing uses a dedicated reusable Shell titled **`ATEST-FW`**; intentional
+  residency is recorded in `shell_residency` and is **not** part of
+  `normal_cleanup_ok` (staging/RUN_ROOT only).  
+- Recheck this defect when an updated ApolloOS build is available.
 
-- Environment: `ATEST_REUSE_SHELL=1`, or  
-- Adapter flag: `PhysicalNativeCoverageAdapter(reuse_shell=True)`
-
-The Shell-route then parks on `SYS:` after deleting session-owned drawers and
-**leaves the Shell resident** for the next invocation. Staging/RUN_ROOT absence
-remains the normal-cleanup criterion.
-
-Measured smoke (idle harness): first invocation with no resident Shell still pays
-open cost; a successive reuse cycle measured **Δ ≈ −3296 B** (not −53208).
-
-## 9. Artefacts
+## 8. Artefacts
 
 | Artefact | Path |
 | --- | --- |
-| Oracle + diagnostics | `src/atestframework/newshell_reclaim.py` |
-| Unit regression | `tests/unit/test_newshell_reclaim.py` |
+| This report | `docs/discovery/phase3-apolloos-newshell-reclaim-defect.md` |
 | Fixture | `docs/discovery/fixtures/phase3-apolloos-native-coverage/newshell_reclaim_defect.json` |
+| Oracle + unit test | `src/atestframework/newshell_reclaim.py`, `tests/unit/test_newshell_reclaim.py` |
 | Live reproducer | `examples/scripts/newshell_reclaim_repro.py` |
-
-## 10. Asks for ApolloOS developers
-
-- What retains ≈53208 bytes after EndShell with the window gone?  
-- Does NewCLI match NewShell on ApolloOS?  
-- CON: / console.device / Shell segment involvement?

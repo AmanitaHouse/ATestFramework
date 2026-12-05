@@ -1,10 +1,14 @@
 {
   "defect_id": "newshell_endshell_unreclaimed_53208",
   "classification": "apolloos_defect_candidate",
+  "regression_status": "known_failing",
+  "reproduction_is_not_pass": true,
   "adr_0012": true,
   "oracle": {
     "require_reclaim_within_bytes": 512,
-    "description": "After verified NewShell/NewCLI → EndShell/EndCLI with window absent, |Δ sysinfo.total_free| must be ≤ 512"
+    "description": "After verified NewShell/NewCLI → EndShell/EndCLI with window absent, |Δ sysinfo.total_free| must be ≤ 512",
+    "pass_requires_reclaim": true,
+    "diagnostic_quantum_not_pass": true
   },
   "reclaim_slack_bytes": 512,
   "reclaim_slack_inflated": false,
@@ -65,7 +69,9 @@
     "rexxmast_not_required": true
   },
   "mitigation": {
-    "shell_reuse": "ATEST_REUSE_SHELL=1 or adapter.reuse_shell leaves Shell resident after staging cleanup to avoid repeated NewShell cycles during routine regression"
+    "framework_shell_title": "ATEST-FW",
+    "shell_reuse": "Dedicated NewShell CON:…/ATEST-FW; residency in shell_residency (intentional, not normal_cleanup_ok); default reuse_shell=True on physical adapter",
+    "recheck_when": "updated ApolloOS build available"
   },
   "smallest_reproducer": "Workbench/Execute command… → C:NewShell → EndShell → measure sysinfo.total_free",
   "comparison_summary": "Oracle requires reclaim within 512 B. ApolloOS fails oracle with diagnostic −53208. AmigaOS 3.1 disposable passes oracle for NewShell and NewCLI; process absence confirmed via tasks() on reference only. Physical process termination remains unverified (no AmiGent upgrade for tasks()).",

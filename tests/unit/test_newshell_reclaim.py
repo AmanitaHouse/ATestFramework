@@ -56,13 +56,16 @@ def test_fixture_oracle_and_diagnostic_roles() -> None:
     data = json.loads(FIXTURE.read_text(encoding="utf-8"))
     assert data["defect_id"] == DEFECT_ID
     assert data["classification"] == DEFECT_CLASSIFICATION
+    assert data["regression_status"] == "known_failing"
+    assert data["reproduction_is_not_pass"] is True
     assert data["reclaim_slack_bytes"] == RECLAIM_SLACK_BYTES
     assert data["reclaim_slack_inflated"] is False
     assert data["oracle"]["require_reclaim_within_bytes"] == RECLAIM_SLACK_BYTES
+    assert data["oracle"]["diagnostic_quantum_not_pass"] is True
 
     apollo = data["apolloos_physical"]["newshell_endshell_deltas_bytes"]
     apollo_cli = data["apolloos_physical"]["newcli_endcli_deltas_bytes"]
-    # Open defect: ApolloOS fails reclaim oracle; quantum preserved diagnostically.
+    # Known failing: ApolloOS fails reclaim oracle; quantum is diagnostic only.
     assert not reclaim_oracle_pass(apollo)
     assert not reclaim_oracle_pass(apollo_cli)
     assert diagnostic_quantum_match(apollo)
@@ -71,6 +74,7 @@ def test_fixture_oracle_and_diagnostic_roles() -> None:
     assert data["apolloos_physical"]["diagnostic_quantum_match"] is True
     assert data["apolloos_physical"]["process_termination"] == "unverified"
     assert data["apolloos_physical"]["environment_versions"]["kickstart"] == "51.51"
+    assert data["mitigation"]["framework_shell_title"] == "ATEST-FW"
 
     ref_shell = data["disposable_amigaos_31_reference"]["newshell_endshell_deltas_bytes"]
     ref_cli = data["disposable_amigaos_31_reference"]["newcli_endcli_deltas_bytes"]

@@ -31,6 +31,11 @@ from atestframework.apolloos_native_coverage import (
     suite_summary,
 )
 
+# Dedicated Workbench Shell owned by the framework for routine reuse.
+# Intentional residency is recorded separately from normal cleanup.
+FRAMEWORK_SHELL_TITLE = "ATEST-FW"
+FRAMEWORK_NEWSHELL_CMD = f"C:NewShell CON:0/40/720/180/{FRAMEWORK_SHELL_TITLE}"
+
 
 @dataclass
 class NativeCoverageEvidence:
@@ -60,6 +65,8 @@ class NativeCoverageEvidence:
     functional_ok: bool | None = None
     normal_cleanup_ok: bool | None = None
     reboot_assisted_required: bool | None = None
+    # Intentional framework Shell residency (not part of normal_cleanup_ok).
+    shell_residency: dict[str, Any] = field(default_factory=dict)
 
 
 class NativeCoverageHalt(Exception):
@@ -80,7 +87,26 @@ def _entry_names(listing: Any) -> set[str]:
     return out
 
 
-def _find_shell(tree: Any) -> dict | None:
+def _find_framework_shell(tree: Any) -> dict | None:
+    """Return the dedicated ATEST-FW Shell window if present."""
+    if not isinstance(tree, list):
+        return None
+    needle = FRAMEWORK_SHELL_TITLE.lower()
+    windows = [w for w in tree if isinstance(w, dict) and w.get("kind") == "window"]
+    for w in windows:
+        if needle in str(w.get("title", "")).lower() and w.get("active"):
+            return w
+    for w in windows:
+        if needle in str(w.get("title", "")).lower():
+            return w
+    return None
+
+
+def _find_shell(tree: Any, *, prefer_framework: bool = False) -> dict | None:
+    if prefer_framework:
+        fw = _find_framework_shell(tree)
+        if fw is not None:
+            return fw
     if not isinstance(tree, list):
         return None
     windows = [w for w in tree if isinstance(w, dict) and w.get("kind") == "window"]
@@ -190,8 +216,16 @@ def run_native_coverage_suite(
     def note(step: str, detail: str = "") -> None:
         ev.steps.append({"step": step, "detail": detail[:800]})
 
+    def _reuse_enabled() -> bool:
+        env = os.environ.get("ATEST_REUSE_SHELL", "").strip()
+        if env == "0":
+            return False
+        if env == "1":
+            return True
+        return bool(reuse_shell)
+
     def focus_active_shell() -> dict:
-        shell = _find_shell(ui_tree())
+        shell = _find_shell(ui_tree(), prefer_framework=_reuse_enabled())
         if shell is None:
             raise NativeCoverageHalt("UNCERTAIN-HALT", "no Shell window for verify")
         if click is not None:
@@ -202,7 +236,7 @@ def run_native_coverage_suite(
                 False,
             )
             time.sleep(0.25)
-        shell2 = _find_shell(ui_tree())
+        shell2 = _find_shell(ui_tree(), prefer_framework=_reuse_enabled())
         if shell2 is None:
             raise NativeCoverageHalt("UNCERTAIN-HALT", "Shell lost after focus")
         if not shell2.get("active"):
@@ -355,8 +389,9 @@ def run_native_coverage_suite(
                     time.sleep(0.4)
                     note("U0_dismiss", title)
 
-        shell = _find_shell(ui_tree())
-        note("U0_ui", f"shell={shell}")
+        prefer_fw = _reuse_enabled()
+        shell = _find_shell(ui_tree(), prefer_framework=prefer_fw)
+        note("U0_ui", f"shell={shell} prefer_fw={prefer_fw}")
         if shell is None:
             if menu_select is not None:
                 menu_select("Workbench/Execute command...")
@@ -397,19 +432,26 @@ def run_native_coverage_suite(
             for _ in range(24):
                 key("backspace")
             time.sleep(0.1)
-            type_text("C:NewShell")
-            note("U0_type_C_NewShell")
+            open_cmd = FRAMEWORK_NEWSHELL_CMD if prefer_fw else "C:NewShell"
+            type_text(open_cmd)
+            note("U0_type_NewShell", open_cmd)
             time.sleep(0.3)
             shown = screen_text()
-            if "C:NewShell" not in shown and "NewShell" not in shown:
+            ok_open = (
+                open_cmd in shown
+                or "NewShell" in shown
+                or (prefer_fw and FRAMEWORK_SHELL_TITLE in shown)
+            )
+            if not ok_open:
                 raise NativeCoverageHalt(
-                    "UNCERTAIN-HALT", "C:NewShell not observed before Return"
+                    "UNCERTAIN-HALT",
+                    f"{open_cmd!r} not observed before Return",
                 )
             key("return")
             time.sleep(1.8)
-            shell = _find_shell(ui_tree())
+            shell = _find_shell(ui_tree(), prefer_framework=prefer_fw)
             if shell is None:
-                raise NativeCoverageHalt("UNCERTAIN-HALT", "C:NewShell failed")
+                raise NativeCoverageHalt("UNCERTAIN-HALT", "NewShell failed")
             note("U0_shell", str(shell.get("title")))
 
         if click is not None and shell:
@@ -1066,17 +1108,14 @@ def run_native_coverage_suite(
             shell_line(f"C:Delete {RUN_ROOT} ALL FORCE")
             time.sleep(0.8)
 
-        # Prefer Shell reuse between suite invocations to avoid ApolloOS
-        # NewShell→EndShell unreclaimed free memory (defect candidate).
-        leave_shell = bool(reuse_shell) or (
-            os.environ.get("ATEST_REUSE_SHELL", "").strip() == "1"
-        )
+        # Dedicated ATEST-FW Shell: leave resident for routine testing so
+        # ApolloOS NewShell→EndShell unreclaimed free memory is not paid each run.
+        leave_shell = _reuse_enabled()
         if leave_shell:
-            # Park cwd off session drawers; leave Shell window for next run.
             shell_line("cd SYS:")
             note(
                 "R1_shell_reuse",
-                "Shell left resident (ATEST_REUSE_SHELL / reuse_shell)",
+                f"framework Shell {FRAMEWORK_SHELL_TITLE} left resident",
             )
             time.sleep(0.5)
         else:
@@ -1088,7 +1127,6 @@ def run_native_coverage_suite(
             if _find_shell(ui_tree()) is not None:
                 raise NativeCoverageHalt("CLEANUP-FAIL", "Shell still present")
             note("R1_endshell", "shell absent")
-            # Memory after verified Shell termination (process release).
             time.sleep(1.0)
 
         def _force_absent(root: str, ram_name: str) -> bool:
@@ -1133,17 +1171,33 @@ def run_native_coverage_suite(
         run_root_absent = run_drawer not in final
         ev.staging_absent_after = staging_absent
         ev.run_root_absent_after = run_root_absent
+        fw_present = _find_framework_shell(ui_tree()) is not None
         shell_gone = _find_shell(ui_tree()) is None
+        # normal_cleanup_ok: session drawers only — never conflated with Shell residency.
+        ev.normal_cleanup_ok = bool(staging_absent and run_root_absent)
         if leave_shell:
-            # Staging/RUN_ROOT cleanup is authoritative; Shell residency is intentional.
+            ev.shell_residency = {
+                "intentional": True,
+                "title": FRAMEWORK_SHELL_TITLE,
+                "present": fw_present or not shell_gone,
+                "class": "framework_owned_reusable",
+                "counted_as_normal_cleanup": False,
+            }
+            # Cleanup verified on drawers; residency recorded separately.
             ev.cleanup_verified = bool(staging_absent and run_root_absent)
             note(
-                "R1_shell_state",
-                "resident" if not shell_gone else "absent_unexpected",
+                "R1_shell_residency",
+                json.dumps(ev.shell_residency, sort_keys=True),
             )
         else:
+            ev.shell_residency = {
+                "intentional": False,
+                "title": None,
+                "present": not shell_gone,
+                "class": "ended",
+                "counted_as_normal_cleanup": False,
+            }
             ev.cleanup_verified = staging_absent and run_root_absent and shell_gone
-        ev.normal_cleanup_ok = bool(staging_absent and run_root_absent)
         locked_paths = []
         if not staging_absent:
             locked_paths.append(STAGING)

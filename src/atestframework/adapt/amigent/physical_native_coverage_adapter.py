@@ -58,7 +58,8 @@ class PhysicalNativeCoverageAdapter:
     amigent_src: Path
     harness_path: Path | None = None
     harness_mode: str = "all"
-    reuse_shell: bool = False
+    # Routine ADR-0012 testing uses the dedicated ATEST-FW Shell by default.
+    reuse_shell: bool = True
     environment: str = "workbench"
     confined_echo_shell_route: bool = True
     objective_authorised: bool = True
@@ -284,6 +285,7 @@ class PhysicalNativeCoverageAdapter:
             "route_reason": ev.reason,
             "staging_lock": dict(ev.staging_lock),
             "cleanup_verified": ev.cleanup_verified,
+            "shell_residency": dict(ev.shell_residency),
             "owned_paths": sorted(self.owned_paths),
             "interim_failures": list(ev.interim_failures),
             "batches": [

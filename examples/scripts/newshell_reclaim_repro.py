@@ -208,8 +208,7 @@ def main() -> int:
 
     for rep in range(1, args.repeats + 1):
         try:
-            safety.resume(host)
-            time.sleep(0.3)
+            # No per-iteration safety.resume — fail-closed on connect/ops errors.
             before, _ = free_and_sysinfo()
             screen = Amigentd(
                 roster if roster else host, port, timeout=60, key=key
