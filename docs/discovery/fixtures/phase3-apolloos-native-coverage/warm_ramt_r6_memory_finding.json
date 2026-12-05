@@ -1,0 +1,18 @@
+{
+  "campaign": "apolloos_native_warm_ramt_r6",
+  "adr_0012": true,
+  "tip": "f325395",
+  "exec_scratch": "RAM:T/",
+  "functional": "3/3 first-attempt 74/74",
+  "normal_cleanup": "3/3 staging+RUN_ROOT absent",
+  "warm_baseline_free": 971240736,
+  "delta_from_warm_baseline": [-92016, -147168, -202320],
+  "per_run_free_steps_after": [-55152, -55152],
+  "memory_interpretation": "cumulative_per_run_loss",
+  "finding": "After the first warm run (−92 KiB vs baseline), each successive warm run loses a further ≈55 KiB relative to the prior post-cleanup free level. This is cumulative, not a one-time stable residual.",
+  "app_availmem_recovery": {
+    "status": "retained_intermittent_candidate",
+    "fail_count_this_campaign": 0
+  },
+  "tolerances_inflated": false
+}

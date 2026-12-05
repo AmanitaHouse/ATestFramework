@@ -45,19 +45,30 @@ Fixture:
 
 ## 4. Memory trend
 
+### r5 (accepted)
+
 | Run | Free Δ (bytes) | Cleanup |
 | --- | --- | --- |
 | warm1 first (fail `app_availmem_recovery`) | −139776 | normal |
 | warm1 retry PASS | −55000 | normal |
 | warm2 / warm3 PASS | −55000 (where measured) | normal |
 
-No unbounded growth across warm successes after the first residual step.
+### r6 (explicit `RAM:T/`, warm baseline)
+
+| Run | Δ vs warm baseline | Step vs prior after |
+| --- | --- | --- |
+| warm1 | −92016 | — |
+| warm2 | −147168 | **−55152** |
+| warm3 | −202320 | **−55152** |
+
+**Finding:** the ≈55 KiB figure is a **cumulative per-run loss** after the first warm run, not a one-time stable residual. Tolerances were not inflated.
 
 ## 5. Genuine defects
 
 | Item | Classification |
 | --- | --- |
-| `app_availmem_recovery` once on warm1 first after prior campaign residual | Single-occurrence candidate; not reproducible on retry / warm2 / warm3 |
+| `app_availmem_recovery` | **Retained intermittent candidate** (r5 warm1 first); r6 fail count 0; auto mem samples on recur |
+| Cumulative ≈55 KiB free loss per warm run (r6) | Measured residual / candidate leak — not a one-time plateau |
 | Case-oracle reproducible failures | **None** |
 
 ## 6. Outstanding limitations
