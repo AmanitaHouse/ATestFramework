@@ -63,12 +63,30 @@ Fixture:
 
 **Finding:** the ≈55 KiB figure is a **cumulative per-run loss** after the first warm run, not a one-time stable residual. Tolerances were not inflated.
 
+### Root cause (ADR-0012 isolation)
+
+| Probe | Δ free (bytes) | Interpretation |
+| --- | --- | --- |
+| soft_prep only | **0** | Prep is not the leak |
+| stage harness + delete (no execute) | **0** | File staging is not the leak |
+| idle Shell-route (no batches) | **−53896** exact ×3 | Framework overhead without subsystems |
+| NewShell → EndShell only | **−53208** exact ×3 | Dominates the quantum |
+| r6 warm `all` step | **−55152** | Shell cycle + small suite/RexxMast extras |
+
+**Classification:** **ApolloOS defect candidate** — after verified `EndShell` (Shell window absent, RAM: clean), ≈**53208** bytes remain unreclaimed. Subsystem batches are not required. Framework staging cleanup is not the holder.
+
+**Disposable AmigaOS 3.1 compare:** NewShell→EndShell and NewCLI→EndCLI reclaim to within 512 B slack; window gone and process not listed (`tasks()`). Defect report: [`phase3-apolloos-newshell-reclaim-defect.md`](phase3-apolloos-newshell-reclaim-defect.md).
+
+Smallest reproducer: Workbench Execute → `C:NewShell` → `EndShell` → measure `sysinfo.total_free`.
+
+Fixtures: [`warm_ramt_r6_memory_finding.json`](fixtures/phase3-apolloos-native-coverage/warm_ramt_r6_memory_finding.json), [`newshell_reclaim_defect.json`](fixtures/phase3-apolloos-native-coverage/newshell_reclaim_defect.json).
+
 ## 5. Genuine defects
 
 | Item | Classification |
 | --- | --- |
 | `app_availmem_recovery` | **Retained intermittent candidate** (r5 warm1 first); r6 fail count 0; auto mem samples on recur |
-| Cumulative ≈55 KiB free loss per warm run (r6) | Measured residual / candidate leak — not a one-time plateau |
+| Cumulative ≈55 KiB free loss per warm run (r6) | **Root-caused** — NewShell/EndShell unreclaimed ≈53208 B (ApolloOS defect candidate); not a subsystem leak |
 | Case-oracle reproducible failures | **None** |
 
 ## 6. Outstanding limitations

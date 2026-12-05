@@ -713,8 +713,11 @@ class PhysicalNativeCoverageAdapter:
             return " / ".join(e["text"] for e in chain)
 
         try:
-            # Focus Workbench only when positively identified (no blind coords).
+            # Focus Workbench for menus. Prefer title match; when titles are
+            # empty (observed on ApolloOS Workbench), focus the largest
+            # window that yields a Workbench menu strip after click.
             tree0 = screen.ui_tree()
+            focused = False
             for w in tree0 if isinstance(tree0, list) else []:
                 if (
                     isinstance(w, dict)
@@ -728,7 +731,38 @@ class PhysicalNativeCoverageAdapter:
                         False,
                     )
                     time.sleep(0.3)
+                    focused = True
                     break
+            if not focused:
+                candidates = [
+                    w
+                    for w in (tree0 if isinstance(tree0, list) else [])
+                    if isinstance(w, dict)
+                    and w.get("kind") == "window"
+                    and int(w.get("w", 0)) >= 320
+                    and int(w.get("h", 0)) >= 200
+                ]
+                candidates.sort(
+                    key=lambda w: int(w.get("w", 0)) * int(w.get("h", 0)),
+                    reverse=True,
+                )
+                for w in candidates[:2]:
+                    screen.click(
+                        int(w["x"]) + max(40, int(w["w"]) // 2),
+                        int(w["y"]) + 8,
+                        "left",
+                        False,
+                    )
+                    time.sleep(0.35)
+                    menus_now = screen.menus()
+                    if any(
+                        isinstance(e, dict)
+                        and e.get("kind") == "menu"
+                        and str(e.get("text", "")).lower() == "workbench"
+                        for e in (menus_now if isinstance(menus_now, list) else [])
+                    ):
+                        focused = True
+                        break
             ledger = (
                 Path(
                     "/mnt/d/Development/per/ATestFramework/.atestframework/"

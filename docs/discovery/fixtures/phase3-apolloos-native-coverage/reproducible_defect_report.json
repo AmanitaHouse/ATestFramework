@@ -30,9 +30,24 @@
       "summary": "RexxMast startup approximately -48KiB once per boot",
       "classification": "measured_resident_service",
       "mitigation": "Reported separately from cumulative leakage"
+    },
+    {
+      "id": "newshell_endshell_unreclaimed_53208",
+      "summary": "Each Workbench NewShell→EndShell cycle loses ≈53208 bytes of sysinfo.total_free after Shell is verified absent; idle Shell-route −53896; warm all −55152",
+      "classification": "apolloos_defect_candidate",
+      "smallest_reproducer": "NewShell then EndShell; measure free; RAM: clean",
+      "not": "subsystem batch leak; staging file leak; soft_prep; RexxMast cumulative after warm baseline",
+      "evidence": [
+        ".atestframework/.../leak-isolation-55152-r3/",
+        ".atestframework/.../leak-minimal-repro/MINIMAL_REPRO_SUMMARY.json",
+        "docs/.../warm_ramt_r6_memory_finding.json"
+      ],
+      "disposable_compare": "AmigaOS 3.1 WinUAE reclaim |Δ|≤512 for NewShell and NewCLI; ApolloOS −53208",
+      "defect_report": "docs/discovery/phase3-apolloos-newshell-reclaim-defect.md"
     }
   ],
   "comparison_notes": [
-    "Disposable WinUAE lock-vs-verdict separation retained; physical isolation identified arexx/RexxMast program-dir as holder"
+    "Disposable WinUAE lock-vs-verdict separation retained; physical isolation identified arexx/RexxMast program-dir as holder",
+    "Disposable AmigaOS 3.1 NewShell/NewCLI reclaim within slack; ApolloOS NewShell unreclaimed 53208 B confirmed"
   ]
 }

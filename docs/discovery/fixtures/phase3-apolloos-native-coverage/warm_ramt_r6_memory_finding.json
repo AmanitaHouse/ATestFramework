@@ -1,18 +1,69 @@
 {
   "campaign": "apolloos_native_warm_ramt_r6",
   "adr_0012": true,
-  "tip": "f325395",
+  "investigation": "resource_leakage_55152",
+  "tip_at_isolation": "377ccfb",
   "exec_scratch": "RAM:T/",
-  "functional": "3/3 first-attempt 74/74",
-  "normal_cleanup": "3/3 staging+RUN_ROOT absent",
-  "warm_baseline_free": 971240736,
-  "delta_from_warm_baseline": [-92016, -147168, -202320],
-  "per_run_free_steps_after": [-55152, -55152],
-  "memory_interpretation": "cumulative_per_run_loss",
-  "finding": "After the first warm run (−92 KiB vs baseline), each successive warm run loses a further ≈55 KiB relative to the prior post-cleanup free level. This is cumulative, not a one-time stable residual.",
-  "app_availmem_recovery": {
-    "status": "retained_intermittent_candidate",
-    "fail_count_this_campaign": 0
+  "functional_r6": "accepted 3/3 first-attempt 74/74",
+  "normal_cleanup_r6": "accepted 3/3 staging+RUN_ROOT absent",
+  "reclaim_slack_bytes": 512,
+  "reclaim_slack_inflated": false,
+  "reboot_used_to_mask": false,
+  "quarantine_used_to_mask": false,
+  "warm_baseline_free_r6": 971240736,
+  "per_run_free_steps_after_r6": [-55152, -55152],
+  "isolation_r3": {
+    "evidence": ".atestframework/.../leak-isolation-55152-r3/LEAK_ISOLATION_SUMMARY.json",
+    "warm_rexxmast_baseline": true,
+    "idle_step_quantum_bytes": -53896,
+    "idle_steps": [-53896, -53896],
+    "subsystem_batches": "same −53896 quantum when cleanup OK (not subsystem-specific)",
+    "note": "Empty-title Workbench required focus recovery before valid matrix"
+  },
+  "minimal_repro": {
+    "evidence": ".atestframework/.../leak-minimal-repro/MINIMAL_REPRO_SUMMARY.json",
+    "soft_prep_only_deltas": [0, 0],
+    "idle_full_route_deltas": [-53896, -53896, -53896],
+    "shell_only_newshell_endshell_deltas": [-53208, -53208, -53208],
+    "stage_delete_only_deltas": [0, 0, 0],
+    "harness_bytes": 42696,
+    "shell_gone_verified": true,
+    "ram_clean_after": ["Clipboards", "ENV", "T", "amigentd.out"]
+  },
+  "root_cause": {
+    "classification": "apolloos_defect_candidate",
+    "summary": "Workbench NewShell → EndShell leaves ≈53208 bytes unreclaimed in sysinfo.total_free after the Shell window is verified absent. This dominates the warm −55152 B/run loss.",
+    "not": [
+      "subsystem batch OS API leak (idle and shell_only reproduce without batches)",
+      "framework staging/file write leak (stage_delete_only delta 0)",
+      "soft_prep overhead (delta 0)",
+      "RexxMast cumulative resident growth after warm baseline (shell_only has no RexxMast)"
+    ],
+    "decomposition_bytes": {
+      "shell_only_newshell_endshell": 53208,
+      "idle_route_extra_over_shell_only": 688,
+      "r6_all_warm_step": 55152,
+      "r6_all_extra_over_shell_only": 1944
+    },
+    "framework_role": "ADR-0012 Shell-route opens a new Shell each suite invocation; it triggers the OS retention but does not itself retain session-owned RAM drawers after verified cleanup.",
+    "disposable_amigaos_compare": {
+      "status": "completed",
+      "environment": "WinUAE A4000Test-shell-route-disposable (Kickstart 40.68)",
+      "newshell_endshell_deltas": [-512, 48, -24],
+      "newcli_endcli_deltas": [24, -24, 48],
+      "near_zero_within_512": true,
+      "matches_apollo_53208": false,
+      "window_gone_and_process_absent": true,
+      "evidence": ".atestframework/.../disposable-r92-a4000/evidence/newshell-reclaim-compare/"
+    }
+  },
+  "smallest_reproducer": "Focus Workbench → Execute command → C:NewShell → EndShell → measure sysinfo.total_free; expect ≈ −53208 per cycle with Shell absent and RAM: clean",
+  "defect_report": "docs/discovery/phase3-apolloos-newshell-reclaim-defect.md",
+  "regression": {
+    "module": "src/atestframework/newshell_reclaim.py",
+    "unit_test": "tests/unit/test_newshell_reclaim.py",
+    "fixture": "docs/discovery/fixtures/phase3-apolloos-native-coverage/newshell_reclaim_defect.json",
+    "live_script": "examples/scripts/newshell_reclaim_repro.py"
   },
   "tolerances_inflated": false
 }

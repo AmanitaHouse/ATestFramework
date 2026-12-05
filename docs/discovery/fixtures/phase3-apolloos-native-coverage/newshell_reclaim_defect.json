@@ -1,0 +1,43 @@
+{
+  "defect_id": "newshell_endshell_unreclaimed_53208",
+  "classification": "apolloos_defect_candidate",
+  "adr_0012": true,
+  "reclaim_slack_bytes": 512,
+  "reclaim_slack_inflated": false,
+  "apolloos_physical": {
+    "target": "apollo-v4-sa-phys-1",
+    "host": "10.20.20.199",
+    "os": "ApolloOS",
+    "newshell_endshell_deltas_bytes": [-53208, -53208, -53208],
+    "idle_shell_route_deltas_bytes": [-53896, -53896, -53896],
+    "warm_all_step_deltas_bytes": [-55152, -55152],
+    "soft_prep_deltas_bytes": [0, 0],
+    "stage_delete_only_deltas_bytes": [0, 0, 0],
+    "window_gone_after_endshell": true,
+    "measurement": "sysinfo.total_free after verified EndShell"
+  },
+  "disposable_amigaos_31_reference": {
+    "environment": "WinUAE A4000Test disposable (Kickstart 40.68 / AmigaOS 3.1)",
+    "config": "A4000Test-shell-route-disposable.uae",
+    "bsdsocket_emu": true,
+    "host": "127.0.0.1",
+    "port": 16801,
+    "cpu_reported": "68040",
+    "kickstart": "40.68",
+    "newshell_endshell_deltas_bytes": [-512, 48, -24],
+    "newcli_endcli_deltas_bytes": [24, -24, 48],
+    "window_gone": [true, true, true],
+    "process_task_still_listed": [false, false, false],
+    "near_zero_within_slack": true,
+    "matches_apollo_53208": false
+  },
+  "controls": {
+    "soft_prep_only": "delta 0",
+    "stage_harness_delete_no_execute": "delta 0",
+    "subsystem_batches_not_required": true,
+    "rexxmast_not_required": true
+  },
+  "smallest_reproducer": "Workbench/Execute command… → C:NewShell → EndShell → measure sysinfo.total_free",
+  "comparison_summary": "ApolloOS loses ≈53208 B per NewShell→EndShell; AmigaOS 3.1 disposable reclaims to within 512 B slack. On the reference, window absence coincides with process task absence (tasks()). Physical amigentd lacks protocol-6 tasks(); physical evidence is window absence + exact free quantum.",
+  "physical_tasks_api": "unavailable_protocol_below_6"
+}
