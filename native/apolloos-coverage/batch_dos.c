@@ -5,6 +5,7 @@
 #include <dos/dos.h>
 #include <dos/dosextens.h>
 #include <proto/dos.h>
+#include <stdio.h>
 #include <string.h>
 
 #define STAGING STAGING_ROOT
@@ -668,6 +669,95 @@ LONG run_batch_dos(void)
         }
         DeleteFile((CONST_STRPTR)PATH_FILE);
         cov_case(&st, "dos_setfiledate", ok, ok ? NULL : fail);
+    }
+
+    /*
+     * Boundary past EOF: Seek beyond EOF may return error (dos Autodoc /
+     * version-dependent) OR succeed with subsequent Read returning 0.
+     * Either documented outcome PASSes; nonzero Read FAILs.
+     */
+    {
+        const char *fail = "past EOF";
+        char detail[80];
+
+        fh = Open((CONST_STRPTR)PATH_FILE, MODE_NEWFILE);
+        ok = (fh != 0);
+        if (ok) {
+            Write(fh, (APTR) "XY", 2);
+            Close(fh);
+        }
+        if (ok) {
+            fh = Open((CONST_STRPTR)PATH_FILE, MODE_OLDFILE);
+            ok = (fh != 0);
+            if (ok) {
+                pos = Seek(fh, 100, OFFSET_BEGINNING);
+                if (pos < 0) {
+                    ok = TRUE;
+                    sprintf(detail, "Seek rejected IoErr=%ld", (long)IoErr());
+                    fail = NULL;
+                } else {
+                    n = Read(fh, buf, 8);
+                    ok = (n == 0);
+                    if (!ok)
+                        fail = "Read past EOF nonzero";
+                    else {
+                        sprintf(detail, "Seek ok Read=0");
+                        fail = NULL;
+                    }
+                }
+                Close(fh);
+            }
+        }
+        DeleteFile((CONST_STRPTR)PATH_FILE);
+        cov_case(&st, "dos_seek_past_eof", ok,
+                 ok ? (fail ? NULL : detail) : fail);
+    }
+
+    /* Empty file: Open/Read returns 0 (boundary). */
+    {
+        fh = Open((CONST_STRPTR)PATH_FILE, MODE_NEWFILE);
+        ok = (fh != 0);
+        if (ok)
+            Close(fh);
+        if (ok) {
+            fh = Open((CONST_STRPTR)PATH_FILE, MODE_OLDFILE);
+            ok = (fh != 0);
+            if (ok) {
+                n = Read(fh, buf, 8);
+                ok = (n == 0);
+                Close(fh);
+            }
+        }
+        DeleteFile((CONST_STRPTR)PATH_FILE);
+        cov_case(&st, "dos_read_empty", ok, ok ? NULL : "empty Read");
+    }
+
+    /* Exclusive lock prevents DeleteFile (object in use / protected). */
+    {
+        const char *fail = "exclusive vs DeleteFile";
+        const char *path = STAGING_ROOT "/dos_excl_del.bin";
+
+        DeleteFile((CONST_STRPTR)path);
+        fh = Open((CONST_STRPTR)path, MODE_NEWFILE);
+        ok = (fh != 0);
+        if (ok) {
+            Write(fh, (APTR) "E", 1);
+            Close(fh);
+        }
+        if (ok) {
+            lock = Lock((CONST_STRPTR)path, EXCLUSIVE_LOCK);
+            ok = (lock != 0);
+            if (!ok)
+                fail = "EXCLUSIVE_LOCK";
+            if (ok) {
+                ok = !DeleteFile((CONST_STRPTR)path);
+                if (!ok)
+                    fail = "DeleteFile succeeded under exclusive";
+                UnLock(lock);
+            }
+        }
+        DeleteFile((CONST_STRPTR)path);
+        cov_case(&st, "dos_excl_blocks_delete", ok, ok ? NULL : fail);
     }
 
     /* Delete probe artefacts (best-effort). */

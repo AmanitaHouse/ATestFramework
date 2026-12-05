@@ -124,6 +124,16 @@ LONG run_batch_asyncio(void)
     ok = TRUE;
     cov_case(&st, "async_abortio", ok, NULL);
 
+    /* CheckIO while request still pending must return NULL (not complete). */
+    tr->tr_node.io_Command = TR_ADDREQUEST;
+    tr->tr_time.tv_secs = 1;
+    tr->tr_time.tv_micro = 0;
+    SendIO((struct IORequest *)tr);
+    ok = (CheckIO((struct IORequest *)tr) == NULL);
+    AbortIO((struct IORequest *)tr);
+    WaitIO((struct IORequest *)tr);
+    cov_case(&st, "async_checkio_pending", ok, ok ? NULL : "CheckIO non-NULL early");
+
     CloseDevice((struct IORequest *)tr);
     DeleteIORequest((struct IORequest *)tr);
     DeleteMsgPort(port);

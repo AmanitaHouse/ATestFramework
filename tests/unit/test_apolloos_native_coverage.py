@@ -45,8 +45,13 @@ def test_catalogue_covers_requested_domains() -> None:
     assert "gfx_cgx_map_classify" in EXPECTED_CASES["graphics"]
     assert "gfx_cgx_write_oob" in EXPECTED_CASES["graphics"]
     assert "dos_namefromlock" in EXPECTED_CASES["dos"]
+    assert "dos_seek_past_eof" in EXPECTED_CASES["dos"]
     assert "exec_signal_free" in EXPECTED_CASES["exec"]
-    assert expected_case_count() >= 108
+    assert "exec_msg_two_workers" in EXPECTED_CASES["exec"]
+    assert "timer_microhz_doio" in EXPECTED_CASES["timer"]
+    assert "async_checkio_pending" in EXPECTED_CASES["asyncio"]
+    assert "arexx_ipc_putget_reply" in EXPECTED_CASES["arexx"]
+    assert expected_case_count() >= 118
 
 
 def test_inconclusive_is_not_os_defect() -> None:

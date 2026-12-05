@@ -7,6 +7,7 @@
 #include <exec/tasks.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
+#include <stdio.h>
 #include <string.h>
 
 static struct Task *g_parent;
@@ -279,15 +280,39 @@ LONG run_batch_exec(void)
                  ok ? NULL : "AvailMem not recovered");
     }
 
-    /* AllocMem error handling: impossible size must return NULL. */
+    /*
+     * AllocMem error handling without compromising ADR-0003 reserve:
+     * request more than currently free so success is unexpected; if the API
+     * misbehaves and returns a block, free it immediately and FAIL.
+     */
     {
+        ULONG freeb;
+        ULONG req;
+        ULONG after;
         APTR huge;
+        char detail[96];
 
-        huge = AllocMem(0x7FFFFFF0UL, MEMF_ANY);
-        ok = (huge == NULL);
-        if (huge)
-            FreeMem(huge, 0x7FFFFFF0UL);
-        cov_case(&st, "exec_allocmem_fail", ok, ok ? NULL : "AllocMem non-NULL");
+        freeb = AvailMem(MEMF_ANY);
+        if (freeb <= COV_MEM_RESERVE_BYTES + 65536UL) {
+            cov_inconclusive(&st, "exec_allocmem_fail", "free below reserve+slack");
+        } else {
+            req = freeb + 65536UL;
+            if (req < freeb)
+                req = freeb; /* saturate; still >= freeb */
+            huge = AllocMem(req, MEMF_ANY);
+            ok = (huge == NULL);
+            if (huge) {
+                FreeMem(huge, req);
+                ok = FALSE;
+            }
+            after = AvailMem(MEMF_ANY);
+            if (after < COV_MEM_RESERVE_BYTES)
+                ok = FALSE;
+            sprintf(detail, "req=%lu free0=%lu free1=%lu",
+                    (unsigned long)req, (unsigned long)freeb,
+                    (unsigned long)after);
+            cov_case(&st, "exec_allocmem_fail", ok, ok ? detail : detail);
+        }
     }
 
     /* AllocSignal / FreeSignal lifecycle (resource ownership). */
@@ -305,6 +330,56 @@ LONG run_batch_exec(void)
                 FreeSignal(sig2);
         }
         cov_case(&st, "exec_signal_free", ok, ok ? NULL : "AllocSignal/FreeSignal");
+    }
+
+    /* Concurrent PutMsg from two workers into one shared MsgPort. */
+    {
+        struct MsgPort *dst;
+        struct Message *m1;
+        struct Message *m2;
+        struct Task *ta;
+        struct Task *tb;
+        const char *fail = "concurrent PutMsg";
+
+        g_msg_dst = NULL;
+        dst = CreateMsgPort();
+        ok = (dst != NULL);
+        if (!ok)
+            fail = "CreateMsgPort";
+        if (ok) {
+            g_msg_dst = dst;
+            ta = CreateTask((STRPTR) "ATEST_MSG_A", 0L, (APTR)msg_worker_entry,
+                            4096L);
+            tb = CreateTask((STRPTR) "ATEST_MSG_B", 0L, (APTR)msg_worker_entry,
+                            4096L);
+            ok = (ta != NULL && tb != NULL);
+            if (!ok)
+                fail = "CreateTask";
+            if (ok) {
+                WaitPort(dst);
+                m1 = GetMsg(dst);
+                WaitPort(dst);
+                m2 = GetMsg(dst);
+                ok = (m1 != NULL && m2 != NULL && m1 != m2);
+                if (!ok)
+                    fail = "GetMsg count";
+                if (m1)
+                    FreeMem(m1, sizeof(struct Message));
+                if (m2)
+                    FreeMem(m2, sizeof(struct Message));
+                RemTask(ta);
+                RemTask(tb);
+                Delay(2);
+            } else {
+                if (ta)
+                    RemTask(ta);
+                if (tb)
+                    RemTask(tb);
+            }
+            g_msg_dst = NULL;
+            DeleteMsgPort(dst);
+        }
+        cov_case(&st, "exec_msg_two_workers", ok, ok ? NULL : fail);
     }
 
     cov_finish_batch(&st, "exec");

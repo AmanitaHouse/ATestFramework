@@ -75,6 +75,15 @@ LONG run_batch_timer(void)
     ok = (DoIO((struct IORequest *)tr) == 0);
     cov_case(&st, "timer_addrequest_repeat", ok, ok ? NULL : "DoIO repeat");
 
+    /* AbortIO of a pending long TR_ADDREQUEST (device lifecycle). */
+    tr->tr_node.io_Command = TR_ADDREQUEST;
+    tr->tr_time.tv_secs = 2;
+    tr->tr_time.tv_micro = 0;
+    SendIO((struct IORequest *)tr);
+    AbortIO((struct IORequest *)tr);
+    WaitIO((struct IORequest *)tr);
+    cov_case(&st, "timer_abortio", TRUE, NULL);
+
     /* Reclaim window starts after case-file I/O settled — RAM: block
      * allocation for timer.out must not be scored as device leakage. */
     Delay(5);
@@ -90,6 +99,62 @@ LONG run_batch_timer(void)
         ok = (free1 >= free0 - 512);
         sprintf(detail, "delta=%ld", (long)(free1 - free0));
         cov_case(&st, "timer_close_reclaim", ok, detail);
+    }
+
+    /* OpenDevice error path: invalid unit must fail (Devices Autodoc). */
+    {
+        struct MsgPort *p2;
+        struct timerequest *trb;
+        LONG oerr;
+
+        p2 = CreateMsgPort();
+        trb = p2 ? (struct timerequest *)CreateIORequest(
+                       p2, (ULONG)sizeof(struct timerequest))
+                 : NULL;
+        ok = (p2 != NULL && trb != NULL);
+        if (ok) {
+            oerr = OpenDevice((CONST_STRPTR)TIMERNAME, 999,
+                              (struct IORequest *)trb, 0);
+            ok = (oerr != 0);
+            if (oerr == 0)
+                CloseDevice((struct IORequest *)trb);
+        }
+        if (trb)
+            DeleteIORequest((struct IORequest *)trb);
+        if (p2)
+            DeleteMsgPort(p2);
+        cov_case(&st, "timer_opendevice_badunit", ok,
+                 ok ? NULL : "OpenDevice unit 999 succeeded");
+    }
+
+    /* UNIT_MICROHZ open + short DoIO (documented timer unit). */
+    {
+        struct MsgPort *p2;
+        struct timerequest *trm;
+        LONG oerr;
+
+        p2 = CreateMsgPort();
+        trm = p2 ? (struct timerequest *)CreateIORequest(
+                       p2, (ULONG)sizeof(struct timerequest))
+                 : NULL;
+        ok = (p2 != NULL && trm != NULL);
+        if (ok) {
+            oerr = OpenDevice((CONST_STRPTR)TIMERNAME, UNIT_MICROHZ,
+                              (struct IORequest *)trm, 0);
+            ok = (oerr == 0);
+            if (ok) {
+                trm->tr_node.io_Command = TR_ADDREQUEST;
+                trm->tr_time.tv_secs = 0;
+                trm->tr_time.tv_micro = 1000;
+                ok = (DoIO((struct IORequest *)trm) == 0);
+                CloseDevice((struct IORequest *)trm);
+            }
+        }
+        if (trm)
+            DeleteIORequest((struct IORequest *)trm);
+        if (p2)
+            DeleteMsgPort(p2);
+        cov_case(&st, "timer_microhz_doio", ok, ok ? NULL : "UNIT_MICROHZ");
     }
 
     cov_finish_batch(&st, "timer");

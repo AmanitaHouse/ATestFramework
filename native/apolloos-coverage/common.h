@@ -11,6 +11,8 @@
 #define RUN_ROOT "RAM:atest-run"
 #define EXEC_SCRATCH "RAM:T"
 #define AREXX_SCRATCH "RAM:T/"
+/* ADR-0003: keep at least this much free around allocation-failure probes. */
+#define COV_MEM_RESERVE_BYTES (1024UL * 1024UL)
 #define SUITE_PASS_TOKEN "ATEST_NATIVE_SUITE_PASS"
 #define SUITE_FAIL_TOKEN "ATEST_NATIVE_SUITE_FAIL"
 #define BATCH_PASS_TOKEN "ATEST_NATIVE_BATCH_PASS"

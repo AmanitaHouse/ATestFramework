@@ -47,6 +47,7 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "exec_alloc_release_cycles",
         "exec_allocmem_fail",
         "exec_signal_free",
+        "exec_msg_two_workers",
     ),
     "dos": (
         "dos_fh_write_read",
@@ -72,6 +73,9 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "dos_ioerr_delete_missing",
         "dos_namefromlock",
         "dos_setfiledate",
+        "dos_seek_past_eof",
+        "dos_read_empty",
+        "dos_excl_blocks_delete",
     ),
     "intuition": (
         "intui_openlib",
@@ -146,7 +150,10 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "timer_open_device",
         "timer_addrequest_vblank",
         "timer_addrequest_repeat",
+        "timer_abortio",
         "timer_close_reclaim",
+        "timer_opendevice_badunit",
+        "timer_microhz_doio",
     ),
     "asyncio": (
         "async_setup",
@@ -155,6 +162,7 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "async_checkio_complete",
         "async_overlap_two_requests",
         "async_abortio",
+        "async_checkio_pending",
     ),
     "arexx": (
         "arexx_open_rexxsyslib",
@@ -167,6 +175,7 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "arexx_host_port_delete",
         "arexx_reclaim",
         "arexx_findport_absent",
+        "arexx_ipc_putget_reply",
     ),
     "apps": (
         "app_open_intuition",

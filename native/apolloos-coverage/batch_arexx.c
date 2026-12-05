@@ -169,6 +169,71 @@ LONG run_batch_arexx(void)
         cov_case(&st, "arexx_findport_absent", ok, ok ? NULL : "FindPort hit");
     }
 
+    /*
+     * Interprocess messaging: two named ports PutMsg/GetMsg (ARexx-style
+     * host port pattern without requiring RexxMsg layout).
+     */
+    {
+        struct MsgPort *a;
+        struct MsgPort *b;
+        struct Message *m;
+        struct Message *got;
+        const char *fail = "port PutMsg/GetMsg";
+
+        a = CreateMsgPort();
+        b = CreateMsgPort();
+        ok = (a != NULL && b != NULL);
+        if (!ok)
+            fail = "CreateMsgPort";
+        if (ok) {
+            a->mp_Node.ln_Name = (char *) "ATEST_IPC_A";
+            b->mp_Node.ln_Name = (char *) "ATEST_IPC_B";
+            AddPort(a);
+            AddPort(b);
+            ok = (FindPort((CONST_STRPTR) "ATEST_IPC_B") == b);
+            if (!ok)
+                fail = "FindPort B";
+            if (ok) {
+                m = (struct Message *)AllocMem(sizeof(struct Message),
+                                               MEMF_PUBLIC | MEMF_CLEAR);
+                ok = (m != NULL);
+                if (!ok)
+                    fail = "AllocMem Message";
+                if (ok) {
+                    m->mn_ReplyPort = a;
+                    m->mn_Node.ln_Type = NT_MESSAGE;
+                    m->mn_Length = sizeof(struct Message);
+                    PutMsg(b, m);
+                    WaitPort(b);
+                    got = GetMsg(b);
+                    ok = (got == m);
+                    if (!ok)
+                        fail = "GetMsg identity";
+                    if (got) {
+                        ReplyMsg(got);
+                        WaitPort(a);
+                        got = GetMsg(a);
+                        ok = ok && (got == m);
+                        if (got)
+                            FreeMem(got, sizeof(struct Message));
+                        else if (m)
+                            FreeMem(m, sizeof(struct Message));
+                    }
+                }
+            }
+            RemPort(a);
+            RemPort(b);
+            DeleteMsgPort(a);
+            DeleteMsgPort(b);
+        } else {
+            if (a)
+                DeleteMsgPort(a);
+            if (b)
+                DeleteMsgPort(b);
+        }
+        cov_case(&st, "arexx_ipc_putget_reply", ok, ok ? NULL : fail);
+    }
+
     if (RexxSysBase) {
         CloseLibrary(RexxSysBase);
         RexxSysBase = NULL;
