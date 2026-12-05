@@ -1,0 +1,15 @@
+bounded_output_systemtags_harness R92/R93 ceiling=64
+dos.library version=40 revision=3
+CASE alloc_accounting
+  store_cap=160 dos_buf=32 handler_band=512 (accounted separately; not double-counted)
+CASE dos_exact_span
+  case=dos_exact_span rc=0 written=32 rejected=1 tripped=1 writes=2 ends=0 flush=1 cap=32 close=1 shut=1 store=160 dosbuf=0 overhead=512
+  case=dos_span rc=0 written=6 rejected=5 tripped=1 writes=2 ends=0 flush=1 cap=6 close=1 shut=1 store=160 dosbuf=0 overhead=512
+CASE buffered_flush
+  case=buffered_flush rc=0 written=20 rejected=20 tripped=1 writes=2 ends=0 flush=1 cap=20 close=1 shut=1 store=160 dosbuf=32 overhead=512
+CASE echo_oracle
+  case=echo_oracle rc=0 written=16 rejected=0 tripped=0 writes=2 ends=0 flush=0 cap=16 close=1 shut=1 store=160 dosbuf=0 overhead=512
+CASE systemtags_flood_writer
+  flood_writer rc=10 (Write-fail != termination)
+  case=systemtags_flood_writer rc=10 written=64 rejected=17 tripped=1 writes=6 ends=0 flush=2 cap=64 close=1 shut=1 store=160 dosbuf=0 overhead=512
+ALL PASS
