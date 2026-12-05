@@ -44,9 +44,10 @@ Agents differ in what they can see (see also [`CONTRIBUTING.md`](CONTRIBUTING.md
   workstation identities (for example `deryk`). Distinguish GitHub web-flow
   committer metadata (`GitHub <noreply@github.com>`) from incorrect local
   identities. Run `tools/check-git-identity.sh commit` (or the PowerShell
-  equivalent) before committing; use `tools/tag-annotated.sh` for annotated
-  tags. Do **not** rewrite published history or move release tags without
-  explicit operator authorisation after a verified isolated correction.
+  equivalent) before committing; the pre-push hook verifies ranges being
+  pushed; use `tools/tag-annotated.sh` for annotated tags. Do **not** rewrite
+  published history or move release tags without explicit operator
+  authorisation after a verified isolated correction.
 - **Explicit operator authorisation is required before performing any of the following:**
   - Creating commits, pushing branches, or deleting branches.
   - Opening, modifying, or merging Pull Requests.

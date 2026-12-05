@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import sys
@@ -12,29 +11,18 @@ CANON_NAME = "AmanitaHouse"
 CANON_EMAIL = "226066545+AmanitaHouse@users.noreply.github.com"
 
 
-def _cfg(key: str) -> str:
+def _resolved(kind: str) -> tuple[str, str]:
+    """Return (name, email) from `git var GIT_AUTHOR_IDENT` / `GIT_COMMITTER_IDENT`."""
     try:
-        return subprocess.check_output(
-            ["git", "config", "--get", key], text=True, stderr=subprocess.DEVNULL
+        ident = subprocess.check_output(
+            ["git", "var", kind], text=True, stderr=subprocess.DEVNULL
         ).strip()
     except Exception:
-        return ""
-
-
-def _effective(kind: str) -> tuple[str, str]:
-    if kind == "author":
-        return (
-            os.environ.get("GIT_AUTHOR_NAME") or _cfg("user.name"),
-            os.environ.get("GIT_AUTHOR_EMAIL") or _cfg("user.email"),
-        )
-    return (
-        os.environ.get("GIT_COMMITTER_NAME")
-        or os.environ.get("GIT_AUTHOR_NAME")
-        or _cfg("user.name"),
-        os.environ.get("GIT_COMMITTER_EMAIL")
-        or os.environ.get("GIT_AUTHOR_EMAIL")
-        or _cfg("user.email"),
-    )
+        return ("", "")
+    m = re.match(r"^(.*) <([^>]+)>", ident)
+    if not m:
+        return ("", "")
+    return (m.group(1), m.group(2))
 
 
 def main() -> int:
@@ -44,19 +32,23 @@ def main() -> int:
     except json.JSONDecodeError:
         payload = {}
     cmd = str(payload.get("command") or payload.get("commandLine") or "")
-    # Match commit / annotated tag creation (not status/log).
     is_commit = bool(re.search(r"\bgit(?:\.exe)?\s+commit\b", cmd, re.I))
     is_ann_tag = bool(
         re.search(r"\bgit(?:\.exe)?\s+tag\b[^\n]*\s(-a|--annotate)\b", cmd, re.I)
     )
-    if not is_commit and not is_ann_tag:
+    is_push = bool(re.search(r"\bgit(?:\.exe)?\s+push\b", cmd, re.I))
+    if not is_commit and not is_ann_tag and not is_push:
         print(json.dumps({"permission": "allow"}))
         return 0
 
-    an, ae = _effective("author")
-    cn, ce = _effective("committer")
+    an, ae = _resolved("GIT_AUTHOR_IDENT")
+    cn, ce = _resolved("GIT_COMMITTER_IDENT")
+
     if is_commit:
-        if (an, ae) != (CANON_NAME, CANON_EMAIL) or (cn, ce) != (CANON_NAME, CANON_EMAIL):
+        if (an, ae) != (CANON_NAME, CANON_EMAIL) or (cn, ce) != (
+            CANON_NAME,
+            CANON_EMAIL,
+        ):
             print(
                 json.dumps(
                     {
@@ -64,7 +56,7 @@ def main() -> int:
                         "user_message": (
                             f"git-identity: local commit requires "
                             f"{CANON_NAME} <{CANON_EMAIL}> "
-                            f"(got author={an} <{ae}>, committer={cn} <{ce}>). "
+                            f"(resolved author={an} <{ae}>, committer={cn} <{ce}>). "
                             "GitHub <noreply@github.com> is valid only for "
                             "GitHub web-flow merges."
                         ),
@@ -81,8 +73,26 @@ def main() -> int:
                         "user_message": (
                             f"git-identity: annotated tag requires tagger "
                             f"{CANON_NAME} <{CANON_EMAIL}> "
-                            f"(got {cn} <{ce}>). Use tools/tag-annotated.sh "
+                            f"(resolved {cn} <{ce}>). Use tools/tag-annotated.sh "
                             "after identity is corrected."
+                        ),
+                    }
+                )
+            )
+            return 0
+    if is_push:
+        # Pre-push hook performs range verification; here only ensure local
+        # resolved identity is canonical so force-pushes are not made under
+        # a defective workstation identity.
+        if (cn, ce) != (CANON_NAME, CANON_EMAIL):
+            print(
+                json.dumps(
+                    {
+                        "permission": "deny",
+                        "user_message": (
+                            f"git-identity: push requires resolved committer "
+                            f"{CANON_NAME} <{CANON_EMAIL}> "
+                            f"(got {cn} <{ce}>)."
                         ),
                     }
                 )

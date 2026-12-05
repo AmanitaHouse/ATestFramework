@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Refuse pushes that introduce non-canonical commit/tag identities.
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+if [[ -f "$ROOT/tools/check-git-identity.sh" ]]; then
+  exec bash "$ROOT/tools/check-git-identity.sh" pre-push
+fi
+echo "git-identity: missing tools/check-git-identity.sh" >&2
+exit 1
