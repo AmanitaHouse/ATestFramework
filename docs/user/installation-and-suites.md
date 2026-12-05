@@ -173,8 +173,31 @@ register_adapter("my_lab_sim", _factory)
 ```
 
 Built-ins already registered: `simulated`, `isolated_observation`,
-`disposable_amigaos_observation`, `confined_echo_shell` (locked Echo Shell-route;
-no unrestricted EXEC).
+`disposable_amigaos_observation`, `confined_echo_shell` (locked Echo / confined
+native-app Shell-route; no unrestricted EXEC).
+
+### Confined Echo / app target-config (credentials by reference)
+
+```json
+{
+  "adapter": "confined_echo_shell",
+  "target_id": "apollo-v4-sa-phys-1",
+  "adapter_options": {
+    "host": "10.20.20.199",
+    "port": 6801,
+    "roster": "amiga-…",
+    "key_path": "/path/to/amigent/key",
+    "amigent_src": "/path/to/amigent/src",
+    "objective_authorised": true,
+    "require_tls": true
+  }
+}
+```
+
+- Prefer `key_path` or `key_env` — do not embed session keys in JSON.
+- `objective_authorised` defaults to **false** (fail closed).
+- Optional `app_binary_path` enables `observe_confined_shell_app` for a native
+  micro-app via the same confined Shell-route (still no `amiga_exec`).
 
 ## Portable observation and Echo
 

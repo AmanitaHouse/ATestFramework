@@ -22,7 +22,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Phase 2** | Discovery, Capability Audit & Specification Design | **In progress** | Observed discovery trees retained; inventory not fully verified; no verified operational baseline |
 | **Phase 3** | Technology Selection & Vertical-Slice Prototype | **Partially complete** | Stack + simulated runner; formal observation; ApolloOS behavioural/native catalogue **baseline accepted (138)**; catalogue expansion **suspended** |
 | **Phase 3b** | Framework Reusability & Portable Suites | **Accepted** | Consumer workflow milestone accepted; real-target portability follow-on delivered |
-| **Phase 3c** | Real-target portability | **Practical increment delivered** | Adapter registry; physical ApolloOS confined Echo + disposable AmigaOS observation via CLI; app suite; suite accounting |
+| **Phase 3c** | Real-target portability | **Accepted / live consumer closed** | Installed-package consumer CLI; live disposable WinUAE + physical ApolloOS; confined native app; secure key refs |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | AmigaOS target profile; generalise ApolloOS-specific assumptions |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
@@ -98,8 +98,12 @@ details.
 5. Independent application-oriented suite (`examples/suites/app_oriented/`).
 6. Close-out: [`discovery/phase3-real-target-portability-closeout.md`](discovery/phase3-real-target-portability-closeout.md).
 
-**Still deferred:** live disposable WinUAE Echo when MCP is down; AmigaOS catalogue
-campaign; unrestricted EXEC; ApolloOS catalogue expansion (suspended).
+**Live consumer close-out:**
+[`discovery/phase3-live-consumer-portability-closeout.md`](discovery/phase3-live-consumer-portability-closeout.md)
+(`tools/bootstrap_live_consumer_portability.py`).
+
+**Still deferred:** AmigaOS catalogue campaign; unrestricted EXEC; ApolloOS
+catalogue expansion (suspended).
 
 ---
 

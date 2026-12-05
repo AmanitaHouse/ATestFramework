@@ -36,6 +36,7 @@ _BUILTIN_OP_CAPS = {
     "observe_amiga_dos_command": "obs.amiga_dos_command",
     "observe_amiga_dos_regression": "obs.amiga_dos_command",
     "observe_apolloos_native_coverage": "obs.amiga_dos_command",
+    "observe_confined_shell_app": "obs.confined_shell_app",
 }
 
 

@@ -74,9 +74,15 @@ def _find_shell(tree: Any) -> dict | None:
     windows = [
         w for w in tree if isinstance(w, dict) and w.get("kind") == "window"
     ]
+    # Disposable Shell-route boots an idle window titled ATEST (no "Shell"/"CLI").
+    title_hints = ("shell", "cli", "atest")
     for w in windows:
         title = str(w.get("title", "")).lower()
-        if ("shell" in title or "cli" in title) and w.get("active"):
+        if any(h in title for h in title_hints) and w.get("active"):
+            return w
+    for w in windows:
+        title = str(w.get("title", "")).lower()
+        if any(h in title for h in title_hints):
             return w
     for w in windows:
         title = str(w.get("title", "")).lower()

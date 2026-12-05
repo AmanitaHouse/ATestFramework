@@ -92,16 +92,20 @@ def _require_str(options: Mapping[str, Any], key: str) -> str:
 def _factory_confined_echo_shell(options: Mapping[str, Any]) -> Any:
     """Confined Echo Shell-route adapter (physical ApolloOS or disposable).
 
-    Requires host/port/roster/key/amigent_src. Never enables classic EXEC.
+    Requires host/port/roster/amigent_src and a key *reference* (``key_path`` or
+    ``key_env``; inline ``key`` discouraged). ``objective_authorised`` must be
+    explicitly true — default is false. Never enables classic EXEC.
     """
     from atestframework.adapt.amigent.physical_echo_shell_adapter import (
         PhysicalEchoShellAdapter,
     )
+    from atestframework.secrets import resolve_path_option, resolve_secret_ref
 
     host = _require_str(options, "host")
-    roster = _require_str(options, "roster")
-    key = _require_str(options, "key")
-    amigent_src = Path(_require_str(options, "amigent_src"))
+    # Disposable loopback uses host as channel identity; physical uses roster id.
+    roster = str(options.get("roster", "")).strip() or host
+    key = resolve_secret_ref(options)
+    amigent_src = resolve_path_option(options, "amigent_src")
     if not amigent_src.is_dir():
         raise TargetConfigError(
             f"adapter_options.amigent_src is not a directory: {amigent_src}"
@@ -112,6 +116,24 @@ def _factory_confined_echo_shell(options: Mapping[str, Any]) -> Any:
     except (TypeError, ValueError) as exc:
         raise TargetConfigError("adapter_options.port must be an integer") from exc
     environment = str(options.get("environment", "workbench"))
+    # Fail closed: physical contact requires an explicit authorisation flag.
+    authorised = options.get("objective_authorised", False)
+    if isinstance(authorised, str):
+        authorised = authorised.strip().lower() in {"1", "true", "yes"}
+    else:
+        authorised = bool(authorised)
+    require_tls = options.get("require_tls", True)
+    if isinstance(require_tls, str):
+        require_tls = require_tls.strip().lower() in {"1", "true", "yes"}
+    else:
+        require_tls = bool(require_tls)
+    app_binary_path = None
+    if options.get("app_binary_path"):
+        app_binary_path = resolve_path_option(options, "app_binary_path")
+        if not app_binary_path.is_file():
+            raise TargetConfigError(
+                f"adapter_options.app_binary_path not a file: {app_binary_path}"
+            )
     return PhysicalEchoShellAdapter(
         host=host,
         port=port,
@@ -120,7 +142,9 @@ def _factory_confined_echo_shell(options: Mapping[str, Any]) -> Any:
         amigent_src=amigent_src,
         environment=environment,
         confined_echo_shell_route=True,
-        objective_authorised=bool(options.get("objective_authorised", True)),
+        objective_authorised=authorised,
+        require_tls=require_tls,
+        app_binary_path=app_binary_path,
     )
 
 

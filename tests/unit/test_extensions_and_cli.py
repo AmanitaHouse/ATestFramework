@@ -182,6 +182,43 @@ def test_target_config_defers_unknown_adapter_to_create():
         create_adapter("nope_not_registered")
 
 
+def test_confined_echo_requires_explicit_authorisation_and_key_path(tmp_path):
+    from atestframework.adapt.builtins import ensure_builtin_adapters
+    from atestframework.adapt.registry import clear_adapter_registry
+    from atestframework.target_config import TargetConfigError
+
+    clear_adapter_registry()
+    ensure_builtin_adapters(force=True)
+    key = tmp_path / "key"
+    key.write_text("secret-material\n", encoding="utf-8")
+    ami = tmp_path / "ami"
+    ami.mkdir()
+    with pytest.raises(TargetConfigError, match="key_path|key_env|key"):
+        create_adapter(
+            "confined_echo_shell",
+            options={
+                "host": "127.0.0.1",
+                "port": 16801,
+                "roster": "127.0.0.1",
+                "amigent_src": str(ami),
+                "objective_authorised": True,
+            },
+        )
+    adapter = create_adapter(
+        "confined_echo_shell",
+        options={
+            "host": "127.0.0.1",
+            "port": 16801,
+            "roster": "127.0.0.1",
+            "key_path": str(key),
+            "amigent_src": str(ami),
+        },
+    )
+    assert adapter.objective_authorised is False
+    assert adapter.physical_contact_allowed() is False
+    assert adapter.key == "secret-material"
+
+
 def test_register_adapter_without_factory_edit():
     from atestframework.adapt.builtins import ensure_builtin_adapters
     from atestframework.adapt.registry import clear_adapter_registry, register_adapter

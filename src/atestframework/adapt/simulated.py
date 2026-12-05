@@ -93,6 +93,7 @@ class SimulatedAdapter:
         "sim.cleanup",
         "obs.directory_listing",
         "obs.amiga_dos_command",
+        "obs.confined_shell_app",
     }))
     free_bytes: int = 8 * 1024 * 1024
     reserve_bytes: int = 1 * 1024 * 1024
@@ -588,6 +589,16 @@ class SimulatedAdapter:
                     self.last_rc = ORACLE_RC
                 outputs.append(self.last_output)
                 _ = ORACLE_COMMAND_ABSOLUTE
+            elif name == "observe_confined_shell_app":
+                if cleanup_mode or phase != "execute":
+                    raise AdapterError(
+                        "observe_confined_shell_app is only admitted during execute"
+                    )
+                from atestframework.adapt.amigent.app_shell_route import APP_TOKEN
+
+                self.last_output = APP_TOKEN
+                self.last_rc = 0
+                outputs.append(self.last_output)
             elif name == "observe_amiga_dos_regression":
                 if cleanup_mode or phase != "execute":
                     raise AdapterError(

@@ -217,6 +217,17 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                 raise ValidationError(
                     f"{field}: observe_amiga_dos_command is only admitted in execute"
                 )
+        elif name == "observe_confined_shell_app":
+            unknown = set(op.args) - set()
+            if unknown:
+                raise ValidationError(
+                    f"{field}: observe_confined_shell_app unknown args "
+                    f"refused: {sorted(unknown)}"
+                )
+            if field in {"prepare", "cleanup"}:
+                raise ValidationError(
+                    f"{field}: observe_confined_shell_app is only admitted in execute"
+                )
         elif name == "observe_amiga_dos_regression":
             unknown = set(op.args) - OBSERVE_AMIGA_DOS_REGRESSION_ARGS
             if unknown:
@@ -424,6 +435,17 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
             if kinds["output_equals"].args.get("value") != ORACLE_STDOUT:
                 raise ValidationError(
                     f"output_equals must be {ORACLE_STDOUT!r} for locked Echo oracle"
+                )
+        elif op_name == "observe_confined_shell_app":
+            from atestframework.adapt.amigent.app_shell_route import APP_TOKEN
+
+            if kinds["return_code_equals"].args.get("value") != ORACLE_RC:
+                raise ValidationError(
+                    f"return_code_equals must be {ORACLE_RC} for confined shell app"
+                )
+            if kinds["output_equals"].args.get("value") != APP_TOKEN:
+                raise ValidationError(
+                    f"output_equals must be {APP_TOKEN!r} for confined shell app"
                 )
         elif op_name == "observe_amiga_dos_regression":
             if kinds["return_code_equals"].args.get("value") != ORACLE_RC:

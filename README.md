@@ -44,7 +44,7 @@ ATestFramework is designed to:
 | Adapter registration | `register_adapter` (extensions need not edit the factory) |
 | Extension registration | `register_operation` / `register_assertion` (trusted code; safety-preserving) |
 | Out-of-tree consumer | Demonstrated via installed package (`tools/bootstrap_out_of_tree_consumer.py`) |
-| Real-target portability | Physical ApolloOS confined Echo + disposable AmigaOS observation via CLI |
+| Real-target portability | Live consumer CLI: physical ApolloOS + disposable WinUAE Echo/app; key_path refs |
 
 ## Quick start (simulated — no physical target)
 

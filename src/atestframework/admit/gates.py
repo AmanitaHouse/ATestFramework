@@ -72,6 +72,9 @@ def _verified_echo_shell_route_ownership(
         return op.args.get("suite") == "amiga_dos_small"
     if name == "observe_apolloos_native_coverage":
         return op.args.get("suite") == "apolloos_native_coverage"
+    if name == "observe_confined_shell_app":
+        # Same Shell-route ownership class; adapter must expose app binary path.
+        return getattr(adapter, "app_binary_path", None) is not None
     return False
 
 
