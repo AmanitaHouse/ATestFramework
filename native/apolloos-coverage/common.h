@@ -26,6 +26,9 @@ BOOL cov_ensure_staging(void);
 void cov_write_done(const char *name);
 void cov_write_suite_token(BOOL ok);
 void cov_write_process_rc(LONG rc);
+/* Host-action request file under staging (Shell-route performs OS input). */
+BOOL cov_write_host_req(const char *name, const char *body);
+BOOL cov_wait_host_ack(const char *name, LONG ticks);
 
 /* Library bases required by Amiga proto headers (single definition in common.c). */
 extern struct IntuitionBase *IntuitionBase;

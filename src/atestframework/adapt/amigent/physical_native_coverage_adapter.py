@@ -618,10 +618,15 @@ class PhysicalNativeCoverageAdapter:
         def mkdir(path: str):
             return _file_op("mkdir", lambda: file_ch.makedir(path))
 
-        def write_file(path: str, data: bytes):
+        def write_file(path: str, data: bytes | str):
+            payload = (
+                data
+                if isinstance(data, (bytes, bytearray))
+                else str(data).encode("iso-8859-1", errors="replace")
+            )
             return _file_op(
                 "write_file",
-                lambda: file_ch.write_file(path, data, append=False),
+                lambda: file_ch.write_file(path, payload, append=False),
             )
 
         def delete(path: str):
@@ -706,6 +711,14 @@ class PhysicalNativeCoverageAdapter:
         try:
             screen.click(200, 200, "left", False)
             time.sleep(0.3)
+            ledger = (
+                Path(
+                    "/mnt/d/Development/per/ATestFramework/.atestframework/"
+                    "host-state/physical-enablement/"
+                    "physical-standalone-execution-2026-12-05/"
+                    "native_coverage_session_ledger.json"
+                )
+            )
             return run_native_coverage_suite(
                 harness_bytes=harness_bytes,
                 list_dir=list_dir,
@@ -722,7 +735,10 @@ class PhysicalNativeCoverageAdapter:
                 move=screen.move,
                 button=screen.button,
                 click=screen.click,
-                poll_seconds=180.0,
+                drag=screen.drag,
+                session_ledger=ledger,
+                free_bytes_before=self.free_bytes if self.resources_measured else None,
+                poll_seconds=240.0,
             )
         except CommunicationsError:
             self._mark_held(safety)

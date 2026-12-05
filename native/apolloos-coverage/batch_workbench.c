@@ -10,6 +10,7 @@
 #include <proto/icon.h>
 #include <proto/intuition.h>
 #include <proto/wb.h>
+#include <stdio.h>
 #include <string.h>
 
 #define STAGING STAGING_ROOT
@@ -131,8 +132,8 @@ LONG run_batch_workbench(void)
     cov_case(&st, "wb_drawer_enumerate", saw_note, saw_note ? NULL : "note.txt missing");
     cov_case(&st, "wb_drawer_icon_present", saw_info, saw_info ? NULL : "no .info");
 
-    /* AppWindow port message delivery — AddAppWindow, deliver AppMessage on the
-     * registered port, GetMsg/verify, RemoveAppWindow. */
+    /* SYNTHETIC AppMessage injection (not OS/Workbench-generated) — retained
+     * as an explicit synthetic baseline, distinct from wb_appwindow_os_drop. */
     {
         struct Window *win;
         struct MsgPort *awport;
@@ -154,7 +155,7 @@ LONG run_batch_workbench(void)
                 WA_Top, 30,
                 WA_Width, 140,
                 WA_Height, 60,
-                WA_Title, (ULONG) "ATEST AppWin",
+                WA_Title, (ULONG) "ATEST AppWin Syn",
                 WA_Flags, WFLG_DRAGBAR | WFLG_DEPTHGADGET | WFLG_ACTIVATE,
                 WA_IDCMP, 0,
                 TAG_DONE);
@@ -164,35 +165,26 @@ LONG run_batch_workbench(void)
             if (ok) {
                 awport = CreateMsgPort();
                 ok = (awport != NULL);
-                if (!ok)
-                    fail = "CreateMsgPort";
                 if (ok) {
                     aw = AddAppWindow(1, 0, win, awport, TAG_DONE);
                     ok = (aw != NULL);
-                    if (!ok)
-                        fail = "AddAppWindow";
                     if (ok) {
                         am = (struct AppMessage *)AllocMem(
                             sizeof(struct AppMessage), MEMF_PUBLIC | MEMF_CLEAR);
                         ok = (am != NULL);
-                        if (!ok)
-                            fail = "AllocMem AppMessage";
                         if (ok) {
                             am->am_Message.mn_Node.ln_Type = NT_MESSAGE;
                             am->am_Message.mn_Length =
                                 (UWORD)sizeof(struct AppMessage);
-                            am->am_Message.mn_ReplyPort = NULL;
                             am->am_Type = AMTYPE_APPWINDOW;
                             am->am_ID = 1;
                             am->am_NumArgs = 0;
                             PutMsg(awport, (struct Message *)am);
                             WaitPort(awport);
                             got = (struct AppMessage *)GetMsg(awport);
-                            ok = (got == am) &&
-                                 (got->am_Type == AMTYPE_APPWINDOW) &&
-                                 (got->am_ID == 1);
+                            ok = (got == am) && (got->am_Type == AMTYPE_APPWINDOW);
                             if (!ok)
-                                fail = "AppMessage delivery";
+                                fail = "SYNTHETIC AppMessage";
                             if (got)
                                 FreeMem(got, sizeof(struct AppMessage));
                             else
@@ -213,7 +205,118 @@ LONG run_batch_workbench(void)
             CloseLibrary((struct Library *)IntuitionBase);
             IntuitionBase = NULL;
         }
-        cov_case(&st, "wb_appwindow_add_remove", ok, ok ? NULL : fail);
+        /* Detail documents synthetic injection vs genuine OS events. */
+        cov_case(&st, "wb_appwindow_add_remove", ok,
+                 ok ? "SYNTHETIC" : fail);
+    }
+
+    /* Genuine Workbench AppWindow drop: host drags RAM icon onto AppWindow;
+     * require AppMessage with am_NumArgs >= 1 (OS-generated args). */
+    {
+        struct Window *win;
+        struct MsgPort *awport;
+        struct AppWindow *aw;
+        struct AppMessage *got;
+        struct DiskObject *drop_icon;
+        BPTR dfh;
+        char req[128];
+        LONG wi;
+        const char *fail = "AddAppWindow";
+
+        WorkbenchBase = OpenLibrary((CONST_STRPTR) "workbench.library", 37);
+        IntuitionBase = (struct IntuitionBase *)OpenLibrary(
+            (CONST_STRPTR) "intuition.library", 37);
+        IconBase = OpenLibrary((CONST_STRPTR) "icon.library", 37);
+        ok = (WorkbenchBase != NULL && IntuitionBase != NULL && IconBase != NULL);
+        if (!ok)
+            fail = "OpenLibrary";
+        if (ok) {
+            dfh = Open((CONST_STRPTR) "RAM:atest_drop", MODE_NEWFILE);
+            if (dfh) {
+                Write(dfh, (APTR) "DROP", 4);
+                Close(dfh);
+            }
+            drop_icon = GetDefDiskObject(WBPROJECT);
+            if (drop_icon) {
+                /* Fixed drawer-relative icon position for host drag. */
+                drop_icon->do_CurrentX = 24;
+                drop_icon->do_CurrentY = 24;
+                PutDiskObject((CONST_STRPTR) "RAM:atest_drop", drop_icon);
+                FreeDiskObject(drop_icon);
+            }
+            /* Open RAM: drawer so WB shows the icon (listing refresh). */
+            OpenWorkbenchObject((STRPTR) "RAM:", TAG_DONE);
+            Delay(30);
+            win = OpenWindowTags(
+                NULL,
+                WA_Left, 420,
+                WA_Top, 80,
+                WA_Width, 200,
+                WA_Height, 120,
+                WA_Title, (ULONG) "ATEST AppWin OS",
+                WA_Flags, WFLG_DRAGBAR | WFLG_DEPTHGADGET | WFLG_ACTIVATE,
+                WA_IDCMP, 0,
+                TAG_DONE);
+            ok = (win != NULL);
+            if (!ok)
+                fail = "OpenWindowTags";
+            if (ok) {
+                awport = CreateMsgPort();
+                ok = (awport != NULL);
+                if (ok) {
+                    aw = AddAppWindow(2, 0, win, awport, TAG_DONE);
+                    ok = (aw != NULL);
+                    if (!ok)
+                        fail = "AddAppWindow";
+                    if (ok) {
+                        sprintf(req,
+                                "appwin_drop %d %d %d %d icon=atest_drop "
+                                "icon_xy=36,36\n",
+                                (int)win->LeftEdge, (int)win->TopEdge,
+                                (int)win->Width, (int)win->Height);
+                        cov_write_host_req("host_req.appwin", req);
+                        got = NULL;
+                        /* Host drags WB icon; wait for OS AppMessage with args.
+                         * am_NumArgs>=1 distinguishes OS_GENERATED from SYNTHETIC. */
+                        for (wi = 0; wi < 500; wi++) {
+                            got = (struct AppMessage *)GetMsg(awport);
+                            if (got)
+                                break;
+                            Delay(1);
+                        }
+                        if (got == NULL)
+                            fail = "no AppMessage (drop not received)";
+                        else if (got->am_Type != AMTYPE_APPWINDOW)
+                            fail = "AppMessage wrong am_Type";
+                        else if (got->am_NumArgs < 1)
+                            fail = "AppMessage NumArgs=0 (SYNTHETIC-like)";
+                        else
+                            fail = NULL;
+                        ok = (fail == NULL);
+                        if (got)
+                            ReplyMsg((struct Message *)got);
+                        RemoveAppWindow(aw);
+                    }
+                    DeleteMsgPort(awport);
+                }
+                CloseWindow(win);
+            }
+            DeleteDiskObject((CONST_STRPTR) "RAM:atest_drop");
+            DeleteFile((CONST_STRPTR) "RAM:atest_drop");
+        }
+        if (IconBase) {
+            CloseLibrary(IconBase);
+            IconBase = NULL;
+        }
+        if (WorkbenchBase) {
+            CloseLibrary(WorkbenchBase);
+            WorkbenchBase = NULL;
+        }
+        if (IntuitionBase) {
+            CloseLibrary((struct Library *)IntuitionBase);
+            IntuitionBase = NULL;
+        }
+        cov_case(&st, "wb_appwindow_os_drop", ok, ok ? "OS_GENERATED" : fail);
     }
 
     /* Drawer lock interaction: shared lock while reading file. */

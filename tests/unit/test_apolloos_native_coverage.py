@@ -20,13 +20,15 @@ def test_catalogue_covers_requested_domains() -> None:
         "graphics",
         "workbench",
     }
-    # Baseline 29 retained + expansion cases.
-    assert expected_case_count() >= 29
-    assert "exec_msg_putget" in EXPECTED_CASES["exec"]
+    # Strengthened catalogue: concurrent/cycles, OS IDCMP, OS AppWindow drop.
+    assert expected_case_count() >= 43
+    assert "exec_concurrent_workers" in EXPECTED_CASES["exec"]
+    assert "exec_alloc_release_cycles" in EXPECTED_CASES["exec"]
     assert "dos_lock_contention" in EXPECTED_CASES["dos"]
-    assert "intui_menu_strip" in EXPECTED_CASES["intuition"]
+    assert "intui_gadget_idcmp" in EXPECTED_CASES["intuition"]
+    assert "intui_menu_idcmp" in EXPECTED_CASES["intuition"]
     assert "gfx_layers_clip" in EXPECTED_CASES["graphics"]
-    assert "wb_appwindow_add_remove" in EXPECTED_CASES["workbench"]
+    assert "wb_appwindow_os_drop" in EXPECTED_CASES["workbench"]
 
 
 def _pass_batch(batch: str) -> str:

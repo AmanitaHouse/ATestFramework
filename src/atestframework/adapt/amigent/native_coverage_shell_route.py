@@ -7,7 +7,9 @@ refused. Staging-lock residual is recorded separately from suite PASS/FAIL.
 
 from __future__ import annotations
 
+import json
 import os
+import secrets
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,11 +40,15 @@ class NativeCoverageEvidence:
     suite_rc: int | None = None  # verdict rc from case oracles
     process_rc: int | None = None  # harness-written process return code
     shell_rc: int | None = None  # Shell $RC after harness command completion
+    session_id: str = ""
     owned_paths: list[str] = field(default_factory=list)
+    free_bytes_before: int | None = None
+    free_bytes_after: int | None = None
     staging_lock: dict[str, Any] = field(default_factory=dict)
     interim_failures: list[dict[str, Any]] = field(default_factory=list)
     cleanup_verified: bool | None = None
     staging_absent_after: bool | None = None
+    host_actions: list[dict[str, Any]] = field(default_factory=list)
 
 
 class NativeCoverageHalt(Exception):
@@ -85,6 +91,52 @@ def _centre(entry: dict) -> tuple[int, int]:
     )
 
 
+def _find_named_ui(tree: Any, name: str) -> dict | None:
+    """Depth-first search for a ui_tree node whose text/title/name matches."""
+    needle = name.lower()
+
+    def walk(node: Any) -> dict | None:
+        if isinstance(node, dict):
+            for key in ("text", "title", "name", "label"):
+                val = str(node.get(key, "")).lower()
+                if needle in val and node.get("w", 1) and node.get("h", 1):
+                    return node
+            for child in node.get("children") or node.get("nodes") or []:
+                hit = walk(child)
+                if hit:
+                    return hit
+        elif isinstance(node, list):
+            for item in node:
+                hit = walk(item)
+                if hit:
+                    return hit
+        return None
+
+    return walk(tree)
+
+
+def _ledger_load(path: Path | None) -> set[str]:
+    if path is None or not path.is_file():
+        return set()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return {str(x) for x in data.get("session_ids", [])}
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def _ledger_add(path: Path | None, session_id: str) -> None:
+    if path is None:
+        return
+    ids = _ledger_load(path)
+    ids.add(session_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"session_ids": sorted(ids)}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def run_native_coverage_suite(
     *,
     harness_bytes: bytes,
@@ -102,6 +154,9 @@ def run_native_coverage_suite(
     move: Callable[[int, int], Any] | None = None,
     button: Callable[[str, bool], Any] | None = None,
     click: Callable[..., Any] | None = None,
+    drag: Callable[..., Any] | None = None,
+    session_ledger: Path | None = None,
+    free_bytes_before: int | None = None,
     poll_seconds: float = 90.0,
 ) -> NativeCoverageEvidence:
     if os.environ.get("AMIGENT_TESTING") != "1":
@@ -110,21 +165,49 @@ def run_native_coverage_suite(
         raise NativeCoverageHalt("ENV", "harness_bytes empty")
 
     ev = NativeCoverageEvidence()
+    ev.free_bytes_before = free_bytes_before
     drawer = "atest-apollo-cov"
     owned: set[str] = set()
+    session_id = secrets.token_hex(8)
+    ev.session_id = session_id
+    host_done: set[str] = set()
 
     def note(step: str, detail: str = "") -> None:
         ev.steps.append({"step": step, "detail": detail[:800]})
 
-    def shell_line(text: str, *, verify_substr: str) -> None:
-        """Type a Shell command; require positive on-screen verify before Return."""
+    def focus_active_shell() -> dict:
+        shell = _find_shell(ui_tree())
+        if shell is None:
+            raise NativeCoverageHalt("UNCERTAIN-HALT", "no Shell window for verify")
+        if click is not None:
+            click(
+                int(shell["x"]) + max(40, int(shell["w"]) // 2),
+                int(shell["y"]) + 8,
+                "left",
+                False,
+            )
+            time.sleep(0.25)
+        shell2 = _find_shell(ui_tree())
+        if shell2 is None:
+            raise NativeCoverageHalt("UNCERTAIN-HALT", "Shell lost after focus")
+        if not shell2.get("active"):
+            raise NativeCoverageHalt(
+                "UNCERTAIN-HALT", "intended Shell is not active before typing"
+            )
+        return shell2
+
+    def shell_line(text: str, *, verify_full: bool = True) -> None:
+        """Type full command into the active Shell; require complete text before Return."""
+        focus_active_shell()
         type_text(text)
-        time.sleep(0.25)
+        time.sleep(0.3)
         shown = screen_text()
-        if verify_substr not in shown:
+        needle = text if verify_full else text.split()[0]
+        if needle not in shown:
             raise NativeCoverageHalt(
                 "UNCERTAIN-HALT",
-                f"command text {verify_substr!r} not observed before Return",
+                f"complete command text {needle!r} not observed in active Shell "
+                "before Return",
             )
         key("return")
         time.sleep(0.5)
@@ -158,20 +241,21 @@ def run_native_coverage_suite(
                 except Exception:
                     time.sleep(0.5)
 
-    def _staging_is_ours(contents: set[str]) -> bool:
-        # Empty known staging drawer is residue from a prior aborted mkdir.
+    def _staging_owned_by_ledger(contents: set[str]) -> tuple[bool, str]:
+        """Ownership from session.owned record + host ledger — not filenames alone."""
         if not contents:
-            return True
-        markers = {
-            HARNESS_NAME,
-            "suite.done",
-            "suite.token",
-            "suite.rc",
-            "shell.rc",
-            "exec.out",
-            "dos.out",
-        }
-        return bool(contents & markers)
+            return True, "empty-drawer"
+        if "session.owned" not in contents:
+            return False, "missing session.owned record"
+        try:
+            sid = read_text(f"{STAGING}/session.owned").strip().splitlines()[0].strip()
+        except Exception as exc:  # noqa: BLE001
+            return False, f"session.owned unreadable: {exc}"
+        if not sid:
+            return False, "empty session.owned"
+        if sid not in _ledger_load(session_ledger):
+            return False, f"session_id {sid!r} not in ledger"
+        return True, sid
 
     try:
         names = _entry_names(list_dir("RAM:"))
@@ -183,13 +267,14 @@ def run_native_coverage_suite(
                 raise NativeCoverageHalt(
                     "COLLISION", f"leftover {STAGING} unreadable: {exc}"
                 ) from exc
-            if not _staging_is_ours(leftover):
+            ours, why = _staging_owned_by_ledger(leftover)
+            if not ours:
                 raise NativeCoverageHalt(
                     "COLLISION",
-                    f"leftover {STAGING} present but not session-owned "
-                    f"(contents={sorted(leftover)})",
+                    f"leftover {STAGING} not session-owned ({why}); "
+                    f"contents={sorted(leftover)}",
                 )
-            note("P0_clear_owned_leftover", f"markers={sorted(leftover & {HARNESS_NAME, 'suite.done', 'suite.token', 'suite.rc', 'exec.out', 'dos.out'})}")
+            note("P0_clear_owned_leftover", why)
             owned.add(STAGING)
             try:
                 rm_owned_tree(STAGING)
@@ -213,8 +298,11 @@ def run_native_coverage_suite(
 
         mkdir(STAGING)
         owned.add(STAGING)
+        write_file(f"{STAGING}/session.owned", f"{session_id}\n")
+        owned.add(f"{STAGING}/session.owned")
+        _ledger_add(session_ledger, session_id)
         ev.owned_paths = sorted(owned)
-        note("S1_mkdir_staging")
+        note("S1_mkdir_staging", f"session_id={session_id}")
 
         tree0 = ui_tree()
         if isinstance(tree0, list):
@@ -301,7 +389,7 @@ def run_native_coverage_suite(
             )
             time.sleep(0.3)
 
-        shell_line("cd RAM:", verify_substr="cd RAM:")
+        shell_line("cd RAM:")
 
         harness_path = f"{STAGING}/{HARNESS_NAME}"
         write_file(harness_path, harness_bytes)
@@ -309,22 +397,294 @@ def run_native_coverage_suite(
         ev.owned_paths = sorted(owned)
         note("S2_stage_harness", f"bytes={len(harness_bytes)}")
 
-        shell_line(f"C:Protect {harness_path} +e", verify_substr="Protect")
+        shell_line(f"C:Protect {harness_path} +e")
         time.sleep(0.3)
 
         invoke = f"{harness_path} all"
+        focus_active_shell()
         type_text(invoke)
         time.sleep(0.3)
         shown = screen_text()
-        if HARNESS_NAME not in shown:
+        if invoke not in shown:
             raise NativeCoverageHalt(
                 "UNCERTAIN-HALT",
-                "harness invoke text not observed before Return",
+                f"complete invoke {invoke!r} not observed in active Shell before Return",
             )
         key("return")
         note("S3_invoke", invoke)
 
         from atestframework.adapt.errors import CommunicationsError
+
+        def _write_host_ack(name: str) -> None:
+            try:
+                write_file(f"{STAGING}/{name}", "done\n")
+                owned.add(f"{STAGING}/{name}")
+            except Exception as exc:  # noqa: BLE001
+                note("host_ack_write_err", f"{name} {exc!r}")
+
+        def _activate_window_title_contains(needle: str) -> dict | None:
+            tree = ui_tree()
+            for w in tree if isinstance(tree, list) else []:
+                if (
+                    isinstance(w, dict)
+                    and w.get("kind") == "window"
+                    and needle.lower() in str(w.get("title", "")).lower()
+                ):
+                    if click is not None:
+                        click(
+                            int(w["x"]) + max(20, int(w["w"]) // 2),
+                            int(w["y"]) + 8,
+                            "left",
+                            False,
+                        )
+                        time.sleep(0.3)
+                    return w
+            return None
+
+        def _open_ram_drawer() -> None:
+            """Ensure a RAM: drawer window is open so WB icons are visible."""
+            tree = ui_tree()
+            for w in tree if isinstance(tree, list) else []:
+                if (
+                    isinstance(w, dict)
+                    and w.get("kind") == "window"
+                    and "ram" in str(w.get("title", "")).lower()
+                ):
+                    if click is not None:
+                        click(
+                            int(w["x"]) + 24,
+                            int(w["y"]) + 10,
+                            "left",
+                            False,
+                        )
+                        time.sleep(0.3)
+                    return
+            # Double-click RAM disk icon on Workbench.
+            icon = _find_named_ui(tree, "RAM")
+            if icon is not None and click is not None:
+                cx, cy = _centre(icon)
+                click(cx, cy, "left", False)
+                time.sleep(0.15)
+                click(cx, cy, "left", False)
+                time.sleep(0.8)
+
+        def service_host_requests(staging_names: set[str]) -> None:
+            """Perform OS input requested by the harness (genuine IDCMP/WB events)."""
+            if (
+                "host_req.gadget" in staging_names
+                and "host_req.gadget" not in host_done
+                and click is not None
+            ):
+                body = read_text(f"{STAGING}/host_req.gadget")
+                parts = body.strip().split()
+                if len(parts) >= 3 and parts[0] in {"click", "press"}:
+                    x, y = int(parts[1]), int(parts[2])
+                    _activate_window_title_contains("ATEST Intuition")
+                    if move is not None and button is not None:
+                        # Explicit press/release with dwell — RELVERIFY needs release.
+                        move(x, y)
+                        time.sleep(0.1)
+                        button("left", True)
+                        time.sleep(0.35)
+                        button("left", False)
+                        time.sleep(0.15)
+                    else:
+                        click(x, y, "left", False)
+                        time.sleep(0.1)
+                        click(x, y, "left", False)
+                    host_done.add("host_req.gadget")
+                    _write_host_ack("host_ack.gadget")
+                    ev.host_actions.append(
+                        {
+                            "action": "gadget_press",
+                            "x": x,
+                            "y": y,
+                            "event_class": "OS_GENERATED",
+                        }
+                    )
+                    note("host_gadget_click", f"{parts[0]} {x},{y}")
+            if (
+                "host_req.menu" in staging_names
+                and "host_req.menu" not in host_done
+            ):
+                body = read_text(f"{STAGING}/host_req.menu")
+                # "menu ATest/Item"
+                path = body.strip().split(None, 1)[-1] if body.strip() else ""
+                win = _activate_window_title_contains("ATEST Intuition")
+                selected = False
+                if path and menu_select is not None:
+                    try:
+                        menu_select(path)
+                        selected = True
+                    except Exception as exc:  # noqa: BLE001
+                        note("host_menu_select_err", repr(exc))
+                if (
+                    not selected
+                    and path
+                    and win is not None
+                    and move is not None
+                    and button is not None
+                ):
+                    # Fallback: open window menu strip via right-button hold.
+                    mx = int(win["x"]) + 28
+                    my = int(win["y"]) + 4
+                    move(mx, my)
+                    time.sleep(0.05)
+                    button("right", True)
+                    time.sleep(0.25)
+                    entries = menus() if menus is not None else []
+                    item = next(
+                        (
+                            e
+                            for e in entries
+                            if isinstance(e, dict)
+                            and e.get("kind") == "item"
+                            and "item" in str(e.get("text", "")).lower()
+                        ),
+                        None,
+                    )
+                    if item is not None:
+                        move(*_centre(item))
+                        time.sleep(0.15)
+                    button("right", False)
+                    selected = True
+                    note("host_menu_fallback", path)
+                if selected:
+                    host_done.add("host_req.menu")
+                    _write_host_ack("host_ack.menu")
+                    ev.host_actions.append(
+                        {
+                            "action": "menu_select",
+                            "path": path,
+                            "event_class": "OS_GENERATED",
+                        }
+                    )
+                    note("host_menu_select", path)
+            if (
+                "host_req.appwin" in staging_names
+                and "host_req.appwin" not in host_done
+                and drag is not None
+            ):
+                body = read_text(f"{STAGING}/host_req.appwin")
+                # appwin_drop L T W H icon=atest_drop
+                parts = body.strip().split()
+                if len(parts) >= 5 and parts[0] == "appwin_drop":
+                    left, top, width, height = map(int, parts[1:5])
+                    icon_name = "atest_drop"
+                    icon_xy: tuple[int, int] | None = None
+                    for p in parts[5:]:
+                        if p.startswith("icon="):
+                            icon_name = p.split("=", 1)[1]
+                        elif p.startswith("icon_xy="):
+                            try:
+                                xs, ys = p.split("=", 1)[1].split(",", 1)
+                                icon_xy = (int(xs), int(ys))
+                            except ValueError:
+                                icon_xy = None
+                    dest = (left + width // 2, top + height // 2)
+                    app_win = _activate_window_title_contains("ATEST AppWin OS")
+                    if app_win is not None:
+                        dest = (
+                            int(app_win["x"]) + max(30, int(app_win["w"]) // 2),
+                            int(app_win["y"]) + max(30, int(app_win["h"]) // 2),
+                        )
+                    _open_ram_drawer()
+                    time.sleep(0.5)
+                    icon = _find_named_ui(ui_tree(), icon_name)
+                    sx = sy = None
+                    if icon is not None:
+                        sx, sy = _centre(icon)
+                    elif icon_xy is not None:
+                        ram_win = None
+                        tree_icons = ui_tree()
+                        for w in tree_icons if isinstance(tree_icons, list) else []:
+                            if (
+                                isinstance(w, dict)
+                                and w.get("kind") == "window"
+                                and "ram" in str(w.get("title", "")).lower()
+                            ):
+                                ram_win = w
+                                break
+                        if ram_win is not None:
+                            sx = int(ram_win["x"]) + 4 + icon_xy[0]
+                            sy = int(ram_win["y"]) + 12 + icon_xy[1]
+                            note(
+                                "host_appwin_icon_xy",
+                                f"ram_win fallback {sx},{sy}",
+                            )
+                    if sx is not None and sy is not None:
+                        # Confirm drop file exists on RAM: before WB drag.
+                        try:
+                            ram_names = _entry_names(list_dir("RAM:"))
+                            note("host_appwin_ram", str(sorted(ram_names)))
+                        except Exception as exc:  # noqa: BLE001
+                            note("host_appwin_ram_err", repr(exc))
+                            ram_names = set()
+                        # Select, then drag with RAWMOUSE walk (relative default)
+                        # and a second attempt with relative=False jump.
+                        # Sweep likely icon slots inside the RAM drawer interior.
+                        origins = [
+                            (sx, sy),
+                            (sx + 16, sy + 8),
+                            (sx - 8, sy + 20),
+                        ]
+                        ram_win = None
+                        tree_sweep = ui_tree()
+                        for w in tree_sweep if isinstance(tree_sweep, list) else []:
+                            if (
+                                isinstance(w, dict)
+                                and w.get("kind") == "window"
+                                and "ram" in str(w.get("title", "")).lower()
+                            ):
+                                ram_win = w
+                                break
+                        if ram_win is not None:
+                            rx, ry = int(ram_win["x"]) + 20, int(ram_win["y"]) + 28
+                            for dx in (0, 40, 80, 120):
+                                for dy in (0, 40, 80):
+                                    origins.append((rx + dx, ry + dy))
+                        if move is not None and button is not None:
+                            for ox, oy in origins:
+                                move(ox, oy)
+                                time.sleep(0.08)
+                                button("left", True)
+                                time.sleep(0.25)
+                                # Walk toward AppWindow in steps.
+                                steps = 12
+                                for si in range(1, steps + 1):
+                                    ix = ox + (dest[0] - ox) * si // steps
+                                    iy = oy + (dest[1] - oy) * si // steps
+                                    move(ix, iy)
+                                    time.sleep(0.03)
+                                move(dest[0], dest[1])
+                                time.sleep(0.15)
+                                button("left", False)
+                                time.sleep(0.35)
+                        else:
+                            for ox, oy in origins:
+                                if click is not None:
+                                    click(ox, oy, "left", False)
+                                    time.sleep(0.25)
+                                drag(ox, oy, dest[0], dest[1], "left")
+                                time.sleep(0.4)
+                        host_done.add("host_req.appwin")
+                        _write_host_ack("host_ack.appwin")
+                        ev.host_actions.append(
+                            {
+                                "action": "appwin_drop",
+                                "from": [sx, sy],
+                                "to": list(dest),
+                                "icon": icon_name,
+                                "ram_has_icon": icon_name in ram_names,
+                                "event_class": "OS_GENERATED",
+                            }
+                        )
+                        note("host_appwin_drop", f"{icon_name}->{dest}")
+                    else:
+                        note(
+                            "host_appwin_drop_miss",
+                            f"icon {icon_name!r} not in ui_tree and no RAM win",
+                        )
 
         deadline = time.monotonic() + poll_seconds
         staging_names: set[str] = set()
@@ -336,6 +696,12 @@ def run_native_coverage_suite(
             except Exception as exc:  # noqa: BLE001
                 note("S3_list_err", repr(exc))
                 staging_names = set()
+            try:
+                service_host_requests(staging_names)
+            except CommunicationsError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                note("host_req_err", repr(exc))
             if (
                 "suite.done" in staging_names
                 or "suite.token" in staging_names
@@ -350,7 +716,7 @@ def run_native_coverage_suite(
                 raise
             except Exception:  # noqa: BLE001
                 pass
-            time.sleep(1.0)
+            time.sleep(0.5)
         else:
             recovered = False
             try:
@@ -401,15 +767,7 @@ def run_native_coverage_suite(
 
         # Actual Shell $RC after harness command completion.
         shell_rc_cmd = f"Echo >{STAGING}/shell.rc $RC"
-        type_text(shell_rc_cmd)
-        time.sleep(0.25)
-        shown_rc = screen_text()
-        if "shell.rc" not in shown_rc and "$RC" not in shown_rc:
-            raise NativeCoverageHalt(
-                "UNCERTAIN-HALT",
-                "Shell $RC capture command not observed before Return",
-            )
-        key("return")
+        shell_line(shell_rc_cmd)
         time.sleep(0.8)
         owned.add(f"{STAGING}/shell.rc")
         try:
@@ -425,20 +783,6 @@ def run_native_coverage_suite(
                 }
             )
             note("S3_shell_rc", f"missing: {exc!r}")
-        if (
-            ev.shell_rc is not None
-            and ev.process_rc is not None
-            and ev.shell_rc != ev.process_rc
-        ):
-            ev.interim_failures.append(
-                {
-                    "kind": "framework_defect",
-                    "detail": (
-                        f"shell_rc={ev.shell_rc} disagrees with "
-                        f"process_rc={ev.process_rc}"
-                    ),
-                }
-            )
 
         batches: list[BatchResult] = []
         for batch in BATCH_ORDER:
@@ -470,26 +814,50 @@ def run_native_coverage_suite(
         ev.batches = batches
         ev.cases = flatten_cases(batches)
         ok, token, suite_rc = suite_summary(batches)
-        # Process rc must agree with case verdict when both are present.
-        if ok and ev.process_rc is not None and ev.process_rc != 0:
-            ok = False
-            token = token if token else "ATEST_NATIVE_SUITE_FAIL"
-            suite_rc = 10
+        # Formal PASS requires Shell $RC present and agreeing with process_rc
+        # and with a successful case verdict (rc 0).
+        if ok:
+            if ev.shell_rc is None or ev.process_rc is None:
+                ok = False
+                token = "ATEST_NATIVE_SUITE_FAIL"
+                suite_rc = 10
+                ev.interim_failures.append(
+                    {
+                        "kind": "framework_defect",
+                        "detail": "formal PASS requires shell_rc and process_rc",
+                    }
+                )
+            elif ev.shell_rc != ev.process_rc:
+                ok = False
+                token = "ATEST_NATIVE_SUITE_FAIL"
+                suite_rc = 10
+                ev.interim_failures.append(
+                    {
+                        "kind": "framework_defect",
+                        "detail": (
+                            f"shell_rc={ev.shell_rc} disagrees with "
+                            f"process_rc={ev.process_rc}"
+                        ),
+                    }
+                )
+            elif ev.shell_rc != 0 or ev.process_rc != 0:
+                ok = False
+                token = "ATEST_NATIVE_SUITE_FAIL"
+                suite_rc = 10
+                ev.interim_failures.append(
+                    {
+                        "kind": "framework_defect",
+                        "detail": (
+                            f"cases passed but shell/process rc non-zero "
+                            f"(shell_rc={ev.shell_rc} process_rc={ev.process_rc})"
+                        ),
+                    }
+                )
+        if (not ok) and ev.process_rc == 0 and ev.shell_rc == 0:
             ev.interim_failures.append(
                 {
                     "kind": "framework_defect",
-                    "detail": (
-                        f"cases passed but process_rc={ev.process_rc} "
-                        "(independent rc disagrees with case verdict)"
-                    ),
-                }
-            )
-        if (not ok) and ev.process_rc == 0:
-            # Record disagreement; case verdict remains authoritative for token.
-            ev.interim_failures.append(
-                {
-                    "kind": "framework_defect",
-                    "detail": "process_rc=0 but case-oracle suite failed",
+                    "detail": "rcs are 0 but case-oracle suite failed",
                 }
             )
         ev.suite_passed = ok
@@ -497,40 +865,26 @@ def run_native_coverage_suite(
         ev.suite_rc = suite_rc
 
         # Cleanup: only the positively owned staging drawer for this session.
-        if STAGING not in owned:
+        if STAGING not in owned or f"{STAGING}/session.owned" not in owned:
             raise NativeCoverageHalt(
                 "CLEANUP-FAIL", "staging path not session-owned; refusing delete"
             )
-        shell_line("cd SYS:", verify_substr="cd SYS:")
+        shell_line("cd SYS:")
         time.sleep(0.4)
-        shell_line(f"C:Delete {STAGING} ALL", verify_substr="Delete")
+        shell_line(f"C:Delete {STAGING} ALL")
         time.sleep(1.0)
-        # Second pass only if owned drawer still present.
         try:
             still = drawer in _entry_names(list_dir("RAM:"))
         except Exception:
             still = True
         if still:
-            shell_line(f"C:Delete {STAGING} ALL FORCE", verify_substr="Delete")
+            shell_line(f"C:Delete {STAGING} ALL FORCE")
             time.sleep(0.8)
 
-        type_text("EndShell")
-        time.sleep(0.2)
-        shown_end = screen_text()
-        if "EndShell" not in shown_end:
-            raise NativeCoverageHalt(
-                "UNCERTAIN-HALT", "EndShell not observed before Return"
-            )
-        key("return")
+        shell_line("EndShell")
         time.sleep(1.5)
         if _find_shell(ui_tree()) is not None:
-            type_text("EndShell")
-            time.sleep(0.2)
-            if "EndShell" not in screen_text():
-                raise NativeCoverageHalt(
-                    "UNCERTAIN-HALT", "EndShell retry not observed before Return"
-                )
-            key("return")
+            shell_line("EndShell")
             time.sleep(1.5)
         if _find_shell(ui_tree()) is not None:
             raise NativeCoverageHalt("CLEANUP-FAIL", "Shell still present")

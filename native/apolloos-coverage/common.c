@@ -31,8 +31,13 @@ void cov_case(struct CovState *st, const char *id, BOOL ok, const char *detail)
     st->cases++;
     if (ok) {
         st->passes++;
-        if (st->out)
-            FPrintf(st->out, (CONST_STRPTR) "CASE %s PASS\n", (ULONG)id);
+        if (st->out) {
+            if (detail && detail[0])
+                FPrintf(st->out, (CONST_STRPTR) "CASE %s PASS %s\n",
+                        (ULONG)id, (ULONG)detail);
+            else
+                FPrintf(st->out, (CONST_STRPTR) "CASE %s PASS\n", (ULONG)id);
+        }
     } else {
         st->fails++;
         if (st->out) {
@@ -115,4 +120,41 @@ void cov_write_process_rc(LONG rc)
         return;
     FPrintf(fh, (CONST_STRPTR) "%ld\n", rc);
     Close(fh);
+}
+
+BOOL cov_write_host_req(const char *name, const char *body)
+{
+    char path[128];
+    BPTR fh;
+
+    strcpy(path, STAGING_ROOT);
+    strcat(path, "/");
+    strcat(path, name);
+    fh = Open((CONST_STRPTR)path, MODE_NEWFILE);
+    if (!fh)
+        return FALSE;
+    if (body && body[0])
+        FPuts(fh, (CONST_STRPTR)body);
+    Close(fh);
+    return TRUE;
+}
+
+BOOL cov_wait_host_ack(const char *name, LONG ticks)
+{
+    char path[128];
+    BPTR lock;
+    LONG i;
+
+    strcpy(path, STAGING_ROOT);
+    strcat(path, "/");
+    strcat(path, name);
+    for (i = 0; i < ticks; i++) {
+        lock = Lock((CONST_STRPTR)path, SHARED_LOCK);
+        if (lock) {
+            UnLock(lock);
+            return TRUE;
+        }
+        Delay(1);
+    }
+    return FALSE;
 }

@@ -38,6 +38,8 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "exec_msg_putget",
         "exec_task_priority",
         "exec_mem_reclaim_stress",
+        "exec_concurrent_workers",
+        "exec_alloc_release_cycles",
     ),
     "dos": (
         "dos_fh_write_read",
@@ -59,7 +61,9 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "intui_window_close",
         # Expansion
         "intui_gadget_add_remove",
+        "intui_gadget_idcmp",
         "intui_menu_strip",
+        "intui_menu_idcmp",
         "intui_idcmp_modify",
     ),
     "graphics": (
@@ -82,7 +86,8 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "wb_drawer_enumerate",
         "wb_drawer_icon_present",
         # Expansion
-        "wb_appwindow_add_remove",
+        "wb_appwindow_add_remove",  # SYNTHETIC PutMsg baseline
+        "wb_appwindow_os_drop",  # OS-generated Workbench drop
         "wb_drawer_lock_interact",
     ),
 }
@@ -311,29 +316,25 @@ def parse_process_rc(text: str) -> int | None:
 def oracle_basis() -> dict[str, Any]:
     return {
         "exec": (
-            "AmigaOS Exec AllocMem/FreeMem, CreateMsgPort, AllocSignal, "
-            "CreateTask, Forbid/Permit; inter-task WaitPort+PutMsg/GetMsg "
-            "payload contract; SetTaskPri; reclaim stress"
+            "AmigaOS Exec; WaitPort IPC; concurrent worker Signals; "
+            "repeated AllocMem/FreeMem with AvailMem recovery"
         ),
         "dos": (
-            "dos.library Open/Read/Write/Seek/Lock/Examine/IoErr; "
-            "competing exclusive/shared locks require ERROR_OBJECT_IN_USE; "
-            "shared concurrent; Delete under exclusive → IoErr 202"
+            "dos.library; competing locks require ERROR_OBJECT_IN_USE; "
+            "Delete under exclusive → IoErr 202"
         ),
         "intuition": (
-            "intuition.library OpenWindowTags, ActivateWindow, SizeWindow, "
-            "actual IDCMP GetMsg delivery (no size-only fallback), CloseWindow, "
-            "gadgets, SetMenuStrip, ModifyIDCMP"
+            "IDCMP GetMsg delivery; OS-generated close-gadget IDCMP_CLOSEWINDOW "
+            "and MENUPICK via host input (distinct from structural add/remove "
+            "and from SYNTHETIC PutMsg)"
         ),
         "graphics": (
-            "graphics.library AllocBitMap, WritePixel/ReadPixel, RectFill, "
-            "clipped interior/exterior pixel oracle on offscreen BitMap; "
-            "Layers InstallClipRegion handshake + ClipRect; "
-            "overlapping blit; multiplane (no RTG window ReadPixel oracle)"
+            "clipped interior/exterior offscreen pixels; Layers InstallClipRegion "
+            "+ ClipRect (no RTG window ReadPixel)"
         ),
         "workbench": (
-            "RAM: drawer CreateDir, file I/O, icon.library Put/GetDiskObject, "
-            "AddAppWindow + AppMessage port delivery/GetMsg, drawer lock interact"
+            "SYNTHETIC AppMessage injection (tagged SYNTHETIC) distinct from "
+            "OS-generated AppWindow drop (am_NumArgs>=1, tagged OS_GENERATED)"
         ),
         "not": "ApolloOS observation replay; not classic amiga_exec",
         "classification": {

@@ -78,7 +78,7 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`phase3-amiga-dos-echo-host-prep.md`](phase3-amiga-dos-echo-host-prep.md) | Formal Echo op + Shell-route admission; physical confined route executed. |
 | [`phase3-amiga-dos-echo-physical-closeout.md`](phase3-amiga-dos-echo-physical-closeout.md) | First formal Echo behavioural PASS close-out. |
 | [`phase3-amiga-dos-regression-small-closeout.md`](phase3-amiga-dos-regression-small-closeout.md) | Expanded AmigaDOS Shell-route regression suite PASS (25/25). |
-| [`phase3-apolloos-native-coverage-closeout.md`](phase3-apolloos-native-coverage-closeout.md) | Native Exec/DOS/Intuition/Graphics/Workbench coverage 43/43 (Shell-route harness). |
+| [`phase3-apolloos-native-coverage-closeout.md`](phase3-apolloos-native-coverage-closeout.md) | Native Exec/DOS/Intuition/Graphics/Workbench coverage 48/48 dual-run (Shell-route; OS events). |
 | [`phase3-area-c-option-d-apolloos-standalone-lock-lifecycle-assessment.md`](phase3-area-c-option-d-apolloos-standalone-lock-lifecycle-assessment.md) | Host-only: load-drawer exclusive lock vs lifecycle verification gap (no reboot assumption). |
 | [`phase3-area-c-option-d-apolloos-standalone-lock-recovery.md`](phase3-area-c-option-d-apolloos-standalone-lock-recovery.md) | Bounded lock recovery: identify Shell cwd → cd RAM: → EndShell verified → delete staging. |
 | [`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md) | C-REQ-3 option D: AmigaOS 3.1 native feasibility **accepted**; daemon integration next; `resource_safe_ready` false. |

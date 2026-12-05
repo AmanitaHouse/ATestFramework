@@ -11,6 +11,8 @@
 
 static struct Task *g_parent;
 static ULONG g_sigmask;
+static ULONG g_sig_a;
+static ULONG g_sig_b;
 static volatile LONG g_worker_ran;
 static struct MsgPort *g_msg_dst;
 
@@ -19,6 +21,20 @@ static void worker_entry(void)
     g_worker_ran = 1;
     if (g_parent && g_sigmask)
         Signal(g_parent, g_sigmask);
+    Wait(0);
+}
+
+static void worker_a_entry(void)
+{
+    if (g_parent && g_sig_a)
+        Signal(g_parent, g_sig_a);
+    Wait(0);
+}
+
+static void worker_b_entry(void)
+{
+    if (g_parent && g_sig_b)
+        Signal(g_parent, g_sig_b);
     Wait(0);
 }
 
@@ -200,6 +216,67 @@ LONG run_batch_exec(void)
                 FreeMem(big, 32768);
         }
         cov_case(&st, "exec_mem_reclaim_stress", ok, ok ? NULL : "reclaim");
+    }
+
+    /* Concurrent native workloads: two workers signal parent. */
+    {
+        struct Task *t1;
+        struct Task *t2;
+        BYTE s1, s2;
+        ULONG got;
+
+        g_parent = FindTask(NULL);
+        s1 = AllocSignal(-1);
+        s2 = AllocSignal(-1);
+        ok = (s1 >= 0 && s2 >= 0);
+        if (ok) {
+            g_sig_a = 1UL << s1;
+            g_sig_b = 1UL << s2;
+            SetSignal(0, g_sig_a | g_sig_b);
+            t1 = CreateTask((STRPTR) "atest-c1", 0L, (APTR)worker_a_entry, 4096L);
+            t2 = CreateTask((STRPTR) "atest-c2", 0L, (APTR)worker_b_entry, 4096L);
+            ok = (t1 != NULL && t2 != NULL);
+            if (ok) {
+                got = Wait(g_sig_a | g_sig_b);
+                if ((got & g_sig_a) == 0 || (got & g_sig_b) == 0)
+                    got |= Wait((g_sig_a | g_sig_b) & ~got);
+                ok = ((got & g_sig_a) != 0) && ((got & g_sig_b) != 0);
+                RemTask(t1);
+                RemTask(t2);
+                Delay(2);
+            }
+            FreeSignal(s1);
+            FreeSignal(s2);
+            g_sig_a = g_sig_b = 0;
+        }
+        cov_case(&st, "exec_concurrent_workers", ok, ok ? NULL : "concurrent Signal");
+    }
+
+    /* Repeated allocation/release cycles with AvailMem recovery check. */
+    {
+        ULONG before, after;
+        UBYTE *p;
+        LONG cyc;
+        LONG j;
+
+        before = AvailMem(MEMF_ANY);
+        ok = TRUE;
+        for (cyc = 0; cyc < 8 && ok; cyc++) {
+            for (j = 0; j < 16; j++) {
+                p = (UBYTE *)AllocMem(2048, MEMF_ANY);
+                if (!p) {
+                    ok = FALSE;
+                    break;
+                }
+                FreeMem(p, 2048);
+            }
+        }
+        after = AvailMem(MEMF_ANY);
+        /* Allow small allocator jitter; require near-full recovery. */
+        if (ok && after + 8192 < before)
+            ok = FALSE;
+        cov_case(&st, "exec_alloc_release_cycles", ok,
+                 ok ? NULL : "AvailMem not recovered");
     }
 
     cov_finish_batch(&st, "exec");

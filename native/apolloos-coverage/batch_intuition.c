@@ -5,6 +5,7 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <proto/intuition.h>
+#include <stdio.h>
 #include <string.h>
 
 LONG run_batch_intuition(void)
@@ -41,11 +42,13 @@ LONG run_batch_intuition(void)
         WA_Height, 100,
         WA_Title, (ULONG) "ATEST Intuition",
         WA_Flags,
+        /* No WFLG_RMBTRAP — SetMenuStrip needs RMB for OS MENUPICK. */
         WFLG_CLOSEGADGET | WFLG_DRAGBAR | WFLG_DEPTHGADGET | WFLG_SIZEGADGET |
-            WFLG_ACTIVATE | WFLG_RMBTRAP,
+            WFLG_ACTIVATE,
         WA_IDCMP,
         IDCMP_CLOSEWINDOW | IDCMP_NEWSIZE | IDCMP_REFRESHWINDOW |
-            IDCMP_ACTIVEWINDOW,
+            IDCMP_ACTIVEWINDOW | IDCMP_GADGETUP | IDCMP_GADGETDOWN |
+            IDCMP_MENUPICK,
         WA_MinWidth, 100,
         WA_MinHeight, 50,
         WA_MaxWidth, 640,
@@ -112,31 +115,72 @@ LONG run_batch_intuition(void)
     cov_case(&st, "intui_window_events", got_event,
              got_event ? NULL : "IDCMP not delivered");
 
-    /* Gadget add/remove on the live window. */
+    /* Structural custom gadget add/remove (not the OS-activation oracle). */
     {
         struct Gadget gad;
 
         memset(&gad, 0, sizeof(gad));
-        gad.LeftEdge = 8;
-        gad.TopEdge = 12;
-        gad.Width = 48;
+        gad.LeftEdge = 10;
+        gad.TopEdge = 14;
+        gad.Width = 40;
         gad.Height = 12;
         gad.Flags = GFLG_GADGHCOMP;
         gad.Activation = GACT_RELVERIFY;
         gad.GadgetType = GTYP_BOOLGADGET;
+        gad.GadgetID = 7;
         AddGadget(win, &gad, (UWORD)~0);
         RefreshGadgets(&gad, win, NULL);
         ok = (win->FirstGadget != NULL);
+        cov_case(&st, "intui_gadget_add_remove", ok, ok ? NULL : "AddGadget");
         RemoveGadget(win, &gad);
         RefreshWindowFrame(win);
-        cov_case(&st, "intui_gadget_add_remove", ok, ok ? NULL : "AddGadget");
     }
 
-    /* Menu strip install/clear. */
+    /* OS-generated gadget activation: host clicks the window close gadget;
+     * assert IDCMP_CLOSEWINDOW (system gadget — not synthetic PutMsg). */
+    {
+        char req[96];
+        LONG cx, cy;
+        const char *fail = "host_req.gadget";
+
+        got_event = FALSE;
+        while ((msg = (struct IntuiMessage *)GetMsg(win->UserPort)) != NULL)
+            ReplyMsg((struct Message *)msg);
+        WindowToFront(win);
+        ActivateWindow(win);
+        Delay(5);
+        /* Close gadget sits at the left of the title bar on AmigaOS. */
+        cx = win->LeftEdge + (win->BorderLeft ? win->BorderLeft / 2 : 8);
+        cy = win->TopEdge + (win->BorderTop ? win->BorderTop / 2 : 6);
+        sprintf(req, "press %d %d\n", (int)cx, (int)cy);
+        ok = cov_write_host_req("host_req.gadget", req);
+        if (ok) {
+            for (i = 0; i < 300; i++) {
+                msg = (struct IntuiMessage *)GetMsg(win->UserPort);
+                if (!msg) {
+                    Delay(1);
+                    continue;
+                }
+                if (msg->Class == IDCMP_CLOSEWINDOW)
+                    got_event = TRUE;
+                ReplyMsg((struct Message *)msg);
+                if (got_event)
+                    break;
+            }
+            ok = got_event;
+            if (!ok)
+                fail = "IDCMP_CLOSEWINDOW not OS-delivered";
+        }
+        cov_case(&st, "intui_gadget_idcmp", ok,
+                 ok ? "OS_GENERATED" : fail);
+    }
+
+    /* Menu strip + real MENUPICK (OS-generated via host menu select). */
     {
         struct Menu menu;
         struct MenuItem item;
         struct IntuiText itext;
+        const char *fail = "SetMenuStrip";
 
         memset(&menu, 0, sizeof(menu));
         memset(&item, 0, sizeof(item));
@@ -158,8 +202,38 @@ LONG run_batch_intuition(void)
         menu.FirstItem = &item;
         SetMenuStrip(win, &menu);
         ok = (win->MenuStrip != NULL);
-        ClearMenuStrip(win);
         cov_case(&st, "intui_menu_strip", ok, ok ? NULL : "SetMenuStrip");
+
+        got_event = FALSE;
+        if (ok) {
+            while ((msg = (struct IntuiMessage *)GetMsg(win->UserPort)) != NULL)
+                ReplyMsg((struct Message *)msg);
+            ok = cov_write_host_req(
+                "host_req.menu", "menu ATest/Item\n");
+            if (!ok)
+                fail = "host_req.menu";
+            if (ok) {
+                /* Host selects menu; wait for OS-generated IDCMP_MENUPICK. */
+                for (i = 0; i < 300; i++) {
+                    msg = (struct IntuiMessage *)GetMsg(win->UserPort);
+                    if (!msg) {
+                        Delay(1);
+                        continue;
+                    }
+                    if (msg->Class == IDCMP_MENUPICK && msg->Code != MENUNULL)
+                        got_event = TRUE;
+                    ReplyMsg((struct Message *)msg);
+                    if (got_event)
+                        break;
+                }
+                ok = got_event;
+                if (!ok)
+                    fail = "IDCMP_MENUPICK not OS-delivered";
+            }
+        }
+        ClearMenuStrip(win);
+        cov_case(&st, "intui_menu_idcmp", ok,
+                 ok ? "OS_GENERATED" : fail);
     }
 
     /* ModifyIDCMP delivers updated flags. */
