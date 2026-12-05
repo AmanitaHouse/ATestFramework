@@ -11,8 +11,8 @@
 | Item | Binding |
 | --- | --- |
 | Repository | AmanitaHouse/amigent (spike/creq3-option-d-bounded-fh) |
-| Source revision | tip including `bounded_output_physical_standalone_harness.c` + capture `parent_wait_armed` (commit SHA recorded at issuance / PR tip) |
-| Pre-commit worktree parent | `1a0476d8527b1d28dce01f34f98372bd6c40b75e` |
+| Source revision | `741b82f00828f8918eedf38e8816025af4e2d41e` (includes standalone harness + parent_wait_armed) |
+| Issued AmiGent tip | `741b82f00828f8918eedf38e8816025af4e2d41e` |
 | Build flags | `-O2 -m68020 -noixemul -Wall -s` (m68k-amigaos-gcc / ApolloCrossDev equivalent for target CPU) |
 | Sources | `tests/native/amiga/bounded_output_physical_standalone_harness.c`, `tests/native/amiga/bounded_flood_writer.c`, `src/native/amiga/daemon/bounded_output_capture.h`, `bounded_output_fh.h` |
 

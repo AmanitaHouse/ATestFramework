@@ -5,6 +5,7 @@
 > unrestricted MCP, or Area C merge.
 > `resource_safe_ready()` stays **false**. PRs #32/#33 remain draft.
 > **Daemon development scope frozen** after R97.
+**AmiGent tip:** `741b82f00828f8918eedf38e8816025af4e2d41e`.
 
 The runnable harness and full operational contract are:
 
