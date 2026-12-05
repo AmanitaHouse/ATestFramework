@@ -1,0 +1,30 @@
+{
+  "id": "formal.confined_shell_app",
+  "description": "Independently authored native micro-app via confined Shell-route (put + C:Execute; no amiga_exec).",
+  "environment": "workbench",
+  "required_capabilities": [
+    "obs.confined_shell_app",
+    "sim.baseline"
+  ],
+  "resources": {
+    "min_free_bytes": 0,
+    "max_scratch_bytes": 4096
+  },
+  "safety": {
+    "write_scope": "ram_volatile"
+  },
+  "prepare": [],
+  "execute": [
+    {"op": "observe_confined_shell_app"}
+  ],
+  "assertions": [
+    {"kind": "output_equals", "value": "ATEST_APP_OK"},
+    {"kind": "return_code_equals", "value": 0}
+  ],
+  "evidence": [
+    {"kind": "stdout"},
+    {"kind": "baseline"}
+  ],
+  "cleanup": [],
+  "cleanup_verify": []
+}

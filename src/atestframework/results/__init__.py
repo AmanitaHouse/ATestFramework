@@ -1,3 +1,8 @@
+from .success import (
+    annotate_non_masking,
+    assertion_fail_with_clean_infra,
+    dimensions_fully_successful,
+)
 from .types import (
     CleanupDisposition,
     EvidenceCompleteness,
@@ -14,4 +19,7 @@ __all__ = [
     "InfrastructureOutcome",
     "RunResult",
     "StageRecord",
+    "annotate_non_masking",
+    "assertion_fail_with_clean_infra",
+    "dimensions_fully_successful",
 ]

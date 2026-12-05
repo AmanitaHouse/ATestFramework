@@ -51,8 +51,8 @@ from atestframework.results.types import (
     RunResult,
     StageRecord,
 )
+from atestframework.extensions.registry import get_assertion, is_mutating_op
 from atestframework.validate.validate import (
-    MUTATING_OPS,
     OBSERVATION_ASSERTIONS,
     validate_test_definition,
 )
@@ -71,7 +71,7 @@ STAGE_NAMES = {
 
 
 def _ops_mutate(ops) -> bool:
-    return any(op.op.lower() in MUTATING_OPS for op in ops)
+    return any(is_mutating_op(op.op) for op in ops)
 
 
 def evaluate_assertions(
@@ -93,6 +93,15 @@ def evaluate_assertions(
             needle = str(a.args.get("value", ""))
             if needle not in output:
                 return False, f"output_contains: missing {needle!r}"
+        elif a.kind == "return_code_equals":
+            expected_rc = a.args.get("value")
+            actual_rc = getattr(view, "last_rc", None)
+            if actual_rc is None:
+                return False, "return_code_equals: adapter did not record last_rc"
+            if actual_rc != expected_rc:
+                return False, (
+                    f"return_code_equals: got {actual_rc!r} want {expected_rc!r}"
+                )
         elif a.kind == "path_absent":
             path = str(a.args.get("path", ""))
             if any(is_path_under(p, path) for p in view.paths):
@@ -120,6 +129,13 @@ def evaluate_assertions(
                     f"{a.kind}: field {field} mismatch "
                     f"(expected {expected!r}, got {actual!r})"
                 )
+        else:
+            ext = get_assertion(a.kind)
+            if ext is None:
+                return False, f"unknown assertion kind {a.kind!r}"
+            ok, detail = ext.evaluate(a, output, view, observation)
+            if not ok:
+                return False, detail
     return True, "assertions satisfied"
 
 
@@ -130,10 +146,14 @@ class LifecycleRunner:
         adapter: TargetAdapter,
         *,
         target_id: str = "sim-target",
+        machine_id: str | None = None,
     ) -> None:
         self.store = store
         self.adapter = adapter
         self.target_id = validate_target_id(target_id)
+        # Disposition and exclusive execution ownership are keyed by machine.
+        # Workloads that target the same machine share holds and taint.
+        self.ownership_id = validate_target_id(machine_id or target_id)
         # Set per run: a sealed lease defers completion to the physical finaliser.
         self._defer_completion = False
         # Set only after stage-1 admission verified formal-observation ownership.
@@ -189,15 +209,15 @@ class LifecycleRunner:
         else:
             self.store.detect_incomplete()
 
-            # R22: disposition before ANY adapter contact.
+            # R22: disposition before ANY adapter contact (machine ownership).
             try:
-                check_disposition(self.store, self.target_id)
+                check_disposition(self.store, self.ownership_id)
             except AdmissionError as e:
                 return self._blocked_without_adapter(
                     defn, str(e), test_specific=e.test_specific
                 )
 
-            run_id = self.store.begin_execution(self.target_id, defn.id)
+            run_id = self.store.begin_execution(self.ownership_id, defn.id)
         result = RunResult(run_id=run_id, test_id=defn.id, target_id=self.target_id)
         evidence = EvidenceBundle(
             self.store.runs / run_id,
@@ -241,7 +261,11 @@ class LifecycleRunner:
             # ---- Stage 2: resources and safety ----
             try:
                 resources = self.adapter.read_resources()
-                admit_resources_and_safety(defn, resources)
+                admit_resources_and_safety(
+                    defn,
+                    resources,
+                    fictional_capabilities=caps.fictional,
+                )
                 self._stage(result, 2, "completed")
             except CommunicationsError as e:
                 self._comms_early(result, evidence, 2, str(e))
@@ -423,6 +447,24 @@ class LifecycleRunner:
                 self._comms_mid(
                     result, evidence, 5, str(e), mutated=mutated or execute_mutates,
                 )
+                return self._finish(result, evidence, run_id, durable_complete)
+            except AdapterError as e:
+                mutated = mutated or execute_mutates
+                msg = str(e)
+                result.infrastructure = InfrastructureOutcome.SETUP_FAILED
+                result.messages.append(msg)
+                self._stage(result, 5, "failed", msg)
+                if "CLEANUP-FAIL" in msg:
+                    result.cleanup = CleanupDisposition.CLEANUP_FAILED
+                    self._taint(result, msg)
+                elif "UNCERTAIN" in msg:
+                    result.cleanup = CleanupDisposition.UNCERTAIN
+                    self._taint(result, msg)
+                else:
+                    self._attempt_cleanup(
+                        result, evidence, defn, baseline, mutated=mutated,
+                        skip_if_unpersisted=True,
+                    )
                 return self._finish(result, evidence, run_id, durable_complete)
             except ResourceBreach as e:
                 result.infrastructure = InfrastructureOutcome.RESOURCE_BREACH
@@ -623,7 +665,7 @@ class LifecycleRunner:
         self, defn: TestDefinition, message: str, *, test_specific: bool,
     ) -> RunResult:
         """Zero adapter calls: host-only blocked result with unique run id."""
-        run_id = self.store.allocate_blocked_run_id(self.target_id, defn.id)
+        run_id = self.store.allocate_blocked_run_id(self.ownership_id, defn.id)
         result = RunResult(run_id=run_id, test_id=defn.id, target_id=self.target_id)
         result.infrastructure = InfrastructureOutcome.PREREQUISITE_BLOCKED
         result.messages.append(message)
@@ -810,12 +852,18 @@ class LifecycleRunner:
         out: dict = {"phase": exe.get("phase", "execute")}
         for key in (
             "output",
+            "rc",
             "paths",
             "owned_paths",
             "allocations",
             "scratch_used_bytes",
             "free_bytes",
-        ):
+                "route_outcome",
+                "route_reason",
+                "oracle_ok",
+                "oracle_detail",
+                "cases",
+            ):
             if key in exe:
                 out[key] = exe[key]
         return out
@@ -1065,7 +1113,7 @@ class LifecycleRunner:
         result.tainted = True
         result.taint_reason = reason
         try:
-            self.store.mark_tainted(self.target_id, reason, disposition=disposition)
+            self.store.mark_tainted(self.ownership_id, reason, disposition=disposition)
             return True
         except OSError as e:
             # Keep in-memory taint; exclusion must remain until durable disposition exists.
@@ -1090,6 +1138,8 @@ class LifecycleRunner:
         run_id: str,
         prefer_complete: bool,
     ) -> RunResult:
+        from atestframework.results.success import annotate_non_masking
+
         result.evidence_completeness = evidence.completeness()
         # Build stage 9 into the result *before* durable write so persisted == returned.
         stage9_status = "completed"
@@ -1136,24 +1186,38 @@ class LifecycleRunner:
                 result.stages[-1].detail = str(e)
                 result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
                 self._taint(result, "host persistence failed during record")
+                annotate_non_masking(result)
                 return result
 
         if not can_complete:
             # Incomplete exclusion retained (taint and/or write failure).
+            annotate_non_masking(result)
+            if can_write_result:
+                try:
+                    atomic_write_json(path, result.to_dict())
+                except OSError:
+                    pass
             return result
 
         if self._defer_completion:
             # Lease run: the physical finaliser is the sole completion owner.
+            annotate_non_masking(result)
+            if can_write_result:
+                try:
+                    atomic_write_json(path, result.to_dict())
+                except OSError:
+                    pass
             return result
 
         try:
-            self.store.complete_execution(self.target_id, run_id)
+            self.store.complete_execution(self.ownership_id, run_id)
         except OSError as e:
             result.messages.append(f"completion-record persist failed: {e}")
             result.stages[-1].status = "failed"
             result.stages[-1].detail = str(e)
             result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
             self._taint(result, "completion-record persistence failed")
+            annotate_non_masking(result)
             # Rewrite result so inspection cannot treat this as a full success.
             if can_write_result:
                 try:
@@ -1163,4 +1227,11 @@ class LifecycleRunner:
                         f"could not amend result after completion failure: {e2}"
                     )
             # Exclusion and incomplete marker remain.
+            return result
+        annotate_non_masking(result)
+        if can_write_result:
+            try:
+                atomic_write_json(path, result.to_dict())
+            except OSError:
+                pass
         return result

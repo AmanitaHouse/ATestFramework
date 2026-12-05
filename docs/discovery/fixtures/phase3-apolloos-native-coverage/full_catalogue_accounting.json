@@ -1,0 +1,28 @@
+{
+  "catalogue_expected": 138,
+  "accounting": {
+    "catalogue_expected": 138,
+    "sum_buckets": 138,
+    "PASS": 136,
+    "known_FAIL": 1,
+    "FAIL": 0,
+    "INCONCLUSIVE": 1,
+    "NOT_RUN": 0
+  },
+  "known_FAIL_ids": ["gfx_scroll_raster"],
+  "INCONCLUSIVE_ids": ["gfx_win_direct_readback"],
+  "FAIL_ids": [],
+  "NOT_RUN_ids": [],
+  "outside_catalogue_known_fail": ["newshell_endshell_unreclaimed_53208"],
+  "by_subsystem": {
+    "exec": {"pass": 16, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
+    "dos": {"pass": 24, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
+    "intuition": {"pass": 16, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
+    "graphics": {"pass": 26, "known_fail": 1, "fail": 0, "inconclusive": 1, "not_run": 0},
+    "workbench": {"pass": 11, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
+    "timer": {"pass": 10, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
+    "asyncio": {"pass": 8, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
+    "arexx": {"pass": 14, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
+    "apps": {"pass": 11, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0}
+  }
+}

@@ -46,7 +46,7 @@ supervision.
 | Permitted operation | Exactly one contracted tool with exact bound arguments (`amiga_baseline`, `amiga_list` with `path=RAM:` / `recursive=False`, or defaults-only `amiga_screen_text`) |
 | Automatic retry / reconnect / fallback / rediscovery / recovery | Prohibited |
 | EXEC / NOTE / unassessed discovery | Prohibited |
-| Single-use authorisation and launch ownership | Required |
+| Single-use authorisation and launch ownership | Required — scoped as an **objective** ([`ADR-0012`](0012-objective-level-operator-authorisation.md)); not a per-step human digest |
 | Durable evidence and disposition | Required |
 
 ### Autonomous discovery (bootstrap and Stage 2 read-only)

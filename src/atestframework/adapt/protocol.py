@@ -20,6 +20,9 @@ class ResourceSnapshot:
     reserve_bytes: int
     scratch_used_bytes: int = 0
     volumes: dict[str, int] = field(default_factory=dict)
+    # False = fictional / unobserved figures. Non-fictional adapters must
+    # present verified=True or admission fails closed.
+    verified: bool = False
 
 
 @dataclass
@@ -40,6 +43,9 @@ class AdapterStateView:
     owned_paths: tuple[str, ...]
     last_output: str
     scratch_used_bytes: int
+    # AmigaDOS-style return code from the last execute op when the adapter
+    # records one; None means the adapter does not expose rc (assertion must fail).
+    last_rc: int | None = None
 
 
 @runtime_checkable

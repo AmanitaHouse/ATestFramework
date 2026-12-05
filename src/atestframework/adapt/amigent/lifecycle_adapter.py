@@ -132,6 +132,7 @@ class IsolatedAmigentObservationAdapter:
             reserve_bytes=FICTIONAL_HARNESS_RESERVE_BYTES,
             scratch_used_bytes=0,
             volumes={"RAM:": FICTIONAL_HARNESS_FREE_BYTES},
+            verified=True,  # paired with fictional=True capability advertisement
         )
 
     def capture_baseline(self) -> BaselineSnapshot:

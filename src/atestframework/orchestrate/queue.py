@@ -69,10 +69,15 @@ class SequentialQueue:
     store: DispositionStore
     adapter: TargetAdapter
     target_id: str = "sim-target"
+    machine_id: str | None = None
     entries: list[QueueEntry] = field(default_factory=list)
     state: QueueState = QueueState.IDLE
     results: list[RunResult] = field(default_factory=list)
     suspend_reason: str = ""
+
+    @property
+    def ownership_id(self) -> str:
+        return self.machine_id or self.target_id
 
     def enqueue(self, *tests: TestDefinition) -> None:
         for t in tests:
@@ -93,8 +98,9 @@ class SequentialQueue:
                 "verification, infrastructure restoration, and operator authorisation"
             )
 
-        # Target-wide disposition block: suspend without consuming pending entries.
-        ok, reason = self.store.is_admissible(self.target_id)
+        ownership = self.ownership_id
+        # Machine-wide disposition block: suspend without consuming pending entries.
+        ok, reason = self.store.is_admissible(ownership)
         if not ok:
             self.state = QueueState.SUSPENDED
             self.suspend_reason = reason
@@ -115,13 +121,18 @@ class SequentialQueue:
             self.suspend_reason = f"failed to persist RUNNING transition: {e}"
             return list(self.results)
 
-        runner = LifecycleRunner(self.store, self.adapter, target_id=self.target_id)
+        runner = LifecycleRunner(
+            self.store,
+            self.adapter,
+            target_id=self.target_id,
+            machine_id=ownership,
+        )
         try:
             for entry in self.entries:
                 if entry.status != "pending":
                     continue
                 # Re-check before each entry so a prior taint suspends remaining.
-                ok, reason = self.store.is_admissible(self.target_id)
+                ok, reason = self.store.is_admissible(ownership)
                 if not ok:
                     self.state = QueueState.SUSPENDED
                     self.suspend_reason = reason

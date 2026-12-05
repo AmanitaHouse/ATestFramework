@@ -1,0 +1,36 @@
+{
+  "campaign": "apolloos_native_warm_runroot",
+  "adr_0012": true,
+  "tip": "a25285b",
+  "accepted_interaction_and_ram_confinement": true,
+  "campaign_runs": 3,
+  "eventual_successes": 3,
+  "first_attempt_successes": 2,
+  "functional_ok_on_eventual": 3,
+  "normal_cleanup_ok_count": 3,
+  "staging_absent_each_run": true,
+  "run_root_absent_each_run": true,
+  "cases": "74/74",
+  "shell_process_rc": "0/0 on eventual PASS",
+  "free_bytes_deltas_bytes": [-139776, -55000, -55000],
+  "free_bytes_warm_settle_bytes": -55000,
+  "appwin_single_drag": true,
+  "appmessage_authoritative": true,
+  "no_global_T_assign": true,
+  "exec_path": "verified T: (RAM:T) without Assign; RUN_ROOT session marker only",
+  "lock_migration": "Executing from RAM:atest-run pinned empty RUN_ROOT (same class as staging); corrected by not executing from RUN_ROOT",
+  "accepted": {
+    "eventual_3_of_3": true,
+    "normal_cleanup_3_of_3": true,
+    "first_attempt_2_of_3": true
+  },
+  "genuine_defects": [
+    {
+      "id": "app_availmem_recovery",
+      "classification": "intermittent_defect_candidate",
+      "status": "retained",
+      "note": "Observed once on warm1 first (r5); retry and warm2/3 PASS. Auto-diagnostics on recur: mem.apps.availmem_fail.*"
+    }
+  ],
+  "reproducible_case_oracle_failures": []
+}

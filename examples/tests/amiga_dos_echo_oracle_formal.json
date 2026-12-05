@@ -1,0 +1,33 @@
+{
+  "id": "formal.amiga_dos_echo_oracle",
+  "description": "Formal LifecycleRunner AmigaDOS Echo behavioural oracle: absolute C:Echo ATEST_ORACLE_OK via confined Shell-route / simulated capture; rc=0 and exact normalised stdout. Not general EXEC.",
+  "environment": "workbench",
+  "required_capabilities": [
+    "obs.amiga_dos_command",
+    "sim.baseline"
+  ],
+  "resources": {
+    "min_free_bytes": 0,
+    "max_scratch_bytes": 4096
+  },
+  "safety": {
+    "write_scope": "ram_volatile"
+  },
+  "prepare": [],
+  "execute": [
+    {
+      "op": "observe_amiga_dos_command",
+      "command": "C:Echo ATEST_ORACLE_OK"
+    }
+  ],
+  "assertions": [
+    {"kind": "output_equals", "value": "ATEST_ORACLE_OK"},
+    {"kind": "return_code_equals", "value": 0}
+  ],
+  "evidence": [
+    {"kind": "stdout"},
+    {"kind": "baseline"}
+  ],
+  "cleanup": [],
+  "cleanup_verify": []
+}

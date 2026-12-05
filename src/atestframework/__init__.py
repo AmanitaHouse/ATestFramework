@@ -8,4 +8,4 @@ AI provider dependency; import ``atestframework.adapt.amigent`` only when needed
 
 from __future__ import annotations
 
-__version__ = "0.1.0a4"
+__version__ = "0.1.0rc1"
