@@ -1,0 +1,38 @@
+{
+  "id": "reusable.smoke.mkdir_cleanup",
+  "description": "Independent suite: owned RAM: workspace create/remove with cleanup verification.",
+  "environment": "cli_without_workbench",
+  "required_capabilities": [
+    "sim.echo",
+    "sim.filesystem",
+    "sim.baseline",
+    "sim.cleanup"
+  ],
+  "resources": {
+    "min_free_bytes": 2048,
+    "max_scratch_bytes": 8192
+  },
+  "safety": {
+    "write_scope": "ram_volatile"
+  },
+  "prepare": [
+    {"op": "mkdir", "path": "RAM:atest/reusable-smoke/ws/"}
+  ],
+  "execute": [
+    {"op": "noop"}
+  ],
+  "assertions": [
+    {"kind": "always_pass"}
+  ],
+  "evidence": [
+    {"kind": "baseline"},
+    {"kind": "paths"}
+  ],
+  "cleanup": [
+    {"op": "rmdir", "path": "RAM:atest/reusable-smoke/ws/"}
+  ],
+  "cleanup_verify": [
+    {"kind": "path_absent", "path": "RAM:atest/reusable-smoke/ws/"},
+    {"kind": "memory_restored"}
+  ]
+}

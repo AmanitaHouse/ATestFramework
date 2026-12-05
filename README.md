@@ -1,52 +1,104 @@
 # ATestFramework (Amiga Test Framework)
 
-**ATestFramework** is an AmanitaHouse project establishing a reproducible methodology and framework for functional, integration, compatibility, stability, and regression testing of Amiga-compatible operating systems and their applications.
+**ATestFramework** is an AmanitaHouse project establishing a reproducible methodology and
+framework for functional, integration, compatibility, stability, and regression testing of
+**Amiga-compatible operating systems and their applications**.
 
-> **Project status:** Phase 1 **Complete**. Phase 2 Stage 1 **Complete** (with limitations). Physical Stage 2 has completed Observed `amiga_baseline`, Observed non-recursive `amiga_list` on `RAM:`, and Observed defaults-only `amiga_screen_text` (sanitised close-outs under [`docs/discovery/`](docs/discovery/)); verified operational baseline is **not** claimed. Host-only Increments 1–4 are **accepted**; Phase 3 simulated, isolated, and physical-formal `observe_directory_listing` on `LifecycleRunner` are **accepted** (PR #21 / PR #23 / PR #25). First physical formal smoke **executed and closed out** (run `8dcc16da-…`; [`docs/discovery/phase3-physical-formal-observation-closeout.md`](docs/discovery/phase3-physical-formal-observation-closeout.md)) — first successful physical formal lifecycle test and Observed directory enumeration; **not** RAM: inventory correctness; **not** a verified operational baseline. Next assessed step: first substantive ApolloOS behavioural test ([`docs/discovery/phase3-first-apolloos-behavioural-test-assessment.md`](docs/discovery/phase3-first-apolloos-behavioural-test-assessment.md)). Area C is **parked** and general physical EXEC remains blocked.
+> **Project status:** Phase 1 complete. Host simulated lifecycle runner accepted
+> ([`ADR-0010`](docs/adr/0010-initial-implementation-technology-stack.md)). Physical Stage 2
+> discovery and Phase 3 formal observation / behavioural paths have produced a substantial
+> **ApolloOS validation baseline** (138-case native catalogue accounting; defects retained).
+> **Further ApolloOS catalogue expansion is suspended** while development reorients to
+> **reusable framework services** for Amiga-compatible targets. See
+> [`docs/discovery/phase3-framework-reusability-assessment.md`](docs/discovery/phase3-framework-reusability-assessment.md)
+> and [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Overview
 
 ATestFramework is designed to:
 
-- Target **ApolloOS** running on physical hardware as its initial development and validation platform, and subsequently support **AmigaOS** and potentially other Amiga-compatible environments.
-- Remain independent of **AmiGent**, consuming AmiGent and its Model Context Protocol (MCP) capabilities initially without coupling the framework's longer-term architecture to MCP or to AmiGent's implementation.
-- Support **human-operated**, **model-assisted**, and **model-independent automated** testing, alongside **exploratory testing** as a supplementary capability.
-- Keep test specifications independent of individual AI models and test harnesses.
-- Protect the target system by confining target-side test writes to `RAM:`, respecting target memory reserves, persisting evidence progressively on the host, executing tests sequentially per target with structured queue suspension and resumption, verifying capabilities through a four-stage discovery progression, and cleanly separating operating system failures from infrastructure and communications failures.
+- Target **ApolloOS** on physical hardware as the **initial validation** platform, then
+  support **AmigaOS** and potentially other Amiga-compatible environments.
+- Remain independent of **AmiGent**, consuming AmiGent/MCP initially without coupling the
+  core lifecycle to AmiGent internals ([`ADR-0001`](docs/adr/0001-amigent-independence-and-mcp-abstraction.md)).
+- Support **human-operated**, **model-assisted**, and **model-independent automated**
+  testing, with exploratory testing as a supplementary mode.
+- Keep **test specifications** independent of AI models and runner harnesses (JSON on disk;
+  format-independent internal model).
+- Protect targets by confining writes to `RAM:`, respecting memory reserves, persisting
+  evidence on the host, executing sequentially per target, and separating OS failures from
+  infrastructure/communications failures.
 
-## Host runner (simulated foundation)
+## What exists today (honest inventory)
 
-Initial stack: Python 3.11+, stdlib-first core, `pyproject.toml`, JSON definitions, format-independent model, pytest, GitHub Actions, replaceable adapters ([`ADR-0010`](docs/adr/0010-initial-implementation-technology-stack.md)).
+| Layer | Status |
+| --- | --- |
+| Charter, design principles, architecture, ADRs | Foundational docs complete |
+| Host lifecycle runner + simulated adapter | Usable for model-independent automated tests |
+| Sequential queue + three-dimensional results | Usable via public Python APIs |
+| AmiGent / physical Shell-route adapters | Operational for authorised ApolloOS work; not a portable product CLI |
+| ApolloOS native behavioural catalogue | **138 cases** accepted as validation baseline; expansion **suspended** |
+| Known ApolloOS defects (retained) | NewShell reclaim; ScrollRaster ink destruction |
+| AmigaOS target profile | Not started |
+| User-facing multi-adapter CLI | Simulated only (`atest` hardcodes `SimulatedAdapter`) |
+
+## Quick start (simulated — no physical target)
+
+Requires Python 3.11+.
 
 ```bash
 python -m pip install -e ".[dev]"
 python -m pytest
 python -m atestframework.cli examples/tests/echo_pass.json
 python -m atestframework.cli examples/tests/observe_directory_listing_pass.json
-python -m atestframework.cli examples/tests/observe_directory_listing_ram_pass.json
-# evidence defaults to .atestframework/host-state/runs/<run_id>/
 ```
 
-This exercises the **simulated** adapter only. It does not contact physical targets or AmiGent. Observation examples assert on public directory-listing summaries (fictional fixture counts; no entry names). `observe_directory_listing_ram_pass.json` uses exact `path=RAM:` and is also the dual-run contract for the isolated AmiGent observation adapter (offline MCP fixtures / Increment 4 FakeAmiga rehearsal). Provisional CLI exits: `0` entirely successful; `2` assertion FAIL with clean infra/cleanup; `1` infrastructure, taint, cleanup failure, or blocked.
+Evidence defaults to `.atestframework/host-state/runs/<run_id>/` (gitignored).
 
-Deferred host-hardening items that must be reconsidered before physical execution are listed in [`docs/discovery/deferred-host-hardening.md`](docs/discovery/deferred-host-hardening.md).
+Provisional CLI exits: `0` entirely successful; `2` assertion FAIL with clean infra/cleanup;
+`1` infrastructure, taint, cleanup failure, or blocked.
 
-## Documentation Structure
+### Independent suite (public interfaces only)
 
-Each document has a distinct role to minimise duplication across the repository:
+A small suite demonstrates authoring and executing tests **without modifying core framework
+code** and **without** the ApolloOS catalogue:
+
+```bash
+python examples/suites/reusable_smoke/run_suite.py
+```
+
+See [`examples/suites/reusable_smoke/README.md`](examples/suites/reusable_smoke/README.md).
+Assessment: [`docs/discovery/phase3-framework-reusability-assessment.md`](docs/discovery/phase3-framework-reusability-assessment.md).
+
+## ApolloOS validation assets (preserved)
+
+| Asset | Notes |
+| --- | --- |
+| [`docs/discovery/phase3-apolloos-full-catalogue-accounting.md`](docs/discovery/phase3-apolloos-full-catalogue-accounting.md) | 138-case PASS / known FAIL / INCONCLUSIVE / NOT_RUN accounting |
+| [`docs/discovery/phase3-apolloos-newshell-reclaim-defect.md`](docs/discovery/phase3-apolloos-newshell-reclaim-defect.md) | Known failing NewShell reclaim defect |
+| [`docs/discovery/phase3-apolloos-scrollraster-defect.md`](docs/discovery/phase3-apolloos-scrollraster-defect.md) | Known failing ScrollRaster defect |
+| `native/apolloos-coverage/` | Target-side harness used by the catalogue campaign |
+
+These remain evidence of physical methodology; they are not the default path for new
+framework consumers.
+
+## Documentation structure
 
 | Document | Purpose |
 | --- | --- |
-| [`docs/CHARTER.md`](docs/CHARTER.md) | Project mission, objectives, scope boundaries, operating modes, target platform strategy, and open governance questions. |
-| [`docs/DESIGN-PRINCIPLES.md`](docs/DESIGN-PRINCIPLES.md) | Authoritative catalogue of the established design principles, their status (`Agreed` or `Proposed`), rationale, and implications. |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Technology-agnostic conceptual architecture, logical boundaries, testing mechanisms, common test lifecycle, queue orchestration, fault handling, and safety model. |
-| [`docs/CAPABILITY-DISCOVERY.md`](docs/CAPABILITY-DISCOVERY.md) | Agreed Phase 2 capability discovery methodology: independent capability classifications, environment-specific verification, four-stage progression, and conceptual capability inventory. |
-| [`docs/TERMINOLOGY.md`](docs/TERMINOLOGY.md) | Shared vocabulary and precise distinctions (including target environments, execution modes, orchestration, capability discovery, and status classifications). |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Phased design, discovery, prototyping, and expansion roadmap, including deferred capabilities. |
-| [`docs/adr/README.md`](docs/adr/README.md) | Architectural Decision Record (ADR) convention, template, and index of decisions. |
+| [`docs/CHARTER.md`](docs/CHARTER.md) | Mission, objectives, scope, operating modes |
+| [`docs/DESIGN-PRINCIPLES.md`](docs/DESIGN-PRINCIPLES.md) | Agreed principles `DP-01`–`DP-15` |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Conceptual architecture and 9-stage lifecycle |
+| [`docs/CAPABILITY-DISCOVERY.md`](docs/CAPABILITY-DISCOVERY.md) | Staged capability discovery methodology |
+| [`docs/TERMINOLOGY.md`](docs/TERMINOLOGY.md) | Shared vocabulary |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Phased roadmap (current priorities) |
+| [`docs/adr/README.md`](docs/adr/README.md) | Architectural Decision Records |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) / [`AGENTS.md`](AGENTS.md) | Contribution and AI-agent governance |
 
-## Documentation Conventions
+## Documentation conventions
 
-- **Language:** Documentation uses Australian English throughout.
-- **Epistemic clarity:** Documents explicitly distinguish between **agreed requirements**, **proposals**, **assumptions**, and **unresolved design matters** (defined in [`docs/TERMINOLOGY.md`](docs/TERMINOLOGY.md)).
-- **No speculative commitments:** Undocumented ApolloOS or AmiGent capabilities are not assumed. Initial host technologies are ratified in ADR-0010; physical Observed claims and live adapters remain separately authorised.
+- **Language:** Australian English.
+- **Epistemic clarity:** Distinguish agreed requirements, proposals, assumptions, and
+  independently verified observations ([`docs/TERMINOLOGY.md`](docs/TERMINOLOGY.md)).
+- **No speculative commitments:** Undocumented ApolloOS or AmiGent capabilities are not
+  assumed. Physical work remains operator-authorised under [`ADR-0012`](docs/adr/0012-objective-level-operator-authorisation.md).

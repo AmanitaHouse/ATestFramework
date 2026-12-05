@@ -1,0 +1,38 @@
+{
+  "id": "reusable.smoke.echo_assert_fail",
+  "description": "Independent suite: deliberate assertion FAIL (infrastructure and cleanup must still COMPLETE).",
+  "environment": "cli_without_workbench",
+  "required_capabilities": [
+    "sim.echo",
+    "sim.filesystem",
+    "sim.baseline",
+    "sim.cleanup"
+  ],
+  "resources": {
+    "min_free_bytes": 1024,
+    "max_scratch_bytes": 4096
+  },
+  "safety": {
+    "write_scope": "ram_volatile"
+  },
+  "prepare": [
+    {"op": "mkdir", "path": "RAM:atest/reusable-smoke/fail/"}
+  ],
+  "execute": [
+    {"op": "echo", "text": "actual-output"}
+  ],
+  "assertions": [
+    {"kind": "output_equals", "value": "expected-different"}
+  ],
+  "evidence": [
+    {"kind": "stdout"},
+    {"kind": "baseline"}
+  ],
+  "cleanup": [
+    {"op": "rmdir", "path": "RAM:atest/reusable-smoke/fail/"}
+  ],
+  "cleanup_verify": [
+    {"kind": "path_absent", "path": "RAM:atest/reusable-smoke/fail/"},
+    {"kind": "memory_restored"}
+  ]
+}
