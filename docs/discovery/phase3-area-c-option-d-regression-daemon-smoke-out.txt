@@ -1,0 +1,5 @@
+bounded_daemon_capture_smoke ceiling=64
+CASE short C:Echo
+CASE flood writer
+  flood rc=10 (not equated to termination)
+ALL PASS
