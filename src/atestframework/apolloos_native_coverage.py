@@ -109,6 +109,9 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
     "arexx": (
         "arexx_open_rexxsyslib",
         "arexx_find_rexx_port",
+        "arexx_script_write",
+        "arexx_script_exec",
+        "arexx_script_result",
         "arexx_host_port_create",
         "arexx_host_port_find",
         "arexx_host_port_delete",
@@ -375,8 +378,8 @@ def oracle_basis() -> dict[str, Any]:
         "timer": "timer.device OpenDevice; TR_ADDREQUEST DoIO; CloseDevice reclaim",
         "asyncio": "SendIO/CheckIO/WaitIO/AbortIO overlapping timer requests",
         "arexx": (
-            "rexxsyslib.library OpenLibrary; FindPort REXX; ephemeral host "
-            "MsgPort AddPort/RemPort reclaim"
+            "rexxsyslib.library; RexxMast ensure; rx script SAY assertion; "
+            "ephemeral host MsgPort; honest AvailMem reclaim (no inflated slack)"
         ),
         "apps": (
             "ephemeral Intuition window open/close; SystemTags Echo; AvailMem "

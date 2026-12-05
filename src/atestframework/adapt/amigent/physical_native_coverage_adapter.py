@@ -632,6 +632,9 @@ class PhysicalNativeCoverageAdapter:
         def delete(path: str):
             return _file_op("delete", lambda: file_ch.delete(path))
 
+        def rename(old: str, new: str):
+            return _file_op("rename", lambda: file_ch.rename(old, new))
+
         def read_text(path: str) -> str:
             def _read():
                 data = file_ch.read_file(path)
@@ -736,6 +739,7 @@ class PhysicalNativeCoverageAdapter:
                 button=screen.button,
                 click=screen.click,
                 drag=screen.drag,
+                rename=rename,
                 session_ledger=ledger,
                 free_bytes_before=self.free_bytes if self.resources_measured else None,
                 poll_seconds=240.0,

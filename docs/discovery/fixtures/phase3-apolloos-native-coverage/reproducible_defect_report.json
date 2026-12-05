@@ -1,30 +1,48 @@
 {
-  "generated_at_utc": "2026-12-05T07:08:06.571306+00:00",
-  "campaign": "apolloos_native_sustained_regression",
+  "generated_at_utc": "2026-12-05T07:25:00+00:00",
+  "campaign": "apolloos_warm_residual_investigation",
+  "accepted_prior_campaign": "71/71 × 5 first-attempt",
   "reproducible_case_oracle_failures": [],
   "single_occurrence_case_oracle_failures": [],
   "operational_reproducible_issues": [
     {
       "id": "staging_lock_after_suite_delete",
-      "summary": "RAM:atest-apollo-cov remains 'object in use' after Shell Delete ALL; empty leftover then COLLISION without session.owned",
+      "summary": "Empty RAM:atest-apollo-cov remains 'object in use' after all files delete and EndShell; Rename quarantine succeeds",
       "classification": "operational_cleanup",
-      "comparison": "Matches prior disposable/standalone lock residual pattern — suite verdict independent of lock; autonomous reboot-clear between campaign runs",
-      "mitigation": "Prep fails closed if staging remains; campaign invokes reboot-clear when lock/COLLISION detected"
+      "comparison": "Matches disposable WinUAE lock-residual pattern; suite functional verdict independent; warm multi-run continues via rename quarantine without reboot",
+      "mitigation": "Shell-route quarantine rename to atest-apollo-cov.locked.<session>; reboot still clears quarantined drawers; not scored as normal cleanup"
     },
     {
-      "id": "free_bytes_delta_after_campaign_run",
-      "summary": "Consistent approximately -280KiB AvailMem delta across successful runs",
-      "classification": "measured_residual",
-      "comparison": "Correlates with RexxMast async start when REXX port absent plus staging-lock residual; not an intermittent case fail",
-      "mitigation": "Reported in campaign metrics; recovery slack 512KiB for gating"
+      "id": "rexxmast_one_time_startup_cost",
+      "summary": "RexxMast async start costs approximately -48KiB once per boot; subsequent warm suites show no rexxmast mem samples",
+      "classification": "measured_residual_one_time",
+      "comparison": "Distinguished from cumulative leakage by warm campaign with no intervening reboots",
+      "mitigation": "Reported separately; reclaim slack not inflated"
+    },
+    {
+      "id": "intuition_batch_free_bytes_delta",
+      "summary": "intuition batch consistently approximately -414KiB AvailMem; workbench batch later returns approximately +312..+349KiB",
+      "classification": "measured_subsystem_residual",
+      "comparison": "Stable across three warm runs; partially offset within suite by workbench CloseWorkbenchObject path",
+      "mitigation": "Reported in subsystem isolation metrics; not masked"
     }
   ],
-  "framework_changes_validated": [
-    "Empty leftover without session.owned is COLLISION (empty-drawer ownership exception removed)",
-    "AppWindow OS drop requires wa_Name identity containing atest_drop"
+  "framework_defects_fixed": [
+    {
+      "id": "appwindow_freevec_wa_name",
+      "summary": "FreeVec(wa_Name) after AppMessage caused Recoverable Alert 0x0100000F Memory header not located",
+      "classification": "framework_defect",
+      "resolution": "Removed FreeVec; retain UnLock(wa_Lock) and CloseWorkbenchObject(RAM:)"
+    },
+    {
+      "id": "reclaim_scored_ram_out_growth",
+      "summary": "Honest -512 reclaim incorrectly failed when RAM: case .out grew a disk block mid-window",
+      "classification": "measurement_defect",
+      "resolution": "Reclaim windows exclude intervening case-file writes; slack remains 512 bytes"
+    }
   ],
   "comparison_notes": [
     "Case oracles compared to AmigaOS 3.x timer.device, Exec SendIO/WaitIO, rexxsyslib/RexxMast, System() behaviour",
-    "Disposable reference: physical-enablement/disposable-r92-a4000/ retained for lock-residual vs suite-verdict separation"
+    "Disposable reference: physical-enablement disposable WinUAE configs retained for lock-residual vs suite-verdict separation"
   ]
 }

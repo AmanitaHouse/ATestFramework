@@ -30,6 +30,8 @@ def test_catalogue_covers_requested_domains() -> None:
     assert "timer_open_device" in EXPECTED_CASES["timer"]
     assert "async_sendio_waitio" in EXPECTED_CASES["asyncio"]
     assert "arexx_open_rexxsyslib" in EXPECTED_CASES["arexx"]
+    assert "arexx_script_exec" in EXPECTED_CASES["arexx"]
+    assert "arexx_script_result" in EXPECTED_CASES["arexx"]
     assert "app_systemtags_echo" in EXPECTED_CASES["apps"]
     assert "wb_appwindow_os_drop" in EXPECTED_CASES["workbench"]
 

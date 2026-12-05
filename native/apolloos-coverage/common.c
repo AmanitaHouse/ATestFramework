@@ -158,3 +158,22 @@ BOOL cov_wait_host_ack(const char *name, LONG ticks)
     }
     return FALSE;
 }
+
+void cov_write_mem_sample(const char *tag)
+{
+    char path[160];
+    BPTR fh;
+    LONG freeb;
+
+    if (!tag || !tag[0])
+        return;
+    strcpy(path, STAGING_ROOT);
+    strcat(path, "/mem.");
+    strcat(path, tag);
+    fh = Open((CONST_STRPTR)path, MODE_NEWFILE);
+    if (!fh)
+        return;
+    freeb = AvailMem(MEMF_ANY);
+    FPrintf(fh, (CONST_STRPTR) "%ld\n", freeb);
+    Close(fh);
+}

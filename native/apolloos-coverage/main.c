@@ -14,6 +14,22 @@ extern LONG run_batch_asyncio(void);
 extern LONG run_batch_arexx(void);
 extern LONG run_batch_apps(void);
 
+static LONG run_named(const char *batch, LONG (*fn)(void))
+{
+    char before[64];
+    char after[64];
+    LONG fails;
+
+    strcpy(before, batch);
+    strcat(before, ".before");
+    strcpy(after, batch);
+    strcat(after, ".after");
+    cov_write_mem_sample(before);
+    fails = fn();
+    cov_write_mem_sample(after);
+    return fails;
+}
+
 int main(int argc, char **argv)
 {
     LONG fails = 0;
@@ -28,35 +44,38 @@ int main(int argc, char **argv)
         return RETURN_FAIL;
     }
 
+    cov_write_mem_sample("suite.before");
+
     if (strcmp(mode, "exec") == 0 || strcmp(mode, "all") == 0 ||
         strcmp(mode, "mixed") == 0)
-        fails += run_batch_exec();
+        fails += run_named("exec", run_batch_exec);
     if (strcmp(mode, "dos") == 0 || strcmp(mode, "all") == 0 ||
         strcmp(mode, "mixed") == 0)
-        fails += run_batch_dos();
+        fails += run_named("dos", run_batch_dos);
     if (strcmp(mode, "intuition") == 0 || strcmp(mode, "all") == 0 ||
         strcmp(mode, "mixed") == 0)
-        fails += run_batch_intuition();
+        fails += run_named("intuition", run_batch_intuition);
     if (strcmp(mode, "graphics") == 0 || strcmp(mode, "all") == 0 ||
         strcmp(mode, "mixed") == 0)
-        fails += run_batch_graphics();
+        fails += run_named("graphics", run_batch_graphics);
     if (strcmp(mode, "workbench") == 0 || strcmp(mode, "all") == 0 ||
         strcmp(mode, "mixed") == 0)
-        fails += run_batch_workbench();
+        fails += run_named("workbench", run_batch_workbench);
     if (strcmp(mode, "timer") == 0 || strcmp(mode, "all") == 0 ||
         strcmp(mode, "mixed") == 0)
-        fails += run_batch_timer();
+        fails += run_named("timer", run_batch_timer);
     if (strcmp(mode, "asyncio") == 0 || strcmp(mode, "all") == 0 ||
         strcmp(mode, "mixed") == 0)
-        fails += run_batch_asyncio();
+        fails += run_named("asyncio", run_batch_asyncio);
     if (strcmp(mode, "arexx") == 0 || strcmp(mode, "all") == 0 ||
         strcmp(mode, "mixed") == 0)
-        fails += run_batch_arexx();
+        fails += run_named("arexx", run_batch_arexx);
     if (strcmp(mode, "apps") == 0 || strcmp(mode, "all") == 0 ||
         strcmp(mode, "mixed") == 0)
-        fails += run_batch_apps();
+        fails += run_named("apps", run_batch_apps);
 
-    /* Process rc is independent evidence; 0 only when all cases passed. */
+    cov_write_mem_sample("suite.after");
+
     process_rc = (fails == 0) ? RETURN_OK : RETURN_ERROR;
 
     cov_write_suite_token(fails == 0);

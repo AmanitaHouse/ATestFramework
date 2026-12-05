@@ -67,3 +67,10 @@ No reproducible **case-oracle** failures in the accepted 5/5 first-attempt campa
 - Classic / general EXEC still blocked.
 - Staging lock after Delete remains a cleanup-class issue (reboot-assisted), not an OS case defect.
 - Physical evidence stays under `.atestframework/` (gitexcluded).
+
+## 7. Follow-up
+
+Warm-state residual investigation (no intervening reboots; separated functional /
+normal cleanup / reboot-assisted metrics; ARexx script assertions; honest
+reclaim): see
+[`phase3-apolloos-native-warm-residual-closeout.md`](phase3-apolloos-native-warm-residual-closeout.md).

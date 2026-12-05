@@ -29,6 +29,8 @@ void cov_write_process_rc(LONG rc);
 /* Host-action request file under staging (Shell-route performs OS input). */
 BOOL cov_write_host_req(const char *name, const char *body);
 BOOL cov_wait_host_ack(const char *name, LONG ticks);
+/* Write AvailMem(MEMF_ANY) sample as decimal line under staging/mem.<tag>. */
+void cov_write_mem_sample(const char *tag);
 
 /* Library bases required by Amiga proto headers (single definition in common.c). */
 extern struct IntuitionBase *IntuitionBase;

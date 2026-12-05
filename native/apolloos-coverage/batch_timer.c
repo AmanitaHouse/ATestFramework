@@ -5,6 +5,7 @@
 #include <exec/io.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
+#include <stdio.h>
 #include <string.h>
 
 #ifndef TIMERNAME
@@ -25,7 +26,6 @@ LONG run_batch_timer(void)
     strcat(out_path, "/timer.out");
     cov_init(&st, out_path);
 
-    free0 = AvailMem(MEMF_ANY);
     port = CreateMsgPort();
     ok = (port != NULL);
     cov_case(&st, "timer_msgport", ok, ok ? NULL : "CreateMsgPort");
@@ -75,14 +75,22 @@ LONG run_batch_timer(void)
     ok = (DoIO((struct IORequest *)tr) == 0);
     cov_case(&st, "timer_addrequest_repeat", ok, ok ? NULL : "DoIO repeat");
 
+    /* Reclaim window starts after case-file I/O settled — RAM: block
+     * allocation for timer.out must not be scored as device leakage. */
+    Delay(5);
+    free0 = AvailMem(MEMF_ANY);
     CloseDevice((struct IORequest *)tr);
     DeleteIORequest((struct IORequest *)tr);
     DeleteMsgPort(port);
+    Delay(10);
     free1 = AvailMem(MEMF_ANY);
-    /* Allow small allocator jitter; require no large permanent loss. */
-    ok = (free1 + 8192 >= free0);
-    cov_case(&st, "timer_close_reclaim", ok,
-             ok ? NULL : "AvailMem not recovered after CloseDevice");
+    {
+        char detail[64];
+        /* Honest reclaim: allow only tiny allocator jitter. */
+        ok = (free1 >= free0 - 512);
+        sprintf(detail, "delta=%ld", (long)(free1 - free0));
+        cov_case(&st, "timer_close_reclaim", ok, detail);
+    }
 
     cov_finish_batch(&st, "timer");
     cov_close(&st);

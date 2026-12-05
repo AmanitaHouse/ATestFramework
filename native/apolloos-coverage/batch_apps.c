@@ -5,6 +5,7 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <proto/intuition.h>
+#include <stdio.h>
 #include <string.h>
 
 LONG run_batch_apps(void)
@@ -34,7 +35,9 @@ LONG run_batch_apps(void)
         return st.fails;
     }
 
-    /* Ephemeral window: open, activate, close — measure reclaim tightly. */
+    /* Ephemeral window lifecycle with reclaim measured without intervening
+     * case-file writes (RAM: block allocation is not window leakage). */
+    Delay(5);
     free0 = AvailMem(MEMF_ANY);
     win = OpenWindowTags(
         NULL,
@@ -47,20 +50,22 @@ LONG run_batch_apps(void)
         WA_IDCMP, 0,
         TAG_DONE);
     ok = (win != NULL);
-    cov_case(&st, "app_window_ephemeral_open", ok, ok ? NULL : "OpenWindowTags");
     if (ok) {
         ActivateWindow(win);
         Delay(5);
         CloseWindow(win);
         win = NULL;
-        cov_case(&st, "app_window_ephemeral_close", TRUE, NULL);
-    } else {
-        cov_case(&st, "app_window_ephemeral_close", FALSE, "no window");
     }
+    Delay(10);
     free1 = AvailMem(MEMF_ANY);
-    ok = (free1 + 16384 >= free0);
-    cov_case(&st, "app_availmem_recovery", ok,
-             ok ? NULL : "AvailMem not recovered after ephemeral window");
+    cov_case(&st, "app_window_ephemeral_open", ok, ok ? NULL : "OpenWindowTags");
+    cov_case(&st, "app_window_ephemeral_close", ok, ok ? NULL : "no window");
+    {
+        char detail[64];
+        BOOL reclaim_ok = (free1 >= free0 - 512);
+        sprintf(detail, "delta=%ld", (long)(free1 - free0));
+        cov_case(&st, "app_availmem_recovery", reclaim_ok, detail);
+    }
 
     /* Non-persistent CLI: System() waits for Echo redirect to complete. */
     DeleteFile((CONST_STRPTR)STAGING_ROOT "/apps_echo.out");
