@@ -13,23 +13,41 @@ struct Library *RexxSysBase;
 static BOOL ensure_rexxmast(void)
 {
     struct MsgPort *rexx;
-    LONG i;
+    BPTR sys_lock;
+    BPTR old_cd;
 
-    /* Shell-route must start RexxMast from SYS: before invoke. Never
-     * SystemTags-start RexxMast from this harness: even with CurrentDir
-     * switched to SYS:, async launch has pinned RUN_ROOT/staging until
-     * reboot in prior campaigns. */
+    rexx = FindPort((CONST_STRPTR) "REXX");
+    if (rexx)
+        return TRUE;
+    /* Fallback when Shell-route pre-start missed. Always SystemTags with
+     * CurrentDir=SYS: so any retained program-dir lock lands on SYS:/T:
+     * (not deleted), never staging or RUN_ROOT. */
     cov_write_mem_sample("rexxmast.before_start");
-    for (i = 0; i < 100; i++) {
+    sys_lock = Lock((CONST_STRPTR) "SYS:", SHARED_LOCK);
+    old_cd = CurrentDir(sys_lock);
+    SystemTags(
+        (CONST_STRPTR) "SYS:System/RexxMast",
+        SYS_Asynch, TRUE,
+        SYS_Input, (ULONG)0,
+        SYS_Output, (ULONG)0,
+        TAG_DONE);
+    Delay(50);
+    rexx = FindPort((CONST_STRPTR) "REXX");
+    if (!rexx) {
+        SystemTags(
+            (CONST_STRPTR) "C:RexxMast",
+            SYS_Asynch, TRUE,
+            SYS_Input, (ULONG)0,
+            SYS_Output, (ULONG)0,
+            TAG_DONE);
+        Delay(50);
         rexx = FindPort((CONST_STRPTR) "REXX");
-        if (rexx) {
-            cov_write_mem_sample("rexxmast.after_start");
-            return TRUE;
-        }
-        Delay(1);
     }
+    CurrentDir(old_cd);
+    if (sys_lock)
+        UnLock(sys_lock);
     cov_write_mem_sample("rexxmast.after_start");
-    return FALSE;
+    return (rexx != NULL);
 }
 
 LONG run_batch_arexx(void)
