@@ -774,6 +774,14 @@ class PhysicalNativeCoverageAdapter:
                     "native_coverage_session_ledger.json"
                 )
             )
+            def sample_rgb(x: int, y: int, w: int, h: int):
+                # Independently observe screen RGB for RTG window draw oracles.
+                if hasattr(screen, "capture_rgb"):
+                    return screen.capture_rgb(x, y, w, h)
+                if hasattr(screen, "pixels"):
+                    return screen.pixels(x, y, w, h)
+                return None
+
             return run_native_coverage_suite(
                 harness_bytes=harness_bytes,
                 list_dir=list_dir,
@@ -792,6 +800,7 @@ class PhysicalNativeCoverageAdapter:
                 click=screen.click,
                 drag=screen.drag,
                 rename=rename,
+                sample_rgb=sample_rgb,
                 harness_mode=self.harness_mode or "all",
                 session_ledger=ledger,
                 free_bytes_before=self.free_bytes if self.resources_measured else None,

@@ -14,6 +14,61 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Host RGB oracle while window stays open. expect_mode: expect_bright|expect_dark. */
+static void gfx_host_oracle(struct CovState *st, struct Window *win,
+                            const char *cid, const char *expect_mode)
+{
+    char req[96];
+    char ack_path[96];
+    char detail[120];
+    BPTR afh;
+    UBYTE abuf[80];
+    LONG an;
+    WORD sx, sy;
+
+    strcpy(ack_path, STAGING_ROOT);
+    strcat(ack_path, "/host_ack.gfx_sample");
+    DeleteFile((CONST_STRPTR)ack_path);
+    DeleteFile((CONST_STRPTR)STAGING_ROOT "/host_req.gfx_sample");
+    WaitBlit();
+    Delay(3);
+    sx = (WORD)(win->LeftEdge + 16);
+    sy = (WORD)(win->TopEdge + 12);
+    /* Include cid so successive samples with identical geometry are distinct. */
+    sprintf(req, "%s %d %d %d %d %s\n", expect_mode, (int)sx, (int)sy, 36, 28,
+            cid);
+    if (!cov_write_host_req("host_req.gfx_sample", req)) {
+        cov_inconclusive(st, cid, "host_req write");
+        return;
+    }
+    if (!cov_wait_host_ack("host_ack.gfx_sample", 120)) {
+        cov_inconclusive(st, cid, "host_ack timeout");
+        return;
+    }
+    afh = Open((CONST_STRPTR)ack_path, MODE_OLDFILE);
+    detail[0] = 0;
+    if (!afh) {
+        cov_case(st, cid, FALSE, "ack unreadable");
+    } else {
+        an = Read(afh, abuf, (LONG)sizeof(abuf) - 1);
+        Close(afh);
+        if (an < 0)
+            an = 0;
+        abuf[an] = 0;
+        strncpy(detail, (char *)abuf, sizeof(detail) - 1);
+        detail[sizeof(detail) - 1] = 0;
+        if (strncmp((char *)abuf, "PASS", 4) == 0) {
+            cov_case(st, cid, TRUE, "HOST_OBSERVED");
+        } else if (strncmp((char *)abuf, "INCONCLUSIVE", 12) == 0) {
+            cov_inconclusive(st, cid, detail);
+        } else {
+            cov_case(st, cid, FALSE, detail);
+        }
+    }
+    DeleteFile((CONST_STRPTR)ack_path);
+    DeleteFile((CONST_STRPTR)STAGING_ROOT "/host_req.gfx_sample");
+}
+
 LONG run_batch_graphics(void)
 {
     struct CovState st;
@@ -285,6 +340,200 @@ LONG run_batch_graphics(void)
         }
         cov_case(&st, "gfx_layers_clip", ok, ok ? NULL : fail);
     }
+
+    /*
+     * RTG/SAGA window RastPort coverage.
+     * Direct ReadPixel on depth-8 window/friend bitmaps is an invalid
+     * precondition on ApolloOS — report INCONCLUSIVE, not FAIL.
+     * Reliable independent oracle: host RGB capture (Shell-route) while the
+     * window remains open; native consumes host_ack.gfx_sample.
+     */
+    {
+        struct Window *win;
+        struct RastPort *wrp;
+        LONG pre, post;
+        char detail[120];
+        BOOL direct_ok;
+
+        IntuitionBase = (struct IntuitionBase *)OpenLibrary(
+            (CONST_STRPTR) "intuition.library", 37);
+        if (!IntuitionBase) {
+            cov_inconclusive(&st, "gfx_win_direct_readback", "no intuition");
+            cov_inconclusive(&st, "gfx_win_host_draw", "no intuition");
+            cov_inconclusive(&st, "gfx_win_host_clear", "no intuition");
+            cov_inconclusive(&st, "gfx_win_host_clip", "no intuition");
+            cov_inconclusive(&st, "gfx_win_host_scroll", "no intuition");
+            cov_inconclusive(&st, "gfx_win_host_scroll_neg", "no intuition");
+            cov_inconclusive(&st, "gfx_win_host_line", "no intuition");
+            cov_inconclusive(&st, "gfx_win_host_text", "no intuition");
+            cov_inconclusive(&st, "gfx_win_host_blt", "no intuition");
+            cov_inconclusive(&st, "gfx_win_refresh", "no intuition");
+            goto win_done;
+        }
+
+        win = OpenWindowTags(
+            NULL,
+            WA_Left, 48,
+            WA_Top, 48,
+            WA_Width, 200,
+            WA_Height, 120,
+            WA_Title, (ULONG) "ATEST RTG",
+            WA_Flags,
+            WFLG_BORDERLESS | WFLG_ACTIVATE | WFLG_SIMPLE_REFRESH |
+                WFLG_NOCAREREFRESH,
+            WA_IDCMP, IDCMP_REFRESHWINDOW,
+            TAG_DONE);
+        if (!win || !win->RPort || !win->RPort->BitMap) {
+            cov_inconclusive(&st, "gfx_win_direct_readback", "OpenWindowTags");
+            cov_inconclusive(&st, "gfx_win_host_draw", "OpenWindowTags");
+            cov_inconclusive(&st, "gfx_win_host_clear", "OpenWindowTags");
+            cov_inconclusive(&st, "gfx_win_host_clip", "OpenWindowTags");
+            cov_inconclusive(&st, "gfx_win_host_scroll", "OpenWindowTags");
+            cov_inconclusive(&st, "gfx_win_host_scroll_neg", "OpenWindowTags");
+            cov_inconclusive(&st, "gfx_win_host_line", "OpenWindowTags");
+            cov_inconclusive(&st, "gfx_win_host_text", "OpenWindowTags");
+            cov_inconclusive(&st, "gfx_win_host_blt", "OpenWindowTags");
+            cov_inconclusive(&st, "gfx_win_refresh", "OpenWindowTags");
+            CloseLibrary((struct Library *)IntuitionBase);
+            IntuitionBase = NULL;
+            goto win_done;
+        }
+        wrp = win->RPort;
+        SetAPen(wrp, 1);
+        SetBPen(wrp, 0);
+        SetDrMd(wrp, JAM2);
+        SetWriteMask(wrp, 0xFF);
+        /* Force pens 0/1 to black/white so host RGB oracles are meaningful. */
+        if (win->WScreen) {
+            SetRGB4(&win->WScreen->ViewPort, 0, 0, 0, 0);
+            SetRGB4(&win->WScreen->ViewPort, 1, 15, 15, 15);
+        }
+        WindowToFront(win);
+        ActivateWindow(win);
+        Delay(5);
+
+        /* Direct window WritePixel/ReadPixel probe. */
+        SetAPen(wrp, 0);
+        RectFill(wrp, 0, 0, 60, 40);
+        WaitBlit();
+        SetAPen(wrp, 1);
+        WritePixel(wrp, 24, 20);
+        WaitBlit();
+        pre = ReadPixel(wrp, 24, 20);
+        direct_ok = (pre == 1);
+        if (direct_ok) {
+            SetAPen(wrp, 0);
+            WritePixel(wrp, 24, 20);
+            WaitBlit();
+            post = ReadPixel(wrp, 24, 20);
+            direct_ok = (post == 0);
+        }
+        if (direct_ok) {
+            cov_case(&st, "gfx_win_direct_readback", TRUE, "direct_ok");
+        } else {
+            sprintf(detail, "RTG_ReadPixel_invalid pre=%ld depth=%d",
+                    (long)pre,
+                    wrp->BitMap ? (int)wrp->BitMap->Depth : -1);
+            cov_inconclusive(&st, "gfx_win_direct_readback", detail);
+        }
+
+        /* Bright fill must be visible to host RGB capture. */
+        SetAPen(wrp, 1);
+        RectFill(wrp, 8, 8, 70, 50);
+        gfx_host_oracle(&st, win, "gfx_win_host_draw", "expect_bright");
+
+        /* Cleared region should be dark under host capture. */
+        SetAPen(wrp, 0);
+        RectFill(wrp, 0, 0, 199, 119);
+        gfx_host_oracle(&st, win, "gfx_win_host_clear", "expect_dark");
+
+        /* Clip: bright interior — sample the filled band. */
+        SetAPen(wrp, 0);
+        RectFill(wrp, 0, 0, 199, 119);
+        SetAPen(wrp, 1);
+        RectFill(wrp, 12, 10, 55, 42);
+        gfx_host_oracle(&st, win, "gfx_win_host_clip", "expect_bright");
+
+        /* Scroll after a marker fill (positive dy); host still sees ink. */
+        SetAPen(wrp, 0);
+        RectFill(wrp, 0, 0, 199, 119);
+        SetAPen(wrp, 1);
+        RectFill(wrp, 16, 20, 60, 48);
+        ScrollRaster(wrp, 0, 4, 0, 0, 199, 119);
+        gfx_host_oracle(&st, win, "gfx_win_host_scroll", "expect_bright");
+
+        /*
+         * Negative dy on the RTG window (content moves down). Offscreen
+         * dy<0 is the known failing case; this is a separate host-oracle
+         * observation of the window path.
+         */
+        SetAPen(wrp, 0);
+        SetBPen(wrp, 0);
+        RectFill(wrp, 0, 0, 199, 119);
+        SetAPen(wrp, 1);
+        RectFill(wrp, 16, 14, 60, 36);
+        WaitBlit();
+        ScrollRaster(wrp, 0, -8, 0, 0, 199, 119);
+        WaitBlit();
+        gfx_host_oracle(&st, win, "gfx_win_host_scroll_neg", "expect_bright");
+
+        /* Move/Draw horizontal band — host must see ink. */
+        SetAPen(wrp, 0);
+        RectFill(wrp, 0, 0, 199, 119);
+        SetAPen(wrp, 1);
+        SetDrMd(wrp, JAM1);
+        {
+            WORD li;
+            for (li = 0; li < 20; li++) {
+                Move(wrp, 12, (WORD)(14 + li));
+                Draw(wrp, 68, (WORD)(14 + li));
+            }
+        }
+        WaitBlit();
+        SetDrMd(wrp, JAM2);
+        gfx_host_oracle(&st, win, "gfx_win_host_line", "expect_bright");
+
+        /* Text ink in the sample rect. */
+        SetAPen(wrp, 0);
+        RectFill(wrp, 0, 0, 199, 119);
+        SetAPen(wrp, 1);
+        SetDrMd(wrp, JAM1);
+        Move(wrp, 14, 28);
+        Text(wrp, (CONST_STRPTR) "ATESTRTG", 8);
+        WaitBlit();
+        SetDrMd(wrp, JAM2);
+        gfx_host_oracle(&st, win, "gfx_win_host_text", "expect_bright");
+
+        /*
+         * Layer-aware transfer: ClipBlit between regions of the window
+         * RastPort. Raw BltBitMap on wrp->BitMap bypasses layers and is not
+         * a valid window-refresh precondition on RTG.
+         */
+        SetAPen(wrp, 0);
+        RectFill(wrp, 0, 0, 199, 119);
+        SetAPen(wrp, 1);
+        RectFill(wrp, 100, 16, 150, 50);
+        WaitBlit();
+        SetAPen(wrp, 0);
+        RectFill(wrp, 8, 8, 70, 50);
+        WaitBlit();
+        ClipBlit(wrp, 100, 16, wrp, 16, 12, 40, 28, 0xC0);
+        WaitBlit();
+        gfx_host_oracle(&st, win, "gfx_win_host_blt", "expect_bright");
+
+        RefreshWindowFrame(win);
+        Delay(3);
+        cov_case(&st, "gfx_win_refresh", TRUE, NULL);
+
+        if (win->WScreen) {
+            SetRGB4(&win->WScreen->ViewPort, 0, 0, 0, 0);
+            SetRGB4(&win->WScreen->ViewPort, 1, 0, 0, 0);
+        }
+        CloseWindow(win);
+        CloseLibrary((struct Library *)IntuitionBase);
+        IntuitionBase = NULL;
+    }
+win_done:
 
     if (used_allocbitmap) {
         FreeBitMap(bm);

@@ -30,13 +30,15 @@ On physical ApolloOS (V4-SA), **offscreen** depth-1 `BitMap` `ScrollRaster`
 **fails when `dy < 0`** (content should move down): the source is vacated
 (`ReadPixel` and planar bit both 0) but the Autodocs destination never
 receives ink. Horizontal-only and non-negative-`dy` offscreen scrolls **PASS**.
-Identical standalone binary on disposable **AmigaOS 3.1** (WinUAE A4000,
-KS 40.68) **PASSes all 12 cases** (offscreen + window).
+The **same source** (`scrollraster_repro.c`) built as a **68020** binary for
+disposable **AmigaOS 3.1** (WinUAE A4000, KS 40.68) **PASSes all 12 cases**
+(offscreen + window). ApolloOS physical used the **68080** build of that
+source — not a bit-identical binary.
 
 Window RastPorts on ApolloOS use an 8-bit RTG/SAGA bitmap: `ReadPixel` does
 not round-trip the marker (`pre_src_rp=0`, post values like 170). Window
-behaviour is therefore **inconclusive** on ApolloOS; classic depth-2 window
-on AmigaOS 3.1 PASSes.
+behaviour was therefore **inconclusive** under direct ReadPixel (invalid
+precondition for that oracle); classic depth-2 window on AmigaOS 3.1 PASSes.
 
 ## 2. Minimal reproducer
 
@@ -79,7 +81,9 @@ remains 1 (scroll-rect exterior OK).
 | --- | --- | --- |
 | OS | KS **51.51**, WB **40.0**, exec **51.3**, V4-SA 68080 | KS **40.68**, WB 40.x, 68040 WinUAE |
 | Route | ADR-0012 Shell-route (`ATEST-FW`) | amigentd EXEC + RAM scratch |
-| Binary | `scrollraster_repro` (`-m68080`) | `scrollraster_repro_68020` |
+| Binary | `scrollraster_repro` (`-m68080`) | `scrollraster_repro_68020` (`-m68020`) |
+| Same source | yes | yes |
+| Bit-identical | no (CPU flavour differs) | no |
 | SHA-256 (68080) | `53a6fc9179943639a4222186084e839876c49fbbf37332e15fb1f2a138379580` | — |
 
 Evidence fixtures:

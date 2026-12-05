@@ -26,6 +26,8 @@ struct CovState {
 void cov_init(struct CovState *st, const char *out_path);
 void cov_close(struct CovState *st);
 void cov_case(struct CovState *st, const char *id, BOOL ok, const char *detail);
+/* Invalid precondition / unsupported oracle path — not an OS FAIL. */
+void cov_inconclusive(struct CovState *st, const char *id, const char *detail);
 void cov_finish_batch(struct CovState *st, const char *batch_id);
 BOOL cov_ensure_staging(void);
 void cov_write_done(const char *name);

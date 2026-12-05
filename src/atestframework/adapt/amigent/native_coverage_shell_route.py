@@ -193,6 +193,7 @@ def run_native_coverage_suite(
     click: Callable[..., Any] | None = None,
     drag: Callable[..., Any] | None = None,
     rename: Callable[[str, str], Any] | None = None,
+    sample_rgb: Callable[[int, int, int, int], Any] | None = None,
     harness_mode: str = "all",
     session_ledger: Path | None = None,
     free_bytes_before: int | None = None,
@@ -684,6 +685,109 @@ def run_native_coverage_suite(
                         }
                     )
                     note("host_menu_select", path)
+            if "host_req.gfx_sample" in staging_names:
+                # Independent host RGB observation of window drawing.
+                # Body: "expect_bright|expect_dark x y w h"
+                # Key by body so successive samples in one suite are not skipped
+                # when native rewrites the req before the host observes a gap.
+                body = read_text(f"{STAGING}/host_req.gfx_sample")
+                body_key = f"host_req.gfx_sample:{body.strip()}"
+                if body_key not in host_done:
+                    parts = body.strip().split()
+                    observed: dict[str, Any] = {"raw": body.strip()[:120]}
+                    ack_body = "INCONCLUSIVE parse\n"
+                    if (
+                        len(parts) >= 5
+                        and parts[0] in {"expect_bright", "expect_dark", "sample"}
+                    ):
+                        try:
+                            mode = parts[0]
+                            x0, y0, ww, hh = map(int, parts[1:5])
+                            if mode == "sample":
+                                # Legacy x0 y0 x1 y1 → convert to x,y,w,h
+                                ww = max(1, ww - x0)
+                                hh = max(1, hh - y0)
+                                mode = "expect_bright"
+                            observed.update(
+                                {"mode": mode, "x": x0, "y": y0, "w": ww, "h": hh}
+                            )
+                            win = _find_window("ATEST RTG")
+                            observed["window"] = (
+                                "absent"
+                                if win is None
+                                else {
+                                    "x": int(win.get("x", 0)),
+                                    "y": int(win.get("y", 0)),
+                                    "w": int(win.get("w", 0)),
+                                    "h": int(win.get("h", 0)),
+                                }
+                            )
+                            if sample_rgb is None:
+                                ack_body = "INCONCLUSIVE no_sample_rgb\n"
+                            else:
+                                rgb = sample_rgb(x0, y0, ww, hh)
+                                observed["rgb_kind"] = type(rgb).__name__
+                                # Pillow Image or raw bytes
+                                lum: list[int] = []
+                                if hasattr(rgb, "convert"):
+                                    gray = rgb.convert("L")
+                                    lum = list(gray.getdata())
+                                elif isinstance(rgb, (bytes, bytearray)):
+                                    lum = [
+                                        (rgb[i] + rgb[i + 1] + rgb[i + 2]) // 3
+                                        for i in range(0, len(rgb) - 2, 3)
+                                    ]
+                                nonzero = sum(1 for p in lum if p > 24)
+                                mean = (
+                                    (sum(lum) / len(lum)) if lum else 0.0
+                                )
+                                observed["nonzero"] = nonzero
+                                observed["mean"] = round(mean, 2)
+                                observed["n"] = len(lum)
+                                if mode == "expect_bright":
+                                    ok = nonzero >= max(4, len(lum) // 20)
+                                else:
+                                    ok = nonzero <= max(2, len(lum) // 50)
+                                ack_body = (
+                                    f"{'PASS' if ok else 'FAIL'} "
+                                    f"nonzero={nonzero} mean={mean:.1f}\n"
+                                )
+                            host_done.add(body_key)
+                            write_file(
+                                f"{STAGING}/host_ack.gfx_sample",
+                                ack_body.encode("ascii", errors="replace"),
+                            )
+                            owned.add(f"{STAGING}/host_ack.gfx_sample")
+                            ev.host_actions.append(
+                                {
+                                    "action": "gfx_screen_sample",
+                                    "purpose": "independent_observe_window_draw",
+                                    "observed": observed,
+                                    "ack": ack_body.strip(),
+                                    "event_class": "HOST_OBSERVED",
+                                }
+                            )
+                            note("host_gfx_sample", ack_body.strip()[:200])
+                        except Exception as exc:  # noqa: BLE001
+                            note("host_gfx_sample_err", repr(exc))
+                            try:
+                                write_file(
+                                    f"{STAGING}/host_ack.gfx_sample",
+                                    f"INCONCLUSIVE {exc!r}\n".encode(
+                                        "ascii", errors="replace"
+                                    ),
+                                )
+                                owned.add(f"{STAGING}/host_ack.gfx_sample")
+                                host_done.add(body_key)
+                            except Exception:
+                                pass
+                    else:
+                        host_done.add(body_key)
+                        write_file(
+                            f"{STAGING}/host_ack.gfx_sample",
+                            ack_body.encode("ascii", errors="replace"),
+                        )
+                        owned.add(f"{STAGING}/host_ack.gfx_sample")
             if (
                 "host_req.appwin" in staging_names
                 and "host_req.appwin" not in host_done

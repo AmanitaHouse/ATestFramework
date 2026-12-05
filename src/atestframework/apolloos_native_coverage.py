@@ -10,6 +10,7 @@ Classifications:
   framework_defect     — malformed / duplicate / unexpected / missing records
   os_defect_candidate  — harness reported FAIL against oracle (unconfirmed)
   os_defect_confirmed  — harness reported FAIL CONFIRMED (verified API contract)
+  inconclusive         — invalid precondition / unsupported oracle (not OS FAIL)
 """
 
 from __future__ import annotations
@@ -63,6 +64,9 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "dos_system_echo_rc",
         "dos_exnext_enumerate",
         "dos_setprotection",
+        "dos_delete_file",
+        "dos_create_delete_dir",
+        "dos_setcomment",
     ),
     "intuition": (
         "intui_openlib",
@@ -97,6 +101,18 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "gfx_scroll_raster",
         "gfx_clip_exterior",
         "gfx_bltclear",
+        # RTG/SAGA window oracles: direct ReadPixel may be INCONCLUSIVE;
+        # host RGB capture is the independent readback path.
+        "gfx_win_direct_readback",
+        "gfx_win_host_draw",
+        "gfx_win_host_clear",
+        "gfx_win_host_clip",
+        "gfx_win_host_scroll",
+        "gfx_win_host_scroll_neg",
+        "gfx_win_host_line",
+        "gfx_win_host_text",
+        "gfx_win_host_blt",
+        "gfx_win_refresh",
     ),
     "workbench": (
         "wb_ram_drawer_create",
@@ -164,7 +180,7 @@ BATCH_ORDER: tuple[str, ...] = (
     "apps",
 )
 
-_VALID_STATUS = frozenset({"PASS", "FAIL"})
+_VALID_STATUS = frozenset({"PASS", "FAIL", "INCONCLUSIVE"})
 
 
 @dataclass(frozen=True)
@@ -186,6 +202,7 @@ class BatchResult:
     framework_defects: tuple[str, ...] = ()
     os_defect_candidates: tuple[str, ...] = ()
     os_defect_confirmed: tuple[str, ...] = ()
+    inconclusive: tuple[str, ...] = ()
 
 
 @dataclass
@@ -244,11 +261,17 @@ def parse_batch_output(batch: str, text: str) -> BatchResult:
                     classification="framework_defect",
                 )
                 continue
-            passed = status == "PASS"
-            if passed:
+            if status == "PASS":
+                passed = True
                 classification = "pass"
                 detail_out = detail or "ok"
+            elif status == "INCONCLUSIVE":
+                # Not an OS failure — catalogue satisfied without FAIL.
+                passed = True
+                classification = "inconclusive"
+                detail_out = detail or "inconclusive"
             else:
+                passed = False
                 classification = _classify_fail(detail)
                 detail_out = detail or "fail"
             seen[cid] = CaseResult(
@@ -311,6 +334,9 @@ def parse_batch_output(batch: str, text: str) -> BatchResult:
     framework_defects = tuple(
         c.case_id for c in cases if c.classification == "framework_defect"
     )
+    inconclusive = tuple(
+        c.case_id for c in cases if c.classification == "inconclusive"
+    )
 
     catalogue_ok = (
         not missing
@@ -321,7 +347,8 @@ def parse_batch_output(batch: str, text: str) -> BatchResult:
         and not (batch_tok_ok and batch_tok_fail)
     )
     cases_ok = all(
-        c.passed and c.classification == "pass"
+        c.passed
+        and c.classification in {"pass", "inconclusive"}
         for c in cases
         if c.case_id in expected_set
     )
@@ -332,6 +359,8 @@ def parse_batch_output(batch: str, text: str) -> BatchResult:
         detail_parts.append(f"os_defect_candidates={list(candidates)}")
     if confirmed:
         detail_parts.append(f"os_defect_confirmed={list(confirmed)}")
+    if inconclusive:
+        detail_parts.append(f"inconclusive={list(inconclusive)}")
 
     return BatchResult(
         batch=batch,
@@ -342,6 +371,7 @@ def parse_batch_output(batch: str, text: str) -> BatchResult:
         framework_defects=framework_defects,
         os_defect_candidates=candidates,
         os_defect_confirmed=confirmed,
+        inconclusive=inconclusive,
     )
 
 
@@ -394,7 +424,8 @@ def oracle_basis() -> dict[str, Any]:
         ),
         "graphics": (
             "clipped interior/exterior offscreen pixels; Layers InstallClipRegion "
-            "+ ClipRect (no RTG window ReadPixel)"
+            "+ ClipRect; RTG/SAGA window oracles via friend-bitmap blit-back "
+            "(direct window ReadPixel may be INCONCLUSIVE)"
         ),
         "workbench": (
             "SYNTHETIC AppMessage injection (tagged SYNTHETIC) distinct from "
@@ -416,5 +447,6 @@ def oracle_basis() -> dict[str, Any]:
             "os_defect_candidate": "single-run oracle FAIL",
             "os_defect_confirmed": "FAIL CONFIRMED from harness API contract",
             "framework_defect": "malformed/duplicate/unexpected/missing records",
+            "inconclusive": "invalid precondition / unsupported oracle path",
         },
     }

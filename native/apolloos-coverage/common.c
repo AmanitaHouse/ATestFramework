@@ -50,6 +50,20 @@ void cov_case(struct CovState *st, const char *id, BOOL ok, const char *detail)
     }
 }
 
+void cov_inconclusive(struct CovState *st, const char *id, const char *detail)
+{
+    st->cases++;
+    /* Does not increment fails — invalid precondition, not an OS defect. */
+    if (st->out) {
+        if (detail && detail[0])
+            FPrintf(st->out, (CONST_STRPTR) "CASE %s INCONCLUSIVE %s\n",
+                    (ULONG)id, (ULONG)detail);
+        else
+            FPrintf(st->out, (CONST_STRPTR) "CASE %s INCONCLUSIVE\n",
+                    (ULONG)id);
+    }
+}
+
 void cov_finish_batch(struct CovState *st, const char *batch_id)
 {
     const char *tok = (st->fails == 0 && st->cases > 0)

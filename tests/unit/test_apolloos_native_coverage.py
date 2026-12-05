@@ -38,7 +38,23 @@ def test_catalogue_covers_requested_domains() -> None:
     assert "dos_system_echo_rc" in EXPECTED_CASES["dos"]
     assert "intui_screen_wb_lock" in EXPECTED_CASES["intuition"]
     assert "gfx_scroll_raster" in EXPECTED_CASES["graphics"]
-    assert expected_case_count() >= 90
+    assert "gfx_win_host_draw" in EXPECTED_CASES["graphics"]
+    assert expected_case_count() >= 99
+
+
+def test_inconclusive_is_not_os_defect() -> None:
+    lines = [f"CASE {cid} PASS" for cid in EXPECTED_CASES["graphics"][:-1]]
+    lines.append(
+        f"CASE {EXPECTED_CASES['graphics'][-1]} INCONCLUSIVE RTG_precondition"
+    )
+    lines.append(
+        f"BATCH graphics cases={len(EXPECTED_CASES['graphics'])} "
+        f"passes={len(EXPECTED_CASES['graphics']) - 1} fails=0 {BATCH_PASS_TOKEN}"
+    )
+    result = parse_batch_output("graphics", "\n".join(lines))
+    assert result.passed
+    assert EXPECTED_CASES["graphics"][-1] in result.inconclusive
+    assert not result.os_defect_candidates
 
 
 def _pass_batch(batch: str) -> str:

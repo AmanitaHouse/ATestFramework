@@ -16,6 +16,7 @@
   "standalone": {
     "source": "native/scrollraster-repro/scrollraster_repro.c",
     "runner": "examples/scripts/scrollraster_repro_run.py",
+    "note": "Same C source; ApolloOS uses -m68080 build, disposable uses -m68020 — not bit-identical",
     "binary_sha256_m68080": "53a6fc9179943639a4222186084e839876c49fbbf37332e15fb1f2a138379580"
   },
   "apolloos_physical": {

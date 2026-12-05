@@ -481,6 +481,103 @@ LONG run_batch_dos(void)
         cov_case(&st, "dos_setprotection", ok, ok ? NULL : fail);
     }
 
+    /* DeleteFile removes a freshly written file (Lock after must fail). */
+    {
+        const char *fail = "DeleteFile";
+        const char *path = STAGING_ROOT "/dos_del_probe.bin";
+
+        DeleteFile((CONST_STRPTR)path);
+        fh = Open((CONST_STRPTR)path, MODE_NEWFILE);
+        ok = (fh != 0);
+        if (ok) {
+            Write(fh, (APTR) "D", 1);
+            Close(fh);
+        }
+        if (ok) {
+            ok = DeleteFile((CONST_STRPTR)path);
+            if (!ok)
+                fail = "DeleteFile returned FALSE";
+        }
+        if (ok) {
+            lock = Lock((CONST_STRPTR)path, SHARED_LOCK);
+            ok = (lock == 0);
+            if (!ok) {
+                UnLock(lock);
+                fail = "file still lockable";
+            }
+        }
+        DeleteFile((CONST_STRPTR)path);
+        cov_case(&st, "dos_delete_file", ok, ok ? NULL : fail);
+    }
+
+    /* CreateDir then DeleteFile removes the empty drawer. */
+    {
+        const char *fail = "CreateDir";
+        const char *dpath = STAGING_ROOT "/dos_mkdir_probe";
+
+        DeleteFile((CONST_STRPTR)dpath);
+        lock = CreateDir((CONST_STRPTR)dpath);
+        ok = (lock != 0);
+        if (ok)
+            UnLock(lock);
+        if (ok) {
+            ok = DeleteFile((CONST_STRPTR)dpath);
+            if (!ok)
+                fail = "DeleteFile dir";
+        }
+        if (ok) {
+            lock = Lock((CONST_STRPTR)dpath, SHARED_LOCK);
+            ok = (lock == 0);
+            if (!ok) {
+                UnLock(lock);
+                fail = "dir still lockable";
+            }
+        }
+        DeleteFile((CONST_STRPTR)dpath);
+        cov_case(&st, "dos_create_delete_dir", ok, ok ? NULL : fail);
+    }
+
+    /* SetComment round-trip via Examine. */
+    {
+        const char *fail = "SetComment";
+
+        fh = Open((CONST_STRPTR)PATH_FILE, MODE_NEWFILE);
+        ok = (fh != 0);
+        if (ok) {
+            Write(fh, (APTR) "C", 1);
+            Close(fh);
+        }
+        if (ok) {
+            ok = SetComment((CONST_STRPTR)PATH_FILE, (CONST_STRPTR) "ATEST_CMT");
+            if (!ok)
+                fail = "SetComment FALSE";
+        }
+        if (ok) {
+            lock = Lock((CONST_STRPTR)PATH_FILE, SHARED_LOCK);
+            ok = (lock != 0);
+            if (!ok)
+                fail = "Lock";
+            if (ok) {
+                fib = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+                ok = (fib != NULL);
+                if (ok) {
+                    ok = Examine(lock, fib);
+                    if (!ok)
+                        fail = "Examine";
+                    else if (strcmp((char *)fib->fib_Comment, "ATEST_CMT") != 0) {
+                        ok = FALSE;
+                        fail = "comment mismatch";
+                    }
+                    FreeDosObject(DOS_FIB, fib);
+                }
+                UnLock(lock);
+            }
+        }
+        SetComment((CONST_STRPTR)PATH_FILE, (CONST_STRPTR) "");
+        DeleteFile((CONST_STRPTR)PATH_FILE);
+        cov_case(&st, "dos_setcomment", ok, ok ? NULL : fail);
+    }
+
     /* Delete probe artefacts (best-effort). */
     DeleteFile((CONST_STRPTR)PATH_FILE);
     DeleteFile((CONST_STRPTR)PATH_DIR);

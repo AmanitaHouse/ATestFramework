@@ -1,0 +1,454 @@
+{
+  "catalogue_expected": 102,
+  "route_outcome": "SUITE_FAIL",
+  "host_actions": [
+    {
+      "action": "gfx_screen_sample",
+      "purpose": "independent_observe_window_draw",
+      "observed": {
+        "raw": "expect_bright 64 60 36 28 gfx_win_host_draw",
+        "mode": "expect_bright",
+        "x": 64,
+        "y": 60,
+        "w": 36,
+        "h": 28,
+        "window": {
+          "x": 48,
+          "y": 48,
+          "w": 200,
+          "h": 120
+        },
+        "rgb_kind": "Image",
+        "nonzero": 1008,
+        "mean": 255.0,
+        "n": 1008
+      },
+      "ack": "PASS nonzero=1008 mean=255.0",
+      "event_class": "HOST_OBSERVED"
+    },
+    {
+      "action": "gfx_screen_sample",
+      "purpose": "independent_observe_window_draw",
+      "observed": {
+        "raw": "expect_dark 64 60 36 28 gfx_win_host_clear",
+        "mode": "expect_dark",
+        "x": 64,
+        "y": 60,
+        "w": 36,
+        "h": 28,
+        "window": {
+          "x": 48,
+          "y": 48,
+          "w": 200,
+          "h": 120
+        },
+        "rgb_kind": "Image",
+        "nonzero": 0,
+        "mean": 0.0,
+        "n": 1008
+      },
+      "ack": "PASS nonzero=0 mean=0.0",
+      "event_class": "HOST_OBSERVED"
+    },
+    {
+      "action": "gfx_screen_sample",
+      "purpose": "independent_observe_window_draw",
+      "observed": {
+        "raw": "expect_bright 64 60 36 28 gfx_win_host_clip",
+        "mode": "expect_bright",
+        "x": 64,
+        "y": 60,
+        "w": 36,
+        "h": 28,
+        "window": {
+          "x": 48,
+          "y": 48,
+          "w": 200,
+          "h": 120
+        },
+        "rgb_kind": "Image",
+        "nonzero": 1008,
+        "mean": 255.0,
+        "n": 1008
+      },
+      "ack": "PASS nonzero=1008 mean=255.0",
+      "event_class": "HOST_OBSERVED"
+    },
+    {
+      "action": "gfx_screen_sample",
+      "purpose": "independent_observe_window_draw",
+      "observed": {
+        "raw": "expect_bright 64 60 36 28 gfx_win_host_scroll",
+        "mode": "expect_bright",
+        "x": 64,
+        "y": 60,
+        "w": 36,
+        "h": 28,
+        "window": {
+          "x": 48,
+          "y": 48,
+          "w": 200,
+          "h": 120
+        },
+        "rgb_kind": "Image",
+        "nonzero": 864,
+        "mean": 218.57,
+        "n": 1008
+      },
+      "ack": "PASS nonzero=864 mean=218.6",
+      "event_class": "HOST_OBSERVED"
+    },
+    {
+      "action": "gfx_screen_sample",
+      "purpose": "independent_observe_window_draw",
+      "observed": {
+        "raw": "expect_bright 64 60 36 28 gfx_win_host_scroll_neg",
+        "mode": "expect_bright",
+        "x": 64,
+        "y": 60,
+        "w": 36,
+        "h": 28,
+        "window": {
+          "x": 48,
+          "y": 48,
+          "w": 200,
+          "h": 120
+        },
+        "rgb_kind": "Image",
+        "nonzero": 648,
+        "mean": 163.93,
+        "n": 1008
+      },
+      "ack": "PASS nonzero=648 mean=163.9",
+      "event_class": "HOST_OBSERVED"
+    },
+    {
+      "action": "gfx_screen_sample",
+      "purpose": "independent_observe_window_draw",
+      "observed": {
+        "raw": "expect_bright 64 60 36 28 gfx_win_host_line",
+        "mode": "expect_bright",
+        "x": 64,
+        "y": 60,
+        "w": 36,
+        "h": 28,
+        "window": {
+          "x": 48,
+          "y": 48,
+          "w": 200,
+          "h": 120
+        },
+        "rgb_kind": "Image",
+        "nonzero": 720,
+        "mean": 182.14,
+        "n": 1008
+      },
+      "ack": "PASS nonzero=720 mean=182.1",
+      "event_class": "HOST_OBSERVED"
+    },
+    {
+      "action": "gfx_screen_sample",
+      "purpose": "independent_observe_window_draw",
+      "observed": {
+        "raw": "expect_bright 64 60 36 28 gfx_win_host_text",
+        "mode": "expect_bright",
+        "x": 64,
+        "y": 60,
+        "w": 36,
+        "h": 28,
+        "window": {
+          "x": 48,
+          "y": 48,
+          "w": 200,
+          "h": 120
+        },
+        "rgb_kind": "Image",
+        "nonzero": 82,
+        "mean": 20.74,
+        "n": 1008
+      },
+      "ack": "PASS nonzero=82 mean=20.7",
+      "event_class": "HOST_OBSERVED"
+    },
+    {
+      "action": "gfx_screen_sample",
+      "purpose": "independent_observe_window_draw",
+      "observed": {
+        "raw": "expect_bright 64 60 36 28 gfx_win_host_blt",
+        "mode": "expect_bright",
+        "x": 64,
+        "y": 60,
+        "w": 36,
+        "h": 28,
+        "window": {
+          "x": 48,
+          "y": 48,
+          "w": 200,
+          "h": 120
+        },
+        "rgb_kind": "Image",
+        "nonzero": 1008,
+        "mean": 255.0,
+        "n": 1008
+      },
+      "ack": "PASS nonzero=1008 mean=255.0",
+      "event_class": "HOST_OBSERVED"
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "gfx_openlib",
+      "passed": true,
+      "detail": "ok",
+      "classification": "pass",
+      "new": false
+    },
+    {
+      "case_id": "gfx_bitmap_alloc",
+      "passed": true,
+      "detail": "ok",
+      "classification": "pass",
+      "new": false
+    },
+    {
+      "case_id": "gfx_pixel_roundtrip",
+      "passed": true,
+      "detail": "ok",
+      "classification": "pass",
+      "new": false
+    },
+    {
+      "case_id": "gfx_rectfill",
+      "passed": true,
+      "detail": "ok",
+      "classification": "pass",
+      "new": false
+    },
+    {
+      "case_id": "gfx_clip_region",
+      "passed": true,
+      "detail": "ok",
+      "classification": "pass",
+      "new": false
+    },
+    {
+      "case_id": "gfx_blit_copy",
+      "passed": true,
+      "detail": "ok",
+      "classification": "pass",
+      "new": false
+    },
+    {
+      "case_id": "gfx_layers_clip",
+      "passed": true,
+      "detail": "ok",
+      "classification": "pass",
+      "new": false
+    },
+    {
+      "case_id": "gfx_blit_overlap",
+      "passed": true,
+      "detail": "ok",
+      "classification": "pass",
+      "new": false
+    },
+    {
+      "case_id": "gfx_multiplane",
+      "passed": true,
+      "detail": "ok",
+      "classification": "pass",
+      "new": false
+    },
+    {
+      "case_id": "gfx_scroll_raster",
+      "passed": false,
+      "detail": "post dx=-5 dy=-3 src=0 dst15_13=0 p5_7=0 p15_7=0 p5_13=0 p10_13=0 p15_10=0",
+      "classification": "os_defect_candidate",
+      "new": false
+    },
+    {
+      "case_id": "gfx_clip_exterior",
+      "passed": true,
+      "detail": "ok",
+      "classification": "pass",
+      "new": false
+    },
+    {
+      "case_id": "gfx_bltclear",
+      "passed": true,
+      "detail": "ok",
+      "classification": "pass",
+      "new": false
+    },
+    {
+      "case_id": "gfx_win_direct_readback",
+      "passed": true,
+      "detail": "RTG_ReadPixel_invalid pre=255 depth=8",
+      "classification": "inconclusive",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_draw",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_clear",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_clip",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_scroll",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_scroll_neg",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_line",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_text",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_blt",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_refresh",
+      "passed": true,
+      "detail": "ok",
+      "classification": "pass",
+      "new": true
+    }
+  ],
+  "new_cases": [
+    {
+      "case_id": "gfx_win_direct_readback",
+      "passed": true,
+      "detail": "RTG_ReadPixel_invalid pre=255 depth=8",
+      "classification": "inconclusive",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_draw",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_clear",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_clip",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_scroll",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_scroll_neg",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_line",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_text",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_host_blt",
+      "passed": true,
+      "detail": "HOST_OBSERVED",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_refresh",
+      "passed": true,
+      "detail": "ok",
+      "classification": "pass",
+      "new": true
+    }
+  ],
+  "failed": [
+    {
+      "case_id": "gfx_scroll_raster",
+      "passed": false,
+      "detail": "post dx=-5 dy=-3 src=0 dst15_13=0 p5_7=0 p15_7=0 p5_13=0 p10_13=0 p15_10=0",
+      "classification": "os_defect_candidate",
+      "new": false
+    }
+  ],
+  "inconclusive": [
+    {
+      "case_id": "gfx_win_direct_readback",
+      "passed": true,
+      "detail": "RTG_ReadPixel_invalid pre=255 depth=8",
+      "classification": "inconclusive",
+      "new": true
+    }
+  ],
+  "known_fail": [
+    {
+      "case_id": "gfx_scroll_raster",
+      "passed": false,
+      "detail": "post dx=-5 dy=-3 src=0 dst15_13=0 p5_7=0 p15_7=0 p5_13=0 p10_13=0 p15_10=0",
+      "classification": "os_defect_candidate",
+      "new": false
+    }
+  ],
+  "finished_at_utc": "2026-12-05T10:34:05.224237+00:00"
+}
