@@ -3,13 +3,15 @@
 
 #include <graphics/gfx.h>
 #include <graphics/gfxbase.h>
+#include <graphics/layers.h>
 #include <graphics/rastport.h>
+#include <intuition/intuition.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <proto/graphics.h>
+#include <proto/intuition.h>
+#include <proto/layers.h>
 #include <string.h>
-
-struct GfxBase *GfxBase;
 
 LONG run_batch_graphics(void)
 {
@@ -98,6 +100,113 @@ LONG run_batch_graphics(void)
     BltBitMap(bm, 2, 2, bm, 40, 10, 5, 5, 0xC0, 0xFF, NULL);
     ok = (ReadPixel(&rp, 42, 12) == 1);
     cov_case(&st, "gfx_blit_copy", ok, ok ? NULL : "BltBitMap");
+
+    /* Overlapping blit (source and dest overlap). */
+    SetAPen(&rp, 0);
+    RectFill(&rp, 0, 0, 63, 31);
+    SetAPen(&rp, 1);
+    RectFill(&rp, 8, 8, 20, 20);
+    BltBitMap(bm, 8, 8, bm, 12, 12, 10, 10, 0xC0, 0xFF, NULL);
+    ok = (ReadPixel(&rp, 14, 14) == 1);
+    cov_case(&st, "gfx_blit_overlap", ok, ok ? NULL : "overlap blit");
+
+    /* Multiplane bitmap write/read. */
+    {
+        struct BitMap *mbm;
+        struct RastPort mrp;
+        LONG p0, p1;
+
+        mbm = AllocBitMap(32, 16, 3, BMF_CLEAR, NULL);
+        ok = (mbm != NULL && mbm->Depth >= 2);
+        if (ok) {
+            InitRastPort(&mrp);
+            mrp.BitMap = mbm;
+            SetAPen(&mrp, 3);
+            WritePixel(&mrp, 4, 4);
+            p0 = ReadPixel(&mrp, 4, 4);
+            SetAPen(&mrp, 0);
+            WritePixel(&mrp, 5, 4);
+            p1 = ReadPixel(&mrp, 5, 4);
+            ok = (p0 == 3) && (p1 == 0);
+            FreeBitMap(mbm);
+        }
+        cov_case(&st, "gfx_multiplane", ok, ok ? NULL : "depth>=2");
+    }
+
+    /* Layers InstallClipRegion contract on a window layer.
+     * Oracle is the InstallClipRegion return-value handshake (install then
+     * uninstall returns the same Region*). Screen/window ReadPixel is not
+     * used — RTG/SAGA rastports make pixel round-trips unreliable. */
+    {
+        struct Window *win;
+        struct Region *reg;
+        struct Region *prev;
+        struct Region *uninstalled;
+        struct Rectangle rect;
+        const char *fail = "InstallClipRegion";
+
+        IntuitionBase = (struct IntuitionBase *)OpenLibrary(
+            (CONST_STRPTR) "intuition.library", 37);
+        LayersBase = OpenLibrary((CONST_STRPTR) "layers.library", 37);
+        ok = (IntuitionBase != NULL && LayersBase != NULL);
+        if (!ok)
+            fail = "OpenLibrary";
+        if (ok) {
+            win = OpenWindowTags(
+                NULL,
+                WA_Left, 40,
+                WA_Top, 40,
+                WA_Width, 160,
+                WA_Height, 80,
+                WA_Title, (ULONG) "ATEST Layers",
+                WA_Flags,
+                WFLG_BORDERLESS | WFLG_ACTIVATE | WFLG_SIMPLE_REFRESH |
+                    WFLG_NOCAREREFRESH,
+                WA_IDCMP, 0,
+                TAG_DONE);
+            ok = (win != NULL && win->WLayer != NULL);
+            if (!ok)
+                fail = "OpenWindowTags";
+            if (ok) {
+                reg = NewRegion();
+                ok = (reg != NULL);
+                if (!ok)
+                    fail = "NewRegion";
+                if (ok) {
+                    rect.MinX = 0;
+                    rect.MinY = 0;
+                    rect.MaxX = 40;
+                    rect.MaxY = 40;
+                    ok = OrRectRegion(reg, &rect);
+                    if (!ok)
+                        fail = "OrRectRegion";
+                }
+                if (ok) {
+                    prev = InstallClipRegion(win->WLayer, reg);
+                    ok = (prev == NULL);
+                    if (!ok)
+                        fail = "InstallClipRegion prev";
+                }
+                if (ok) {
+                    uninstalled = InstallClipRegion(win->WLayer, NULL);
+                    ok = (uninstalled == reg);
+                    if (!ok)
+                        fail = "InstallClipRegion uninstall";
+                    DisposeRegion(reg);
+                }
+                CloseWindow(win);
+            }
+        }
+        if (LayersBase) {
+            CloseLibrary(LayersBase);
+            LayersBase = NULL;
+        }
+        if (IntuitionBase) {
+            CloseLibrary((struct Library *)IntuitionBase);
+            IntuitionBase = NULL;
+        }
+        cov_case(&st, "gfx_layers_clip", ok, ok ? NULL : fail);
+    }
 
     if (used_allocbitmap) {
         FreeBitMap(bm);

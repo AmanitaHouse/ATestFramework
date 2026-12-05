@@ -4,6 +4,12 @@
 #include <proto/exec.h>
 #include <string.h>
 
+struct IntuitionBase *IntuitionBase;
+struct GfxBase *GfxBase;
+struct Library *LayersBase;
+struct Library *WorkbenchBase;
+struct Library *IconBase;
+
 void cov_init(struct CovState *st, const char *out_path)
 {
     st->fails = 0;
@@ -94,5 +100,19 @@ void cov_write_suite_token(BOOL ok)
         return;
     FPuts(fh, ok ? (CONST_STRPTR)SUITE_PASS_TOKEN : (CONST_STRPTR)SUITE_FAIL_TOKEN);
     FPuts(fh, (CONST_STRPTR) "\n");
+    Close(fh);
+}
+
+void cov_write_process_rc(LONG rc)
+{
+    char path[128];
+    BPTR fh;
+
+    strcpy(path, STAGING_ROOT);
+    strcat(path, "/suite.rc");
+    fh = Open((CONST_STRPTR)path, MODE_NEWFILE);
+    if (!fh)
+        return;
+    FPrintf(fh, (CONST_STRPTR) "%ld\n", rc);
     Close(fh);
 }

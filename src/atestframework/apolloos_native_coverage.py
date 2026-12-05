@@ -1,14 +1,20 @@
 """ApolloOS native behavioural coverage — independent AmigaOS API oracles.
 
 Expectations come from AmigaOS Exec / dos.library / intuition.library /
-graphics.library / icon.library documentation, not from prior ApolloOS
-observation replay. Classic / general EXEC is not used; the harness is
-invoked via the confined Shell-route.
+graphics.library / icon.library / workbench.library documentation, not from
+prior ApolloOS observation replay. Classic / general EXEC is not used; the
+harness is invoked via the confined Shell-route.
+
+Classifications:
+  pass                 — case matched independent oracle
+  framework_defect     — malformed / duplicate / unexpected / missing records
+  os_defect_candidate  — harness reported FAIL against oracle (unconfirmed)
+  os_defect_confirmed  — harness reported FAIL CONFIRMED (verified API contract)
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 STAGING = "RAM:atest-apollo-cov"
@@ -16,8 +22,10 @@ HARNESS_NAME = "atest_apolloos_cov"
 SUITE_PASS_TOKEN = "ATEST_NATIVE_SUITE_PASS"
 SUITE_FAIL_TOKEN = "ATEST_NATIVE_SUITE_FAIL"
 BATCH_PASS_TOKEN = "ATEST_NATIVE_BATCH_PASS"
+BATCH_FAIL_TOKEN = "ATEST_NATIVE_BATCH_FAIL"
 
 # Independent case catalogue: batch → ordered case ids the harness must report.
+# Baseline accepted cases retained; expansion cases appended.
 EXPECTED_CASES: dict[str, tuple[str, ...]] = {
     "exec": (
         "exec_mem_alloc_free",
@@ -26,6 +34,10 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "exec_signal_alloc",
         "exec_task_lifecycle",
         "exec_forbid_permit",
+        # Expansion
+        "exec_msg_putget",
+        "exec_task_priority",
+        "exec_mem_reclaim_stress",
     ),
     "dos": (
         "dos_fh_write_read",
@@ -33,6 +45,10 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "dos_lock_examine",
         "dos_lock_exclusive",
         "dos_ioerr_missing",
+        # Expansion
+        "dos_lock_contention",
+        "dos_shared_concurrent",
+        "dos_ioerr_object_in_use",
     ),
     "intuition": (
         "intui_openlib",
@@ -41,6 +57,10 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "intui_window_resize",
         "intui_window_events",
         "intui_window_close",
+        # Expansion
+        "intui_gadget_add_remove",
+        "intui_menu_strip",
+        "intui_idcmp_modify",
     ),
     "graphics": (
         "gfx_openlib",
@@ -49,6 +69,10 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "gfx_rectfill",
         "gfx_clip_region",
         "gfx_blit_copy",
+        # Expansion
+        "gfx_layers_clip",
+        "gfx_blit_overlap",
+        "gfx_multiplane",
     ),
     "workbench": (
         "wb_ram_drawer_create",
@@ -57,6 +81,9 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "wb_drawer_icon_roundtrip",
         "wb_drawer_enumerate",
         "wb_drawer_icon_present",
+        # Expansion
+        "wb_appwindow_add_remove",
+        "wb_drawer_lock_interact",
     ),
 }
 
@@ -67,6 +94,8 @@ BATCH_ORDER: tuple[str, ...] = (
     "graphics",
     "workbench",
 )
+
+_VALID_STATUS = frozenset({"PASS", "FAIL"})
 
 
 @dataclass(frozen=True)
@@ -85,34 +114,89 @@ class BatchResult:
     cases: tuple[CaseResult, ...]
     raw: str
     detail: str
+    framework_defects: tuple[str, ...] = ()
+    os_defect_candidates: tuple[str, ...] = ()
+    os_defect_confirmed: tuple[str, ...] = ()
+
+
+@dataclass
+class ParseDiagnostics:
+    malformed: list[str] = field(default_factory=list)
+    duplicates: list[str] = field(default_factory=list)
+    unexpected: list[str] = field(default_factory=list)
+
+
+def _classify_fail(detail: str) -> str:
+    tokens = detail.split()
+    if tokens and tokens[0] == "CONFIRMED":
+        return "os_defect_confirmed"
+    return "os_defect_candidate"
 
 
 def parse_batch_output(batch: str, text: str) -> BatchResult:
-    """Parse harness batch output against the independent case catalogue."""
+    """Parse harness batch output; reject duplicate/unexpected/malformed records."""
     expected = EXPECTED_CASES[batch]
-    lines = [ln.strip() for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    expected_set = set(expected)
+    lines = [
+        ln.strip()
+        for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    ]
     lines = [ln for ln in lines if ln]
     seen: dict[str, CaseResult] = {}
+    diag = ParseDiagnostics()
     batch_tok_ok = False
+    batch_tok_fail = False
+
     for ln in lines:
         if ln.startswith("CASE "):
             parts = ln.split(None, 3)
-            # CASE id PASS | CASE id FAIL [detail]
             if len(parts) < 3:
+                diag.malformed.append(ln)
                 continue
             cid = parts[1]
             status = parts[2]
             detail = parts[3] if len(parts) > 3 else ""
+            if status not in _VALID_STATUS:
+                diag.malformed.append(ln)
+                continue
+            if not cid or any(ch.isspace() for ch in cid):
+                diag.malformed.append(ln)
+                continue
+            if cid in seen:
+                diag.duplicates.append(cid)
+                continue
+            if cid not in expected_set:
+                diag.unexpected.append(cid)
+                seen[cid] = CaseResult(
+                    case_id=cid,
+                    batch=batch,
+                    passed=False,
+                    detail=detail or "unexpected case id",
+                    classification="framework_defect",
+                )
+                continue
             passed = status == "PASS"
+            if passed:
+                classification = "pass"
+                detail_out = detail or "ok"
+            else:
+                classification = _classify_fail(detail)
+                detail_out = detail or "fail"
             seen[cid] = CaseResult(
                 case_id=cid,
                 batch=batch,
                 passed=passed,
-                detail=detail or ("ok" if passed else "fail"),
-                classification="pass" if passed else "os_defect",
+                detail=detail_out,
+                classification=classification,
             )
-        elif ln.startswith("BATCH ") and BATCH_PASS_TOKEN in ln:
-            batch_tok_ok = True
+        elif ln.startswith("BATCH "):
+            if BATCH_PASS_TOKEN in ln:
+                batch_tok_ok = True
+            if BATCH_FAIL_TOKEN in ln:
+                batch_tok_fail = True
+        else:
+            # Unknown non-empty lines are malformed harness output.
+            diag.malformed.append(ln)
 
     cases: list[CaseResult] = []
     missing: list[str] = []
@@ -131,31 +215,69 @@ def parse_batch_output(batch: str, text: str) -> BatchResult:
         else:
             cases.append(seen[cid])
 
-    extras = sorted(set(seen) - set(expected))
-    detail_parts: list[str] = []
-    if missing:
-        detail_parts.append(f"missing={missing}")
-    if extras:
-        detail_parts.append(f"extras={extras}")
-    if not batch_tok_ok:
-        detail_parts.append("batch token absent")
+    # Append unexpected (already classified) after catalogue order.
+    for cid in sorted(set(seen) - expected_set):
+        cases.append(seen[cid])
 
-    all_pass = (
-        bool(cases)
-        and all(c.passed for c in cases)
-        and not missing
-        and batch_tok_ok
+    framework_bits: list[str] = []
+    if diag.malformed:
+        framework_bits.append(f"malformed={diag.malformed}")
+    if diag.duplicates:
+        framework_bits.append(f"duplicates={diag.duplicates}")
+    if diag.unexpected:
+        framework_bits.append(f"unexpected={diag.unexpected}")
+    if missing:
+        framework_bits.append(f"missing={missing}")
+    if not batch_tok_ok and not batch_tok_fail:
+        framework_bits.append("batch token absent")
+    if batch_tok_ok and batch_tok_fail:
+        framework_bits.append("conflicting batch tokens")
+
+    candidates = tuple(
+        c.case_id for c in cases if c.classification == "os_defect_candidate"
     )
+    confirmed = tuple(
+        c.case_id for c in cases if c.classification == "os_defect_confirmed"
+    )
+    framework_defects = tuple(
+        c.case_id for c in cases if c.classification == "framework_defect"
+    )
+
+    catalogue_ok = (
+        not missing
+        and not diag.malformed
+        and not diag.duplicates
+        and not diag.unexpected
+        and (batch_tok_ok or batch_tok_fail)
+        and not (batch_tok_ok and batch_tok_fail)
+    )
+    cases_ok = all(
+        c.passed and c.classification == "pass"
+        for c in cases
+        if c.case_id in expected_set
+    )
+    all_pass = catalogue_ok and cases_ok and batch_tok_ok and not confirmed and not candidates
+
+    detail_parts = list(framework_bits)
+    if candidates:
+        detail_parts.append(f"os_defect_candidates={list(candidates)}")
+    if confirmed:
+        detail_parts.append(f"os_defect_confirmed={list(confirmed)}")
+
     return BatchResult(
         batch=batch,
         passed=all_pass,
         cases=tuple(cases),
         raw=text,
         detail="; ".join(detail_parts) if detail_parts else "batch matched catalogue",
+        framework_defects=framework_defects,
+        os_defect_candidates=candidates,
+        os_defect_confirmed=confirmed,
     )
 
 
 def suite_summary(batches: list[BatchResult]) -> tuple[bool, str, int]:
+    """Suite verdict from case oracles only (not process return code)."""
     if not batches or len(batches) != len(BATCH_ORDER):
         return False, SUITE_FAIL_TOKEN, 10
     if all(b.passed for b in batches):
@@ -174,12 +296,45 @@ def flatten_cases(batches: list[BatchResult]) -> list[CaseResult]:
     return out
 
 
+def parse_process_rc(text: str) -> int | None:
+    """Parse harness-written process return code (independent of case verdicts)."""
+    body = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not body:
+        return None
+    line = body.split("\n", 1)[0].strip()
+    try:
+        return int(line)
+    except ValueError:
+        return None
+
+
 def oracle_basis() -> dict[str, Any]:
     return {
-        "exec": "AmigaOS Exec AllocMem/FreeMem, CreateMsgPort, AllocSignal, CreateTask, Forbid/Permit",
-        "dos": "dos.library Open/Read/Write/Seek/Lock/Examine/IoErr (ERROR_OBJECT_NOT_FOUND=205)",
-        "intuition": "intuition.library OpenWindowTags, ActivateWindow, SizeWindow, IDCMP, CloseWindow",
-        "graphics": "graphics.library AllocBitMap, WritePixel/ReadPixel, RectFill, BltBitMap",
-        "workbench": "RAM: drawer CreateDir, file I/O, icon.library PutDiskObject/GetDiskObject",
+        "exec": (
+            "AmigaOS Exec AllocMem/FreeMem, CreateMsgPort, AllocSignal, "
+            "CreateTask, Forbid/Permit, PutMsg/GetMsg, SetTaskPri, reclaim stress"
+        ),
+        "dos": (
+            "dos.library Open/Read/Write/Seek/Lock/Examine/IoErr; "
+            "exclusive contention; shared concurrent; ERROR_OBJECT_IN_USE"
+        ),
+        "intuition": (
+            "intuition.library OpenWindowTags, ActivateWindow, SizeWindow, "
+            "IDCMP, CloseWindow, gadgets, SetMenuStrip, ModifyIDCMP"
+        ),
+        "graphics": (
+            "graphics.library AllocBitMap, WritePixel/ReadPixel, RectFill, "
+            "BltBitMap; Layers InstallClipRegion return-value handshake; "
+            "overlapping blit; multiplane (no RTG window ReadPixel oracle)"
+        ),
+        "workbench": (
+            "RAM: drawer CreateDir, file I/O, icon.library Put/GetDiskObject, "
+            "AddAppWindow/RemoveAppWindow, drawer lock interact"
+        ),
         "not": "ApolloOS observation replay; not classic amiga_exec",
+        "classification": {
+            "os_defect_candidate": "single-run oracle FAIL",
+            "os_defect_confirmed": "FAIL CONFIRMED from harness API contract",
+            "framework_defect": "malformed/duplicate/unexpected/missing records",
+        },
     }

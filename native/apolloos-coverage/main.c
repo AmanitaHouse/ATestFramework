@@ -13,13 +13,16 @@ extern LONG run_batch_workbench(void);
 int main(int argc, char **argv)
 {
     LONG fails = 0;
+    LONG process_rc;
     const char *mode = "all";
 
     if (argc > 1 && argv[1] && argv[1][0])
         mode = argv[1];
 
-    if (!cov_ensure_staging())
+    if (!cov_ensure_staging()) {
+        cov_write_process_rc(RETURN_FAIL);
         return RETURN_FAIL;
+    }
 
     if (strcmp(mode, "exec") == 0 || strcmp(mode, "all") == 0)
         fails += run_batch_exec();
@@ -32,7 +35,11 @@ int main(int argc, char **argv)
     if (strcmp(mode, "workbench") == 0 || strcmp(mode, "all") == 0)
         fails += run_batch_workbench();
 
+    /* Process rc is independent evidence; 0 only when all cases passed. */
+    process_rc = (fails == 0) ? RETURN_OK : RETURN_ERROR;
+
     cov_write_suite_token(fails == 0);
+    cov_write_process_rc(process_rc);
     cov_write_done("suite.done");
-    return (fails == 0) ? RETURN_OK : RETURN_ERROR;
+    return (int)process_rc;
 }

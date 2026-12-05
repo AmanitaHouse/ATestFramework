@@ -7,8 +7,6 @@
 #include <proto/intuition.h>
 #include <string.h>
 
-struct IntuitionBase *IntuitionBase;
-
 LONG run_batch_intuition(void)
 {
     struct CovState st;
@@ -108,6 +106,61 @@ LONG run_batch_intuition(void)
     if (!got_event && ((win->Width > w0) || (win->Height > h0)))
         got_event = TRUE;
     cov_case(&st, "intui_window_events", got_event, got_event ? NULL : "IDCMP");
+
+    /* Gadget add/remove on the live window. */
+    {
+        struct Gadget gad;
+
+        memset(&gad, 0, sizeof(gad));
+        gad.LeftEdge = 8;
+        gad.TopEdge = 12;
+        gad.Width = 48;
+        gad.Height = 12;
+        gad.Flags = GFLG_GADGHCOMP;
+        gad.Activation = GACT_RELVERIFY;
+        gad.GadgetType = GTYP_BOOLGADGET;
+        AddGadget(win, &gad, (UWORD)~0);
+        RefreshGadgets(&gad, win, NULL);
+        ok = (win->FirstGadget != NULL);
+        RemoveGadget(win, &gad);
+        RefreshWindowFrame(win);
+        cov_case(&st, "intui_gadget_add_remove", ok, ok ? NULL : "AddGadget");
+    }
+
+    /* Menu strip install/clear. */
+    {
+        struct Menu menu;
+        struct MenuItem item;
+        struct IntuiText itext;
+
+        memset(&menu, 0, sizeof(menu));
+        memset(&item, 0, sizeof(item));
+        memset(&itext, 0, sizeof(itext));
+        itext.IText = (UBYTE *) "Item";
+        itext.ITextFont = NULL;
+        item.LeftEdge = 0;
+        item.TopEdge = 0;
+        item.Width = 60;
+        item.Height = 10;
+        item.Flags = ITEMTEXT | ITEMENABLED;
+        item.ItemFill = (APTR)&itext;
+        menu.LeftEdge = 0;
+        menu.TopEdge = 0;
+        menu.Width = 50;
+        menu.Height = 10;
+        menu.Flags = MENUENABLED;
+        menu.MenuName = (STRPTR) "ATest";
+        menu.FirstItem = &item;
+        SetMenuStrip(win, &menu);
+        ok = (win->MenuStrip != NULL);
+        ClearMenuStrip(win);
+        cov_case(&st, "intui_menu_strip", ok, ok ? NULL : "SetMenuStrip");
+    }
+
+    /* ModifyIDCMP delivers updated flags. */
+    ModifyIDCMP(win, IDCMP_CLOSEWINDOW | IDCMP_VANILLAKEY | IDCMP_REFRESHWINDOW);
+    ok = ((win->IDCMPFlags & IDCMP_VANILLAKEY) != 0);
+    cov_case(&st, "intui_idcmp_modify", ok, ok ? NULL : "ModifyIDCMP");
 
     CloseWindow(win);
     cov_case(&st, "intui_window_close", TRUE, NULL);

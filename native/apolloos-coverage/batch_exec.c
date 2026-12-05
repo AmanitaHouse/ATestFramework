@@ -12,12 +12,28 @@
 static struct Task *g_parent;
 static ULONG g_sigmask;
 static volatile LONG g_worker_ran;
+static struct MsgPort *g_msg_dst;
 
 static void worker_entry(void)
 {
     g_worker_ran = 1;
     if (g_parent && g_sigmask)
         Signal(g_parent, g_sigmask);
+    Wait(0);
+}
+
+static void msg_worker_entry(void)
+{
+    struct Message *m;
+
+    m = (struct Message *)AllocMem(sizeof(struct Message), MEMF_PUBLIC | MEMF_CLEAR);
+    if (m && g_msg_dst) {
+        m->mn_Node.ln_Type = NT_MESSAGE;
+        m->mn_Length = sizeof(struct Message);
+        PutMsg(g_msg_dst, m);
+    } else if (m) {
+        FreeMem(m, sizeof(struct Message));
+    }
     Wait(0);
 }
 
@@ -100,6 +116,83 @@ LONG run_batch_exec(void)
     Permit();
     Permit();
     cov_case(&st, "exec_forbid_permit", TRUE, NULL);
+
+    /* Inter-task PutMsg / GetMsg. */
+    {
+        struct MsgPort *port;
+        struct Task *wtask;
+        struct Message *got;
+        LONG j;
+
+        port = CreateMsgPort();
+        ok = (port != NULL);
+        g_msg_dst = port;
+        if (ok) {
+            wtask = CreateTask((STRPTR) "atest-msg", 0L, (APTR)msg_worker_entry, 4096L);
+            ok = (wtask != NULL);
+            if (ok) {
+                for (j = 0; j < 100; j++) {
+                    got = GetMsg(port);
+                    if (got)
+                        break;
+                    Delay(1);
+                }
+                ok = (got != NULL);
+                if (got)
+                    FreeMem(got, sizeof(struct Message));
+                RemTask(wtask);
+                Delay(2);
+            }
+            DeleteMsgPort(port);
+        }
+        g_msg_dst = NULL;
+        cov_case(&st, "exec_msg_putget", ok, ok ? NULL : "PutMsg/GetMsg");
+    }
+
+    /* Scheduling: SetTaskPri round-trip on self. */
+    {
+        struct Task *self = FindTask(NULL);
+        BYTE oldpri;
+        BYTE newpri;
+
+        ok = (self != NULL);
+        if (ok) {
+            oldpri = self->tc_Node.ln_Pri;
+            newpri = (BYTE)(oldpri == 127 ? oldpri - 1 : oldpri + 1);
+            SetTaskPri(self, newpri);
+            ok = (self->tc_Node.ln_Pri == newpri);
+            SetTaskPri(self, oldpri);
+            ok = ok && (self->tc_Node.ln_Pri == oldpri);
+        }
+        cov_case(&st, "exec_task_priority", ok, ok ? NULL : "SetTaskPri");
+    }
+
+    /* Resource reclamation stress then large alloc. */
+    {
+        UBYTE *blocks[32];
+        UBYTE *big;
+        LONG k;
+
+        ok = TRUE;
+        for (k = 0; k < 32; k++) {
+            blocks[k] = (UBYTE *)AllocMem(1024, MEMF_ANY);
+            if (!blocks[k]) {
+                ok = FALSE;
+                break;
+            }
+        }
+        for (k = 0; k < 32; k++) {
+            if (blocks[k])
+                FreeMem(blocks[k], 1024);
+        }
+        if (ok) {
+            big = (UBYTE *)AllocMem(32768, MEMF_ANY);
+            ok = (big != NULL);
+            if (big)
+                FreeMem(big, 32768);
+        }
+        cov_case(&st, "exec_mem_reclaim_stress", ok, ok ? NULL : "reclaim");
+    }
 
     cov_finish_batch(&st, "exec");
     cov_close(&st);

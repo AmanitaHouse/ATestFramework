@@ -7,6 +7,7 @@ from atestframework.apolloos_native_coverage import (
     SUITE_PASS_TOKEN,
     expected_case_count,
     parse_batch_output,
+    parse_process_rc,
     suite_summary,
 )
 
@@ -19,23 +20,30 @@ def test_catalogue_covers_requested_domains() -> None:
         "graphics",
         "workbench",
     }
-    assert expected_case_count() == 29
-    assert "exec_task_lifecycle" in EXPECTED_CASES["exec"]
-    assert "dos_ioerr_missing" in EXPECTED_CASES["dos"]
-    assert "intui_window_close" in EXPECTED_CASES["intuition"]
-    assert "gfx_blit_copy" in EXPECTED_CASES["graphics"]
-    assert "wb_drawer_icon_present" in EXPECTED_CASES["workbench"]
+    # Baseline 29 retained + expansion cases.
+    assert expected_case_count() >= 29
+    assert "exec_msg_putget" in EXPECTED_CASES["exec"]
+    assert "dos_lock_contention" in EXPECTED_CASES["dos"]
+    assert "intui_menu_strip" in EXPECTED_CASES["intuition"]
+    assert "gfx_layers_clip" in EXPECTED_CASES["graphics"]
+    assert "wb_appwindow_add_remove" in EXPECTED_CASES["workbench"]
+
+
+def _pass_batch(batch: str) -> str:
+    lines = [f"CASE {cid} PASS" for cid in EXPECTED_CASES[batch]]
+    lines.append(
+        f"BATCH {batch} cases={len(EXPECTED_CASES[batch])} "
+        f"passes={len(EXPECTED_CASES[batch])} fails=0 {BATCH_PASS_TOKEN}"
+    )
+    return "\n".join(lines)
 
 
 def test_parse_batch_pass() -> None:
-    lines = [f"CASE {cid} PASS" for cid in EXPECTED_CASES["exec"]]
-    lines.append(
-        f"BATCH exec cases={len(EXPECTED_CASES['exec'])} "
-        f"passes={len(EXPECTED_CASES['exec'])} fails=0 {BATCH_PASS_TOKEN}"
-    )
-    result = parse_batch_output("exec", "\n".join(lines))
+    result = parse_batch_output("exec", _pass_batch("exec"))
     assert result.passed
     assert all(c.passed for c in result.cases)
+    assert not result.os_defect_candidates
+    assert not result.framework_defects
 
 
 def test_parse_batch_missing_is_framework_defect() -> None:
@@ -45,13 +53,53 @@ def test_parse_batch_missing_is_framework_defect() -> None:
     assert missing
 
 
-def test_suite_summary_requires_all_batches() -> None:
-    ok_lines = [f"CASE {cid} PASS" for cid in EXPECTED_CASES["exec"]]
-    ok_lines.append(
-        f"BATCH exec cases={len(EXPECTED_CASES['exec'])} "
-        f"passes={len(EXPECTED_CASES['exec'])} fails=0 {BATCH_PASS_TOKEN}"
+def test_parse_rejects_duplicate_and_unexpected() -> None:
+    lines = [f"CASE {cid} PASS" for cid in EXPECTED_CASES["exec"]]
+    lines.append(f"CASE {EXPECTED_CASES['exec'][0]} PASS")
+    lines.append("CASE not_in_catalogue PASS")
+    lines.append(
+        f"BATCH exec cases=0 passes=0 fails=0 {BATCH_PASS_TOKEN}"
     )
-    one = parse_batch_output("exec", "\n".join(ok_lines))
+    result = parse_batch_output("exec", "\n".join(lines))
+    assert not result.passed
+    assert "duplicates=" in result.detail or EXPECTED_CASES["exec"][0] in result.detail
+    assert any(c.case_id == "not_in_catalogue" for c in result.cases)
+    assert any(c.classification == "framework_defect" for c in result.cases)
+
+
+def test_parse_rejects_malformed() -> None:
+    result = parse_batch_output(
+        "dos",
+        "CASE only_two_fields\nCASE dos_fh_write_read YEAH\nBATCH dos x\n",
+    )
+    assert not result.passed
+    assert "malformed=" in result.detail
+
+
+def test_fail_is_candidate_unless_confirmed() -> None:
+    lines = [f"CASE {cid} PASS" for cid in EXPECTED_CASES["dos"][:-1]]
+    lines.append(f"CASE {EXPECTED_CASES['dos'][-1]} FAIL reason")
+    lines.append(f"BATCH dos cases=1 passes=0 fails=1 ATEST_NATIVE_BATCH_FAIL")
+    result = parse_batch_output("dos", "\n".join(lines))
+    assert not result.passed
+    assert EXPECTED_CASES["dos"][-1] in result.os_defect_candidates
+    assert not result.os_defect_confirmed
+
+    lines2 = [f"CASE {cid} PASS" for cid in EXPECTED_CASES["dos"][:-1]]
+    lines2.append(f"CASE {EXPECTED_CASES['dos'][-1]} FAIL CONFIRMED contract")
+    lines2.append(f"BATCH dos cases=1 passes=0 fails=1 ATEST_NATIVE_BATCH_FAIL")
+    result2 = parse_batch_output("dos", "\n".join(lines2))
+    assert EXPECTED_CASES["dos"][-1] in result2.os_defect_confirmed
+
+
+def test_process_rc_independent_parse() -> None:
+    assert parse_process_rc("0\n") == 0
+    assert parse_process_rc("10\r\n") == 10
+    assert parse_process_rc("nope") is None
+
+
+def test_suite_summary_requires_all_batches() -> None:
+    one = parse_batch_output("exec", _pass_batch("exec"))
     ok, token, rc = suite_summary([one])
     assert not ok
     assert token != SUITE_PASS_TOKEN

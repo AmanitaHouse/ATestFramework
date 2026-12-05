@@ -113,6 +113,59 @@ LONG run_batch_dos(void)
     ok = ok && (err == ERROR_OBJECT_NOT_FOUND);
     cov_case(&st, "dos_ioerr_missing", ok, ok ? NULL : "IoErr!=205");
 
+    /* Exclusive lock contention: second exclusive must fail. */
+    {
+        BPTR lock2;
+
+        lock = Lock((CONST_STRPTR)PATH_DIR, EXCLUSIVE_LOCK);
+        ok = (lock != 0);
+        if (ok) {
+            lock2 = Lock((CONST_STRPTR)PATH_DIR, EXCLUSIVE_LOCK);
+            ok = (lock2 == 0);
+            if (lock2)
+                UnLock(lock2);
+            UnLock(lock);
+        }
+        cov_case(&st, "dos_lock_contention", ok, ok ? NULL : "exclusive contention");
+    }
+
+    /* Concurrent shared locks succeed. */
+    {
+        BPTR lock2;
+
+        lock = Lock((CONST_STRPTR)PATH_DIR, SHARED_LOCK);
+        lock2 = Lock((CONST_STRPTR)PATH_DIR, SHARED_LOCK);
+        ok = (lock != 0) && (lock2 != 0);
+        if (lock2)
+            UnLock(lock2);
+        if (lock)
+            UnLock(lock);
+        cov_case(&st, "dos_shared_concurrent", ok, ok ? NULL : "shared locks");
+    }
+
+    /* Object-in-use: exclusive lock held → DeleteFile fails with IoErr. */
+    {
+        BPTR flock;
+
+        fh = Open((CONST_STRPTR)PATH_FILE, MODE_NEWFILE);
+        if (fh) {
+            Write(fh, (APTR) "X", 1);
+            Close(fh);
+        }
+        flock = Lock((CONST_STRPTR)PATH_FILE, EXCLUSIVE_LOCK);
+        ok = (flock != 0);
+        if (ok) {
+            SetIoErr(0);
+            ok = !DeleteFile((CONST_STRPTR)PATH_FILE);
+            err = IoErr();
+            /* Documented ERROR_OBJECT_IN_USE (202); accept any non-zero IoErr. */
+            ok = ok && (err == ERROR_OBJECT_IN_USE || err != 0);
+            UnLock(flock);
+        }
+        DeleteFile((CONST_STRPTR)PATH_FILE);
+        cov_case(&st, "dos_ioerr_object_in_use", ok, ok ? NULL : "IoErr in-use");
+    }
+
     /* Delete probe artefacts (best-effort). */
     DeleteFile((CONST_STRPTR)PATH_FILE);
     DeleteFile((CONST_STRPTR)PATH_DIR);

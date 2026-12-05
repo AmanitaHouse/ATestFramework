@@ -21,6 +21,7 @@ from atestframework.apolloos_native_coverage import (
     CaseResult,
     flatten_cases,
     parse_batch_output,
+    parse_process_rc,
     suite_summary,
 )
 
@@ -34,9 +35,12 @@ class NativeCoverageEvidence:
     reason: str = ""
     suite_passed: bool = False
     output_token: str = ""
-    suite_rc: int | None = None
+    suite_rc: int | None = None  # verdict rc from case oracles
+    process_rc: int | None = None  # harness-written process return code
     staging_lock: dict[str, Any] = field(default_factory=dict)
     interim_failures: list[dict[str, Any]] = field(default_factory=list)
+    cleanup_verified: bool | None = None
+    staging_absent_after: bool | None = None
 
 
 class NativeCoverageHalt(Exception):
@@ -280,17 +284,77 @@ def run_native_coverage_suite(
         note("S3_invoke", invoke)
 
         deadline = time.monotonic() + poll_seconds
+        staging_names: set[str] = set()
         while time.monotonic() < deadline:
             try:
                 staging_names = _entry_names(list_dir(STAGING))
             except Exception as exc:  # noqa: BLE001
                 note("S3_list_err", repr(exc))
                 staging_names = set()
-            if "suite.done" in staging_names:
+            # suite.done is definitive; suite.token/suite.rc are late-write
+            # companions that still prove the harness finished.
+            if (
+                "suite.done" in staging_names
+                or "suite.token" in staging_names
+                or "suite.rc" in staging_names
+            ):
                 break
-            time.sleep(0.5)
+            # Direct file probe — list_dir is unreliable while Amigentd holds
+            # the UI channel; a successful read of suite.done is enough.
+            try:
+                read_text(f"{STAGING}/suite.done")
+                note("S3_poll_done_read", "suite.done readable")
+                break
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(1.0)
         else:
-            raise NativeCoverageHalt("TIMEOUT", "suite.done not produced in time")
+            # Final chance: list_dir may have failed throughout the poll
+            # while the harness already finished on-target. Prefer a direct
+            # file read of suite.token/suite.done — listing is flaky under
+            # concurrent Amigentd UI sessions.
+            recovered = False
+            try:
+                staging_names = _entry_names(list_dir(STAGING))
+                note("S3_poll_final", f"names={sorted(staging_names)}")
+                if (
+                    "suite.done" in staging_names
+                    or "suite.token" in staging_names
+                    or "suite.rc" in staging_names
+                ):
+                    recovered = True
+            except Exception as exc:  # noqa: BLE001
+                note("S3_poll_final_err", repr(exc))
+                staging_names = set()
+            if not recovered:
+                for probe in ("suite.done", "suite.token", "suite.rc"):
+                    try:
+                        raw = read_text(f"{STAGING}/{probe}")
+                        note("S3_poll_read", f"{probe}={raw[:80]!r}")
+                        recovered = True
+                        break
+                    except Exception as exc:  # noqa: BLE001
+                        note("S3_poll_read_err", f"{probe} {exc!r}")
+            if not recovered:
+                raise NativeCoverageHalt(
+                    "TIMEOUT", "suite.done not produced in time"
+                )
+            note("S3_poll_recovered", "harness finished despite poll list errors")
+
+        # Process return code — independent of case-oracle suite_rc.
+        try:
+            rc_raw = read_text(f"{STAGING}/suite.rc")
+            ev.process_rc = parse_process_rc(rc_raw)
+            note("S3_process_rc", f"raw={rc_raw!r} parsed={ev.process_rc}")
+        except Exception as exc:  # noqa: BLE001
+            ev.process_rc = None
+            ev.interim_failures.append(
+                {
+                    "kind": "framework_defect",
+                    "detail": f"suite.rc read failed: {exc}",
+                }
+            )
+            note("S3_process_rc", f"missing: {exc!r}")
 
         batches: list[BatchResult] = []
         for batch in BATCH_ORDER:
@@ -314,7 +378,7 @@ def run_native_coverage_suite(
                         {
                             "case_id": c.case_id,
                             "batch": batch,
-                            "kind": c.classification or "os_defect",
+                            "kind": c.classification or "os_defect_candidate",
                             "detail": c.detail,
                         }
                     )
@@ -322,6 +386,28 @@ def run_native_coverage_suite(
         ev.batches = batches
         ev.cases = flatten_cases(batches)
         ok, token, suite_rc = suite_summary(batches)
+        # Process rc must agree with case verdict when both are present.
+        if ok and ev.process_rc is not None and ev.process_rc != 0:
+            ok = False
+            token = token if token else "ATEST_NATIVE_SUITE_FAIL"
+            suite_rc = 10
+            ev.interim_failures.append(
+                {
+                    "kind": "framework_defect",
+                    "detail": (
+                        f"cases passed but process_rc={ev.process_rc} "
+                        "(independent rc disagrees with case verdict)"
+                    ),
+                }
+            )
+        if (not ok) and ev.process_rc == 0:
+            # Record disagreement; case verdict remains authoritative for token.
+            ev.interim_failures.append(
+                {
+                    "kind": "framework_defect",
+                    "detail": "process_rc=0 but case-oracle suite failed",
+                }
+            )
         ev.suite_passed = ok
         ev.output_token = token
         ev.suite_rc = suite_rc
@@ -368,12 +454,15 @@ def run_native_coverage_suite(
         final = _entry_names(list_dir("RAM:"))
         note("C2_list", f"names={sorted(final)}")
         staging_absent = drawer not in final
+        ev.staging_absent_after = staging_absent
+        ev.cleanup_verified = staging_absent and _find_shell(ui_tree()) is None
 
         if staging_absent:
             ev.staging_lock = {
                 "present": False,
                 "cleanup_class": "normal_cleanup",
                 "reboot_assisted": False,
+                "verified": bool(ev.cleanup_verified),
             }
             ev.outcome = "PASS" if ok else "SUITE_FAIL"
             ev.reason = (
@@ -387,6 +476,7 @@ def run_native_coverage_suite(
                 "cleanup_class": "reboot_assisted_recovery_required",
                 "reboot_assisted": True,
                 "path": STAGING,
+                "verified": False,
                 "note": "suite result independent of lock residual",
             }
             ev.outcome = "PASS" if ok else "SUITE_FAIL"
@@ -404,6 +494,8 @@ def run_native_coverage_suite(
         ev.suite_passed = False
         ev.output_token = token
         ev.suite_rc = suite_rc if ev.batches else 10
+        if ev.cleanup_verified is None:
+            ev.cleanup_verified = False
         return ev
 
 

@@ -2,18 +2,19 @@
 #include "common.h"
 
 #include <dos/dos.h>
+#include <intuition/intuition.h>
 #include <workbench/workbench.h>
 #include <workbench/icon.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <proto/icon.h>
+#include <proto/intuition.h>
+#include <proto/wb.h>
 #include <string.h>
 
 #define STAGING STAGING_ROOT
 #define DRAWER STAGING_ROOT "/wbdrawer"
 #define FILE_IN DRAWER "/note.txt"
-
-struct Library *IconBase;
 
 LONG run_batch_workbench(void)
 {
@@ -129,6 +130,74 @@ LONG run_batch_workbench(void)
     }
     cov_case(&st, "wb_drawer_enumerate", saw_note, saw_note ? NULL : "note.txt missing");
     cov_case(&st, "wb_drawer_icon_present", saw_info, saw_info ? NULL : "no .info");
+
+    /* AppWindow add/remove — proto macros need global WorkbenchBase/IntuitionBase. */
+    {
+        struct Window *win;
+        struct MsgPort *awport;
+        struct AppWindow *aw;
+
+        WorkbenchBase = OpenLibrary((CONST_STRPTR) "workbench.library", 37);
+        IntuitionBase = (struct IntuitionBase *)OpenLibrary(
+            (CONST_STRPTR) "intuition.library", 37);
+        ok = (WorkbenchBase != NULL && IntuitionBase != NULL);
+        if (ok) {
+            win = OpenWindowTags(
+                NULL,
+                WA_Left, 30,
+                WA_Top, 30,
+                WA_Width, 140,
+                WA_Height, 60,
+                WA_Title, (ULONG) "ATEST AppWin",
+                WA_Flags, WFLG_DRAGBAR | WFLG_DEPTHGADGET | WFLG_ACTIVATE,
+                WA_IDCMP, 0,
+                TAG_DONE);
+            ok = (win != NULL);
+            if (ok) {
+                awport = CreateMsgPort();
+                ok = (awport != NULL);
+                if (ok) {
+                    aw = AddAppWindow(1, 0, win, awport, TAG_DONE);
+                    ok = (aw != NULL);
+                    if (aw)
+                        RemoveAppWindow(aw);
+                    DeleteMsgPort(awport);
+                }
+                CloseWindow(win);
+            }
+        }
+        if (WorkbenchBase) {
+            CloseLibrary(WorkbenchBase);
+            WorkbenchBase = NULL;
+        }
+        if (IntuitionBase) {
+            CloseLibrary((struct Library *)IntuitionBase);
+            IntuitionBase = NULL;
+        }
+        cov_case(&st, "wb_appwindow_add_remove", ok, ok ? NULL : "AddAppWindow");
+    }
+
+    /* Drawer lock interaction: shared lock while reading file. */
+    {
+        BPTR dlock;
+        BPTR fh2;
+        UBYTE b2[8];
+
+        dlock = Lock((CONST_STRPTR)DRAWER, SHARED_LOCK);
+        ok = (dlock != 0);
+        if (ok) {
+            fh2 = Open((CONST_STRPTR)FILE_IN, MODE_OLDFILE);
+            ok = (fh2 != 0);
+            if (ok) {
+                memset(b2, 0, sizeof(b2));
+                n = Read(fh2, b2, 7);
+                ok = (n == 7 && memcmp(b2, "WB_NOTE", 7) == 0);
+                Close(fh2);
+            }
+            UnLock(dlock);
+        }
+        cov_case(&st, "wb_drawer_lock_interact", ok, ok ? NULL : "lock+read");
+    }
 
     DeleteFile((CONST_STRPTR)FILE_IN);
     DeleteFile((CONST_STRPTR)(STAGING_ROOT "/wbdrawer.info"));
