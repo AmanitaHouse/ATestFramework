@@ -51,6 +51,7 @@ class NativeCoverageEvidence:
     interim_failures: list[dict[str, Any]] = field(default_factory=list)
     cleanup_verified: bool | None = None
     staging_absent_after: bool | None = None
+    run_root_absent_after: bool | None = None
     host_actions: list[dict[str, Any]] = field(default_factory=list)
     mem_samples: dict[str, int | None] = field(default_factory=dict)
     lock_diagnosis: list[dict[str, Any]] = field(default_factory=list)
@@ -178,6 +179,7 @@ def run_native_coverage_suite(
     ev = NativeCoverageEvidence()
     ev.free_bytes_before = free_bytes_before
     drawer = "atest-apollo-cov"
+    run_drawer = "atest-run"
     owned: set[str] = set()
     session_id = secrets.token_hex(8)
     ev.session_id = session_id
@@ -252,7 +254,7 @@ def run_native_coverage_suite(
                 except Exception:
                     time.sleep(0.5)
 
-    def _staging_owned_by_ledger(contents: set[str]) -> tuple[bool, str]:
+    def _drawer_owned_by_ledger(root: str, contents: set[str]) -> tuple[bool, str]:
         """Ownership from session.owned record + host ledger — not filenames alone.
 
         Empty leftover drawers are **not** treated as owned: absence of
@@ -263,7 +265,7 @@ def run_native_coverage_suite(
                 return False, "empty leftover without session.owned"
             return False, "missing session.owned record"
         try:
-            sid = read_text(f"{STAGING}/session.owned").strip().splitlines()[0].strip()
+            sid = read_text(f"{root}/session.owned").strip().splitlines()[0].strip()
         except Exception as exc:  # noqa: BLE001
             return False, f"session.owned unreadable: {exc}"
         if not sid:
@@ -272,52 +274,65 @@ def run_native_coverage_suite(
             return False, f"session_id {sid!r} not in ledger"
         return True, sid
 
+    def _clear_owned_leftover(root: str, ram_name: str) -> None:
+        try:
+            leftover = _entry_names(list_dir(root))
+        except Exception as exc:  # noqa: BLE001
+            raise NativeCoverageHalt(
+                "COLLISION", f"leftover {root} unreadable: {exc}"
+            ) from exc
+        ours, why = _drawer_owned_by_ledger(root, leftover)
+        if not ours:
+            raise NativeCoverageHalt(
+                "COLLISION",
+                f"leftover {root} not session-owned ({why}); "
+                f"contents={sorted(leftover)}",
+            )
+        note(f"P0_clear_owned_{ram_name}", why)
+        owned.add(root)
+        try:
+            rm_owned_tree(root)
+            for _ in range(5):
+                try:
+                    delete(root)
+                    break
+                except Exception:
+                    time.sleep(0.6)
+                    rm_owned_tree(root)
+        except Exception as exc:
+            raise NativeCoverageHalt(
+                "COLLISION", f"could not clear owned leftover {root}: {exc}"
+            ) from exc
+        owned.discard(root)
+        names_now = _entry_names(list_dir("RAM:"))
+        if ram_name in names_now:
+            raise NativeCoverageHalt(
+                "COLLISION", f"owned leftover {root} remains"
+            )
+
     try:
         names = _entry_names(list_dir("RAM:"))
         note("P0_list_ram", f"names={sorted(names)}")
         if drawer in names:
-            try:
-                leftover = _entry_names(list_dir(STAGING))
-            except Exception as exc:  # noqa: BLE001
-                raise NativeCoverageHalt(
-                    "COLLISION", f"leftover {STAGING} unreadable: {exc}"
-                ) from exc
-            ours, why = _staging_owned_by_ledger(leftover)
-            if not ours:
-                raise NativeCoverageHalt(
-                    "COLLISION",
-                    f"leftover {STAGING} not session-owned ({why}); "
-                    f"contents={sorted(leftover)}",
-                )
-            note("P0_clear_owned_leftover", why)
-            owned.add(STAGING)
-            try:
-                rm_owned_tree(STAGING)
-                for _ in range(5):
-                    try:
-                        delete(STAGING)
-                        break
-                    except Exception:
-                        time.sleep(0.6)
-                        rm_owned_tree(STAGING)
-            except Exception as exc:
-                raise NativeCoverageHalt(
-                    "COLLISION", f"could not clear owned leftover staging: {exc}"
-                ) from exc
-            owned.discard(STAGING)
+            _clear_owned_leftover(STAGING, drawer)
             names = _entry_names(list_dir("RAM:"))
-            if drawer in names:
-                raise NativeCoverageHalt(
-                    "COLLISION", f"owned leftover {STAGING} remains"
-                )
+        if run_drawer in names:
+            # Same lock class as staging: resident CurrentDir on RUN_ROOT
+            # must not silently migrate the deletability failure.
+            _clear_owned_leftover(RUN_ROOT, run_drawer)
+            names = _entry_names(list_dir("RAM:"))
 
         mkdir(STAGING)
         owned.add(STAGING)
         write_file(f"{STAGING}/session.owned", f"{session_id}\n")
         owned.add(f"{STAGING}/session.owned")
+        mkdir(RUN_ROOT)
+        owned.add(RUN_ROOT)
+        write_file(f"{RUN_ROOT}/session.owned", f"{session_id}\n")
+        owned.add(f"{RUN_ROOT}/session.owned")
         _ledger_add(session_ledger, session_id)
         ev.owned_paths = sorted(owned)
-        note("S1_mkdir_staging", f"session_id={session_id}")
+        note("S1_mkdir_session_drawers", f"session_id={session_id} run={RUN_ROOT}")
 
         tree0 = ui_tree()
         if isinstance(tree0, list):
@@ -423,14 +438,12 @@ def run_native_coverage_suite(
             shell_line("Run >NIL: SYS:System/RexxMast")
             time.sleep(2.0)
             note("S2_rexxmast_shell_start", "RexxMast via Run from SYS:")
-        # Execute harness from explicit RAM-resident RUN_ROOT outside staging
-        # so libnix/program-dir CurrentDir is not the deletable suite drawer
-        # (isolated root cause of empty-drawer lock). Do not reassign global T:.
-        try:
-            mkdir(RUN_ROOT)
-        except Exception:  # noqa: BLE001
-            pass
-        owned.add(RUN_ROOT)
+        # Execute harness from session-owned RUN_ROOT (created at S1).
+        # Do not reassign global T:. Resident CurrentDir stays off staging.
+        if RUN_ROOT not in owned or f"{RUN_ROOT}/session.owned" not in owned:
+            raise NativeCoverageHalt(
+                "ENV", "RUN_ROOT not session-owned before harness stage"
+            )
         run_path = f"{RUN_ROOT}/{HARNESS_NAME}"
         write_file(run_path, harness_bytes)
         owned.add(run_path)
@@ -953,21 +966,29 @@ def run_native_coverage_suite(
         ev.output_token = token
         ev.suite_rc = suite_rc
 
-        # Cleanup: only the positively owned staging drawer for this session.
+        # Cleanup: only positively owned session drawers.
         if STAGING not in owned or f"{STAGING}/session.owned" not in owned:
             raise NativeCoverageHalt(
                 "CLEANUP-FAIL", "staging path not session-owned; refusing delete"
             )
+        if RUN_ROOT not in owned or f"{RUN_ROOT}/session.owned" not in owned:
+            raise NativeCoverageHalt(
+                "CLEANUP-FAIL", "RUN_ROOT not session-owned; refusing delete"
+            )
 
-        # Close Workbench drawers that may hold locks on RAM: / staging
-        # (OpenWorkbenchObject RAM:, or any atest-apollo-cov window).
+        # Close Workbench drawers that may hold locks on RAM: / session paths.
         tree_pre = ui_tree()
         for w in tree_pre if isinstance(tree_pre, list) else []:
             if not isinstance(w, dict) or w.get("kind") != "window":
                 continue
             title = str(w.get("title", "")).lower()
             if (
-                ("ram" in title or "atest-apollo-cov" in title or "atest_drop" in title)
+                (
+                    "ram" in title
+                    or "atest-apollo-cov" in title
+                    or "atest-run" in title
+                    or "atest_drop" in title
+                )
                 and click is not None
             ):
                 click(
@@ -981,24 +1002,27 @@ def run_native_coverage_suite(
                 time.sleep(0.5)
                 note("C0_close_wb_window", str(w.get("title")))
 
-        # Diagnose which staging entries refuse delete (lock investigation).
-        try:
-            staging_now = sorted(_entry_names(list_dir(STAGING)))
-        except Exception as exc:  # noqa: BLE001
-            staging_now = []
-            note("C0_list_staging_err", repr(exc))
-        for name in staging_now:
-            child = f"{STAGING}/{name}"
+        def _diag_locked_children(root: str) -> None:
             try:
-                delete(child)
-                ev.lock_diagnosis.append(
-                    {"path": child, "delete": "ok_pre_shell"}
-                )
+                now = sorted(_entry_names(list_dir(root)))
             except Exception as exc:  # noqa: BLE001
-                ev.lock_diagnosis.append(
-                    {"path": child, "delete": "fail", "error": repr(exc)}
-                )
-                note("C0_lock_diag", f"{child} {exc!r}")
+                note("C0_list_err", f"{root} {exc!r}")
+                return
+            for name in now:
+                child = f"{root}/{name}"
+                try:
+                    delete(child)
+                    ev.lock_diagnosis.append(
+                        {"path": child, "delete": "ok_pre_shell"}
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    ev.lock_diagnosis.append(
+                        {"path": child, "delete": "fail", "error": repr(exc)}
+                    )
+                    note("C0_lock_diag", f"{child} {exc!r}")
+
+        _diag_locked_children(STAGING)
+        _diag_locked_children(RUN_ROOT)
 
         # Leave RUN_ROOT / staging before Delete so Shell CurrentDir cannot
         # retain a lock on drawers intended for removal.
@@ -1013,21 +1037,19 @@ def run_native_coverage_suite(
             note("C0_delete_run_harness", f"{run_harness} {exc!r}")
             shell_line(f"C:Delete {run_harness}")
             time.sleep(0.4)
-        try:
-            shell_line(f"C:Delete {RUN_ROOT} ALL")
-            time.sleep(0.4)
-            owned.discard(RUN_ROOT)
-            note("C0_delete_run_root", RUN_ROOT)
-        except Exception as exc:  # noqa: BLE001
-            note("C0_delete_run_root", repr(exc))
+        shell_line(f"C:Delete {RUN_ROOT} ALL")
+        time.sleep(0.5)
         shell_line(f"C:Delete {STAGING} ALL")
         time.sleep(1.0)
         try:
-            still = drawer in _entry_names(list_dir("RAM:"))
+            still_names = _entry_names(list_dir("RAM:"))
         except Exception:
-            still = True
-        if still:
+            still_names = {drawer, run_drawer}
+        if drawer in still_names:
             shell_line(f"C:Delete {STAGING} ALL FORCE")
+            time.sleep(0.8)
+        if run_drawer in still_names:
+            shell_line(f"C:Delete {RUN_ROOT} ALL FORCE")
             time.sleep(0.8)
 
         shell_line("EndShell")
@@ -1041,56 +1063,70 @@ def run_native_coverage_suite(
         # Memory after verified Shell termination (process release).
         time.sleep(1.0)
 
-        staging_absent = False
-        try:
-            final_early = _entry_names(list_dir("RAM:"))
-        except Exception:
-            final_early = {drawer}
-        if drawer not in final_early:
-            staging_absent = True
-            owned.discard(STAGING)
-        else:
-            rm_owned_tree(STAGING)
+        def _force_absent(root: str, ram_name: str) -> bool:
+            try:
+                early = _entry_names(list_dir("RAM:"))
+            except Exception:
+                early = {ram_name}
+            if ram_name not in early:
+                owned.discard(root)
+                return True
+            rm_owned_tree(root)
             for attempt in range(5):
                 try:
-                    delete(STAGING)
-                    staging_absent = True
-                    owned.discard(STAGING)
-                    break
+                    delete(root)
+                    owned.discard(root)
+                    return True
                 except Exception as exc:
-                    note("C1_delete_staging", f"attempt={attempt} {exc!r}")
+                    note(
+                        "C1_delete_drawer",
+                        f"{root} attempt={attempt} {exc!r}",
+                    )
                     ev.lock_diagnosis.append(
                         {
-                            "path": STAGING,
+                            "path": root,
                             "delete": "fail_post_endshell",
                             "attempt": attempt,
                             "error": repr(exc),
                         }
                     )
                     time.sleep(0.8)
-                    rm_owned_tree(STAGING)
-            # Quarantine rename is NOT cleanup and must not accumulate.
-            # Locked empty staging requires reboot-assisted recovery.
+                    rm_owned_tree(root)
+            return False
+
+        staging_absent = _force_absent(STAGING, drawer)
+        run_root_absent = _force_absent(RUN_ROOT, run_drawer)
+        # Quarantine rename is NOT cleanup and must not accumulate.
         ev.owned_paths = sorted(owned)
 
         final = _entry_names(list_dir("RAM:"))
         note("C2_list", f"names={sorted(final)}")
         staging_absent = drawer not in final
+        run_root_absent = run_drawer not in final
         ev.staging_absent_after = staging_absent
-        ev.cleanup_verified = staging_absent and _find_shell(ui_tree()) is None
-        ev.normal_cleanup_ok = bool(staging_absent)
-        ev.reboot_assisted_required = not staging_absent
+        ev.run_root_absent_after = run_root_absent
+        shell_gone = _find_shell(ui_tree()) is None
+        ev.cleanup_verified = staging_absent and run_root_absent and shell_gone
+        ev.normal_cleanup_ok = bool(staging_absent and run_root_absent)
+        locked_paths = []
+        if not staging_absent:
+            locked_paths.append(STAGING)
+        if not run_root_absent:
+            locked_paths.append(RUN_ROOT)
+        ev.reboot_assisted_required = bool(locked_paths)
 
-        if staging_absent:
+        if not locked_paths:
             ev.staging_lock = {
                 "present": False,
                 "cleanup_class": "normal_cleanup",
                 "reboot_assisted": False,
                 "verified": bool(ev.cleanup_verified),
+                "staging_absent": True,
+                "run_root_absent": True,
             }
             ev.outcome = "PASS" if ok else "SUITE_FAIL"
             ev.reason = (
-                "all batches passed; staging absent"
+                "all batches passed; staging and RUN_ROOT absent"
                 if ok
                 else "one or more batches failed; see cases[]"
             )
@@ -1099,20 +1135,25 @@ def run_native_coverage_suite(
                 "present": True,
                 "cleanup_class": "reboot_assisted_recovery_required",
                 "reboot_assisted": True,
-                "path": STAGING,
+                "path": locked_paths[0],
+                "locked_paths": locked_paths,
+                "staging_absent": staging_absent,
+                "run_root_absent": run_root_absent,
                 "verified": False,
                 "note": (
                     "suite result independent of lock residual; "
-                    "quarantine rename is not cleanup"
+                    "quarantine rename is not cleanup; "
+                    "RUN_ROOT lock is the same class as staging lock"
                 ),
                 "lock_diagnosis": list(ev.lock_diagnosis),
             }
             ev.outcome = "PASS" if ok else "SUITE_FAIL"
+            which = "+".join(locked_paths)
             ev.reason = (
                 ("all batches passed" if ok else "one or more batches failed")
-                + "; staging lock residual — reboot-clear required"
+                + f"; lock residual on {which} — reboot-clear required"
             )
-            note("C2_staging_lock", "reboot-clear required")
+            note("C2_session_lock", which)
         return ev
 
     except NativeCoverageHalt as halt:

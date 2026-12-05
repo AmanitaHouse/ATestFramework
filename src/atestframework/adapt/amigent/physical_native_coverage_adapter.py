@@ -713,8 +713,22 @@ class PhysicalNativeCoverageAdapter:
             return " / ".join(e["text"] for e in chain)
 
         try:
-            screen.click(200, 200, "left", False)
-            time.sleep(0.3)
+            # Focus Workbench only when positively identified (no blind coords).
+            tree0 = screen.ui_tree()
+            for w in tree0 if isinstance(tree0, list) else []:
+                if (
+                    isinstance(w, dict)
+                    and w.get("kind") == "window"
+                    and "workbench" in str(w.get("title", "")).lower()
+                ):
+                    screen.click(
+                        int(w["x"]) + max(40, int(w["w"]) // 2),
+                        int(w["y"]) + 8,
+                        "left",
+                        False,
+                    )
+                    time.sleep(0.3)
+                    break
             ledger = (
                 Path(
                     "/mnt/d/Development/per/ATestFramework/.atestframework/"
