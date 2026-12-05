@@ -1,10 +1,10 @@
 # Phase 3 — ApolloOS native warm-state residual investigation (close-out)
 
-> **Status:** Investigation complete. Prior sustained campaign **71/71 × 5**
-> accepted and retained. Warm campaign (no intervening reboots): **functional
-> 74/74 × 3**, **normal cleanup 0/3**, **reboot-assisted 0/3** (empty staging
-> lock cleared by rename quarantine). ADR-0012 Shell-route only. Reclaim
-> tolerances were **not** inflated.
+> **Status:** Functional warm results **74/74 × 3 accepted**. Cleanup and
+> memory recovery were left unresolved here; staging-lock root cause and
+> verified cleanup recovery are in
+> [`phase3-apolloos-native-cleanup-rootcause-closeout.md`](phase3-apolloos-native-cleanup-rootcause-closeout.md).
+> ADR-0012 Shell-route only. Reclaim tolerances were **not** inflated.
 
 ## 1. Acceptance retained
 

@@ -46,6 +46,15 @@ int main(int argc, char **argv)
 
     cov_write_mem_sample("suite.before");
 
+    /* idle: create/invoke/terminate only — staging + suite tokens, no batches. */
+    if (strcmp(mode, "idle") == 0) {
+        cov_write_mem_sample("suite.after");
+        cov_write_suite_token(TRUE);
+        cov_write_process_rc(RETURN_OK);
+        cov_write_done("suite.done");
+        return RETURN_OK;
+    }
+
     if (strcmp(mode, "exec") == 0 || strcmp(mode, "all") == 0 ||
         strcmp(mode, "mixed") == 0)
         fails += run_named("exec", run_batch_exec);

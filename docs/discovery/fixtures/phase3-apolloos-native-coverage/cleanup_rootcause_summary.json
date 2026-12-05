@@ -1,0 +1,29 @@
+{
+  "campaign": "apolloos_staging_lock_rootcause",
+  "adr_0012": true,
+  "accepted_functional_74x3": true,
+  "appmessage_correction": "ReplyMsg only; drain port; never UnLock/FreeVec Workbench wa_Lock/wa_Name",
+  "first_lock_reproducing_mode": "arexx",
+  "root_cause": "Harness executed from RAM:atest-apollo-cov; async RexxMast retained that drawer as CurrentDir",
+  "correction": "Invoke harness from T:atest_apolloos_cov; ARexx I/O on T:; no quarantine-as-cleanup",
+  "verified": {
+    "arexx_functional": true,
+    "arexx_normal_cleanup": true,
+    "all_functional": true,
+    "all_normal_cleanup": true,
+    "warm2_no_reboot_functional": true,
+    "warm2_no_reboot_normal_cleanup": true,
+    "quarantine_accumulation": false
+  },
+  "rexxmast_one_time_bytes": -47912,
+  "full_suite_free_delta_bytes": -144624,
+  "warm2_free_delta_bytes": -56376,
+  "prior_warm_deficit_bytes": -329696,
+  "prior_deficit_notes": [
+    "Included RexxMast resident ~48KiB",
+    "Included quarantine empty drawers from rename-as-cleanup (withdrawn)",
+    "Not evidenced as unbounded genuine harness leakage after Delete succeeds"
+  ],
+  "reclaim_slack_bytes": 512,
+  "reclaim_slack_inflated": false
+}

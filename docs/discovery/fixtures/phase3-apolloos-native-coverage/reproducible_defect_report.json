@@ -1,48 +1,38 @@
 {
-  "generated_at_utc": "2026-12-05T07:25:00+00:00",
-  "campaign": "apolloos_warm_residual_investigation",
-  "accepted_prior_campaign": "71/71 × 5 first-attempt",
+  "generated_at_utc": "2026-12-05T08:00:00+00:00",
+  "campaign": "apolloos_staging_lock_rootcause",
+  "accepted_prior": {
+    "functional_74x3_warm": true,
+    "campaign_71x5": true,
+    "amiga_dos_25": true
+  },
   "reproducible_case_oracle_failures": [],
-  "single_occurrence_case_oracle_failures": [],
-  "operational_reproducible_issues": [
-    {
-      "id": "staging_lock_after_suite_delete",
-      "summary": "Empty RAM:atest-apollo-cov remains 'object in use' after all files delete and EndShell; Rename quarantine succeeds",
-      "classification": "operational_cleanup",
-      "comparison": "Matches disposable WinUAE lock-residual pattern; suite functional verdict independent; warm multi-run continues via rename quarantine without reboot",
-      "mitigation": "Shell-route quarantine rename to atest-apollo-cov.locked.<session>; reboot still clears quarantined drawers; not scored as normal cleanup"
-    },
-    {
-      "id": "rexxmast_one_time_startup_cost",
-      "summary": "RexxMast async start costs approximately -48KiB once per boot; subsequent warm suites show no rexxmast mem samples",
-      "classification": "measured_residual_one_time",
-      "comparison": "Distinguished from cumulative leakage by warm campaign with no intervening reboots",
-      "mitigation": "Reported separately; reclaim slack not inflated"
-    },
-    {
-      "id": "intuition_batch_free_bytes_delta",
-      "summary": "intuition batch consistently approximately -414KiB AvailMem; workbench batch later returns approximately +312..+349KiB",
-      "classification": "measured_subsystem_residual",
-      "comparison": "Stable across three warm runs; partially offset within suite by workbench CloseWorkbenchObject path",
-      "mitigation": "Reported in subsystem isolation metrics; not masked"
-    }
-  ],
   "framework_defects_fixed": [
     {
-      "id": "appwindow_freevec_wa_name",
-      "summary": "FreeVec(wa_Name) after AppMessage caused Recoverable Alert 0x0100000F Memory header not located",
-      "classification": "framework_defect",
-      "resolution": "Removed FreeVec; retain UnLock(wa_Lock) and CloseWorkbenchObject(RAM:)"
+      "id": "appwindow_wa_lock_unlock",
+      "summary": "UnLock of AppMessage wa_Lock (Workbench-owned); prior FreeVec(wa_Name) caused 0x0100000F",
+      "resolution": "ReplyMsg only; drain GetMsg before DeleteMsgPort"
     },
     {
-      "id": "reclaim_scored_ram_out_growth",
-      "summary": "Honest -512 reclaim incorrectly failed when RAM: case .out grew a disk block mid-window",
-      "classification": "measurement_defect",
-      "resolution": "Reclaim windows exclude intervening case-file writes; slack remains 512 bytes"
+      "id": "staging_lock_rexxmast_program_dir",
+      "summary": "Empty RAM:atest-apollo-cov in use after suite when RexxMast started from harness under staging",
+      "resolution": "Execute harness from T:; keep evidence under staging; forbid quarantine accumulation"
+    },
+    {
+      "id": "quarantine_rename_as_cleanup",
+      "summary": "Rename of locked drawer treated as allowing warm continuation without cleanup",
+      "resolution": "Removed; locked staging requires reboot-assisted recovery; not scored as normal cleanup"
+    }
+  ],
+  "operational_reproducible_issues": [
+    {
+      "id": "rexxmast_one_time_resident",
+      "summary": "RexxMast startup approximately -48KiB once per boot",
+      "classification": "measured_resident_service",
+      "mitigation": "Reported separately from cumulative leakage"
     }
   ],
   "comparison_notes": [
-    "Case oracles compared to AmigaOS 3.x timer.device, Exec SendIO/WaitIO, rexxsyslib/RexxMast, System() behaviour",
-    "Disposable reference: physical-enablement disposable WinUAE configs retained for lock-residual vs suite-verdict separation"
+    "Disposable WinUAE lock-vs-verdict separation retained; physical isolation identified arexx/RexxMast program-dir as holder"
   ]
 }

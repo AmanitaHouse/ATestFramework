@@ -162,6 +162,7 @@ def run_native_coverage_suite(
     click: Callable[..., Any] | None = None,
     drag: Callable[..., Any] | None = None,
     rename: Callable[[str, str], Any] | None = None,
+    harness_mode: str = "all",
     session_ledger: Path | None = None,
     free_bytes_before: int | None = None,
     poll_seconds: float = 90.0,
@@ -411,7 +412,25 @@ def run_native_coverage_suite(
         shell_line(f"C:Protect {harness_path} +e")
         time.sleep(0.3)
 
-        invoke = f"{harness_path} all"
+        mode = (harness_mode or "all").strip() or "all"
+        # Start RexxMast from SYS: — never from a process whose program
+        # directory is the staging drawer (holds CurrentDir lock).
+        if mode in ("all", "mixed", "arexx"):
+            shell_line("cd SYS:")
+            shell_line("Run >NIL: SYS:System/RexxMast")
+            time.sleep(2.0)
+            note("S2_rexxmast_shell_start", "RexxMast via Run from SYS:")
+        # Execute harness from T: so libnix/program-dir CurrentDir is not
+        # RAM:atest-apollo-cov (isolated root cause of empty-drawer lock).
+        run_path = "T:atest_apolloos_cov"
+        write_file(run_path, harness_bytes)
+        owned.add(run_path)
+        shell_line(f"C:Protect {run_path} +e")
+        time.sleep(0.3)
+        shell_line("cd T:")
+        invoke = f"{run_path} {mode}"
+        note("S2_harness_mode", mode)
+        note("S2_run_from_T", run_path)
         focus_active_shell()
         type_text(invoke)
         time.sleep(0.3)
@@ -796,7 +815,14 @@ def run_native_coverage_suite(
             note("S3_shell_rc", f"missing: {exc!r}")
 
         batches: list[BatchResult] = []
-        for batch in BATCH_ORDER:
+        if mode in ("all", "mixed"):
+            batches_to_read: tuple[str, ...] = BATCH_ORDER
+        elif mode in BATCH_ORDER:
+            batches_to_read = (mode,)
+        else:
+            batches_to_read = ()  # idle / create-invoke-terminate only
+
+        for batch in batches_to_read:
             try:
                 raw = read_text(f"{STAGING}/{batch}.out")
             except Exception as exc:  # noqa: BLE001
@@ -837,14 +863,29 @@ def run_native_coverage_suite(
 
         ev.batches = batches
         ev.cases = flatten_cases(batches)
-        ok, token, suite_rc = suite_summary(batches)
+        from atestframework.apolloos_native_coverage import (
+            SUITE_FAIL_TOKEN,
+            SUITE_PASS_TOKEN,
+        )
+
+        if mode in ("all", "mixed"):
+            ok, token, suite_rc = suite_summary(batches)
+        elif mode in BATCH_ORDER:
+            ok = bool(batches) and all(b.passed for b in batches)
+            token = SUITE_PASS_TOKEN if ok else SUITE_FAIL_TOKEN
+            suite_rc = 0 if ok else 10
+        else:
+            # idle: no case oracles — process/shell rc gates below
+            ok = True
+            token = SUITE_PASS_TOKEN
+            suite_rc = 0
         ev.functional_ok = ok
         # Formal PASS requires Shell $RC present and agreeing with process_rc
         # and with a successful case verdict (rc 0).
         if ok:
             if ev.shell_rc is None or ev.process_rc is None:
                 ok = False
-                token = "ATEST_NATIVE_SUITE_FAIL"
+                token = SUITE_FAIL_TOKEN
                 suite_rc = 10
                 ev.interim_failures.append(
                     {
@@ -938,6 +979,14 @@ def run_native_coverage_suite(
 
         shell_line("cd SYS:")
         time.sleep(0.4)
+        try:
+            delete("T:atest_apolloos_cov")
+            owned.discard("T:atest_apolloos_cov")
+            note("C0_delete_T_harness", "ok")
+        except Exception as exc:  # noqa: BLE001
+            note("C0_delete_T_harness", repr(exc))
+            shell_line("C:Delete T:atest_apolloos_cov")
+            time.sleep(0.4)
         shell_line(f"C:Delete {STAGING} ALL")
         time.sleep(1.0)
         try:
@@ -960,7 +1009,6 @@ def run_native_coverage_suite(
         time.sleep(1.0)
 
         staging_absent = False
-        quarantine_path: str | None = None
         try:
             final_early = _entry_names(list_dir("RAM:"))
         except Exception:
@@ -988,35 +1036,8 @@ def run_native_coverage_suite(
                     )
                     time.sleep(0.8)
                     rm_owned_tree(STAGING)
-            # Empty locked drawer: rename quarantine lets warm campaigns
-            # continue without reboot (delete fails; rename succeeds).
-            if not staging_absent and rename is not None:
-                qname = f"{drawer}.locked.{session_id}"
-                qpath = f"RAM:{qname}"
-                try:
-                    rename(STAGING, qpath)
-                    quarantine_path = qpath
-                    staging_absent = True
-                    owned.discard(STAGING)
-                    note("C1_quarantine_rename", qpath)
-                    ev.lock_diagnosis.append(
-                        {
-                            "path": STAGING,
-                            "delete": "fail",
-                            "quarantine_rename": qpath,
-                            "ok": True,
-                        }
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    note("C1_quarantine_rename_fail", repr(exc))
-                    ev.lock_diagnosis.append(
-                        {
-                            "path": STAGING,
-                            "quarantine_rename": qpath,
-                            "ok": False,
-                            "error": repr(exc),
-                        }
-                    )
+            # Quarantine rename is NOT cleanup and must not accumulate.
+            # Locked empty staging requires reboot-assisted recovery.
         ev.owned_paths = sorted(owned)
 
         final = _entry_names(list_dir("RAM:"))
@@ -1024,13 +1045,10 @@ def run_native_coverage_suite(
         staging_absent = drawer not in final
         ev.staging_absent_after = staging_absent
         ev.cleanup_verified = staging_absent and _find_shell(ui_tree()) is None
-        # Normal cleanup = true delete. Quarantine rename is not normal cleanup
-        # and is not reboot-assisted if the live staging name is cleared.
-        deleted_clean = staging_absent and quarantine_path is None
-        ev.normal_cleanup_ok = bool(deleted_clean)
+        ev.normal_cleanup_ok = bool(staging_absent)
         ev.reboot_assisted_required = not staging_absent
 
-        if deleted_clean:
+        if staging_absent:
             ev.staging_lock = {
                 "present": False,
                 "cleanup_class": "normal_cleanup",
@@ -1043,26 +1061,6 @@ def run_native_coverage_suite(
                 if ok
                 else "one or more batches failed; see cases[]"
             )
-        elif staging_absent and quarantine_path is not None:
-            ev.staging_lock = {
-                "present": True,
-                "cleanup_class": "quarantine_rename",
-                "reboot_assisted": False,
-                "path": quarantine_path,
-                "verified": bool(ev.cleanup_verified),
-                "note": (
-                    "empty staging remained in-use after Delete; renamed aside "
-                    "so warm runs can continue without reboot; residual lock "
-                    "still held on quarantine path"
-                ),
-                "lock_diagnosis": list(ev.lock_diagnosis),
-            }
-            ev.outcome = "PASS" if ok else "SUITE_FAIL"
-            ev.reason = (
-                ("all batches passed" if ok else "one or more batches failed")
-                + f"; staging lock quarantined to {quarantine_path}"
-            )
-            note("C2_staging_quarantine", quarantine_path)
         else:
             ev.staging_lock = {
                 "present": True,
@@ -1070,7 +1068,10 @@ def run_native_coverage_suite(
                 "reboot_assisted": True,
                 "path": STAGING,
                 "verified": False,
-                "note": "suite result independent of lock residual",
+                "note": (
+                    "suite result independent of lock residual; "
+                    "quarantine rename is not cleanup"
+                ),
                 "lock_diagnosis": list(ev.lock_diagnosis),
             }
             ev.outcome = "PASS" if ok else "SUITE_FAIL"

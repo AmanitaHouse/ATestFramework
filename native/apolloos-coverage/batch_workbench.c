@@ -307,21 +307,14 @@ LONG run_batch_workbench(void)
                                 fail = NULL;
                         }
                         ok = (fail == NULL);
-                        if (got) {
-                            /* AppWindow drops: unlock WBArg locks before ReplyMsg.
-                             * Do NOT FreeVec wa_Name — ApolloOS owns that storage;
-                             * FreeVec caused Recoverable Alert 0x0100000F
-                             * (Memory header not located). */
-                            if (got->am_ArgList != NULL) {
-                                LONG ai;
-                                for (ai = 0; ai < got->am_NumArgs; ai++) {
-                                    if (got->am_ArgList[ai].wa_Lock)
-                                        UnLock(got->am_ArgList[ai].wa_Lock);
-                                }
-                            }
+                        /* AppWindow lifecycle (Workbench docs): wa_Lock/wa_Name
+                         * belong to Workbench — never UnLock or free them.
+                         * ReplyMsg returns the message; drain before DeleteMsgPort. */
+                        if (got)
                             ReplyMsg((struct Message *)got);
-                        }
                         RemoveAppWindow(aw);
+                        while ((got = (struct AppMessage *)GetMsg(awport)) != NULL)
+                            ReplyMsg((struct Message *)got);
                     }
                     DeleteMsgPort(awport);
                 }
