@@ -30,14 +30,16 @@ table; `tempstore.CREQ3_NOTE`).
 
 ## 2. Option D spike performed
 
-Branch (local AmiGent worktree, not merged): `spike/creq3-option-d-bounded-fh`
-from `594a6ef`.
+AmiGent branch `spike/creq3-option-d-bounded-fh` from `594a6ef` (draft PR based
+on Area C draft — **not** a merge of PR #32). See AmiGent draft PR #33.
 
 | Artefact | Role |
 | --- | --- |
 | `src/native/amiga/daemon/bounded_output_fh.h` | Counting Write sink: fail closed at ceiling; no partial accept |
 | `tests/native/test_bounded_output_fh_harness.c` | Host-only Write-sequence tests (flood + exact fill + spanning Write) |
 | `tests/native/amiga/bounded_output_fh_spike.c` | m68k compile/link smoke against Amiga types |
+| `tests/native/amiga/bounded_output_systemtags_harness.c` | Standalone SystemTags + DOS FileHandle packet-handler executable (not `amigentd`) |
+| `docs/area-c/option-d-native-systemtags-harness.md` | Build/run procedure and prerequisites |
 
 ### Host evidence
 
@@ -60,22 +62,35 @@ m68k-amigaos-gcc -O2 -m68020 -noixemul -s \
 → exit 0 (Amiga Hunk binary produced)
 ```
 
-### Native SystemTags behaviour — **not verified**
+### Cross-build of standalone SystemTags harness
 
-No AmigaOS / ApolloOS / UAE runtime was available in this environment to:
+```text
+m68k-amigaos-gcc -O2 -m68020 -noixemul -s \
+  -o out/bounded_output_systemtags_harness \
+  tests/native/amiga/bounded_output_systemtags_harness.c
+→ Amiga Hunk binary (cross-build ok)
+```
 
-- install a custom `FileHandle` (`fh_Type` MsgPort / `ACTION_WRITE`) as
-  `SYS_Output`,
-- run a flooding command under `SystemTags`,
-- prove growth stops at N **during** execution while preserving short-command
-  `rc` + output semantics (e.g. `Echo ATEST_ORACLE_OK`).
+Harness intent (native run required for C-REQ-3 credit): Echo oracle under
+`SystemTags`; finite Write flood; sticky overflow; buffered flush respects
+ceiling; modest capture allocation; safe close / outstanding packet drain;
+no unbounded file `Open` for SYS_Output. Write failure is **not** equated with
+verified command termination.
 
-Therefore: option D remains the **best long-term candidate** (as PR #32
-recommended), the **counting Write admission logic is host-feasible and
-cross-builds**, but **C-REQ-3 is not closed**. Substituting host receive
-limits, post-exec size checks, or timeouts would be false and is refused.
+### Native SystemTags behaviour — **blocked pending runnable environment**
 
-`resource_safe_ready()` must stay **false**.
+Local inventory found WinUAE (AmiKit) and AmigaOS 3.x folder images
+(`A4000Test` / `A4000Dev`) plus Kickstart `amiga-os-310-a4000.rom`. No
+automated, isolated, disposable headless runner was configured for this
+harness in this session. **ApolloOS R10 is not assumed** compatible with that
+AmigaOS 3.9 emulator path.
+
+Therefore: deliver the **cross-built runnable harness** + documented procedure
+(`docs/area-c/option-d-native-systemtags-harness.md`). Do **not** treat host
+simulations as native verification. Do **not** contact the registered physical
+ApolloOS target to resolve this dependency.
+
+`resource_safe_ready()` must stay **false**. C-REQ-3 remains open.
 
 ## 3. Affected AmiGent files (spike)
 
