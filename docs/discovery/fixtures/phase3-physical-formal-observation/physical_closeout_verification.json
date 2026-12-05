@@ -1,0 +1,80 @@
+{
+  "kind": "formal_observation_closeout_verification",
+  "ok": true,
+  "run_id": "8dcc16da-4808-49a5-a5ff-10cd0b819354",
+  "session_id": "sess-phys1-formal-obs-1",
+  "authorisation_id": "auth-phys1-formal-obs-1",
+  "proposal_digest": "87b6fcfb0972de9c787869faac114d1f569e19e242447a217509c6c9e92a0e03",
+  "contract_digest": "a7214b8dba565b5a637b5b16dcab6782fa2ce99269a6ceaa34b9660bbff0c845",
+  "test_specification_digest": "1bfac5987d4557de1cf238b999af1d6274b7135204c686ac0ffd2afcaef5832c",
+  "checks": {
+    "proposal_digest_match": true,
+    "contract_digest_match": true,
+    "exact_operator_approve": true,
+    "approval_recorded_flag": true,
+    "authorisation_minted_flag": true,
+    "issued_real_non_simulated": true,
+    "issued_contract_digest": true,
+    "claim_associated": true,
+    "provider_launch_consumed": true,
+    "session_auth_ids": true,
+    "lease_associated": true,
+    "result_associated": true,
+    "claim_evidence_associated": true,
+    "approved_spec_digest": true,
+    "smoke_spec_unchanged": true,
+    "finalisation_copies_equal": true,
+    "finalisation_success": true,
+    "associations_in_final": true,
+    "observation_evidence_present": true,
+    "observation_public_ok": true,
+    "local_listing_retained_locally": true,
+    "no_privacy_canaries_in_public_run": true,
+    "target_clean": true,
+    "admissible": true,
+    "no_exclusion_holder": true,
+    "marker_released": true
+  },
+  "failed_checks": [],
+  "notes": {
+    "target_disposition": "CLEAN",
+    "admissible_reason": "",
+    "execution_report_ok": true,
+    "tool_calls": ["amiga_list"],
+    "recovery_actions": {
+      "reconnects": 0,
+      "retries": 0,
+      "recovery_actions": 0,
+      "ordinary_requests_after_hold": 0
+    },
+    "marker_status_fields": {
+      "run_id": "8dcc16da-4808-49a5-a5ff-10cd0b819354",
+      "status": "completed"
+    },
+    "observation_public": {
+      "observation_kind": "directory_listing",
+      "path": "RAM:",
+      "recursive": false,
+      "empty_directory": false,
+      "entry_count": 4,
+      "unparsed_line_count": 0,
+      "provenance_tier": "observed",
+      "provenance_source": "restricted_physical_observation",
+      "contents_sensitivity": "operational_local",
+      "raw_listing_redacted": true
+    },
+    "ten_criteria": {
+      "authoritative_current_run_observation": true,
+      "functional_pass": true,
+      "infrastructure_completed": true,
+      "cleanup_not_required": true,
+      "evidence_complete": true,
+      "verified_provider_exit": true,
+      "associations_match": true,
+      "finalisation_records_consistent": true,
+      "store_complete_clean_no_exclusion": true,
+      "no_finalisation_failure": true
+    },
+    "privacy": "directory_entry_names_and_raw_listings_local_only"
+  }
+}
