@@ -1,0 +1,379 @@
+"""Execute the sealed Echo Shell-route behavioural sequence.
+
+Lock-recurrence controls:
+- absolute ``C:Echo`` / ``C:Execute`` paths
+- Shell cwd forced to ``RAM:`` (never staging drawer)
+- wait for stdout+rc before EndShell
+- EndShell / verify no Shell holds staging before delete
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from atestframework.adapt.amigent.echo_shell_route_admission import (
+    INVOKE_EXECUTE,
+    ORACLE_SCRIPT,
+    RC_PATH,
+    RESULT_MAX_BYTES,
+    SCRIPT_PATH,
+    SHELL_CWD,
+    STAGING_DIR,
+    STDOUT_PATH,
+    assess_echo_shell_route_op,
+)
+from atestframework.amiga_dos_oracle import (
+    evaluate_oracle_capture,
+    normalise_amiga_dos_stdout,
+    require_admitted_oracle_command,
+)
+
+
+@dataclass
+class EchoShellRouteEvidence:
+    steps: list[dict[str, Any]] = field(default_factory=list)
+    stdout_raw: str = ""
+    rc: int | None = None
+    normalised_stdout: str = ""
+    outcome: str = "NOT_STARTED"
+    reason: str = ""
+    oracle_ok: bool = False
+
+
+class EchoShellRouteHalt(Exception):
+    def __init__(self, outcome: str, reason: str):
+        super().__init__(reason)
+        self.outcome = outcome
+        self.reason = reason
+
+
+def _require(step: str, op: str, args: dict[str, Any]) -> None:
+    d = assess_echo_shell_route_op(step, op, args)
+    if not d.admitted:
+        raise EchoShellRouteHalt("ADMISSION_REFUSED", d.reason)
+
+
+def _entry_names(listing: Any) -> set[str]:
+    if isinstance(listing, list):
+        out: set[str] = set()
+        for item in listing:
+            if isinstance(item, dict) and "name" in item:
+                out.add(str(item["name"]))
+            else:
+                out.add(str(item))
+        return out
+    return set()
+
+
+def _find_shell(tree: Any) -> dict | None:
+    if not isinstance(tree, list):
+        return None
+    windows = [
+        w for w in tree if isinstance(w, dict) and w.get("kind") == "window"
+    ]
+    for w in windows:
+        title = str(w.get("title", "")).lower()
+        if ("shell" in title or "cli" in title) and w.get("active"):
+            return w
+    for w in windows:
+        title = str(w.get("title", "")).lower()
+        if "shell" in title or "cli" in title:
+            return w
+    return None
+
+
+def _centre(entry: dict) -> tuple[int, int]:
+    return (
+        int(entry["x"]) + max(1, int(entry["w"]) // 2),
+        int(entry["y"]) + max(1, int(entry["h"]) // 2),
+    )
+
+
+def run_echo_shell_route(
+    *,
+    command: str,
+    list_dir: Callable[[str], Any],
+    mkdir: Callable[[str], Any],
+    put_bytes: Callable[[bytes, str], Any],
+    delete: Callable[[str], Any],
+    ui_tree: Callable[[], Any],
+    screen_text: Callable[[], str],
+    type_text: Callable[[str], Any],
+    key: Callable[[str], Any],
+    read_text: Callable[[str], str],
+    menus: Callable[[], list] | None = None,
+    menu_select: Callable[[str], str] | None = None,
+    move: Callable[[int, int], Any] | None = None,
+    button: Callable[[str, bool], Any] | None = None,
+    click: Callable[..., Any] | None = None,
+    poll_seconds: float = 60.0,
+) -> EchoShellRouteEvidence:
+    """Run sealed Echo behavioural Shell-route. Requires AMIGENT_TESTING=1."""
+    if os.environ.get("AMIGENT_TESTING") != "1":
+        raise EchoShellRouteHalt("ENV", "AMIGENT_TESTING=1 required")
+    require_admitted_oracle_command(command)
+
+    ev = EchoShellRouteEvidence()
+
+    def note(step: str, op: str, detail: str = "") -> None:
+        ev.steps.append({"step": step, "op": op, "detail": detail[:800]})
+
+    try:
+        _require("P0_list_ram", "amiga_list", {"path": "RAM:", "recursive": False})
+        names = _entry_names(list_dir("RAM:"))
+        note("P0_list_ram", "amiga_list", f"names={sorted(names)}")
+        if "atest-apollo-behav" in names:
+            raise EchoShellRouteHalt("COLLISION", "pre-existing RAM:atest-apollo-behav")
+
+        _require("S1_mkdir_staging", "amiga_mkdir", {"path": STAGING_DIR})
+        mkdir(STAGING_DIR)
+        note("S1_mkdir_staging", "amiga_mkdir")
+
+        _require("S2_put_script", "amiga_put", {"amiga_path": SCRIPT_PATH})
+        put_bytes(ORACLE_SCRIPT.encode("iso-8859-1"), SCRIPT_PATH)
+        note("S2_put_script", "amiga_put")
+
+        _require("U0_open_or_verify_shell", "amiga_ui_tree", {})
+        shell = _find_shell(ui_tree())
+        note("U0_ui_tree", "amiga_ui_tree", f"shell={shell}")
+
+        if shell is None:
+            opened = False
+            if menu_select is not None:
+                _require(
+                    "U0_open_or_verify_shell",
+                    "amiga_menu_select",
+                    {"path": "Workbench/Execute command..."},
+                )
+                menu_select("Workbench/Execute command...")
+                note(
+                    "U0_menu_execute",
+                    "amiga_menu_select",
+                    "Workbench/Execute command...",
+                )
+                time.sleep(0.6)
+                opened = True
+            elif menus is not None and move is not None and button is not None:
+                _require("U0_open_or_verify_shell", "amiga_menus", {})
+                entries = menus()
+                note("U0_menus", "amiga_menus", f"count={len(entries)}")
+                menu = next(
+                    (
+                        e
+                        for e in entries
+                        if e.get("kind") == "menu"
+                        and str(e.get("text", "")).lower() == "workbench"
+                    ),
+                    None,
+                )
+                item = next(
+                    (
+                        e
+                        for e in entries
+                        if e.get("kind") == "item"
+                        and str(e.get("text", ""))
+                        .lower()
+                        .startswith("execute command")
+                    ),
+                    None,
+                )
+                if not menu or not item:
+                    raise EchoShellRouteHalt(
+                        "UNCERTAIN-HALT", "Execute command menu item not found"
+                    )
+                move(*_centre(menu))
+                time.sleep(0.05)
+                button("right", True)
+                time.sleep(0.15)
+                move(*_centre(item))
+                time.sleep(0.15)
+                button("right", False)
+                note("U0_menu_manual", "amiga_button", "Execute command...")
+                time.sleep(0.6)
+                opened = True
+            if not opened:
+                raise EchoShellRouteHalt(
+                    "UNCERTAIN-HALT", "no Shell and no menu path available"
+                )
+
+            _require("U0_open_or_verify_shell", "amiga_type", {"text": "NewShell"})
+            type_text("NewShell")
+            note("U0_type_NewShell", "amiga_type")
+            key("return")
+            note("U0_return_NewShell", "amiga_key", "return")
+            time.sleep(1.5)
+            shell = _find_shell(ui_tree())
+            if shell is None:
+                raise EchoShellRouteHalt(
+                    "UNCERTAIN-HALT", "NewShell did not yield Shell window"
+                )
+            note("U0_shell_ready", "amiga_ui_tree", str(shell.get("title")))
+
+        if click is not None and shell:
+            click(
+                int(shell["x"]) + max(40, int(shell["w"]) // 2),
+                int(shell["y"]) + 8,
+                "left",
+                False,
+            )
+            time.sleep(0.3)
+
+        cd_cmd = f"cd {SHELL_CWD}"
+        _require("I0_cd_ram", "amiga_type", {"text": cd_cmd})
+        type_text(cd_cmd)
+        note("I0_cd_ram", "amiga_type", cd_cmd)
+        key("return")
+        note("I0_cd_ram_return", "amiga_key", "return")
+        time.sleep(0.5)
+        text_cd = screen_text()
+        note("I0_cd_verify", "amiga_screen_text", text_cd[:400])
+        if "atest-apollo-behav" in text_cd and ":>" in text_cd:
+            # Heuristic: prompt line containing staging name
+            for line in text_cd.splitlines():
+                if ":>" in line and "atest-apollo-behav" in line:
+                    raise EchoShellRouteHalt(
+                        "STOP", "Shell cwd appears inside staging drawer"
+                    )
+
+        _require("I1_type_execute_no_return", "amiga_type", {"text": INVOKE_EXECUTE})
+        type_text(INVOKE_EXECUTE)
+        note("I1_type_execute_no_return", "amiga_type", INVOKE_EXECUTE)
+
+        _require("I2_verify_execute_on_screen", "amiga_screen_text", {})
+        text_cmd = screen_text()
+        note("I2_verify_execute_on_screen", "amiga_screen_text", text_cmd[:500])
+        if "C:Execute" not in text_cmd and SCRIPT_PATH not in text_cmd:
+            raise EchoShellRouteHalt(
+                "UNCERTAIN-HALT",
+                "execute command not observed on screen before Return",
+            )
+
+        _require("I3_key_return_once", "amiga_key", {"combo": "return"})
+        key("return")
+        note("I3_key_return_once", "amiga_key", "return")
+
+        deadline = time.monotonic() + poll_seconds
+        have_out = have_rc = False
+        while time.monotonic() < deadline:
+            _require(
+                "O1_wait_results",
+                "amiga_list",
+                {"path": STAGING_DIR, "recursive": False},
+            )
+            try:
+                staging_names = _entry_names(list_dir(STAGING_DIR))
+            except Exception as exc:  # noqa: BLE001
+                note("O1_wait_results", "amiga_list", repr(exc))
+                staging_names = set()
+            if STDOUT_NAME_OK(staging_names) and RC_NAME_OK(staging_names):
+                try:
+                    _require(
+                        "O1_wait_results",
+                        "amiga_read_text",
+                        {"path": STDOUT_PATH},
+                    )
+                    ev.stdout_raw = read_text(STDOUT_PATH)
+                    have_out = True
+                except Exception:
+                    have_out = False
+                try:
+                    _require(
+                        "O1_wait_results", "amiga_read_text", {"path": RC_PATH}
+                    )
+                    rc_try = read_text(RC_PATH)
+                    ev.rc = int(normalise_amiga_dos_stdout(rc_try).strip())
+                    have_rc = True
+                except Exception:
+                    have_rc = False
+            if have_out and have_rc:
+                break
+            time.sleep(0.5)
+        else:
+            raise EchoShellRouteHalt(
+                "TIMEOUT",
+                f"stdout/rc not ready within {poll_seconds}s "
+                f"(out={have_out} rc={have_rc})",
+            )
+        note("O1_wait_results", "amiga_list", f"out={have_out} rc={ev.rc}")
+
+        raw_bytes = ev.stdout_raw.encode("iso-8859-1", errors="replace")
+        if len(raw_bytes) > RESULT_MAX_BYTES:
+            raise EchoShellRouteHalt(
+                "CAPTURE_CEILING",
+                f"stdout exceeds {RESULT_MAX_BYTES} bytes",
+            )
+
+        _require("O2_read_stdout", "amiga_read_text", {"path": STDOUT_PATH})
+        ev.stdout_raw = read_text(STDOUT_PATH)
+        note("O2_read_stdout", "amiga_read_text", f"bytes={len(ev.stdout_raw)}")
+
+        _require("O3_read_rc", "amiga_read_text", {"path": RC_PATH})
+        rc_text = read_text(RC_PATH)
+        ev.rc = int(normalise_amiga_dos_stdout(rc_text).strip())
+        note("O3_read_rc", "amiga_read_text", f"rc={ev.rc}")
+
+        ev.normalised_stdout = normalise_amiga_dos_stdout(ev.stdout_raw)
+        ok, detail = evaluate_oracle_capture(ev.stdout_raw, ev.rc)
+        ev.oracle_ok = ok
+        note("oracle_eval", "host", detail)
+
+        _require("R1_endshell", "amiga_type", {"text": "EndShell"})
+        type_text("EndShell")
+        note("R1_type_EndShell", "amiga_type")
+        key("return")
+        note("R1_return_EndShell", "amiga_key", "return")
+        time.sleep(1.0)
+        if _find_shell(ui_tree()) is not None:
+            type_text("EndShell")
+            key("return")
+            time.sleep(1.0)
+        if _find_shell(ui_tree()) is not None:
+            raise EchoShellRouteHalt(
+                "CLEANUP-FAIL",
+                "Shell still present; refusing staging delete",
+            )
+        note("R1_endshell", "amiga_ui_tree", "shell absent")
+
+        for path in (STDOUT_PATH, RC_PATH, SCRIPT_PATH, STAGING_DIR):
+            _require("C1_delete_staging", "amiga_delete", {"path": path})
+            try:
+                delete(path)
+                note("C1_delete_staging", "amiga_delete", path)
+            except Exception as exc:  # noqa: BLE001
+                note("C1_delete_staging", "amiga_delete", f"{path} err={exc!r}")
+                raise EchoShellRouteHalt(
+                    "CLEANUP-FAIL", f"delete failed for {path}: {exc}"
+                ) from exc
+
+        _require("C2_list_verify", "amiga_list", {"path": "RAM:", "recursive": False})
+        final_names = _entry_names(list_dir("RAM:"))
+        note("C2_list_verify", "amiga_list", f"names={sorted(final_names)}")
+        if "atest-apollo-behav" in final_names:
+            raise EchoShellRouteHalt(
+                "CLEANUP-FAIL", "staging still present after delete"
+            )
+
+        if not ok:
+            ev.outcome = "ORACLE_FAIL"
+            ev.reason = detail
+            return ev
+
+        ev.outcome = "PASS"
+        ev.reason = "oracle satisfied; staging absent; Shell released"
+        return ev
+
+    except EchoShellRouteHalt as halt:
+        ev.outcome = halt.outcome
+        ev.reason = halt.reason
+        return ev
+
+
+def STDOUT_NAME_OK(names: set[str]) -> bool:
+    return "stdout" in names
+
+
+def RC_NAME_OK(names: set[str]) -> bool:
+    return "rc" in names

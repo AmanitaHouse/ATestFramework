@@ -93,6 +93,15 @@ def evaluate_assertions(
             needle = str(a.args.get("value", ""))
             if needle not in output:
                 return False, f"output_contains: missing {needle!r}"
+        elif a.kind == "return_code_equals":
+            expected_rc = a.args.get("value")
+            actual_rc = getattr(view, "last_rc", None)
+            if actual_rc is None:
+                return False, "return_code_equals: adapter did not record last_rc"
+            if actual_rc != expected_rc:
+                return False, (
+                    f"return_code_equals: got {actual_rc!r} want {expected_rc!r}"
+                )
         elif a.kind == "path_absent":
             path = str(a.args.get("path", ""))
             if any(is_path_under(p, path) for p in view.paths):
@@ -810,11 +819,14 @@ class LifecycleRunner:
         out: dict = {"phase": exe.get("phase", "execute")}
         for key in (
             "output",
+            "rc",
             "paths",
             "owned_paths",
             "allocations",
             "scratch_used_bytes",
             "free_bytes",
+            "route_outcome",
+            "route_reason",
         ):
             if key in exe:
                 out[key] = exe[key]

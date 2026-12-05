@@ -30,6 +30,7 @@ KNOWN_OPS = frozenset({
     "noop",
     "consume_memory",
     "observe_directory_listing",
+    "observe_amiga_dos_command",
 })
 
 # Read-only structured observation ops (never mutate target scratch).
@@ -37,9 +38,15 @@ OBSERVATION_OPS = frozenset({
     "observe_directory_listing",
 })
 
+# Confined behavioural ops (may use owned RAM: staging under ram_volatile).
+BEHAVIOURAL_OPS = frozenset({
+    "observe_amiga_dos_command",
+})
+
 KNOWN_ASSERTIONS = frozenset({
     "output_equals",
     "output_contains",
+    "return_code_equals",
     "path_absent",
     "path_present",
     "always_pass",

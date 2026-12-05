@@ -42,6 +42,35 @@ def _verified_formal_observation_ownership(
     return allowed() is True
 
 
+def _verified_echo_shell_route_ownership(
+    defn: TestDefinition,
+    adapter: object | None,
+) -> bool:
+    """Confined Echo Shell-route behavioural ownership (not general EXEC).
+
+    Admits a non-fictional adapter only when it is explicitly the confined
+    Echo Shell-route adapter and the definition is the locked absolute
+    ``C:Echo ATEST_ORACLE_OK`` behavioural op. Classic EXEC remains blocked.
+    """
+    from atestframework.amiga_dos_oracle import ORACLE_COMMAND_ABSOLUTE
+
+    if adapter is None:
+        return False
+    if getattr(adapter, "confined_echo_shell_route", False) is not True:
+        return False
+    allowed = getattr(adapter, "physical_contact_allowed", None)
+    if not callable(allowed) or allowed() is not True:
+        return False
+    if len(defn.execute) != 1:
+        return False
+    op = defn.execute[0]
+    if op.op.lower() != "observe_amiga_dos_command":
+        return False
+    if op.args.get("command") != ORACLE_COMMAND_ABSOLUTE:
+        return False
+    return True
+
+
 def admit_capabilities(
     defn: TestDefinition,
     caps: CapabilitySet,
@@ -53,14 +82,17 @@ def admit_capabilities(
 
     A non-fictional capability set is refused unless the runner presents a
     genuine formal-observation execution lease that the adapter verifies
-    against sealed physical ownership (a caller Boolean is never sufficient).
+    against sealed physical ownership, **or** a confined Echo Shell-route
+    behavioural adapter bound to the locked absolute Echo oracle (ADR-0012
+    objective path; still not general EXEC).
     """
-    if not caps.fictional and not _verified_formal_observation_ownership(
-        defn, adapter, execution_lease
+    if not caps.fictional and not (
+        _verified_formal_observation_ownership(defn, adapter, execution_lease)
+        or _verified_echo_shell_route_ownership(defn, adapter)
     ):
         raise AdmissionError(
             "non-fictional adapter refused without verified formal-observation "
-            "ownership",
+            "or confined Echo Shell-route ownership",
             test_specific=False,
         )
     if caps.environment != defn.environment:

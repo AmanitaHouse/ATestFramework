@@ -73,6 +73,8 @@ class SimulatedFault(str, Enum):
     RESULT_WRITE_FAIL = "result_write_fail"
     OBSERVATION_MISSING = "observation_missing"
     OBSERVATION_MALFORMED = "observation_malformed"
+    ECHO_TRANSCRIPT = "echo_transcript"
+    ECHO_BAD_RC = "echo_bad_rc"
 
 
 def _norm_dir(path: str) -> str:
@@ -90,6 +92,7 @@ class SimulatedAdapter:
         "sim.baseline",
         "sim.cleanup",
         "obs.directory_listing",
+        "obs.amiga_dos_command",
     }))
     free_bytes: int = 8 * 1024 * 1024
     reserve_bytes: int = 1 * 1024 * 1024
@@ -104,6 +107,7 @@ class SimulatedAdapter:
     # Exact allocation size for every owned object.
     allocations: dict[str, int] = field(default_factory=dict)
     last_output: str = ""
+    last_rc: int | None = None
     # Adapter-local observation cache (not authoritative for assertions).
     last_observation: dict[str, Any] | None = None
     directory_listing_fixtures: dict[str, dict[str, Any]] = field(
@@ -121,6 +125,7 @@ class SimulatedAdapter:
         """Clear prior-run observation/output so they cannot leak into this run."""
         self.last_observation = None
         self.last_output = ""
+        self.last_rc = None
 
     def __post_init__(self) -> None:
         for p in list(self.foreign_paths):
@@ -261,6 +266,7 @@ class SimulatedAdapter:
             owned_paths=tuple(sorted(self.owned_paths)),
             last_output=self.last_output,
             scratch_used_bytes=self.scratch_used_bytes,
+            last_rc=self.last_rc,
         )
 
     def verify_cleanup(self, baseline: BaselineSnapshot) -> tuple[bool, list[str]]:
@@ -439,7 +445,11 @@ class SimulatedAdapter:
                 text = op.args.get("text", "")
                 if not isinstance(text, str):
                     raise TypeError("echo text must be str")
+                rc = op.args.get("rc", 0)
+                if not isinstance(rc, int) or isinstance(rc, bool):
+                    raise TypeError("echo rc must be int")
                 self.last_output = text
+                self.last_rc = rc
                 outputs.append(text)
             elif name == "mkdir":
                 if cleanup_mode:
@@ -545,6 +555,32 @@ class SimulatedAdapter:
                 self.last_observation = validate_public_directory_listing_observation(
                     observation
                 )
+            elif name == "observe_amiga_dos_command":
+                if cleanup_mode or phase != "execute":
+                    raise AdapterError(
+                        "observe_amiga_dos_command is only admitted during execute"
+                    )
+                from atestframework.amiga_dos_oracle import (
+                    ORACLE_COMMAND,
+                    ORACLE_COMMAND_ABSOLUTE,
+                    ORACLE_RC,
+                    ORACLE_STDOUT,
+                    require_admitted_oracle_command,
+                )
+
+                require_admitted_oracle_command(str(op.args.get("command", "")))
+                if SimulatedFault.ECHO_TRANSCRIPT in self.faults:
+                    # Command transcript must fail output_equals / oracle eval.
+                    self.last_output = ORACLE_COMMAND
+                    self.last_rc = ORACLE_RC
+                elif SimulatedFault.ECHO_BAD_RC in self.faults:
+                    self.last_output = ORACLE_STDOUT
+                    self.last_rc = 10
+                else:
+                    self.last_output = ORACLE_STDOUT
+                    self.last_rc = ORACLE_RC
+                outputs.append(self.last_output)
+                _ = ORACLE_COMMAND_ABSOLUTE
             else:
                 raise ValueError(f"unsupported simulated op {op.op!r}")
         if outputs:

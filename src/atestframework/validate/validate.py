@@ -3,9 +3,15 @@ from __future__ import annotations
 from typing import Any
 
 from atestframework.adapt.paths import WORKSPACE_PREFIX, validate_sim_path
+from atestframework.amiga_dos_oracle import (
+    ORACLE_COMMAND_ABSOLUTE,
+    ORACLE_RC,
+    ORACLE_STDOUT,
+)
 from atestframework.model.types import (
     ALLOWED_ENVIRONMENTS,
     ALLOWED_WRITE_SCOPES,
+    BEHAVIOURAL_OPS,
     BLOCKED_PHYSICAL_OPS,
     KNOWN_ASSERTIONS,
     KNOWN_CLEANUP_VERIFY,
@@ -29,6 +35,7 @@ OP_CAPABILITIES = {
     "rmdir": "sim.filesystem",
     "consume_memory": "sim.filesystem",
     "observe_directory_listing": "obs.directory_listing",
+    "observe_amiga_dos_command": "obs.amiga_dos_command",
 }
 
 MUTATING_OPS = frozenset({"mkdir", "write", "rmdir", "consume_memory"})
@@ -41,6 +48,7 @@ OBSERVATION_ASSERTIONS = frozenset({
 })
 
 OBSERVE_DIRECTORY_LISTING_ARGS = frozenset({"path", "recursive"})
+OBSERVE_AMIGA_DOS_COMMAND_ARGS = frozenset({"command"})
 
 ALLOWED_SAFETY_FIELDS = frozenset({"write_scope", "allow_unclassified_writes"})
 ALLOWED_RESOURCE_FIELDS = frozenset({"min_free_bytes", "max_scratch_bytes"})
@@ -120,6 +128,8 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
         if name == "echo":
             _require_arg(op, field, "text")
             _require_type(op.args["text"], str, field, "text")
+            if "rc" in op.args:
+                _require_type(op.args["rc"], int, field, "rc")
         elif name == "mkdir":
             _require_arg(op, field, "path")
             _check_path(field, op.args["path"])
@@ -163,6 +173,24 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
             if field in {"prepare", "cleanup"}:
                 raise ValidationError(
                     f"{field}: observe_directory_listing is only admitted in execute"
+                )
+        elif name == "observe_amiga_dos_command":
+            unknown = set(op.args) - OBSERVE_AMIGA_DOS_COMMAND_ARGS
+            if unknown:
+                raise ValidationError(
+                    f"{field}: observe_amiga_dos_command unknown args "
+                    f"refused: {sorted(unknown)}"
+                )
+            _require_arg(op, field, "command")
+            _require_type(op.args["command"], str, field, "command")
+            if op.args["command"] != ORACLE_COMMAND_ABSOLUTE:
+                raise ValidationError(
+                    f"{field}: observe_amiga_dos_command admits only "
+                    f"{ORACLE_COMMAND_ABSOLUTE!r} (absolute locked Echo oracle)"
+                )
+            if field in {"prepare", "cleanup"}:
+                raise ValidationError(
+                    f"{field}: observe_amiga_dos_command is only admitted in execute"
                 )
 
 
@@ -300,6 +328,64 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
                 "observe_directory_listing execute"
             )
 
+    behavioural_ops = [
+        op for op in defn.execute if op.op.lower() in BEHAVIOURAL_OPS
+    ]
+    if behavioural_ops:
+        if len(behavioural_ops) != 1 or len(defn.execute) != 1:
+            raise ValidationError(
+                "observe_amiga_dos_command requires exactly one execute operation"
+            )
+        if defn.prepare or defn.cleanup or defn.cleanup_verify:
+            raise ValidationError(
+                "amiga_dos behavioural tests must declare empty prepare, cleanup "
+                "and cleanup_verify (adapter owns confined RAM staging lifecycle)"
+            )
+        if defn.safety.write_scope != "ram_volatile":
+            raise ValidationError(
+                "observe_amiga_dos_command requires safety.write_scope ram_volatile"
+            )
+        if defn.resources.max_scratch_bytes < 4096:
+            raise ValidationError(
+                "observe_amiga_dos_command requires max_scratch_bytes >= 4096"
+            )
+        kinds = {a.kind: a for a in defn.assertions}
+        if "return_code_equals" not in kinds or "output_equals" not in kinds:
+            raise ValidationError(
+                "observe_amiga_dos_command requires return_code_equals and "
+                "output_equals assertions"
+            )
+        if kinds["return_code_equals"].args.get("value") != ORACLE_RC:
+            raise ValidationError(
+                f"return_code_equals must be {ORACLE_RC} for locked Echo oracle"
+            )
+        if kinds["output_equals"].args.get("value") != ORACLE_STDOUT:
+            raise ValidationError(
+                f"output_equals must be {ORACLE_STDOUT!r} for locked Echo oracle"
+            )
+        allowed_assert = {"return_code_equals", "output_equals"}
+        bad_a = [a.kind for a in defn.assertions if a.kind not in allowed_assert]
+        if bad_a:
+            raise ValidationError(
+                "amiga_dos behavioural tests refuse unrelated assertions: "
+                f"{sorted(set(bad_a))}"
+            )
+        if not any(e.kind == "stdout" for e in defn.evidence):
+            raise ValidationError(
+                "observe_amiga_dos_command requires stdout evidence"
+            )
+        allowed_ev = {"stdout", "baseline"}
+        bad_e = [e.kind for e in defn.evidence if e.kind not in allowed_ev]
+        if bad_e:
+            raise ValidationError(
+                "amiga_dos behavioural tests refuse unrelated evidence: "
+                f"{sorted(set(bad_e))}"
+            )
+        if has_observation_op:
+            raise ValidationError(
+                "observe_amiga_dos_command cannot mix with observe_directory_listing"
+            )
+
     needed = required_capabilities_for(defn)
     undeclared = needed - set(defn.required_capabilities)
     if undeclared:
@@ -316,6 +402,11 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
                 raise ValidationError(f"assertion {a.kind} requires value")
             if not isinstance(a.args["value"], str):
                 raise ValidationError(f"assertion {a.kind} value must be str")
+        if a.kind == "return_code_equals":
+            if "value" not in a.args:
+                raise ValidationError("assertion return_code_equals requires value")
+            if not isinstance(a.args["value"], int) or isinstance(a.args["value"], bool):
+                raise ValidationError("assertion return_code_equals value must be int")
         if a.kind in {"path_absent", "path_present"}:
             if "path" not in a.args:
                 raise ValidationError(f"assertion {a.kind} requires path")

@@ -75,9 +75,16 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`phase3-physical-formal-observation-closeout.md`](phase3-physical-formal-observation-closeout.md) | Sanitised close-out of first physical formal smoke (associations, CLEAN; no entry names). |
 | [`phase3-first-apolloos-behavioural-test-assessment.md`](phase3-first-apolloos-behavioural-test-assessment.md) | Accepted next objective: first substantive ApolloOS behavioural test. |
 | [`phase3-amiga-dos-echo-oracle.md`](phase3-amiga-dos-echo-oracle.md) | Locked `Echo ATEST_ORACLE_OK` oracle (exact stdout + rc=0; SystemTags context). |
+| [`phase3-amiga-dos-echo-host-prep.md`](phase3-amiga-dos-echo-host-prep.md) | Formal Echo op + Shell-route admission; physical confined route executed. |
+| [`phase3-area-c-option-d-apolloos-standalone-lock-lifecycle-assessment.md`](phase3-area-c-option-d-apolloos-standalone-lock-lifecycle-assessment.md) | Host-only: load-drawer exclusive lock vs lifecycle verification gap (no reboot assumption). |
+| [`phase3-area-c-option-d-apolloos-standalone-lock-recovery.md`](phase3-area-c-option-d-apolloos-standalone-lock-recovery.md) | Bounded lock recovery: identify Shell cwd → cd RAM: → EndShell verified → delete staging. |
 | [`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md) | C-REQ-3 option D: AmigaOS 3.1 native feasibility **accepted**; daemon integration next; `resource_safe_ready` false. |
 | [`phase3-area-c-option-d-apolloos-standalone-harness-proposal.md`](phase3-area-c-option-d-apolloos-standalone-harness-proposal.md) | ApolloOS R10 **standalone** native-harness proposal (next gate; no physical). |
 | [`phase3-area-c-option-d-apolloos-standalone-operational-contract.md`](phase3-area-c-option-d-apolloos-standalone-operational-contract.md) | Unissued physical standalone operational contract (digests + recovery). |
+| [`phase3-area-c-option-d-apolloos-standalone-physical-acceptance.md`](phase3-area-c-option-d-apolloos-standalone-physical-acceptance.md) | Physical standalone harness **ALL PASS** accepted and **closed** after CLEAN reboot recovery; original cleanup remains failed. |
+| [`phase3-area-c-option-d-apolloos-standalone-cleanup-authorisation.md`](phase3-area-c-option-d-apolloos-standalone-cleanup-authorisation.md) | Narrow TLS recovery + owned `RAM:atest-apollo-*` cleanup authorisation (unissued until APPROVED). |
+| [`phase3-area-c-option-d-apolloos-objective-standalone-execution.md`](phase3-area-c-option-d-apolloos-objective-standalone-execution.md) | Objective Shell-route execution contract (dock open; executed). |
+| [`phase3-area-c-option-d-apolloos-shell-route-recovery-conditional-execution.md`](phase3-area-c-option-d-apolloos-shell-route-recovery-conditional-execution.md) | Recovery observation + conditional Shell-route (executed; STOP). |
 | [`phase3-area-c-option-d-r94-protocol-verifier.md`](phase3-area-c-option-d-r94-protocol-verifier.md) | Disposable R94 protocol verifier procedure (collision vs bound-refusal). |
 | [`phase3-area-c-option-d-native-run.md`](phase3-area-c-option-d-native-run.md) | Disposable WinUAE A4000Test native harness evidence (not ApolloOS R10). |
 | [`phase3-area-c-option-d-apolloos-r10-plan.md`](phase3-area-c-option-d-apolloos-r10-plan.md) | ApolloOS R10 bounded-capture verification plan (no physical execution). |
