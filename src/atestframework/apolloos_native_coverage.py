@@ -18,6 +18,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 STAGING = "RAM:atest-apollo-cov"
+# Harness program directory + ARexx scratch — RAM-resident, outside staging
+# so RexxMast/libnix CurrentDir cannot lock the deletable staging drawer.
+RUN_ROOT = "RAM:atest-run"
 HARNESS_NAME = "atest_apolloos_cov"
 SUITE_PASS_TOKEN = "ATEST_NATIVE_SUITE_PASS"
 SUITE_FAIL_TOKEN = "ATEST_NATIVE_SUITE_FAIL"

@@ -303,9 +303,22 @@ class PhysicalEchoShellAdapter:
             return " / ".join(e["text"] for e in chain)
 
         try:
-            # Focus Workbench before menus
-            screen.click(200, 200, "left", False)
-            time.sleep(0.3)
+            # Focus Workbench only when positively identified (no blind coords).
+            tree = screen.ui_tree()
+            for w in tree if isinstance(tree, list) else []:
+                if (
+                    isinstance(w, dict)
+                    and w.get("kind") == "window"
+                    and "workbench" in str(w.get("title", "")).lower()
+                ):
+                    screen.click(
+                        int(w["x"]) + max(40, int(w["w"]) // 2),
+                        int(w["y"]) + 8,
+                        "left",
+                        False,
+                    )
+                    time.sleep(0.3)
+                    break
             return run_echo_shell_route(
                 command=command,
                 list_dir=list_dir,

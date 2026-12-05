@@ -5,7 +5,9 @@
   "appmessage_correction": "ReplyMsg only; drain port; never UnLock/FreeVec Workbench wa_Lock/wa_Name",
   "first_lock_reproducing_mode": "arexx",
   "root_cause": "Harness executed from RAM:atest-apollo-cov; async RexxMast retained that drawer as CurrentDir",
-  "correction": "Invoke harness from T:atest_apolloos_cov; ARexx I/O on T:; no quarantine-as-cleanup",
+  "correction": "Invoke harness from RAM:atest-run/; ARexx I/O on RAM:atest-run/; no global T: reassignment; no quarantine-as-cleanup",
+  "appwin_host_interaction": "Single observation-driven drag after positive icon+AppWindow ID; destination_gone is non-authoritative lifecycle observation; native AppMessage assertion remains authoritative; no empty-drawer coordinate sweeps",
+  "host_interaction_policy": "Every mouse/keyboard action requires positively identified target and identifiable purpose",
   "verified": {
     "arexx_functional": true,
     "arexx_normal_cleanup": true,
@@ -13,7 +15,8 @@
     "all_normal_cleanup": true,
     "warm2_no_reboot_functional": true,
     "warm2_no_reboot_normal_cleanup": true,
-    "quarantine_accumulation": false
+    "quarantine_accumulation": false,
+    "appwin_single_drag_campaign_pending": true
   },
   "rexxmast_one_time_bytes": -47912,
   "full_suite_free_delta_bytes": -144624,

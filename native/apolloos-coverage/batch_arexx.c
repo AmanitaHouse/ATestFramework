@@ -17,7 +17,7 @@ static BOOL ensure_rexxmast(void)
     rexx = FindPort((CONST_STRPTR) "REXX");
     if (rexx)
         return TRUE;
-    /* Safe when this harness is executed from T: (Shell-route). Launching
+    /* Safe when this harness is executed from RUN_ROOT (Shell-route). Launching
      * RexxMast while the program directory is RAM:atest-apollo-cov holds
      * that drawer as CurrentDir until reboot — do not stage-run the binary. */
     cov_write_mem_sample("rexxmast.before_start");
@@ -71,11 +71,20 @@ LONG run_batch_arexx(void)
              mast_ok ? "REXX present" : "RexxMast unavailable");
 
     /* Actual ARexx script execution with result assertion.
-     * Script + stdout live under T: — rx/RexxMast holding a lock on the
-     * script parent drawer was isolated as the staging Delete failure. */
-    DeleteFile((CONST_STRPTR) "T:atest_ping.rexx");
-    DeleteFile((CONST_STRPTR) "T:atest_rexx_out");
-    fh = Open((CONST_STRPTR) "T:atest_ping.rexx", MODE_NEWFILE);
+     * Script + stdout live under RUN_ROOT (not staging, not global T:) so
+     * rx/RexxMast cannot lock the deletable suite drawer. */
+    {
+        BPTR run_lock;
+
+        run_lock = Lock((CONST_STRPTR) RUN_ROOT, SHARED_LOCK);
+        if (!run_lock)
+            run_lock = CreateDir((CONST_STRPTR) RUN_ROOT);
+        if (run_lock)
+            UnLock(run_lock);
+    }
+    DeleteFile((CONST_STRPTR) RUN_ROOT "/atest_ping.rexx");
+    DeleteFile((CONST_STRPTR) RUN_ROOT "/atest_rexx_out");
+    fh = Open((CONST_STRPTR) RUN_ROOT "/atest_ping.rexx", MODE_NEWFILE);
     ok = (fh != 0);
     if (ok) {
         FPuts(fh, (CONST_STRPTR) "/* ATest ping */\n");
@@ -86,18 +95,19 @@ LONG run_batch_arexx(void)
 
     ok = FALSE;
     if (mast_ok) {
-        BPTR tlock2 = Lock((CONST_STRPTR) "T:", SHARED_LOCK);
-        BPTR oldcd2 = CurrentDir(tlock2);
+        BPTR run_cd = Lock((CONST_STRPTR) RUN_ROOT, SHARED_LOCK);
+        BPTR oldcd2 = CurrentDir(run_cd);
         rc = System(
-            (CONST_STRPTR) "C:rx T:atest_ping.rexx >T:atest_rexx_out",
+            (CONST_STRPTR) "C:rx " RUN_ROOT "/atest_ping.rexx >"
+            RUN_ROOT "/atest_rexx_out",
             NULL);
         CurrentDir(oldcd2);
-        if (tlock2)
-            UnLock(tlock2);
+        if (run_cd)
+            UnLock(run_cd);
         ok = (rc == 0);
         cov_case(&st, "arexx_script_exec", ok, ok ? NULL : "rx rc nonzero");
         if (ok) {
-            fh = Open((CONST_STRPTR) "T:atest_rexx_out", MODE_OLDFILE);
+            fh = Open((CONST_STRPTR) RUN_ROOT "/atest_rexx_out", MODE_OLDFILE);
             ok = (fh != 0);
             if (ok) {
                 n = Read(fh, buf, (LONG)sizeof(buf) - 1);
@@ -116,8 +126,8 @@ LONG run_batch_arexx(void)
         cov_case(&st, "arexx_script_exec", FALSE, "no RexxMast");
         cov_case(&st, "arexx_script_result", FALSE, "no RexxMast");
     }
-    DeleteFile((CONST_STRPTR) "T:atest_ping.rexx");
-    DeleteFile((CONST_STRPTR) "T:atest_rexx_out");
+    DeleteFile((CONST_STRPTR) RUN_ROOT "/atest_ping.rexx");
+    DeleteFile((CONST_STRPTR) RUN_ROOT "/atest_rexx_out");
     Delay(10);
 
     /* Host port lifecycle with honest reclaim (no inflated tolerance).

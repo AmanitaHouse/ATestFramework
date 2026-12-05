@@ -6,6 +6,9 @@
 #include <dos/dos.h>
 
 #define STAGING_ROOT "RAM:atest-apollo-cov"
+/* Program-dir / ARexx scratch — outside staging so resident RexxMast cannot
+ * retain a CurrentDir lock on the deletable suite drawer. Never use global T:. */
+#define RUN_ROOT "RAM:atest-run"
 #define SUITE_PASS_TOKEN "ATEST_NATIVE_SUITE_PASS"
 #define SUITE_FAIL_TOKEN "ATEST_NATIVE_SUITE_FAIL"
 #define BATCH_PASS_TOKEN "ATEST_NATIVE_BATCH_PASS"

@@ -48,13 +48,17 @@ ran from staging.
 
 ## 5. Correction
 
-1. Shell-route copies the harness to **`T:atest_apolloos_cov`** and invokes it
-   there (`cd T:`); evidence outputs remain under `RAM:atest-apollo-cov/`.
+1. Shell-route copies the harness to **`RAM:atest-run/atest_apolloos_cov`** and
+   invokes it there (`cd RAM:atest-run`); evidence outputs remain under
+   `RAM:atest-apollo-cov/`. Global `T:` is **not** reassigned.
 2. Optional Shell `Run` of RexxMast from `SYS:` before invoke.
 3. Harness may still `SystemTags`-start RexxMast when absent — safe only because
-   the process program directory is `T:`.
-4. ARexx script/stdout under `T:`; delete after assertion.
+   the process program directory is `RAM:atest-run` (not staging).
+4. ARexx script/stdout under `RAM:atest-run/`; delete after assertion.
 5. Quarantine rename **removed**; locked staging ⇒ reboot-assisted, not cleanup.
+6. AppWindow host path: one observation-driven drag after positive icon and
+   destination identification. Destination-window disappearance is a lifecycle
+   observation only; the native AppMessage assertion remains authoritative.
 
 ## 6. Verified warm-state recovery
 

@@ -1,8 +1,10 @@
 """Run ApolloOS native coverage harness via the proven Shell-route.
 
-Stages ``atest_apolloos_cov`` into ``RAM:atest-apollo-cov/``, invokes once with
-``all``, parses independent batch oracles, then cleans up. Classic amiga_exec
-refused. Staging-lock residual is recorded separately from suite PASS/FAIL.
+Stages evidence under ``RAM:atest-apollo-cov/``, executes the harness from
+``RAM:atest-run/`` (outside staging), and keeps ARexx scratch on the same
+run root. Host mouse/keyboard actions are observation-driven with an
+identifiable purpose. Classic amiga_exec refused. Staging-lock residual is
+recorded separately from suite PASS/FAIL.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from typing import Any, Callable
 from atestframework.apolloos_native_coverage import (
     BATCH_ORDER,
     HARNESS_NAME,
+    RUN_ROOT,
     STAGING,
     BatchResult,
     CaseResult,
@@ -420,17 +423,25 @@ def run_native_coverage_suite(
             shell_line("Run >NIL: SYS:System/RexxMast")
             time.sleep(2.0)
             note("S2_rexxmast_shell_start", "RexxMast via Run from SYS:")
-        # Execute harness from T: so libnix/program-dir CurrentDir is not
-        # RAM:atest-apollo-cov (isolated root cause of empty-drawer lock).
-        run_path = "T:atest_apolloos_cov"
+        # Execute harness from explicit RAM-resident RUN_ROOT outside staging
+        # so libnix/program-dir CurrentDir is not the deletable suite drawer
+        # (isolated root cause of empty-drawer lock). Do not reassign global T:.
+        try:
+            mkdir(RUN_ROOT)
+        except Exception:  # noqa: BLE001
+            pass
+        owned.add(RUN_ROOT)
+        run_path = f"{RUN_ROOT}/{HARNESS_NAME}"
         write_file(run_path, harness_bytes)
         owned.add(run_path)
         shell_line(f"C:Protect {run_path} +e")
         time.sleep(0.3)
-        shell_line("cd T:")
+        # Leave Shell CurrentDir on RUN_ROOT for invoke, then move off before
+        # any Delete of RUN_ROOT / staging (resident lock hygiene).
+        shell_line(f"cd {RUN_ROOT}")
         invoke = f"{run_path} {mode}"
         note("S2_harness_mode", mode)
-        note("S2_run_from_T", run_path)
+        note("S2_run_from_run_root", run_path)
         focus_active_shell()
         type_text(invoke)
         time.sleep(0.3)
@@ -452,7 +463,7 @@ def run_native_coverage_suite(
             except Exception as exc:  # noqa: BLE001
                 note("host_ack_write_err", f"{name} {exc!r}")
 
-        def _activate_window_title_contains(needle: str) -> dict | None:
+        def _find_window(needle: str) -> dict | None:
             tree = ui_tree()
             for w in tree if isinstance(tree, list) else []:
                 if (
@@ -460,46 +471,58 @@ def run_native_coverage_suite(
                     and w.get("kind") == "window"
                     and needle.lower() in str(w.get("title", "")).lower()
                 ):
-                    if click is not None:
-                        click(
-                            int(w["x"]) + max(20, int(w["w"]) // 2),
-                            int(w["y"]) + 8,
-                            "left",
-                            False,
-                        )
-                        time.sleep(0.3)
                     return w
             return None
 
-        def _open_ram_drawer() -> None:
-            """Ensure a RAM: drawer window is open so WB icons are visible."""
-            tree = ui_tree()
-            for w in tree if isinstance(tree, list) else []:
-                if (
-                    isinstance(w, dict)
-                    and w.get("kind") == "window"
-                    and "ram" in str(w.get("title", "")).lower()
-                ):
-                    if click is not None:
-                        click(
-                            int(w["x"]) + 24,
-                            int(w["y"]) + 10,
-                            "left",
-                            False,
-                        )
-                        time.sleep(0.3)
-                    return
-            # Double-click RAM disk icon on Workbench.
-            icon = _find_named_ui(tree, "RAM")
+        def _activate_window_title_contains(needle: str) -> dict | None:
+            """Focus a positively identified window (title click only)."""
+            w = _find_window(needle)
+            if w is None:
+                return None
+            if click is not None:
+                click(
+                    int(w["x"]) + max(20, int(w["w"]) // 2),
+                    int(w["y"]) + 8,
+                    "left",
+                    False,
+                )
+                time.sleep(0.3)
+                note("host_activate_window", str(w.get("title")))
+            return w
+
+        def _open_ram_drawer() -> bool:
+            """Open or focus RAM: drawer so WB icons are visible. Purpose-bound."""
+            w = _find_window("ram")
+            if w is not None:
+                if click is not None:
+                    click(
+                        int(w["x"]) + 24,
+                        int(w["y"]) + 10,
+                        "left",
+                        False,
+                    )
+                    time.sleep(0.3)
+                    note("host_focus_ram_drawer", str(w.get("title")))
+                return True
+            icon = _find_named_ui(ui_tree(), "RAM")
             if icon is not None and click is not None:
                 cx, cy = _centre(icon)
                 click(cx, cy, "left", False)
                 time.sleep(0.15)
                 click(cx, cy, "left", False)
                 time.sleep(0.8)
+                note("host_open_ram_drawer", f"icon@{cx},{cy}")
+                return _find_window("ram") is not None
+            note("host_ram_drawer_miss", "no RAM window or icon")
+            return False
 
         def service_host_requests(staging_names: set[str]) -> None:
-            """Perform OS input requested by the harness (genuine IDCMP/WB events)."""
+            """Perform OS input requested by the harness (genuine IDCMP/WB events).
+
+            Every mouse/keyboard action here requires a positively identified
+            target and an identifiable purpose. Speculative coordinate sweeps
+            are forbidden. Host observations do not replace native oracles.
+            """
             if (
                 "host_req.gadget" in staging_names
                 and "host_req.gadget" not in host_done
@@ -509,30 +532,34 @@ def run_native_coverage_suite(
                 parts = body.strip().split()
                 if len(parts) >= 3 and parts[0] in {"click", "press"}:
                     x, y = int(parts[1]), int(parts[2])
-                    _activate_window_title_contains("ATEST Intuition")
-                    if move is not None and button is not None:
-                        # Explicit press/release with dwell — RELVERIFY needs release.
-                        move(x, y)
-                        time.sleep(0.1)
-                        button("left", True)
-                        time.sleep(0.35)
-                        button("left", False)
-                        time.sleep(0.15)
+                    win = _activate_window_title_contains("ATEST Intuition")
+                    if win is None:
+                        note("host_gadget_miss", "ATEST Intuition window absent")
                     else:
-                        click(x, y, "left", False)
-                        time.sleep(0.1)
-                        click(x, y, "left", False)
-                    host_done.add("host_req.gadget")
-                    _write_host_ack("host_ack.gadget")
-                    ev.host_actions.append(
-                        {
-                            "action": "gadget_press",
-                            "x": x,
-                            "y": y,
-                            "event_class": "OS_GENERATED",
-                        }
-                    )
-                    note("host_gadget_click", f"{parts[0]} {x},{y}")
+                        if move is not None and button is not None:
+                            # Explicit press/release — RELVERIFY needs release.
+                            move(x, y)
+                            time.sleep(0.1)
+                            button("left", True)
+                            time.sleep(0.35)
+                            button("left", False)
+                            time.sleep(0.15)
+                        else:
+                            click(x, y, "left", False)
+                            time.sleep(0.1)
+                            click(x, y, "left", False)
+                        host_done.add("host_req.gadget")
+                        _write_host_ack("host_ack.gadget")
+                        ev.host_actions.append(
+                            {
+                                "action": "gadget_press",
+                                "purpose": "deliver_gadgtdown_relverify",
+                                "x": x,
+                                "y": y,
+                                "event_class": "OS_GENERATED",
+                            }
+                        )
+                        note("host_gadget_click", f"{parts[0]} {x},{y}")
             if (
                 "host_req.menu" in staging_names
                 and "host_req.menu" not in host_done
@@ -546,6 +573,7 @@ def run_native_coverage_suite(
                     try:
                         menu_select(path)
                         selected = True
+                        note("host_menu_api", path)
                     except Exception as exc:  # noqa: BLE001
                         note("host_menu_select_err", repr(exc))
                 if (
@@ -555,7 +583,7 @@ def run_native_coverage_suite(
                     and move is not None
                     and button is not None
                 ):
-                    # Fallback: open window menu strip via right-button hold.
+                    # Fallback only when menus() exposes the intended item.
                     mx = int(win["x"]) + 28
                     my = int(win["y"]) + 4
                     move(mx, my)
@@ -576,15 +604,19 @@ def run_native_coverage_suite(
                     if item is not None:
                         move(*_centre(item))
                         time.sleep(0.15)
-                    button("right", False)
-                    selected = True
-                    note("host_menu_fallback", path)
+                        button("right", False)
+                        selected = True
+                        note("host_menu_fallback", path)
+                    else:
+                        button("right", False)
+                        note("host_menu_miss", f"no menu item for {path!r}")
                 if selected:
                     host_done.add("host_req.menu")
                     _write_host_ack("host_ack.menu")
                     ev.host_actions.append(
                         {
                             "action": "menu_select",
+                            "purpose": "deliver_menupick",
                             "path": path,
                             "event_class": "OS_GENERATED",
                         }
@@ -611,110 +643,101 @@ def run_native_coverage_suite(
                                 icon_xy = (int(xs), int(ys))
                             except ValueError:
                                 icon_xy = None
+
+                    # Positive IDs only — no speculative drawer-coordinate sweeps.
+                    app_win = _find_window("ATEST AppWin OS")
                     dest = (left + width // 2, top + height // 2)
-                    app_win = _activate_window_title_contains("ATEST AppWin OS")
-                    if app_win is not None:
+                    if app_win is None:
+                        note("host_appwin_drop_miss", "destination AppWindow absent")
+                    elif not _open_ram_drawer():
+                        note("host_appwin_drop_miss", "RAM drawer not available")
+                    else:
                         dest = (
                             int(app_win["x"]) + max(30, int(app_win["w"]) // 2),
                             int(app_win["y"]) + max(30, int(app_win["h"]) // 2),
                         )
-                    _open_ram_drawer()
-                    time.sleep(0.5)
-                    icon = _find_named_ui(ui_tree(), icon_name)
-                    sx = sy = None
-                    if icon is not None:
-                        sx, sy = _centre(icon)
-                    elif icon_xy is not None:
-                        ram_win = None
-                        tree_icons = ui_tree()
-                        for w in tree_icons if isinstance(tree_icons, list) else []:
-                            if (
-                                isinstance(w, dict)
-                                and w.get("kind") == "window"
-                                and "ram" in str(w.get("title", "")).lower()
-                            ):
-                                ram_win = w
-                                break
-                        if ram_win is not None:
-                            sx = int(ram_win["x"]) + 4 + icon_xy[0]
-                            sy = int(ram_win["y"]) + 12 + icon_xy[1]
-                            note(
-                                "host_appwin_icon_xy",
-                                f"ram_win fallback {sx},{sy}",
-                            )
-                    if sx is not None and sy is not None:
-                        # Confirm drop file exists on RAM: before WB drag.
+                        time.sleep(0.5)
                         try:
                             ram_names = _entry_names(list_dir("RAM:"))
                             note("host_appwin_ram", str(sorted(ram_names)))
                         except Exception as exc:  # noqa: BLE001
                             note("host_appwin_ram_err", repr(exc))
                             ram_names = set()
-                        # Select, then drag with RAWMOUSE walk (relative default)
-                        # and a second attempt with relative=False jump.
-                        # Sweep likely icon slots inside the RAM drawer interior.
-                        origins = [
-                            (sx, sy),
-                            (sx + 16, sy + 8),
-                            (sx - 8, sy + 20),
-                        ]
-                        ram_win = None
-                        tree_sweep = ui_tree()
-                        for w in tree_sweep if isinstance(tree_sweep, list) else []:
-                            if (
-                                isinstance(w, dict)
-                                and w.get("kind") == "window"
-                                and "ram" in str(w.get("title", "")).lower()
-                            ):
-                                ram_win = w
-                                break
-                        if ram_win is not None:
-                            rx, ry = int(ram_win["x"]) + 20, int(ram_win["y"]) + 28
-                            for dx in (0, 40, 80, 120):
-                                for dy in (0, 40, 80):
-                                    origins.append((rx + dx, ry + dy))
-                        if move is not None and button is not None:
-                            for ox, oy in origins:
-                                move(ox, oy)
+                        icon = _find_named_ui(ui_tree(), icon_name)
+                        sx = sy = None
+                        origin_how = ""
+                        if icon is not None:
+                            sx, sy = _centre(icon)
+                            origin_how = "ui_tree"
+                        elif icon_xy is not None and icon_name in ram_names:
+                            ram_win = _find_window("ram")
+                            if ram_win is not None:
+                                sx = int(ram_win["x"]) + 4 + icon_xy[0]
+                                sy = int(ram_win["y"]) + 12 + icon_xy[1]
+                                origin_how = "icon_xy+ram_win"
+                                note(
+                                    "host_appwin_icon_xy",
+                                    f"single origin {sx},{sy}",
+                                )
+                        if sx is None or sy is None:
+                            note(
+                                "host_appwin_drop_miss",
+                                f"icon {icon_name!r} not positively identified",
+                            )
+                        else:
+                            # One deliberate WB drag. Destination disappearance
+                            # is a lifecycle observation only — the native
+                            # AppMessage assertion remains authoritative for
+                            # event delivery / PASS.
+                            if move is not None and button is not None:
+                                move(sx, sy)
                                 time.sleep(0.08)
                                 button("left", True)
                                 time.sleep(0.25)
-                                # Walk toward AppWindow in steps.
                                 steps = 12
                                 for si in range(1, steps + 1):
-                                    ix = ox + (dest[0] - ox) * si // steps
-                                    iy = oy + (dest[1] - oy) * si // steps
+                                    ix = sx + (dest[0] - sx) * si // steps
+                                    iy = sy + (dest[1] - sy) * si // steps
                                     move(ix, iy)
                                     time.sleep(0.03)
                                 move(dest[0], dest[1])
                                 time.sleep(0.15)
                                 button("left", False)
-                                time.sleep(0.35)
-                        else:
-                            for ox, oy in origins:
+                            else:
                                 if click is not None:
-                                    click(ox, oy, "left", False)
-                                    time.sleep(0.25)
-                                drag(ox, oy, dest[0], dest[1], "left")
-                                time.sleep(0.4)
-                        host_done.add("host_req.appwin")
-                        _write_host_ack("host_ack.appwin")
-                        ev.host_actions.append(
-                            {
-                                "action": "appwin_drop",
-                                "from": [sx, sy],
-                                "to": list(dest),
-                                "icon": icon_name,
-                                "ram_has_icon": icon_name in ram_names,
-                                "event_class": "OS_GENERATED",
-                            }
-                        )
-                        note("host_appwin_drop", f"{icon_name}->{dest}")
-                    else:
-                        note(
-                            "host_appwin_drop_miss",
-                            f"icon {icon_name!r} not in ui_tree and no RAM win",
-                        )
+                                    click(sx, sy, "left", False)
+                                    time.sleep(0.2)
+                                drag(sx, sy, dest[0], dest[1], "left")
+                            destination_gone = False
+                            for _ in range(40):
+                                if _find_window("ATEST AppWin OS") is None:
+                                    destination_gone = True
+                                    break
+                                time.sleep(0.1)
+                            host_done.add("host_req.appwin")
+                            _write_host_ack("host_ack.appwin")
+                            ev.host_actions.append(
+                                {
+                                    "action": "appwin_drop",
+                                    "purpose": "deliver_appwindow_drop",
+                                    "from": [sx, sy],
+                                    "to": list(dest),
+                                    "icon": icon_name,
+                                    "origin": origin_how,
+                                    "destination_gone": destination_gone,
+                                    "event_delivery": (
+                                        "native_appmessage_authoritative"
+                                    ),
+                                    "ram_has_icon": icon_name in ram_names,
+                                    "event_class": "OS_GENERATED",
+                                }
+                            )
+                            note(
+                                "host_appwin_drop",
+                                f"{icon_name}->{dest} origin={origin_how} "
+                                f"destination_gone={destination_gone} "
+                                "(AppMessage oracle is authoritative)",
+                            )
 
         deadline = time.monotonic() + poll_seconds
         staging_names: set[str] = set()
@@ -977,16 +1000,26 @@ def run_native_coverage_suite(
                 )
                 note("C0_lock_diag", f"{child} {exc!r}")
 
+        # Leave RUN_ROOT / staging before Delete so Shell CurrentDir cannot
+        # retain a lock on drawers intended for removal.
         shell_line("cd SYS:")
         time.sleep(0.4)
+        run_harness = f"{RUN_ROOT}/{HARNESS_NAME}"
         try:
-            delete("T:atest_apolloos_cov")
-            owned.discard("T:atest_apolloos_cov")
-            note("C0_delete_T_harness", "ok")
+            delete(run_harness)
+            owned.discard(run_harness)
+            note("C0_delete_run_harness", f"{run_harness} ok")
         except Exception as exc:  # noqa: BLE001
-            note("C0_delete_T_harness", repr(exc))
-            shell_line("C:Delete T:atest_apolloos_cov")
+            note("C0_delete_run_harness", f"{run_harness} {exc!r}")
+            shell_line(f"C:Delete {run_harness}")
             time.sleep(0.4)
+        try:
+            shell_line(f"C:Delete {RUN_ROOT} ALL")
+            time.sleep(0.4)
+            owned.discard(RUN_ROOT)
+            note("C0_delete_run_root", RUN_ROOT)
+        except Exception as exc:  # noqa: BLE001
+            note("C0_delete_run_root", repr(exc))
         shell_line(f"C:Delete {STAGING} ALL")
         time.sleep(1.0)
         try:
