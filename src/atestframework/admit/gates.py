@@ -64,11 +64,12 @@ def _verified_echo_shell_route_ownership(
     if len(defn.execute) != 1:
         return False
     op = defn.execute[0]
-    if op.op.lower() != "observe_amiga_dos_command":
-        return False
-    if op.args.get("command") != ORACLE_COMMAND_ABSOLUTE:
-        return False
-    return True
+    name = op.op.lower()
+    if name == "observe_amiga_dos_command":
+        return op.args.get("command") == ORACLE_COMMAND_ABSOLUTE
+    if name == "observe_amiga_dos_regression":
+        return op.args.get("suite") == "amiga_dos_small"
+    return False
 
 
 def admit_capabilities(

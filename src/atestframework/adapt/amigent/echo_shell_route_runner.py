@@ -199,16 +199,26 @@ def run_echo_shell_route(
                     "UNCERTAIN-HALT", "no Shell and no menu path available"
                 )
 
-            _require("U0_open_or_verify_shell", "amiga_type", {"text": "NewShell"})
-            type_text("NewShell")
-            note("U0_type_NewShell", "amiga_type")
+            for _ in range(24):
+                key("backspace")
+            time.sleep(0.1)
+            _require("U0_open_or_verify_shell", "amiga_type", {"text": "C:NewShell"})
+            type_text("C:NewShell")
+            note("U0_type_C_NewShell", "amiga_type")
+            time.sleep(0.3)
+            shown = screen_text()
+            if "C:NewShell" not in shown and "NewShell" not in shown:
+                raise EchoShellRouteHalt(
+                    "UNCERTAIN-HALT",
+                    "C:NewShell not observed in Execute before Return",
+                )
             key("return")
             note("U0_return_NewShell", "amiga_key", "return")
-            time.sleep(1.5)
+            time.sleep(1.8)
             shell = _find_shell(ui_tree())
             if shell is None:
                 raise EchoShellRouteHalt(
-                    "UNCERTAIN-HALT", "NewShell did not yield Shell window"
+                    "UNCERTAIN-HALT", "C:NewShell did not yield Shell window"
                 )
             note("U0_shell_ready", "amiga_ui_tree", str(shell.get("title")))
 

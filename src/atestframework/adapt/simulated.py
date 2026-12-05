@@ -581,6 +581,28 @@ class SimulatedAdapter:
                     self.last_rc = ORACLE_RC
                 outputs.append(self.last_output)
                 _ = ORACLE_COMMAND_ABSOLUTE
+            elif name == "observe_amiga_dos_regression":
+                if cleanup_mode or phase != "execute":
+                    raise AdapterError(
+                        "observe_amiga_dos_regression is only admitted during execute"
+                    )
+                from atestframework.amiga_dos_regression import (
+                    SUITE_FAIL_TOKEN,
+                    SUITE_PASS_TOKEN,
+                )
+
+                if str(op.args.get("suite", "")) != "amiga_dos_small":
+                    raise AdapterError("only suite amiga_dos_small admitted")
+                if SimulatedFault.ECHO_TRANSCRIPT in self.faults:
+                    self.last_output = SUITE_FAIL_TOKEN
+                    self.last_rc = 10
+                elif SimulatedFault.ECHO_BAD_RC in self.faults:
+                    self.last_output = SUITE_PASS_TOKEN
+                    self.last_rc = 10
+                else:
+                    self.last_output = SUITE_PASS_TOKEN
+                    self.last_rc = 0
+                outputs.append(self.last_output)
             else:
                 raise ValueError(f"unsupported simulated op {op.op!r}")
         if outputs:

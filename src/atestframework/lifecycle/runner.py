@@ -827,6 +827,7 @@ class LifecycleRunner:
             "free_bytes",
             "route_outcome",
             "route_reason",
+            "cases",
         ):
             if key in exe:
                 out[key] = exe[key]

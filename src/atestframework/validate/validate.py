@@ -8,6 +8,7 @@ from atestframework.amiga_dos_oracle import (
     ORACLE_RC,
     ORACLE_STDOUT,
 )
+from atestframework.amiga_dos_regression import SUITE_PASS_TOKEN
 from atestframework.model.types import (
     ALLOWED_ENVIRONMENTS,
     ALLOWED_WRITE_SCOPES,
@@ -36,6 +37,7 @@ OP_CAPABILITIES = {
     "consume_memory": "sim.filesystem",
     "observe_directory_listing": "obs.directory_listing",
     "observe_amiga_dos_command": "obs.amiga_dos_command",
+    "observe_amiga_dos_regression": "obs.amiga_dos_command",
 }
 
 MUTATING_OPS = frozenset({"mkdir", "write", "rmdir", "consume_memory"})
@@ -49,6 +51,7 @@ OBSERVATION_ASSERTIONS = frozenset({
 
 OBSERVE_DIRECTORY_LISTING_ARGS = frozenset({"path", "recursive"})
 OBSERVE_AMIGA_DOS_COMMAND_ARGS = frozenset({"command"})
+OBSERVE_AMIGA_DOS_REGRESSION_ARGS = frozenset({"suite"})
 
 ALLOWED_SAFETY_FIELDS = frozenset({"write_scope", "allow_unclassified_writes"})
 ALLOWED_RESOURCE_FIELDS = frozenset({"min_free_bytes", "max_scratch_bytes"})
@@ -192,6 +195,23 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                 raise ValidationError(
                     f"{field}: observe_amiga_dos_command is only admitted in execute"
                 )
+        elif name == "observe_amiga_dos_regression":
+            unknown = set(op.args) - OBSERVE_AMIGA_DOS_REGRESSION_ARGS
+            if unknown:
+                raise ValidationError(
+                    f"{field}: observe_amiga_dos_regression unknown args "
+                    f"refused: {sorted(unknown)}"
+                )
+            _require_arg(op, field, "suite")
+            _require_type(op.args["suite"], str, field, "suite")
+            if op.args["suite"] != "amiga_dos_small":
+                raise ValidationError(
+                    f"{field}: only suite 'amiga_dos_small' is admitted"
+                )
+            if field in {"prepare", "cleanup"}:
+                raise ValidationError(
+                    f"{field}: observe_amiga_dos_regression is only admitted in execute"
+                )
 
 
 def reject_unknown_fields(raw: dict[str, Any]) -> None:
@@ -334,7 +354,7 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
     if behavioural_ops:
         if len(behavioural_ops) != 1 or len(defn.execute) != 1:
             raise ValidationError(
-                "observe_amiga_dos_command requires exactly one execute operation"
+                "amiga_dos behavioural ops require exactly one execute operation"
             )
         if defn.prepare or defn.cleanup or defn.cleanup_verify:
             raise ValidationError(
@@ -343,26 +363,37 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
             )
         if defn.safety.write_scope != "ram_volatile":
             raise ValidationError(
-                "observe_amiga_dos_command requires safety.write_scope ram_volatile"
+                "amiga_dos behavioural ops require safety.write_scope ram_volatile"
             )
         if defn.resources.max_scratch_bytes < 4096:
             raise ValidationError(
-                "observe_amiga_dos_command requires max_scratch_bytes >= 4096"
+                "amiga_dos behavioural ops require max_scratch_bytes >= 4096"
             )
         kinds = {a.kind: a for a in defn.assertions}
         if "return_code_equals" not in kinds or "output_equals" not in kinds:
             raise ValidationError(
-                "observe_amiga_dos_command requires return_code_equals and "
+                "amiga_dos behavioural ops require return_code_equals and "
                 "output_equals assertions"
             )
-        if kinds["return_code_equals"].args.get("value") != ORACLE_RC:
-            raise ValidationError(
-                f"return_code_equals must be {ORACLE_RC} for locked Echo oracle"
-            )
-        if kinds["output_equals"].args.get("value") != ORACLE_STDOUT:
-            raise ValidationError(
-                f"output_equals must be {ORACLE_STDOUT!r} for locked Echo oracle"
-            )
+        op_name = behavioural_ops[0].op.lower()
+        if op_name == "observe_amiga_dos_command":
+            if kinds["return_code_equals"].args.get("value") != ORACLE_RC:
+                raise ValidationError(
+                    f"return_code_equals must be {ORACLE_RC} for locked Echo oracle"
+                )
+            if kinds["output_equals"].args.get("value") != ORACLE_STDOUT:
+                raise ValidationError(
+                    f"output_equals must be {ORACLE_STDOUT!r} for locked Echo oracle"
+                )
+        elif op_name == "observe_amiga_dos_regression":
+            if kinds["return_code_equals"].args.get("value") != ORACLE_RC:
+                raise ValidationError(
+                    f"return_code_equals must be {ORACLE_RC} for regression suite"
+                )
+            if kinds["output_equals"].args.get("value") != SUITE_PASS_TOKEN:
+                raise ValidationError(
+                    f"output_equals must be {SUITE_PASS_TOKEN!r} for regression suite"
+                )
         allowed_assert = {"return_code_equals", "output_equals"}
         bad_a = [a.kind for a in defn.assertions if a.kind not in allowed_assert]
         if bad_a:
@@ -372,7 +403,7 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
             )
         if not any(e.kind == "stdout" for e in defn.evidence):
             raise ValidationError(
-                "observe_amiga_dos_command requires stdout evidence"
+                "amiga_dos behavioural ops require stdout evidence"
             )
         allowed_ev = {"stdout", "baseline"}
         bad_e = [e.kind for e in defn.evidence if e.kind not in allowed_ev]
@@ -383,7 +414,7 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
             )
         if has_observation_op:
             raise ValidationError(
-                "observe_amiga_dos_command cannot mix with observe_directory_listing"
+                "amiga_dos behavioural ops cannot mix with observe_directory_listing"
             )
 
     needed = required_capabilities_for(defn)
