@@ -449,12 +449,12 @@ def run_native_coverage_suite(
         owned.add(run_path)
         shell_line(f"C:Protect {run_path} +e")
         time.sleep(0.3)
-        # Leave Shell CurrentDir on RUN_ROOT for invoke, then move off before
-        # any Delete of RUN_ROOT / staging (resident lock hygiene).
-        shell_line(f"cd {RUN_ROOT}")
+        # Invoke via absolute path with Shell CurrentDir on SYS: so the CLI
+        # itself does not retain RUN_ROOT as CurrentDir across Delete.
+        shell_line("cd SYS:")
         invoke = f"{run_path} {mode}"
         note("S2_harness_mode", mode)
-        note("S2_run_from_run_root", run_path)
+        note("S2_run_from_run_root", f"{run_path} (Shell cd SYS:)")
         focus_active_shell()
         type_text(invoke)
         time.sleep(0.3)

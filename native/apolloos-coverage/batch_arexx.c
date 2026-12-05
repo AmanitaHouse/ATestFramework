@@ -13,42 +13,23 @@ struct Library *RexxSysBase;
 static BOOL ensure_rexxmast(void)
 {
     struct MsgPort *rexx;
+    LONG i;
 
-    rexx = FindPort((CONST_STRPTR) "REXX");
-    if (rexx)
-        return TRUE;
-    /* Safe when this harness is executed from RUN_ROOT (Shell-route). Launching
-     * RexxMast while CurrentDir is RUN_ROOT/staging holds that drawer until
-     * reboot — switch to SYS: before async start so the lock cannot migrate. */
+    /* Shell-route must start RexxMast from SYS: before invoke. Never
+     * SystemTags-start RexxMast from this harness: even with CurrentDir
+     * switched to SYS:, async launch has pinned RUN_ROOT/staging until
+     * reboot in prior campaigns. */
     cov_write_mem_sample("rexxmast.before_start");
-    {
-        BPTR sys_lock = Lock((CONST_STRPTR) "SYS:", SHARED_LOCK);
-        BPTR old_cd = CurrentDir(sys_lock);
-
-        SystemTags(
-            (CONST_STRPTR) "SYS:System/RexxMast",
-            SYS_Asynch, TRUE,
-            SYS_Input, (ULONG)0,
-            SYS_Output, (ULONG)0,
-            TAG_DONE);
-        Delay(50);
+    for (i = 0; i < 100; i++) {
         rexx = FindPort((CONST_STRPTR) "REXX");
-        if (!rexx) {
-            SystemTags(
-                (CONST_STRPTR) "C:RexxMast",
-                SYS_Asynch, TRUE,
-                SYS_Input, (ULONG)0,
-                SYS_Output, (ULONG)0,
-                TAG_DONE);
-            Delay(50);
-            rexx = FindPort((CONST_STRPTR) "REXX");
+        if (rexx) {
+            cov_write_mem_sample("rexxmast.after_start");
+            return TRUE;
         }
-        CurrentDir(old_cd);
-        if (sys_lock)
-            UnLock(sys_lock);
+        Delay(1);
     }
     cov_write_mem_sample("rexxmast.after_start");
-    return (rexx != NULL);
+    return FALSE;
 }
 
 LONG run_batch_arexx(void)
