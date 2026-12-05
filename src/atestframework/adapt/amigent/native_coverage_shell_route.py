@@ -436,25 +436,54 @@ def run_native_coverage_suite(
         if mode in ("all", "mixed", "arexx"):
             shell_line("cd SYS:")
             shell_line("Run >NIL: SYS:System/RexxMast")
-            time.sleep(2.0)
+            time.sleep(3.5)
             note("S2_rexxmast_shell_start", "RexxMast via Run from SYS:")
-        # Execute harness from session-owned RUN_ROOT (created at S1).
-        # Do not reassign global T:. Resident CurrentDir stays off staging.
+        # RUN_ROOT is session-owned but must not host the executable: Amiga
+        # program-dir locks make empty RUN_ROOT undeletable after invoke.
+        # Prefer verified T: (no Assign); else explicit RAM:T/ without Assign.
         if RUN_ROOT not in owned or f"{RUN_ROOT}/session.owned" not in owned:
             raise NativeCoverageHalt(
                 "ENV", "RUN_ROOT not session-owned before harness stage"
             )
-        run_path = f"{RUN_ROOT}/{HARNESS_NAME}"
+        exec_dir = ""
+        probe = f".atest_t_probe_{secrets.token_hex(3)}"
+        try:
+            write_file(f"T:{probe}", b"1")
+            owned.add(f"T:{probe}")
+            try:
+                ram_t = _entry_names(list_dir("RAM:T"))
+            except Exception:  # noqa: BLE001
+                ram_t = set()
+            if probe in ram_t:
+                exec_dir = "T:"
+                note("S2_T_verified_ram", "T: resolves onto RAM:T (no Assign)")
+            else:
+                note("S2_T_not_on_ram_t", f"probe missing from RAM:T {sorted(ram_t)[:12]}")
+        except Exception as exc:  # noqa: BLE001
+            note("S2_T_probe_err", repr(exc))
+        try:
+            delete(f"T:{probe}")
+        except Exception:  # noqa: BLE001
+            pass
+        owned.discard(f"T:{probe}")
+        if not exec_dir:
+            try:
+                mkdir("RAM:T")
+            except Exception:  # noqa: BLE001
+                pass
+            exec_dir = "RAM:T/"
+            note("S2_exec_fallback", "using explicit RAM:T/ without Assign T:")
+        run_path = f"{exec_dir}{HARNESS_NAME}".replace("//", "/")
+        if exec_dir == "T:":
+            run_path = f"T:{HARNESS_NAME}"
         write_file(run_path, harness_bytes)
         owned.add(run_path)
         shell_line(f"C:Protect {run_path} +e")
         time.sleep(0.3)
-        # Invoke via absolute path with Shell CurrentDir on SYS: so the CLI
-        # itself does not retain RUN_ROOT as CurrentDir across Delete.
         shell_line("cd SYS:")
         invoke = f"{run_path} {mode}"
         note("S2_harness_mode", mode)
-        note("S2_run_from_run_root", f"{run_path} (Shell cd SYS:)")
+        note("S2_run_exec_path", f"{run_path} (Shell cd SYS:; RUN_ROOT not executed)")
         focus_active_shell()
         type_text(invoke)
         time.sleep(0.3)
@@ -1028,15 +1057,28 @@ def run_native_coverage_suite(
         # retain a lock on drawers intended for removal.
         shell_line("cd SYS:")
         time.sleep(0.4)
-        run_harness = f"{RUN_ROOT}/{HARNESS_NAME}"
-        try:
-            delete(run_harness)
-            owned.discard(run_harness)
-            note("C0_delete_run_harness", f"{run_harness} ok")
-        except Exception as exc:  # noqa: BLE001
-            note("C0_delete_run_harness", f"{run_harness} {exc!r}")
-            shell_line(f"C:Delete {run_harness}")
-            time.sleep(0.4)
+        for scratch_bin in (
+            f"T:{HARNESS_NAME}",
+            f"RAM:T/{HARNESS_NAME}",
+            f"{RUN_ROOT}/{HARNESS_NAME}",
+        ):
+            if scratch_bin not in owned and not scratch_bin.startswith("T:"):
+                continue
+            try:
+                delete(scratch_bin)
+                owned.discard(scratch_bin)
+                note("C0_delete_exec_harness", f"{scratch_bin} ok")
+            except Exception as exc:  # noqa: BLE001
+                note("C0_delete_exec_harness", f"{scratch_bin} {exc!r}")
+                shell_line(f"C:Delete {scratch_bin}")
+                time.sleep(0.3)
+        for scratch_name in ("atest_ping.rexx", "atest_rexx_out"):
+            for prefix in ("T:", "RAM:T/"):
+                p = f"{prefix}{scratch_name}"
+                try:
+                    delete(p)
+                except Exception:  # noqa: BLE001
+                    pass
         shell_line(f"C:Delete {RUN_ROOT} ALL")
         time.sleep(0.5)
         shell_line(f"C:Delete {STAGING} ALL")
