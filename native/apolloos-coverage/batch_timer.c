@@ -2,15 +2,25 @@
 #include "common.h"
 
 #include <devices/timer.h>
+#include <exec/errors.h>
 #include <exec/io.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
+#include <proto/timer.h>
 #include <stdio.h>
 #include <string.h>
 
 #ifndef TIMERNAME
 #define TIMERNAME "timer.device"
 #endif
+
+/* GetSysTime() requires TimerBase = open timer.device (proto/timer.h). */
+struct Device *TimerBase;
+
+static ULONG timeval_ms(const struct timeval *t)
+{
+    return (ULONG)(t->tv_secs * 1000UL + t->tv_micro / 1000UL);
+}
 
 LONG run_batch_timer(void)
 {
@@ -60,6 +70,7 @@ LONG run_batch_timer(void)
         cov_write_done("timer.done");
         return st.fails;
     }
+    TimerBase = tr->tr_node.io_Device;
 
     tr->tr_node.io_Command = TR_ADDREQUEST;
     tr->tr_time.tv_secs = 0;
@@ -75,20 +86,57 @@ LONG run_batch_timer(void)
     ok = (DoIO((struct IORequest *)tr) == 0);
     cov_case(&st, "timer_addrequest_repeat", ok, ok ? NULL : "DoIO repeat");
 
-    /* AbortIO of a pending long TR_ADDREQUEST (device lifecycle). */
-    tr->tr_node.io_Command = TR_ADDREQUEST;
-    tr->tr_time.tv_secs = 2;
-    tr->tr_time.tv_micro = 0;
-    SendIO((struct IORequest *)tr);
-    AbortIO((struct IORequest *)tr);
-    WaitIO((struct IORequest *)tr);
-    cov_case(&st, "timer_abortio", TRUE, NULL);
+    /*
+     * AbortIO oracle (RKRM-IA AbortIO + exec/errors.h IOERR_ABORTED):
+     * pending CheckIO==NULL, WaitIO after AbortIO, io_Error==IOERR_ABORTED,
+     * elapsed << requested duration (must not wait out the full TR_ADDREQUEST).
+     */
+    {
+        struct timeval t0, t1;
+        ULONG elapsed;
+        BYTE werr;
+        BOOL pending;
+        char detail[96];
+
+        tr->tr_node.io_Command = TR_ADDREQUEST;
+        tr->tr_time.tv_secs = 3;
+        tr->tr_time.tv_micro = 0;
+        GetSysTime(&t0);
+        SendIO((struct IORequest *)tr);
+        pending = (CheckIO((struct IORequest *)tr) == NULL);
+        AbortIO((struct IORequest *)tr);
+        werr = WaitIO((struct IORequest *)tr);
+        GetSysTime(&t1);
+        elapsed = timeval_ms(&t1) - timeval_ms(&t0);
+        ok = pending &&
+             (werr == (BYTE)IOERR_ABORTED) &&
+             (tr->tr_node.io_Error == (BYTE)IOERR_ABORTED) &&
+             (elapsed < 1500UL);
+        sprintf(detail, "pend=%d werr=%d ioerr=%d el=%lu",
+                (int)pending, (int)werr, (int)tr->tr_node.io_Error,
+                (unsigned long)elapsed);
+        cov_case(&st, "timer_abortio", ok, detail);
+    }
+
+    /* Documented error path: unsupported io_Command → IOERR_NOCMD. */
+    {
+        BYTE derr;
+
+        tr->tr_node.io_Command = (UWORD)0xFFFE;
+        tr->tr_node.io_Error = 0;
+        derr = DoIO((struct IORequest *)tr);
+        ok = (derr == (BYTE)IOERR_NOCMD) ||
+             (tr->tr_node.io_Error == (BYTE)IOERR_NOCMD);
+        cov_case(&st, "timer_iocmd_nocmd", ok,
+                 ok ? NULL : "expected IOERR_NOCMD");
+    }
 
     /* Reclaim window starts after case-file I/O settled — RAM: block
      * allocation for timer.out must not be scored as device leakage. */
     Delay(5);
     free0 = AvailMem(MEMF_ANY);
     CloseDevice((struct IORequest *)tr);
+    TimerBase = NULL;
     DeleteIORequest((struct IORequest *)tr);
     DeleteMsgPort(port);
     Delay(10);

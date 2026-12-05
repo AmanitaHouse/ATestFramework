@@ -151,6 +151,7 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "timer_addrequest_vblank",
         "timer_addrequest_repeat",
         "timer_abortio",
+        "timer_iocmd_nocmd",
         "timer_close_reclaim",
         "timer_opendevice_badunit",
         "timer_microhz_doio",
@@ -163,6 +164,7 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "async_overlap_two_requests",
         "async_abortio",
         "async_checkio_pending",
+        "async_abort_peer_overlap",
     ),
     "arexx": (
         "arexx_open_rexxsyslib",
@@ -176,6 +178,8 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "arexx_reclaim",
         "arexx_findport_absent",
         "arexx_ipc_putget_reply",
+        "arexx_host_cmd_exchange",
+        "arexx_host_cmd_result",
     ),
     "apps": (
         "app_open_intuition",

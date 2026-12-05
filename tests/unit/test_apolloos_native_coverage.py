@@ -50,7 +50,11 @@ def test_catalogue_covers_requested_domains() -> None:
     assert "exec_msg_two_workers" in EXPECTED_CASES["exec"]
     assert "timer_microhz_doio" in EXPECTED_CASES["timer"]
     assert "async_checkio_pending" in EXPECTED_CASES["asyncio"]
+    assert "async_abort_peer_overlap" in EXPECTED_CASES["asyncio"]
+    assert "timer_iocmd_nocmd" in EXPECTED_CASES["timer"]
     assert "arexx_ipc_putget_reply" in EXPECTED_CASES["arexx"]
+    assert "arexx_host_cmd_exchange" in EXPECTED_CASES["arexx"]
+    assert "arexx_host_cmd_result" in EXPECTED_CASES["arexx"]
     assert expected_case_count() >= 118
 
 

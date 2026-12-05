@@ -282,8 +282,10 @@ LONG run_batch_exec(void)
 
     /*
      * AllocMem error handling without compromising ADR-0003 reserve:
-     * request more than currently free so success is unexpected; if the API
-     * misbehaves and returns a block, free it immediately and FAIL.
+     * request free+64KiB so success is unexpected. On unexpected success,
+     * FreeMem immediately (reserve-safe) then FAIL the oracle. When no safe
+     * failure-inducing request exists (wrap or free below reserve+slack),
+     * mark INCONCLUSIVE rather than risk the reserve.
      */
     {
         ULONG freeb;
@@ -293,25 +295,34 @@ LONG run_batch_exec(void)
         char detail[96];
 
         freeb = AvailMem(MEMF_ANY);
-        if (freeb <= COV_MEM_RESERVE_BYTES + 65536UL) {
-            cov_inconclusive(&st, "exec_allocmem_fail", "free below reserve+slack");
+        if (freeb > (~0UL - 65536UL) ||
+            freeb <= COV_MEM_RESERVE_BYTES + 65536UL) {
+            sprintf(detail, "no safe failure-inducing request free=%lu",
+                    (unsigned long)freeb);
+            cov_inconclusive(&st, "exec_allocmem_fail", detail);
         } else {
             req = freeb + 65536UL;
-            if (req < freeb)
-                req = freeb; /* saturate; still >= freeb */
             huge = AllocMem(req, MEMF_ANY);
-            ok = (huge == NULL);
             if (huge) {
+                /* Unexpected success: release before any further scoring. */
                 FreeMem(huge, req);
-                ok = FALSE;
+                after = AvailMem(MEMF_ANY);
+                sprintf(detail, "unexpected success req=%lu free0=%lu free1=%lu",
+                        (unsigned long)req, (unsigned long)freeb,
+                        (unsigned long)after);
+                if (after < COV_MEM_RESERVE_BYTES)
+                    cov_case(&st, "exec_allocmem_fail", FALSE,
+                             "reserve breached after unexpected success");
+                else
+                    cov_case(&st, "exec_allocmem_fail", FALSE, detail);
+            } else {
+                after = AvailMem(MEMF_ANY);
+                ok = (after >= COV_MEM_RESERVE_BYTES);
+                sprintf(detail, "req=%lu free0=%lu free1=%lu",
+                        (unsigned long)req, (unsigned long)freeb,
+                        (unsigned long)after);
+                cov_case(&st, "exec_allocmem_fail", ok, detail);
             }
-            after = AvailMem(MEMF_ANY);
-            if (after < COV_MEM_RESERVE_BYTES)
-                ok = FALSE;
-            sprintf(detail, "req=%lu free0=%lu free1=%lu",
-                    (unsigned long)req, (unsigned long)freeb,
-                    (unsigned long)after);
-            cov_case(&st, "exec_allocmem_fail", ok, ok ? detail : detail);
         }
     }
 

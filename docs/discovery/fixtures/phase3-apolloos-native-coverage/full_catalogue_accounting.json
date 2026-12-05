@@ -1,9 +1,9 @@
 {
-  "catalogue_expected": 127,
+  "catalogue_expected": 131,
   "accounting": {
-    "catalogue_expected": 127,
-    "sum_buckets": 127,
-    "PASS": 125,
+    "catalogue_expected": 131,
+    "sum_buckets": 131,
+    "PASS": 129,
     "known_FAIL": 1,
     "FAIL": 0,
     "INCONCLUSIVE": 1,
@@ -20,9 +20,9 @@
     "intuition": {"pass": 16, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
     "graphics": {"pass": 25, "known_fail": 1, "fail": 0, "inconclusive": 1, "not_run": 0},
     "workbench": {"pass": 11, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
-    "timer": {"pass": 9, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
-    "asyncio": {"pass": 7, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
-    "arexx": {"pass": 11, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
+    "timer": {"pass": 10, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
+    "asyncio": {"pass": 8, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
+    "arexx": {"pass": 13, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
     "apps": {"pass": 8, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0}
   }
 }

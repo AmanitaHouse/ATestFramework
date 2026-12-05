@@ -5,10 +5,12 @@
 #include <exec/ports.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
+#include <proto/rexxsyslib.h>
+#include <rexx/storage.h>
 #include <stdio.h>
 #include <string.h>
 
-struct Library *RexxSysBase;
+struct RxsLib *RexxSysBase;
 
 static BOOL ensure_rexxmast(void)
 {
@@ -68,7 +70,8 @@ LONG run_batch_arexx(void)
     strcat(out_path, "/arexx.out");
     cov_init(&st, out_path);
 
-    RexxSysBase = OpenLibrary((CONST_STRPTR) "rexxsyslib.library", 0);
+    RexxSysBase = (struct RxsLib *)OpenLibrary(
+        (CONST_STRPTR) "rexxsyslib.library", 0);
     ok = (RexxSysBase != NULL);
     cov_case(&st, "arexx_open_rexxsyslib", ok,
              ok ? NULL : "OpenLibrary rexxsyslib.library");
@@ -170,8 +173,7 @@ LONG run_batch_arexx(void)
     }
 
     /*
-     * Interprocess messaging: two named ports PutMsg/GetMsg (ARexx-style
-     * host port pattern without requiring RexxMsg layout).
+     * Baseline Exec port PutMsg/GetMsg/ReplyMsg (not a RexxMsg exchange).
      */
     {
         struct MsgPort *a;
@@ -234,8 +236,153 @@ LONG run_batch_arexx(void)
         cov_case(&st, "arexx_ipc_putget_reply", ok, ok ? NULL : fail);
     }
 
+    /*
+     * Genuine ARexx interprocess command/result: ADDRESS host receives a
+     * RexxMsg (RXCOMM), replies with rm_Result1=0 and optional RESULT string.
+     */
+    {
+        struct MsgPort *rxhost;
+        struct RexxMsg *rm;
+        BPTR sys_cd;
+        BPTR oldcd;
+        LONG i;
+        const char *fail = "RexxMsg host exchange";
+        BOOL exchanged = FALSE;
+        BOOL result_ok = FALSE;
+
+        DeleteFile((CONST_STRPTR) AREXX_SCRATCH "atest_host_cmd.rexx");
+        DeleteFile((CONST_STRPTR) AREXX_SCRATCH "atest_rx_host_out");
+
+        rxhost = NULL;
+        if (!RexxSysBase || !mast_ok) {
+            cov_case(&st, "arexx_host_cmd_exchange", FALSE,
+                     RexxSysBase ? "no RexxMast" : "no rexxsyslib");
+            cov_case(&st, "arexx_host_cmd_result", FALSE, "precondition");
+        } else {
+            rxhost = CreateMsgPort();
+            ok = (rxhost != NULL);
+            if (!ok)
+                fail = "CreateMsgPort host";
+            if (ok) {
+                rxhost->mp_Node.ln_Name = (char *) "ATEST_RXCMD";
+                rxhost->mp_Node.ln_Pri = 0;
+                AddPort(rxhost);
+                fh = Open((CONST_STRPTR) AREXX_SCRATCH "atest_host_cmd.rexx",
+                          MODE_NEWFILE);
+                ok = (fh != 0);
+                if (!ok)
+                    fail = "write host script";
+            }
+            if (ok) {
+                /* Script uses OPTIONS RESULTS so ADDRESS command returns
+                 * RESULT from rm_Result2; SAY marks successful exchange. */
+                FPuts(fh, (CONST_STRPTR) "/* ATest RexxMsg host command */\n");
+                FPuts(fh, (CONST_STRPTR) "OPTIONS RESULTS\n");
+                FPuts(fh, (CONST_STRPTR) "ADDRESS 'ATEST_RXCMD'\n");
+                FPuts(fh, (CONST_STRPTR) "'ATEST_PING'\n");
+                FPuts(fh, (CONST_STRPTR) "IF RC ~= 0 THEN EXIT 10\n");
+                FPuts(fh, (CONST_STRPTR)
+                      "IF RESULT ~= 'PONG' THEN EXIT 11\n");
+                FPuts(fh, (CONST_STRPTR) "SAY 'ATEST_HOST_OK'\n");
+                FPuts(fh, (CONST_STRPTR) "EXIT 0\n");
+                Close(fh);
+                fh = 0;
+
+                sys_cd = Lock((CONST_STRPTR) "SYS:", SHARED_LOCK);
+                oldcd = CurrentDir(sys_cd);
+                SystemTags(
+                    (CONST_STRPTR) "C:rx " AREXX_SCRATCH
+                    "atest_host_cmd.rexx >" AREXX_SCRATCH "atest_rx_host_out",
+                    SYS_Asynch, TRUE,
+                    SYS_Input, (ULONG)0,
+                    SYS_Output, (ULONG)0,
+                    TAG_DONE);
+                CurrentDir(oldcd);
+                if (sys_cd)
+                    UnLock(sys_cd);
+
+                rm = NULL;
+                for (i = 0; i < 400 && rm == NULL; i++) {
+                    rm = (struct RexxMsg *)GetMsg(rxhost);
+                    if (rm == NULL)
+                        Delay(1);
+                }
+                ok = (rm != NULL);
+                if (!ok)
+                    fail = "no RexxMsg from ADDRESS";
+                if (ok) {
+                    STRPTR arg0;
+                    UBYTE *argstr;
+
+                    ok = IsRexxMsg(rm);
+                    if (!ok)
+                        fail = "IsRexxMsg false";
+                    arg0 = ARG0(rm);
+                    if (ok && (arg0 == NULL ||
+                               strstr((char *)arg0, "ATEST_PING") == NULL)) {
+                        ok = FALSE;
+                        fail = "ARG0 missing ATEST_PING";
+                    }
+                    if (ok) {
+                        rm->rm_Result1 = 0;
+                        rm->rm_Result2 = 0;
+                        if (rm->rm_Action & RXFF_RESULT) {
+                            argstr = CreateArgstring(
+                                (CONST_STRPTR) "PONG", 4);
+                            if (argstr == NULL) {
+                                ok = FALSE;
+                                fail = "CreateArgstring";
+                                rm->rm_Result1 = 20;
+                            } else {
+                                rm->rm_Result2 = (LONG)argstr;
+                            }
+                        }
+                    } else {
+                        rm->rm_Result1 = 20;
+                        rm->rm_Result2 = 0;
+                    }
+                    ReplyMsg((struct Message *)rm);
+                    exchanged = ok;
+                }
+
+                for (i = 0; i < 200 && !result_ok; i++) {
+                    fh = Open((CONST_STRPTR) AREXX_SCRATCH "atest_rx_host_out",
+                              MODE_OLDFILE);
+                    if (fh) {
+                        n = Read(fh, buf, (LONG)sizeof(buf) - 1);
+                        Close(fh);
+                        if (n < 0)
+                            n = 0;
+                        buf[n] = 0;
+                        result_ok =
+                            (strstr((char *)buf, "ATEST_HOST_OK") != NULL);
+                    } else {
+                        Delay(1);
+                    }
+                }
+            }
+
+            if (rxhost) {
+                RemPort(rxhost);
+                while ((rm = (struct RexxMsg *)GetMsg(rxhost)) != NULL) {
+                    rm->rm_Result1 = 20;
+                    rm->rm_Result2 = 0;
+                    ReplyMsg((struct Message *)rm);
+                }
+                DeleteMsgPort(rxhost);
+            }
+            cov_case(&st, "arexx_host_cmd_exchange", exchanged,
+                     exchanged ? "RexxMsg ADDRESS+reply" : fail);
+            cov_case(&st, "arexx_host_cmd_result", result_ok,
+                     result_ok ? "ATEST_HOST_OK" : "missing host result file");
+        }
+        DeleteFile((CONST_STRPTR) AREXX_SCRATCH "atest_host_cmd.rexx");
+        DeleteFile((CONST_STRPTR) AREXX_SCRATCH "atest_rx_host_out");
+        Delay(5);
+    }
+
     if (RexxSysBase) {
-        CloseLibrary(RexxSysBase);
+        CloseLibrary((struct Library *)RexxSysBase);
         RexxSysBase = NULL;
     }
 

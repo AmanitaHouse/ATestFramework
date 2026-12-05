@@ -2,7 +2,7 @@
 
 > Concise map from catalogue cases to the operator documentation library.
 > Inventory IDs: [`amiga-dev-library-inventory.md`](amiga-dev-library-inventory.md).
-> Catalogue size at last update: **127** (see `EXPECTED_CASES`).
+> Catalogue size at last update: **131** (see `EXPECTED_CASES`).
 > Full-campaign accounting: [`../discovery/phase3-apolloos-full-catalogue-accounting.md`](../discovery/phase3-apolloos-full-catalogue-accounting.md).
 
 ## Graphics (selected)
@@ -50,10 +50,14 @@ defect. See `docs/discovery/phase3-apolloos-rtg-readpixel-contract.md`.
 | `intui_lockpub_default` | LockPubScreen(NULL) default pub screen | Intuition Autodocs | Ownership unlock |
 | `intui_refresh_frame` | RefreshWindowFrame on open window | Intuition Autodocs | Lifecycle |
 | `arexx_findport_absent` | FindPort unknown → NULL | Exec FindPort | Error path |
-| `arexx_ipc_putget_reply` | Named ports PutMsg/GetMsg/ReplyMsg | Exec message ports (ARexx host pattern) | Interprocess messaging |
-| `exec_allocmem_fail` | AllocMem NULL when request > free; must not breach reserve | `RKRM-IA` AllocMem + **ADR-0003** | Request `AvailMem+64KiB`; free immediately if unexpected success; require free ≥ `COV_MEM_RESERVE_BYTES` |
+| `arexx_ipc_putget_reply` | Named ports PutMsg/GetMsg/ReplyMsg | Exec message ports (baseline) | Interprocess messaging |
+| `arexx_host_cmd_exchange` / `_result` | ADDRESS host receives `RexxMsg`; `rm_Result1` + RESULT argstring; script RC/RESULT | `RKRM-IA` rexxsyslib / ARexx host | Genuine ARexx IPC |
+| `exec_allocmem_fail` | AllocMem NULL when request > free; must not breach reserve | `RKRM-IA` AllocMem + **ADR-0003** | Request `AvailMem+64KiB`; free immediately if unexpected success; **INCONCLUSIVE** if no safe failure-inducing request |
 | `exec_msg_two_workers` | Concurrent PutMsg → two GetMsg | Exec MsgPort | Concurrent Exec |
-| `timer_*` / `async_checkio_pending` | OpenDevice units, AbortIO, CheckIO pending NULL | `RKRM-DEV` timer.device / Exec I/O | Devices |
+| `timer_abortio` / `async_abortio` | Pending CheckIO; AbortIO; WaitIO; `io_Error==IOERR_ABORTED`; elapsed ≪ request | `RKRM-IA` AbortIO; `exec/errors.h` | Strengthened AbortIO oracle |
+| `timer_iocmd_nocmd` | Unsupported `io_Command` → `IOERR_NOCMD` | `exec/errors.h` / Devices | Documented error path |
+| `async_abort_peer_overlap` | Abort long request while peer short request completes | AbortIO + concurrent IORequest | Device concurrent lifecycle |
+| `async_checkio_pending` | CheckIO while pending → NULL | Exec CheckIO | Devices |
 | `dos_seek_past_eof` | Seek beyond EOF reject **or** Read=0 | dos Seek/Read | Version-dependent boundary (both OK) |
 | `dos_read_empty` / `dos_excl_blocks_delete` | Empty Read=0; exclusive lock blocks DeleteFile | dos Autodocs | Boundary / ownership |
 

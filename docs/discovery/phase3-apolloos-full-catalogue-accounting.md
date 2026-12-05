@@ -1,6 +1,6 @@
-# Full-catalogue accounting campaign (127 cases)
+# Full-catalogue accounting campaign (131 cases)
 
-> **Status:** Accepted productive campaign after 118-case docs-led milestone  
+> **Status:** Productive campaign after accepted **127-case** milestone  
 > **Route:** ADR-0012 Shell-route  
 > **Evidence:** local `full-catalogue/RESULT.json`; fixture
 > [`fixtures/phase3-apolloos-native-coverage/full_catalogue_accounting.json`](fixtures/phase3-apolloos-native-coverage/full_catalogue_accounting.json)
@@ -9,12 +9,12 @@
 
 | Bucket | Count | Notes |
 | --- | --- | --- |
-| **PASS** | **125** | Strict pass (excludes INCONCLUSIVE) |
+| **PASS** | **129** | Strict pass (excludes INCONCLUSIVE) |
 | **known FAIL** | **1** | `gfx_scroll_raster` (retained ScrollRaster defect) |
 | **FAIL** | **0** | Unexpected OS defect candidates |
 | **INCONCLUSIVE** | **1** | `gfx_win_direct_readback` (classic pen N/A at BMA_DEPTH=24) |
 | **NOT_RUN** | **0** | — |
-| **Sum** | **127** | Equals `catalogue_expected` |
+| **Sum** | **131** | Equals `catalogue_expected` |
 
 Outside this catalogue (retained, not reopened): NewShell reclaim defect
 `newshell_endshell_unreclaimed_53208` (separate oracle / report).
@@ -28,14 +28,18 @@ Outside this catalogue (retained, not reopened): NewShell reclaim defect
 | intuition | 16 | 0 | 0 | 0 | 0 |
 | graphics | 25 | 1 | 0 | 1 | 0 |
 | workbench | 11 | 0 | 0 | 0 | 0 |
-| timer | 9 | 0 | 0 | 0 | 0 |
-| asyncio | 7 | 0 | 0 | 0 | 0 |
-| arexx | 11 | 0 | 0 | 0 | 0 |
+| timer | 10 | 0 | 0 | 0 | 0 |
+| asyncio | 8 | 0 | 0 | 0 | 0 |
+| arexx | 13 | 0 | 0 | 0 | 0 |
 | apps | 8 | 0 | 0 | 0 | 0 |
 
-## This wave (priorities)
+## This wave (oracle strength)
 
-- **Devices:** `timer_abortio`, `timer_opendevice_badunit`, `timer_microhz_doio`, `async_checkio_pending`
-- **Concurrent Exec:** `exec_msg_two_workers`; reserve-safe `exec_allocmem_fail` (`COV_MEM_RESERVE_BYTES`, request `free+64KiB`, free immediately if unexpected success)
-- **DOS boundaries:** `dos_seek_past_eof` (Seek reject **or** Read=0), `dos_read_empty`, `dos_excl_blocks_delete`
-- **ARexx IPC:** `arexx_ipc_putget_reply` (named ports PutMsg/GetMsg/ReplyMsg)
+- **AbortIO:** `timer_abortio` / `async_abortio` assert pending `CheckIO==NULL`,
+  `WaitIO`/`io_Error==IOERR_ABORTED`, and elapsed ≪ scheduled duration
+- **Device error / concurrent:** `timer_iocmd_nocmd` (`IOERR_NOCMD`);
+  `async_abort_peer_overlap` (abort one request while peer completes)
+- **AllocMem fail:** reserve-safe on unexpected success; **INCONCLUSIVE** when no
+  safe failure-inducing request (wrap or free ≤ reserve+slack)
+- **ARexx IPC:** `arexx_host_cmd_exchange` / `arexx_host_cmd_result` —
+  genuine `RexxMsg` ADDRESS command + RESULT string beyond Exec PutMsg
