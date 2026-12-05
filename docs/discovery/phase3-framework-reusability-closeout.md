@@ -1,7 +1,8 @@
 # Framework reusability close-out (Phase 3b practical increment)
 
-> **Status:** Independently verified consumer workflows (2026-12-05)  
+> **Status:** **Accepted** Phase 3b consumer workflow milestone (2026-12-05)  
 > **Prior assessment:** [`phase3-framework-reusability-assessment.md`](phase3-framework-reusability-assessment.md)  
+> **Follow-on:** [`phase3-real-target-portability-closeout.md`](phase3-real-target-portability-closeout.md)  
 > **Preserved:** 138-case ApolloOS baseline + NewShell / ScrollRaster defect reports
 
 ## Demonstrated resolutions (not documentation-only)

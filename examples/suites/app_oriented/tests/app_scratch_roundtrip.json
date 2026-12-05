@@ -1,0 +1,40 @@
+{
+  "id": "app.scratch_roundtrip",
+  "description": "Application-oriented: RAM: scratch write and cleanup for disposable app workspace.",
+  "environment": "cli_without_workbench",
+  "required_capabilities": [
+    "sim.echo",
+    "sim.filesystem",
+    "sim.baseline",
+    "sim.cleanup"
+  ],
+  "resources": {
+    "min_free_bytes": 2048,
+    "max_scratch_bytes": 8192
+  },
+  "safety": {
+    "write_scope": "ram_volatile"
+  },
+  "prepare": [
+    {"op": "mkdir", "path": "RAM:atest/app/scratch/"},
+    {"op": "write", "path": "RAM:atest/app/scratch/out.txt", "data": "ok"}
+  ],
+  "execute": [
+    {"op": "echo", "text": "scratch-ready"}
+  ],
+  "assertions": [
+    {"kind": "output_equals", "value": "scratch-ready"},
+    {"kind": "path_present", "path": "RAM:atest/app/scratch/out.txt"}
+  ],
+  "evidence": [
+    {"kind": "stdout"},
+    {"kind": "baseline"}
+  ],
+  "cleanup": [
+    {"op": "rmdir", "path": "RAM:atest/app/scratch/"}
+  ],
+  "cleanup_verify": [
+    {"kind": "path_absent", "path": "RAM:atest/app/scratch/"},
+    {"kind": "memory_restored"}
+  ]
+}

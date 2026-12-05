@@ -20,7 +20,8 @@ Verify:
 
 ```bash
 atest list-adapters
-# {"adapters": ["isolated_observation", "simulated"]}
+# includes simulated, isolated_observation, disposable_amigaos_observation,
+# confined_echo_shell, plus any adapters registered by extensions
 ```
 
 ## Target configuration (separate from tests)
@@ -102,6 +103,17 @@ atest tests/echo.json --adapter simulated
 atest suite suite.manifest.json --target-config targets/simulated.json
 ```
 
+## Trusted extensions (not a sandbox)
+
+Python extension modules loaded via `--extension` or target-config `extensions`
+are **trusted executable code** in the host process. They can register operations,
+assertions and adapters, import arbitrary libraries, and access the filesystem
+and network with the privileges of the runner. Treat extension modules like any
+other code you choose to run — review them before loading. They are **not**
+sandboxed, isolated or capability-restricted beyond the framework's own
+operation/assertion safety gates (blocked physical EXEC names, mutating ops
+require `ram_volatile`, built-ins cannot be overridden).
+
 ## Register custom operations / assertions
 
 Create a module imported via `--extension` or target-config `extensions`:
@@ -148,23 +160,53 @@ atest suite suite.manifest.json \
   --extension consumer_extensions
 ```
 
-## Portable observation (simulated + isolated)
+## Register additional adapters (no core factory edit)
 
-The same definition `examples/tests/observe_directory_listing_ram_pass.json` runs against:
+```python
+from atestframework.adapt import register_adapter
+from atestframework.adapt.simulated import SimulatedAdapter
 
-```bash
-atest run observe_directory_listing_ram_pass.json --adapter simulated
-atest run observe_directory_listing_ram_pass.json --adapter isolated_observation
+def _factory(options):
+    return SimulatedAdapter(environment=str(options.get("environment", "cli_without_workbench")))
+
+register_adapter("my_lab_sim", _factory)
 ```
 
-`isolated_observation` is the verified offline FakeAmiga-style MCP observation path
-(not physical ApolloOS). Physical ApolloOS catalogue work remains a separate
-validation asset and is not required for suite authoring.
+Built-ins already registered: `simulated`, `isolated_observation`,
+`disposable_amigaos_observation`, `confined_echo_shell` (locked Echo Shell-route;
+no unrestricted EXEC).
 
-## Exit codes
+## Portable observation and Echo
 
-| Code | Meaning |
-| --- | --- |
-| 0 | All functional PASS; infrastructure COMPLETED; cleanup clean |
-| 2 | At least one functional FAIL with otherwise clean infra/cleanup |
-| 1 | Infrastructure / taint / cleanup / blocked / suite contract mismatch |
+Path/recursion-only observation (portable across fixture and disposable-shaped
+adapters):
+
+```bash
+atest run examples/tests/portable_observe_ram.json --adapter simulated
+atest run examples/tests/portable_observe_ram.json --adapter disposable_amigaos_observation
+```
+
+Formal Echo oracle (same JSON on simulated with `adapter_options.environment=workbench`,
+and on physical ApolloOS via `confined_echo_shell` target-config — ADR-0012):
+
+```bash
+python tools/demo_portable_real_targets.py
+```
+
+## Application-oriented suite
+
+```bash
+atest suite examples/suites/app_oriented/suite.manifest.json --adapter simulated
+```
+
+## Suite labels and exit codes (always agree)
+
+| Label | Exit | Meaning |
+| --- | --- | --- |
+| `SUITE_PASS` | 0 | All functional PASS; infra COMPLETED; cleanup clean |
+| `SUITE_ASSERTION_FAIL` | 2 | At least one functional FAIL with otherwise clean infra/cleanup |
+| `SUITE_INFRA_FAIL` | 1 | Infrastructure / taint / cleanup / blocked |
+| `SUITE_CONTRACT_MISMATCH` | 1 | Manifest `expected` functional values disagree with results |
+
+The JSON summary includes `accounting`, `label`, and `exit_code` fields that match
+the process exit status and stderr label.

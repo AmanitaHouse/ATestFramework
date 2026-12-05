@@ -32,6 +32,8 @@ def _clean_extensions():
 def test_list_adapters_includes_simulated_and_isolated():
     assert "simulated" in list_adapters()
     assert "isolated_observation" in list_adapters()
+    assert "disposable_amigaos_observation" in list_adapters()
+    assert "confined_echo_shell" in list_adapters()
 
 
 def test_register_custom_assertion_and_operation(tmp_path):
@@ -172,11 +174,85 @@ def test_cli_suite_and_adapter_selection(tmp_path, monkeypatch):
     assert rc == 0
 
 
-def test_target_config_rejects_unknown_adapter(tmp_path):
-    p = tmp_path / "bad.json"
-    p.write_text(json.dumps({"adapter": "nope"}), encoding="utf-8")
-    with pytest.raises(Exception):
-        load_target_config(p)
+def test_target_config_defers_unknown_adapter_to_create():
+    # Unknown adapters are validated at create_adapter so extensions can register.
+    cfg = load_target_config(None)
+    assert cfg.adapter == "simulated"
+    with pytest.raises(Exception, match="unknown adapter"):
+        create_adapter("nope_not_registered")
+
+
+def test_register_adapter_without_factory_edit():
+    from atestframework.adapt.builtins import ensure_builtin_adapters
+    from atestframework.adapt.registry import clear_adapter_registry, register_adapter
+    from atestframework.adapt.simulated import SimulatedAdapter
+
+    clear_adapter_registry()
+    ensure_builtin_adapters(force=True)
+
+    def _factory(_opts):
+        return SimulatedAdapter()
+
+    register_adapter("consumer_custom_adapter", _factory)
+    assert "consumer_custom_adapter" in list_adapters()
+    assert isinstance(create_adapter("consumer_custom_adapter"), SimulatedAdapter)
+
+
+def test_suite_label_agrees_with_exit_code(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "fail.json").write_text(
+        json.dumps(
+            {
+                "id": "cli.fail",
+                "description": "intentional fail",
+                "environment": "cli_without_workbench",
+                "required_capabilities": [
+                    "sim.echo",
+                    "sim.baseline",
+                ],
+                "resources": {"min_free_bytes": 0, "max_scratch_bytes": 0},
+                "safety": {"write_scope": "none"},
+                "prepare": [],
+                "execute": [{"op": "echo", "text": "x"}],
+                "assertions": [{"kind": "output_equals", "value": "y"}],
+                "evidence": [{"kind": "stdout"}, {"kind": "baseline"}],
+                "cleanup": [],
+                "cleanup_verify": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    manifest = tmp_path / "suite.manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "id": "cli.fail.suite",
+                "tests": ["tests/fail.json"],
+                "expected": {"cli.fail": {"functional": "FAIL"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    rc = cli_main(
+        [
+            "suite",
+            str(manifest),
+            "--adapter",
+            "simulated",
+            "--state-dir",
+            str(tmp_path / "state"),
+        ]
+    )
+    assert rc == 2
+    captured = capsys.readouterr()
+    assert "SUITE_ASSERTION_FAIL" in captured.err
+    payload = json.loads(captured.out)
+    assert payload["label"] == "SUITE_ASSERTION_FAIL"
+    assert payload["exit_code"] == 2
+    assert payload["accounting"]["functional_fail"] == 1
+    assert payload["accounting"]["exit_code"] == 2
 
 
 def test_portable_ram_observe_on_both_adapters(tmp_path):

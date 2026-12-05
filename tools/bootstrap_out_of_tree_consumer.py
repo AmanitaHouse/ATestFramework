@@ -234,6 +234,35 @@ def main() -> int:
         cwd=dest,
         env=env,
     )
+    # Same observe definition against disposable AmigaOS-shaped observation adapter.
+    disposable_cfg = dest / "targets" / "disposable_amigaos_observation.json"
+    disposable_cfg.write_text(
+        '{\n  "adapter": "disposable_amigaos_observation",\n'
+        '  "target_id": "disposable-amigaos-obs"\n}\n',
+        encoding="utf-8",
+    )
+    # Prefer path/recursion-only portable observe when present in the installed tree.
+    portable = ROOT / "examples" / "tests" / "portable_observe_ram.json"
+    observe_path = "tests/observe_ram.json"
+    if portable.is_file():
+        # Copy portable def into consumer tree so assertions stay path/recursion-only.
+        (dest / "tests" / "portable_observe_ram.json").write_text(
+            portable.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        observe_path = "tests/portable_observe_ram.json"
+    run(
+        [
+            str(atest),
+            "run",
+            observe_path,
+            "--target-config",
+            "targets/disposable_amigaos_observation.json",
+            "--state-dir",
+            str(dest / ".atestframework" / "host-state" / "disposable-obs"),
+        ],
+        cwd=dest,
+        env=env,
+    )
     print("OUT_OF_TREE_CONSUMER_PASS", flush=True)
     print(f"consumer_dir={dest}", flush=True)
     return 0

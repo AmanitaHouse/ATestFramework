@@ -64,6 +64,58 @@ def exit_code_for_suite(results: list) -> int:
     return 0
 
 
+def suite_accounting(results: list, mismatches: list[str]) -> dict:
+    """Complete suite accounting; label and exit_code always agree."""
+    from atestframework.results.types import CleanupDisposition, FunctionalVerdict
+
+    total = len(results)
+    functional_pass = sum(
+        1 for r in results if r.functional == FunctionalVerdict.PASS
+    )
+    functional_fail = sum(
+        1 for r in results if r.functional == FunctionalVerdict.FAIL
+    )
+    functional_other = total - functional_pass - functional_fail
+    infra_completed = sum(
+        1
+        for r in results
+        if r.infrastructure == InfrastructureOutcome.COMPLETED
+    )
+    cleanup_clean = sum(
+        1
+        for r in results
+        if r.cleanup
+        in {
+            CleanupDisposition.CLEAN,
+            CleanupDisposition.CLEANUP_NOT_REQUIRED,
+        }
+    )
+    tainted = sum(1 for r in results if r.tainted)
+    if mismatches:
+        label = "SUITE_CONTRACT_MISMATCH"
+        exit_code = 1
+    else:
+        exit_code = exit_code_for_suite(results)
+        if exit_code == 0:
+            label = "SUITE_PASS"
+        elif exit_code == 2:
+            label = "SUITE_ASSERTION_FAIL"
+        else:
+            label = "SUITE_INFRA_FAIL"
+    return {
+        "total": total,
+        "functional_pass": functional_pass,
+        "functional_fail": functional_fail,
+        "functional_other": functional_other,
+        "infrastructure_completed": infra_completed,
+        "cleanup_clean": cleanup_clean,
+        "tainted": tainted,
+        "contract_mismatches": len(mismatches),
+        "label": label,
+        "exit_code": exit_code,
+    }
+
+
 def _resolve_config(args) -> TargetConfig:
     cfg = load_target_config(getattr(args, "target_config", None))
     adapter = getattr(args, "adapter", None) or cfg.adapter
@@ -85,7 +137,12 @@ def _resolve_config(args) -> TargetConfig:
 
 
 def _prepare_runtime(cfg: TargetConfig):
+    from atestframework.adapt.builtins import ensure_builtin_adapters
+    from atestframework.adapt.registry import clear_adapter_registry
+
     clear_extensions()
+    clear_adapter_registry()
+    ensure_builtin_adapters(force=True)
     if cfg.extensions:
         import_extension_modules(cfg.extensions)
     state_dir = Path(cfg.state_dir) if cfg.state_dir else default_state_dir()
@@ -157,13 +214,14 @@ def cmd_suite(args) -> int:
             mismatches.append(
                 f"{r.test_id}: expected functional={want} got={r.functional.value}"
             )
+    accounting = suite_accounting(results, mismatches)
     summary["mismatches"] = mismatches
+    summary["accounting"] = accounting
+    summary["label"] = accounting["label"]
+    summary["exit_code"] = accounting["exit_code"]
     print(json.dumps(summary, indent=2))
-    if mismatches:
-        print("SUITE_MISMATCH", file=sys.stderr)
-        return 1
-    print("SUITE_PASS", file=sys.stderr)
-    return exit_code_for_suite(results)
+    print(accounting["label"], file=sys.stderr)
+    return int(accounting["exit_code"])
 
 
 def cmd_list_adapters(_args) -> int:
@@ -193,9 +251,8 @@ def main(argv: list[str] | None = None) -> int:
     def add_common(p: argparse.ArgumentParser) -> None:
         p.add_argument(
             "--adapter",
-            choices=list(list_adapters()),
             default=None,
-            help="Target adapter (overrides target-config)",
+            help="Target adapter name (overrides target-config; see list-adapters)",
         )
         p.add_argument(
             "--target-config",

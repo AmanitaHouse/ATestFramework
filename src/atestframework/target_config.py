@@ -7,12 +7,6 @@ from pathlib import Path
 from typing import Any
 
 
-ALLOWED_ADAPTERS = frozenset({
-    "simulated",
-    "isolated_observation",
-})
-
-
 @dataclass(frozen=True)
 class TargetConfig:
     """Host-side target binding — never embed this in test JSON."""
@@ -38,6 +32,11 @@ class TargetConfigError(ValueError):
 
 
 def load_target_config(path: Path | str | None) -> TargetConfig:
+    """Load target config JSON.
+
+    Adapter name existence is validated at ``create_adapter`` time so that
+    extension modules may register additional adapters before construction.
+    """
     if path is None:
         return TargetConfig()
     p = Path(path)
@@ -45,10 +44,8 @@ def load_target_config(path: Path | str | None) -> TargetConfig:
     if not isinstance(raw, dict):
         raise TargetConfigError("target config must be a JSON object")
     adapter = str(raw.get("adapter", "simulated")).strip()
-    if adapter not in ALLOWED_ADAPTERS:
-        raise TargetConfigError(
-            f"unknown adapter {adapter!r}; allowed={sorted(ALLOWED_ADAPTERS)}"
-        )
+    if not adapter:
+        raise TargetConfigError("adapter must be a non-empty string")
     target_id = str(raw.get("target_id", "sim-target")).strip() or "sim-target"
     state_dir = raw.get("state_dir")
     if state_dir is not None:

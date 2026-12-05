@@ -21,7 +21,8 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Phase 1** | Foundational Design | **Complete** | Charter, `DP-01`–`DP-15`, architecture, terminology, ADRs `0001`–`0009` |
 | **Phase 2** | Discovery, Capability Audit & Specification Design | **In progress** | Observed discovery trees retained; inventory not fully verified; no verified operational baseline |
 | **Phase 3** | Technology Selection & Vertical-Slice Prototype | **Partially complete** | Stack + simulated runner; formal observation; ApolloOS behavioural/native catalogue **baseline accepted (138)**; catalogue expansion **suspended** |
-| **Phase 3b** | Framework Reusability & Portable Suites | **Practical increment delivered** | CLI suite/adapters; registered extensions; out-of-tree installed consumer; portable observation dual-adapter |
+| **Phase 3b** | Framework Reusability & Portable Suites | **Accepted** | Consumer workflow milestone accepted; real-target portability follow-on delivered |
+| **Phase 3c** | Real-target portability | **Practical increment delivered** | Adapter registry; physical ApolloOS confined Echo + disposable AmigaOS observation via CLI; app suite; suite accounting |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | AmigaOS target profile; generalise ApolloOS-specific assumptions |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
@@ -85,8 +86,20 @@ details.
 6. User guide: [`user/installation-and-suites.md`](user/installation-and-suites.md).
 7. Close-out: [`discovery/phase3-framework-reusability-closeout.md`](discovery/phase3-framework-reusability-closeout.md).
 
-**Still deferred (not Phase 3b blockers):** AmigaOS physical target profile; additional
-non-MCP adapters; physical ApolloOS catalogue expansion (remains suspended).
+**Accepted:** Phase 3b consumer workflow milestone.
+
+### Phase 3c follow-on (delivered)
+
+1. `register_adapter` so integrations need not edit the core factory.
+2. Same portable defs against physical ApolloOS (confined Echo) and disposable
+   AmigaOS observation via CLI + target-config.
+3. Suite summary labels / complete accounting / exit codes agree.
+4. Extensions documented as trusted executable code (not sandboxed).
+5. Independent application-oriented suite (`examples/suites/app_oriented/`).
+6. Close-out: [`discovery/phase3-real-target-portability-closeout.md`](discovery/phase3-real-target-portability-closeout.md).
+
+**Still deferred:** live disposable WinUAE Echo when MCP is down; AmigaOS catalogue
+campaign; unrestricted EXEC; ApolloOS catalogue expansion (suspended).
 
 ---
 

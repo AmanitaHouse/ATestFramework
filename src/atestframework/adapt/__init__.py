@@ -1,6 +1,6 @@
 from .discovery import TargetDiscovery
 from .errors import AdapterError, BaselineError, CleanupError, CommunicationsError, ResourceBreach
-from .factory import create_adapter, list_adapters
+from .factory import create_adapter, list_adapters, register_adapter
 from .paths import WORKSPACE_PREFIX, path_in_workspace, validate_sim_path, validate_target_id
 from .protocol import (
     AdapterStateView,
@@ -29,6 +29,7 @@ __all__ = [
     "create_adapter",
     "list_adapters",
     "path_in_workspace",
+    "register_adapter",
     "validate_sim_path",
     "validate_target_id",
 ]

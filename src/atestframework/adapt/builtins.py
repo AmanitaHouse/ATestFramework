@@ -1,0 +1,152 @@
+"""Built-in adapter factories registered into the adapter registry.
+
+Physical contact adapters preserve existing safety restrictions: confined Echo
+Shell-route only (no unrestricted EXEC); disposable observation uses the
+verified FakeAmiga-style MCP path with an AmigaOS-shaped RAM: fixture.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Mapping
+
+from atestframework.adapt.registry import register_adapter
+from atestframework.adapt.simulated import SimulatedAdapter
+from atestframework.target_config import TargetConfigError
+
+_BUILTINS_REGISTERED = False
+
+
+def _factory_simulated(options: Mapping[str, Any]) -> SimulatedAdapter:
+    environment = str(options.get("environment", "cli_without_workbench"))
+    return SimulatedAdapter(environment=environment)
+
+
+def _factory_isolated_observation(options: Mapping[str, Any]) -> Any:
+    from atestframework.adapt.amigent.binding import TargetBinding
+    from atestframework.adapt.amigent.lifecycle_adapter import (
+        IsolatedAmigentObservationAdapter,
+    )
+    from atestframework.adapt.mcp.simulated import (
+        SimulatedMcpExchange,
+        SimulatedScenario,
+    )
+
+    framework_target_id = str(options.get("framework_target_id", "iso-obs-target"))
+    machine_selector = str(options.get("machine_selector", "Box"))
+    expected_roster_id = str(options.get("expected_roster_id", "id-box"))
+    list_payload = options.get(
+        "list_payload",
+        "DIR          0 2026-11-02 10:00:00 T",
+    )
+    if list_payload is not None and not isinstance(list_payload, str):
+        raise TargetConfigError("adapter_options.list_payload must be a string")
+
+    binding = TargetBinding(
+        framework_target_id=framework_target_id,
+        machine_selector=machine_selector,
+        expected_roster_id=expected_roster_id,
+    )
+    scenario = SimulatedScenario(
+        require_machine_selector=machine_selector,
+        list_payload=list_payload,
+    )
+    return IsolatedAmigentObservationAdapter(
+        exchange=SimulatedMcpExchange(scenario),
+        binding=binding,
+    )
+
+
+def _factory_disposable_amigaos_observation(options: Mapping[str, Any]) -> Any:
+    """Verified disposable AmigaOS-shaped observation (FakeAmiga MCP fixtures).
+
+    Default RAM: listing mirrors disposable Shell-route evidence
+    (Clipboards, ENV, T) so portable path/recursion assertions apply without
+    unrestricted EXEC. Live WinUAE MCP may be substituted later via a
+    separately registered adapter — this factory does not open network ports.
+    """
+    opts = dict(options)
+    opts.setdefault("framework_target_id", "disposable-amigaos-obs")
+    # Keep roster/machine ids aligned with SimulatedScenario baseline identity
+    # (id-box / Box); customise only the RAM: listing shape.
+    opts.setdefault("machine_selector", "Box")
+    opts.setdefault("expected_roster_id", "id-box")
+    # Three DIR entries — matches disposable-r92 RAM: rehearsal layout names.
+    opts.setdefault(
+        "list_payload",
+        "DIR          0 2026-11-02 10:00:00 Clipboards\n"
+        "DIR          0 2026-11-02 10:00:00 ENV\n"
+        "DIR          0 2026-11-02 10:00:00 T",
+    )
+    return _factory_isolated_observation(opts)
+
+
+def _require_str(options: Mapping[str, Any], key: str) -> str:
+    value = options.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise TargetConfigError(
+            f"adapter_options.{key} is required for confined_echo_shell"
+        )
+    return value.strip()
+
+
+def _factory_confined_echo_shell(options: Mapping[str, Any]) -> Any:
+    """Confined Echo Shell-route adapter (physical ApolloOS or disposable).
+
+    Requires host/port/roster/key/amigent_src. Never enables classic EXEC.
+    """
+    from atestframework.adapt.amigent.physical_echo_shell_adapter import (
+        PhysicalEchoShellAdapter,
+    )
+
+    host = _require_str(options, "host")
+    roster = _require_str(options, "roster")
+    key = _require_str(options, "key")
+    amigent_src = Path(_require_str(options, "amigent_src"))
+    if not amigent_src.is_dir():
+        raise TargetConfigError(
+            f"adapter_options.amigent_src is not a directory: {amigent_src}"
+        )
+    port_raw = options.get("port", 6801)
+    try:
+        port = int(port_raw)
+    except (TypeError, ValueError) as exc:
+        raise TargetConfigError("adapter_options.port must be an integer") from exc
+    environment = str(options.get("environment", "workbench"))
+    return PhysicalEchoShellAdapter(
+        host=host,
+        port=port,
+        roster=roster,
+        key=key,
+        amigent_src=amigent_src,
+        environment=environment,
+        confined_echo_shell_route=True,
+        objective_authorised=bool(options.get("objective_authorised", True)),
+    )
+
+
+def ensure_builtin_adapters(*, force: bool = False) -> None:
+    """Idempotently register built-in adapters into the process registry."""
+    global _BUILTINS_REGISTERED
+    if _BUILTINS_REGISTERED and not force:
+        # Re-register if a prior clear emptied the registry.
+        from atestframework.adapt.registry import list_adapters
+
+        if list_adapters():
+            return
+    register_adapter("simulated", _factory_simulated, replace=True)
+    register_adapter(
+        "isolated_observation", _factory_isolated_observation, replace=True
+    )
+    register_adapter(
+        "disposable_amigaos_observation",
+        _factory_disposable_amigaos_observation,
+        replace=True,
+    )
+    register_adapter(
+        "confined_echo_shell", _factory_confined_echo_shell, replace=True
+    )
+    _BUILTINS_REGISTERED = True
+
+
+# Register on import so ``create_adapter`` works without an explicit call.
+ensure_builtin_adapters()

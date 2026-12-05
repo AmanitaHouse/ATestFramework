@@ -39,10 +39,12 @@ ATestFramework is designed to:
 | AmiGent / physical Shell-route adapters | Operational for authorised ApolloOS work; not a portable product CLI |
 | ApolloOS native behavioural catalogue | **138 cases** accepted as validation baseline; expansion **suspended** |
 | Known ApolloOS defects (retained) | NewShell reclaim; ScrollRaster ink destruction |
-| AmigaOS target profile | Not started |
+| AmigaOS target profile | Disposable observation adapter + portable defs demonstrated |
 | Multi-adapter CLI + suite runner | `atest run` / `atest suite` / `atest list-adapters` |
-| Extension registration | `register_operation` / `register_assertion` (safety-preserving) |
+| Adapter registration | `register_adapter` (extensions need not edit the factory) |
+| Extension registration | `register_operation` / `register_assertion` (trusted code; safety-preserving) |
 | Out-of-tree consumer | Demonstrated via installed package (`tools/bootstrap_out_of_tree_consumer.py`) |
+| Real-target portability | Physical ApolloOS confined Echo + disposable AmigaOS observation via CLI |
 
 ## Quick start (simulated — no physical target)
 
@@ -73,7 +75,14 @@ Creates a sibling `atest-consumer-demo` project, installs this package into a ve
 source-tree `PYTHONPATH`), runs a custom-extension suite on `simulated`, and reuses the
 same portable observation definition on `isolated_observation`.
 
-Close-out: [`docs/discovery/phase3-framework-reusability-closeout.md`](docs/discovery/phase3-framework-reusability-closeout.md).
+Close-outs:
+[`docs/discovery/phase3-framework-reusability-closeout.md`](docs/discovery/phase3-framework-reusability-closeout.md),
+[`docs/discovery/phase3-real-target-portability-closeout.md`](docs/discovery/phase3-real-target-portability-closeout.md).
+
+```bash
+atest suite examples/suites/app_oriented/suite.manifest.json --adapter simulated
+python tools/demo_portable_real_targets.py
+```
 
 ## ApolloOS validation assets (preserved)
 
