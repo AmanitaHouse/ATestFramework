@@ -4,6 +4,14 @@
 > locked here. Physical EXEC remains **blocked** (no exception). Area C /
 > C-REQ-3 option D feasibility is tracked separately
 > ([`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md)).
+>
+> **Capture plumbing note (AmigaOS 3.1 SystemTags):** Shell-internal unqualified
+> `Echo` did **not** deliver bytes to a custom `SYS_Output` FileHandle in the
+> accepted standalone harness. The bounded-capture experiment that passed used
+> external `C:Echo`. Preserve that compatibility finding; the oracle command
+> text below remains the behavioural specification for resource-safe EXEC once
+> the daemon path is honest — do not conflate the `C:Echo` plumbing proof with
+> Shell-internal Echo compatibility.
 
 ## 1. Exact command
 
