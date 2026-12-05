@@ -40,17 +40,22 @@ ATestFramework is designed to:
 | ApolloOS native behavioural catalogue | **138 cases** accepted as validation baseline; expansion **suspended** |
 | Known ApolloOS defects (retained) | NewShell reclaim; ScrollRaster ink destruction |
 | AmigaOS target profile | Not started |
-| User-facing multi-adapter CLI | Simulated only (`atest` hardcodes `SimulatedAdapter`) |
+| Multi-adapter CLI + suite runner | `atest run` / `atest suite` / `atest list-adapters` |
+| Extension registration | `register_operation` / `register_assertion` (safety-preserving) |
+| Out-of-tree consumer | Demonstrated via installed package (`tools/bootstrap_out_of_tree_consumer.py`) |
 
 ## Quick start (simulated — no physical target)
 
-Requires Python 3.11+.
+Requires Python 3.11+. Consumer guide:
+[`docs/user/installation-and-suites.md`](docs/user/installation-and-suites.md).
 
 ```bash
 python -m pip install -e ".[dev]"
 python -m pytest
-python -m atestframework.cli examples/tests/echo_pass.json
-python -m atestframework.cli examples/tests/observe_directory_listing_pass.json
+atest list-adapters
+atest run examples/tests/echo_pass.json --adapter simulated
+atest suite examples/suites/reusable_smoke/suite.manifest.json --adapter simulated
+atest run examples/tests/observe_directory_listing_ram_pass.json --adapter isolated_observation
 ```
 
 Evidence defaults to `.atestframework/host-state/runs/<run_id>/` (gitignored).
@@ -58,17 +63,17 @@ Evidence defaults to `.atestframework/host-state/runs/<run_id>/` (gitignored).
 Provisional CLI exits: `0` entirely successful; `2` assertion FAIL with clean infra/cleanup;
 `1` infrastructure, taint, cleanup failure, or blocked.
 
-### Independent suite (public interfaces only)
-
-A small suite demonstrates authoring and executing tests **without modifying core framework
-code** and **without** the ApolloOS catalogue:
+### Out-of-tree installed-package demo
 
 ```bash
-python examples/suites/reusable_smoke/run_suite.py
+python tools/bootstrap_out_of_tree_consumer.py
 ```
 
-See [`examples/suites/reusable_smoke/README.md`](examples/suites/reusable_smoke/README.md).
-Assessment: [`docs/discovery/phase3-framework-reusability-assessment.md`](docs/discovery/phase3-framework-reusability-assessment.md).
+Creates a sibling `atest-consumer-demo` project, installs this package into a venv (no
+source-tree `PYTHONPATH`), runs a custom-extension suite on `simulated`, and reuses the
+same portable observation definition on `isolated_observation`.
+
+Close-out: [`docs/discovery/phase3-framework-reusability-closeout.md`](docs/discovery/phase3-framework-reusability-closeout.md).
 
 ## ApolloOS validation assets (preserved)
 

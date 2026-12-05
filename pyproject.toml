@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "atestframework"
-version = "0.1.0a4"
-description = "Host-side foundation for ATestFramework (simulated adapter + restricted MCP/stdio + isolated AmiGent admission)"
+version = "0.1.0a5"
+description = "Reusable host framework for Amiga-compatible OS/application testing (adapters, suites, extensions)"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

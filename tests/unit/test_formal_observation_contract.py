@@ -266,9 +266,9 @@ def test_gate_refuses_nonfictional_caps_without_verified_lease(prepared) -> None
         environment="workbench",
         fictional=False,
     )
-    with pytest.raises(AdmissionError, match="formal-observation ownership"):
+    with pytest.raises(AdmissionError, match="verified formal-observation"):
         admit_capabilities(world.defn, caps)
-    with pytest.raises(AdmissionError, match="formal-observation ownership"):
+    with pytest.raises(AdmissionError, match="verified formal-observation"):
         admit_capabilities(world.defn, caps, adapter=session.adapter)
     # The gate itself verifies the lease against the adapter's sealed ownership.
     admit_capabilities(
@@ -278,7 +278,7 @@ def test_gate_refuses_nonfictional_caps_without_verified_lease(prepared) -> None
     claim = json.loads(claim_path.read_text(encoding="utf-8"))
     claim["run_id"] = "forged-run"
     claim_path.write_text(json.dumps(claim), encoding="utf-8")
-    with pytest.raises(AdmissionError, match="formal-observation ownership"):
+    with pytest.raises(AdmissionError, match="verified formal-observation"):
         admit_capabilities(
             world.defn, caps, adapter=session.adapter, execution_lease=session.lease
         )

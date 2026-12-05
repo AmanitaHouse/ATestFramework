@@ -12,15 +12,22 @@ from atestframework.amiga_dos_regression import SUITE_PASS_TOKEN
 from atestframework.apolloos_native_coverage import (
     SUITE_PASS_TOKEN as NATIVE_SUITE_PASS_TOKEN,
 )
+from atestframework.extensions.registry import (
+    get_assertion,
+    get_operation,
+    is_mutating_op,
+    known_assertions,
+    known_ops,
+    mutating_ops,
+    operation_capability,
+)
 from atestframework.model.types import (
     ALLOWED_ENVIRONMENTS,
     ALLOWED_WRITE_SCOPES,
     BEHAVIOURAL_OPS,
     BLOCKED_PHYSICAL_OPS,
-    KNOWN_ASSERTIONS,
     KNOWN_CLEANUP_VERIFY,
     KNOWN_EVIDENCE,
-    KNOWN_OPS,
     OBSERVATION_OPS,
     AssertionSpec,
     CleanupVerifySpec,
@@ -31,20 +38,13 @@ from atestframework.model.types import (
     TestDefinition,
 )
 
-OP_CAPABILITIES = {
-    "echo": "sim.echo",
-    "noop": "sim.echo",
-    "mkdir": "sim.filesystem",
-    "write": "sim.filesystem",
-    "rmdir": "sim.filesystem",
-    "consume_memory": "sim.filesystem",
-    "observe_directory_listing": "obs.directory_listing",
-    "observe_amiga_dos_command": "obs.amiga_dos_command",
-    "observe_amiga_dos_regression": "obs.amiga_dos_command",
-    "observe_apolloos_native_coverage": "obs.amiga_dos_command",
-}
+def _refresh_mutating_ops() -> frozenset[str]:
+    """Effective mutating ops (built-ins + registered extensions)."""
+    return mutating_ops()
 
-MUTATING_OPS = frozenset({"mkdir", "write", "rmdir", "consume_memory"})
+
+# Imported by lifecycle/runner; always recompute via mutating_ops() for extensions.
+MUTATING_OPS = mutating_ops()
 
 OBSERVATION_ASSERTIONS = frozenset({
     "observation_entry_count_equals",
@@ -74,11 +74,11 @@ class ValidationError(ValueError):
 def required_capabilities_for(defn: TestDefinition) -> set[str]:
     needed: set[str] = set(defn.required_capabilities)
     for op in (*defn.prepare, *defn.execute, *defn.cleanup):
-        cap = OP_CAPABILITIES.get(op.op.lower())
+        cap = operation_capability(op.op)
         if cap:
             needed.add(cap)
     needed.add("sim.baseline")
-    if any(op.op.lower() in MUTATING_OPS for op in (*defn.prepare, *defn.execute)):
+    if any(is_mutating_op(op.op) for op in (*defn.prepare, *defn.execute)):
         needed.add("sim.cleanup")
     return needed
 
@@ -127,9 +127,26 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                 f"{field}: physical EXEC operation {op.op!r} is blocked "
                 "(AmiGent Area C incomplete)"
             )
-        if name not in KNOWN_OPS:
+        if name not in known_ops():
             raise ValidationError(f"{field}: unknown operation {op.op!r}")
-        if name in MUTATING_OPS and write_scope != "ram_volatile":
+        ext = get_operation(name)
+        if ext is not None:
+            if ext.mutating and write_scope != "ram_volatile":
+                raise ValidationError(
+                    f"{field}: operation {op.op!r} requires write_scope ram_volatile"
+                )
+            if write_scope == "none" and ext.write_scope == "ram_volatile":
+                raise ValidationError(
+                    f"{field}: operation {op.op!r} requires write_scope ram_volatile"
+                )
+            if field == "cleanup" and not ext.allow_in_cleanup and ext.mutating:
+                raise ValidationError(
+                    f"{field}: extension operation {op.op!r} refused in cleanup"
+                )
+            if ext.validate is not None:
+                ext.validate(op, field)
+            continue
+        if is_mutating_op(name) and write_scope != "ram_volatile":
             raise ValidationError(
                 f"{field}: operation {op.op!r} requires write_scope ram_volatile"
             )
@@ -294,7 +311,7 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
     _check_ops(defn.cleanup, "cleanup", defn.safety.write_scope)
 
     mutating = any(
-        op.op.lower() in MUTATING_OPS for op in (*defn.prepare, *defn.execute)
+        is_mutating_op(op.op) for op in (*defn.prepare, *defn.execute)
     )
     if mutating:
         if not defn.cleanup:
@@ -459,8 +476,13 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
         )
 
     for a in defn.assertions:
-        if a.kind not in KNOWN_ASSERTIONS:
+        if a.kind not in known_assertions():
             raise ValidationError(f"unknown assertion kind {a.kind!r}")
+        ext_a = get_assertion(a.kind)
+        if ext_a is not None:
+            if ext_a.validate is not None:
+                ext_a.validate(a)
+            continue
         if a.kind in {"output_equals", "output_contains"}:
             if "value" not in a.args:
                 raise ValidationError(f"assertion {a.kind} requires value")

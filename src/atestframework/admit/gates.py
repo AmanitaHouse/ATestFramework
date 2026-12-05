@@ -3,7 +3,8 @@ from __future__ import annotations
 from atestframework.adapt.protocol import CapabilitySet, ResourceSnapshot
 from atestframework.disposition.store import DispositionStore
 from atestframework.model.types import BLOCKED_PHYSICAL_OPS, Operation, TestDefinition
-from atestframework.validate.validate import MUTATING_OPS, required_capabilities_for
+from atestframework.extensions.registry import is_mutating_op
+from atestframework.validate.validate import required_capabilities_for
 
 
 class AdmissionError(Exception):
@@ -137,7 +138,7 @@ def _assess_op(op: Operation, write_scope: str) -> None:
             "(AmiGent Area C incomplete)",
             test_specific=True,
         )
-    if name in MUTATING_OPS and write_scope != "ram_volatile":
+    if is_mutating_op(name) and write_scope != "ram_volatile":
         raise AdmissionError(
             f"operation {op.op!r} refused: write_scope {write_scope!r} not admitted",
             test_specific=True,

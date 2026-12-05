@@ -21,10 +21,12 @@ From the repository root (editable install recommended):
 
 ```bash
 python -m pip install -e ".[dev]"
+atest suite examples/suites/reusable_smoke/suite.manifest.json --adapter simulated
+# or the thin public-API driver:
 python examples/suites/reusable_smoke/run_suite.py
 ```
 
-Evidence lands under `.atestframework/host-state/reusable-smoke/` (gitignored).
+Evidence lands under `.atestframework/host-state/` (gitignored).
 
 ## Expected outcome
 

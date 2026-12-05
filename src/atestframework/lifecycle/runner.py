@@ -51,8 +51,8 @@ from atestframework.results.types import (
     RunResult,
     StageRecord,
 )
+from atestframework.extensions.registry import get_assertion, is_mutating_op
 from atestframework.validate.validate import (
-    MUTATING_OPS,
     OBSERVATION_ASSERTIONS,
     validate_test_definition,
 )
@@ -71,7 +71,7 @@ STAGE_NAMES = {
 
 
 def _ops_mutate(ops) -> bool:
-    return any(op.op.lower() in MUTATING_OPS for op in ops)
+    return any(is_mutating_op(op.op) for op in ops)
 
 
 def evaluate_assertions(
@@ -129,6 +129,13 @@ def evaluate_assertions(
                     f"{a.kind}: field {field} mismatch "
                     f"(expected {expected!r}, got {actual!r})"
                 )
+        else:
+            ext = get_assertion(a.kind)
+            if ext is None:
+                return False, f"unknown assertion kind {a.kind!r}"
+            ok, detail = ext.evaluate(a, output, view, observation)
+            if not ok:
+                return False, detail
     return True, "assertions satisfied"
 
 

@@ -161,8 +161,15 @@ class SimulatedAdapter:
 
     def probe_capabilities(self) -> CapabilitySet:
         self._contact(1)
+        from atestframework.extensions.registry import get_operation, known_ops
+
+        caps = set(self.capabilities)
+        for name in known_ops():
+            ext = get_operation(name)
+            if ext is not None:
+                caps.add(ext.capability)
         return CapabilitySet(
-            capabilities=self.capabilities,
+            capabilities=frozenset(caps),
             environment=self.environment,
             fictional=True,
         )
@@ -629,7 +636,25 @@ class SimulatedAdapter:
                     self.last_rc = 0
                 outputs.append(self.last_output)
             else:
-                raise ValueError(f"unsupported simulated op {op.op!r}")
+                from atestframework.extensions.registry import get_operation
+
+                ext = get_operation(name)
+                if ext is None or ext.simulate is None:
+                    raise ValueError(f"unsupported simulated op {op.op!r}")
+                if cleanup_mode and not ext.allow_in_cleanup:
+                    raise CleanupError(
+                        f"extension operation {op.op!r} refused in cleanup"
+                    )
+                if cleanup_mode and ext.mutating:
+                    raise CleanupError("cleanup cannot perform new allocations")
+                ext.simulate(
+                    self,
+                    op,
+                    phase=phase,
+                    max_scratch_bytes=max_scratch_bytes,
+                    cleanup_mode=cleanup_mode,
+                    outputs=outputs,
+                )
         if outputs:
             self.last_output = outputs[-1]
         result: dict[str, Any] = {

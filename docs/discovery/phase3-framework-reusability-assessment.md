@@ -5,6 +5,8 @@
 > **suspend** further ApolloOS catalogue expansion while reorienting to the Charter mission
 > (reusable testing for Amiga-compatible OS and applications).  
 > **Demonstration:** [`examples/suites/reusable_smoke/`](../../examples/suites/reusable_smoke/)  
+> **Practical close-out:** [`phase3-framework-reusability-closeout.md`](phase3-framework-reusability-closeout.md)
+> (CLI, extensions, out-of-tree installed consumer — **demonstrated**, not documentation-only).  
 > **Preserved assets:** ApolloOS catalogue accounting + NewShell / ScrollRaster defect reports
 > remain validation evidence; they are **not** reopened here.
 
@@ -31,7 +33,10 @@
 - `atestframework.adapt.protocol.TargetAdapter` + `SimulatedAdapter`
 - `atestframework.disposition.DispositionStore`
 - `atestframework.results.RunResult` (three dimensions)
-- CLI `python -m atestframework.cli <test.json>` (simulated only today)
+- CLI `atest run` / `atest suite` / `atest list-adapters` with `--adapter` /
+  `--target-config` / `--extension`
+- `atestframework.extensions` — `register_operation` / `register_assertion`
+- `atestframework.target_config` + `adapt.factory` (`simulated`, `isolated_observation`)
 - Host evidence layout under `.atestframework/host-state/`
 
 ### ApolloOS / campaign-specific (validation assets — preserve, do not expand for now)
@@ -65,34 +70,36 @@ PYTHONPATH=src python3 examples/suites/reusable_smoke/run_suite.py
 - Assertion FAIL does not collapse infrastructure/cleanup (DP-14).
 - No import of ApolloOS catalogue modules is required.
 
-**What this does not demonstrate**
+**What the smoke suite alone did not demonstrate** (closed in the practical close-out)
 
-- Physical ApolloOS or AmigaOS execution of the same suite.
-- Plugging an alternate adapter via CLI flags.
-- Authoring a new assertion kind or execute op without a core whitelist change.
+- Plugging an alternate adapter via CLI flags → **closed** (`--adapter` /
+  `--target-config`).
+- Authoring a new assertion/op without a core whitelist change → **closed**
+  (`register_*` + `--extension`).
+- Out-of-tree installed-package consumer → **closed**
+  (`tools/bootstrap_out_of_tree_consumer.py`).
+- Physical ApolloOS / AmigaOS execution of the same suite → **still deferred**
+  (portable defs demonstrated on `simulated` + verified `isolated_observation`).
 
-## 4. Assessed dimensions (gaps from demonstration, not redesign speculation)
+## 4. Assessed dimensions (updated after practical close-out)
 
 | Dimension | Finding | Evidence |
 | --- | --- | --- |
-| **Target portability** | Simulated path is OS-agnostic; physical path encodes ApolloOS Shell-route, AmiGent roster/TLS, and ApolloOS-specific ops | Physical adapters under `adapt/amigent/`; no AmigaOS profile |
-| **Adapter independence** | Protocol exists; **CLI hardcodes `SimulatedAdapter()`** and has no `--adapter` | Gap probe: `CLI_HARDCODES_SIMULATED True` |
-| **Test definition extensibility** | New JSON tests work for **known** ops/assertions; unknown assertion kinds are rejected at load | Gap probe: `unknown assertion kind 'custom_suite_oracle'` |
-| **Model-independent execution** | Suite runs deterministically with no AI/MCP in the loop | `run_suite.py` exit 0 |
-| **Installation** | `pip install -e ".[dev]"` + `atest` script works for single simulated tests | [`pyproject.toml`](../../pyproject.toml); README examples |
-| **User-facing documentation** | README/roadmap still describe “next = first behavioural assessment” and understate the 138-case ApolloOS baseline + reusable runner | Corrected in this change set |
+| **Target portability** | Portable observation defs run on `simulated` and `isolated_observation`; physical ApolloOS / AmigaOS profiles still deferred | Dual-adapter unit + consumer demo |
+| **Adapter independence** | CLI selects adapters; target config separate from tests | `atest list-adapters`; `target_config.py` |
+| **Test definition extensibility** | Supported registration for ops/assertions; built-ins / physical EXEC still fail-closed | Out-of-tree `consumer_extensions.py` |
+| **Model-independent execution** | Suite runs deterministically with no AI/MCP in the loop | `run_suite.py` / `atest suite` exit 0 |
+| **Installation** | Installed-package path demonstrated without source-tree imports | `OUT_OF_TREE_CONSUMER_PASS` |
+| **User-facing documentation** | Installation + suite authoring guide shipped | [`docs/user/installation-and-suites.md`](../user/installation-and-suites.md) |
 
-## 5. Outstanding reusability requirements (prioritised by demonstrated gaps)
+## 5. Outstanding items (not Phase 3b blockers)
 
-1. **Documented public suite workflow** — treat `examples/suites/reusable_smoke/` as the reference pattern (done in this increment).
-2. **CLI adapter selection** — allow choosing simulated (default) vs future adapters without editing `cli.py` for each suite.
-3. **Extensibility policy** — either document that new ops/assertions require a reviewed core change, or provide a supported extension registration path (do not invent one here without ADR).
-4. **AmigaOS target profile sketch** — separate ApolloOS operational contracts from portable definition/lifecycle (Phase 5 prep; no catalogue expansion).
-5. **User docs refresh** — README/roadmap state actual baseline, suspended ApolloOS expansion, and how to run independent suites (this increment).
+1. AmigaOS physical target profile sketch (Phase 5 prep).
+2. Additional non-MCP adapters beyond simulated + isolated observation.
+3. Physical ApolloOS exercise of portable suites (authorised validation asset only).
 
-## 6. Explicit non-goals of this increment
+## 6. Explicit non-goals (preserved)
 
 - No ApolloOS catalogue case additions.
 - No reopening of NewShell or ScrollRaster defects.
 - No speculative rewrite of the lifecycle or adapter architecture.
-- No physical target exercise of the reusable smoke suite (simulated only).

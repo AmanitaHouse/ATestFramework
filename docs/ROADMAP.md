@@ -21,7 +21,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Phase 1** | Foundational Design | **Complete** | Charter, `DP-01`–`DP-15`, architecture, terminology, ADRs `0001`–`0009` |
 | **Phase 2** | Discovery, Capability Audit & Specification Design | **In progress** | Observed discovery trees retained; inventory not fully verified; no verified operational baseline |
 | **Phase 3** | Technology Selection & Vertical-Slice Prototype | **Partially complete** | Stack + simulated runner; formal observation; ApolloOS behavioural/native catalogue **baseline accepted (138)**; catalogue expansion **suspended** |
-| **Phase 3b** | Framework Reusability & Portable Suites | **Current priority** | Public suite workflow; adapter-selectable CLI; extensibility policy; docs that match reality |
+| **Phase 3b** | Framework Reusability & Portable Suites | **Practical increment delivered** | CLI suite/adapters; registered extensions; out-of-tree installed consumer; portable observation dual-adapter |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | AmigaOS target profile; generalise ApolloOS-specific assumptions |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
@@ -72,29 +72,21 @@ details.
 
 ---
 
-## Phase 3b: Framework Reusability and Portable Suites (Current Priority)
+## Phase 3b: Framework Reusability and Portable Suites (Practical Increment Delivered)
 
-**Goals:**
+**Delivered (demonstrated, not documentation-only):**
 
-1. Keep ApolloOS catalogue and defect reports as **validation assets** (no reopen without
-   evidence).
-2. Prove that third parties can author/run suites via **public interfaces** without core
-   edits per test — reference:
-   [`examples/suites/reusable_smoke/`](../examples/suites/reusable_smoke/).
-3. Close **demonstrated** gaps from
-   [`discovery/phase3-framework-reusability-assessment.md`](discovery/phase3-framework-reusability-assessment.md):
-   - CLI adapter selection (today hardcodes simulated).
-   - Documented extensibility policy for ops/assertions (whitelist vs registration).
-   - Installation and user-facing docs that match the actual tree (README refreshed).
-4. Prepare AmigaOS target-profile **sketch** without implementing a second physical campaign yet.
+1. CLI suite execution + adapter selection (`atest run` / `suite` / `list-adapters`).
+2. Registered extension interfaces for custom ops/assertions with safety enforcement.
+3. Out-of-tree installed-package consumer workflow
+   ([`tools/bootstrap_out_of_tree_consumer.py`](../tools/bootstrap_out_of_tree_consumer.py)).
+4. Portable observation definitions against `simulated` and `isolated_observation`.
+5. Target configuration separated from test definitions.
+6. User guide: [`user/installation-and-suites.md`](user/installation-and-suites.md).
+7. Close-out: [`discovery/phase3-framework-reusability-closeout.md`](discovery/phase3-framework-reusability-closeout.md).
 
-**Exit criteria:**
-
-- Documented suite authoring path exercises lifecycle + queue + three-dimensional results on
-  the simulated adapter without ApolloOS modules.
-- Explicit backlog items for adapter CLI and extensibility either delivered or captured as
-  ADRs/proposals with acceptance criteria.
-- README and this roadmap remain consistent with suspended catalogue expansion.
+**Still deferred (not Phase 3b blockers):** AmigaOS physical target profile; additional
+non-MCP adapters; physical ApolloOS catalogue expansion (remains suspended).
 
 ---
 
