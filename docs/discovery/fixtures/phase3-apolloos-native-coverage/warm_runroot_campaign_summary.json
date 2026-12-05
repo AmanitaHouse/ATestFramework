@@ -19,11 +19,17 @@
   "no_global_T_assign": true,
   "exec_path": "verified T: (RAM:T) without Assign; RUN_ROOT session marker only",
   "lock_migration": "Executing from RAM:atest-run pinned empty RUN_ROOT (same class as staging); corrected by not executing from RUN_ROOT",
+  "accepted": {
+    "eventual_3_of_3": true,
+    "normal_cleanup_3_of_3": true,
+    "first_attempt_2_of_3": true
+  },
   "genuine_defects": [
     {
-      "id": "app_availmem_recovery_warm1_first",
-      "classification": "os_defect_candidate_single_occurrence",
-      "note": "73/74 on first warm run after prior residual; retry and warm2/3 PASS 74/74"
+      "id": "app_availmem_recovery",
+      "classification": "intermittent_defect_candidate",
+      "status": "retained",
+      "note": "Observed once on warm1 first (r5); retry and warm2/3 PASS. Auto-diagnostics on recur: mem.apps.availmem_fail.*"
     }
   ],
   "reproducible_case_oracle_failures": []

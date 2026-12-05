@@ -61,10 +61,32 @@ LONG run_batch_apps(void)
     cov_case(&st, "app_window_ephemeral_open", ok, ok ? NULL : "OpenWindowTags");
     cov_case(&st, "app_window_ephemeral_close", ok, ok ? NULL : "no window");
     {
-        char detail[64];
+        char detail[96];
         BOOL reclaim_ok = (free1 >= free0 - 512);
-        sprintf(detail, "delta=%ld", (long)(free1 - free0));
+        sprintf(detail, "delta=%ld free0=%ld free1=%ld",
+                (long)(free1 - free0), (long)free0, (long)free1);
         cov_case(&st, "app_availmem_recovery", reclaim_ok, detail);
+        /* Intermittent defect candidate: capture samples on fail only —
+         * do not widen the 512-byte reclaim slack. */
+        if (!reclaim_ok) {
+            cov_write_mem_sample("apps.availmem_fail.before");
+            {
+                char path[160];
+                BPTR dfh;
+                strcpy(path, STAGING_ROOT);
+                strcat(path, "/mem.apps.availmem_fail.detail");
+                dfh = Open((CONST_STRPTR)path, MODE_NEWFILE);
+                if (dfh) {
+                    FPrintf(dfh,
+                            (CONST_STRPTR) "free0=%ld\nfree1=%ld\ndelta=%ld\n",
+                            (long)free0, (long)free1,
+                            (long)(free1 - free0));
+                    Close(dfh);
+                }
+            }
+            Delay(5);
+            cov_write_mem_sample("apps.availmem_fail.after_delay");
+        }
     }
 
     /* Non-persistent CLI: System() waits for Echo redirect to complete. */

@@ -19,8 +19,9 @@ from typing import Any
 
 STAGING = "RAM:atest-apollo-cov"
 # Session-owned marker drawer (collision/cleanup). Executable + ARexx use
-# verified T: / RAM:T — never execute from RUN_ROOT (program-dir lock).
+# explicit RAM:T/ — never execute from RUN_ROOT (program-dir lock).
 RUN_ROOT = "RAM:atest-run"
+EXEC_SCRATCH = "RAM:T"
 HARNESS_NAME = "atest_apolloos_cov"
 SUITE_PASS_TOKEN = "ATEST_NATIVE_SUITE_PASS"
 SUITE_FAIL_TOKEN = "ATEST_NATIVE_SUITE_FAIL"

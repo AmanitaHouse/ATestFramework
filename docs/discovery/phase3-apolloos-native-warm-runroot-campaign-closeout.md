@@ -1,8 +1,8 @@
 # Phase 3 — Warm RUN_ROOT campaign (close-out)
 
-> **Status:** Warm campaign **PASS** — eventual **3/3** at **74/74** with
-> **normal cleanup 3/3** (staging **and** `RAM:atest-run` absent). Interaction
-> and RAM-confinement corrections accepted. ADR-0012 Shell-route only.
+> **Status:** Warm campaign **accepted** — eventual **3/3** at **74/74**,
+> **normal cleanup 3/3**, first-attempt **2/3**. Interaction and RAM-confinement
+> corrections accepted. ADR-0012 Shell-route only.
 
 ## 1. Acceptance
 
@@ -12,6 +12,7 @@
 | RAM confinement (no global `T:` Assign) | **Accepted** |
 | Warm eventual 74/74 × 3 | **Accepted** |
 | Normal cleanup (staging + RUN_ROOT) × 3 | **Accepted** |
+| First-attempt success 2/3 | **Accepted** |
 | Prior baselines (25/25, 48/48, 71/71×5, warm 74×3 functional) | Retained |
 
 ## 2. Campaign metrics (r5)

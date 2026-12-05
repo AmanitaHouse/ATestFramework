@@ -20,8 +20,8 @@ static BOOL ensure_rexxmast(void)
     if (rexx)
         return TRUE;
     /* Fallback when Shell-route pre-start missed. Always SystemTags with
-     * CurrentDir=SYS: so any retained program-dir lock lands on SYS:/T:
-     * (not deleted), never staging or RUN_ROOT. */
+     * CurrentDir=SYS: so any retained lock lands on SYS: (not session-deleted
+     * drawers), never staging or RUN_ROOT. */
     cov_write_mem_sample("rexxmast.before_start");
     sys_lock = Lock((CONST_STRPTR) "SYS:", SHARED_LOCK);
     old_cd = CurrentDir(sys_lock);
@@ -77,9 +77,8 @@ LONG run_batch_arexx(void)
     cov_case(&st, "arexx_find_rexx_port", mast_ok,
              mast_ok ? "REXX present" : "RexxMast unavailable");
 
-    /* Script + stdout under AREXX_SCRATCH (T:), not staging and not RUN_ROOT.
-     * Shell-route verifies T: is RAM-resident without reassigning it. CurrentDir
-     * stays on SYS: during rx so scratch drawers remain deletable. */
+    /* Script + stdout under explicit RAM:T/ (not staging, not RUN_ROOT, not
+     * unverified T:). CurrentDir stays on SYS: during rx. */
     DeleteFile((CONST_STRPTR) AREXX_SCRATCH "atest_ping.rexx");
     DeleteFile((CONST_STRPTR) AREXX_SCRATCH "atest_rexx_out");
     fh = Open((CONST_STRPTR) AREXX_SCRATCH "atest_ping.rexx", MODE_NEWFILE);

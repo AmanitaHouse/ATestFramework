@@ -6,10 +6,11 @@
 #include <dos/dos.h>
 
 #define STAGING_ROOT "RAM:atest-apollo-cov"
-/* Session-owned marker drawer (Shell-route). Harness binary and ARexx I/O use
- * AREXX_SCRATCH / verified T: — never execute from a drawer we must Delete. */
+/* Session-owned marker drawer (Shell-route). Executable + ARexx use explicit
+ * RAM:T/ — never execute from RUN_ROOT; never rely on unverified T: assigns. */
 #define RUN_ROOT "RAM:atest-run"
-#define AREXX_SCRATCH "T:"
+#define EXEC_SCRATCH "RAM:T"
+#define AREXX_SCRATCH "RAM:T/"
 #define SUITE_PASS_TOKEN "ATEST_NATIVE_SUITE_PASS"
 #define SUITE_FAIL_TOKEN "ATEST_NATIVE_SUITE_FAIL"
 #define BATCH_PASS_TOKEN "ATEST_NATIVE_BATCH_PASS"

@@ -48,14 +48,13 @@ ran from staging.
 
 ## 5. Correction
 
-1. Shell-route verifies **`T:` → `RAM:T`** without Assign (else explicit
-   `RAM:T/`), copies the harness there, and invokes with Shell `cd SYS:`.
-   Evidence remains under `RAM:atest-apollo-cov/`. **`RAM:atest-run` is a
-   session-owned marker only — never execute from it** (program-dir lock
-   migrates the staging-lock class onto that drawer).
+1. Shell-route uses explicit **`RAM:T/`** for the executable and ARexx scratch
+   (no probes to unverified `T:` assigns). Invokes with Shell `cd SYS:`.
+   Evidence under `RAM:atest-apollo-cov/`. **`RAM:atest-run` is a session-owned
+   marker only — never execute from it**.
 2. Shell `Run` of RexxMast from `SYS:` before invoke; harness may
    `SystemTags`-start with CurrentDir=`SYS:` if the port is absent.
-3. ARexx script/stdout under `T:`; delete after assertion.
+3. ARexx under `RAM:T/`; delete only recorded session-owned objects.
 4. Quarantine rename **removed**; locked session drawers ⇒ reboot-assisted.
 5. AppWindow host path: one observation-driven drag; destination disappearance
    is lifecycle-only; native AppMessage remains authoritative.
