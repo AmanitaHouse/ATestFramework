@@ -364,6 +364,100 @@ LONG run_batch_workbench(void)
         cov_case(&st, "wb_drawer_lock_interact", ok, ok ? NULL : "lock+read");
     }
 
+    /* Volume lock: Examine RAM: as a directory/volume. */
+    {
+        BPTR vlock;
+        const char *fail = "Lock RAM:";
+
+        vlock = Lock((CONST_STRPTR) "RAM:", SHARED_LOCK);
+        ok = (vlock != 0);
+        if (ok) {
+            fib = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+            ok = (fib != NULL);
+            if (!ok)
+                fail = "AllocDosObject";
+            if (ok) {
+                ok = Examine(vlock, fib);
+                if (!ok)
+                    fail = "Examine RAM:";
+                if (ok)
+                    ok = (fib->fib_DirEntryType > 0);
+                if (!ok && fail[0] == 'E')
+                    fail = "RAM: not dir";
+                FreeDosObject(DOS_FIB, fib);
+            }
+            UnLock(vlock);
+        }
+        cov_case(&st, "wb_volume_lock_examine", ok, ok ? NULL : fail);
+    }
+
+    /* Project icon alongside drawer file — PutDiskObject for FILE_IN. */
+    {
+        struct DiskObject *fobj;
+        struct DiskObject *got;
+        const char *fail = "file icon";
+
+        IconBase = OpenLibrary((CONST_STRPTR) "icon.library", 37);
+        ok = (IconBase != NULL);
+        if (!ok)
+            fail = "icon.library";
+        if (ok) {
+            fobj = GetDefDiskObject(WBPROJECT);
+            if (!fobj) {
+                fobj = NewDiskObject(0);
+                if (fobj)
+                    fobj->do_Type = WBPROJECT;
+            }
+            ok = (fobj != NULL);
+            if (!ok)
+                fail = "GetDefDiskObject";
+            if (ok) {
+                ok = PutDiskObject((CONST_STRPTR)FILE_IN, fobj);
+                FreeDiskObject(fobj);
+                if (!ok)
+                    fail = "PutDiskObject";
+            }
+            if (ok) {
+                got = GetDiskObject((CONST_STRPTR)FILE_IN);
+                ok = (got != NULL);
+                if (!ok)
+                    fail = "GetDiskObject";
+                if (got)
+                    FreeDiskObject(got);
+            }
+            /* .info sibling must be visible to ExamineNext-style listing. */
+            if (ok) {
+                BPTR dlock;
+                BOOL saw_info = FALSE;
+
+                dlock = Lock((CONST_STRPTR)DRAWER, SHARED_LOCK);
+                ok = (dlock != 0);
+                if (ok) {
+                    fib = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+                    ok = (fib != NULL);
+                    if (ok) {
+                        if (Examine(dlock, fib)) {
+                            while (ExNext(dlock, fib)) {
+                                if (strstr((char *)fib->fib_FileName, "note.txt.info") != NULL ||
+                                    strstr((char *)fib->fib_FileName, ".info") != NULL)
+                                    saw_info = TRUE;
+                            }
+                        }
+                        FreeDosObject(DOS_FIB, fib);
+                    }
+                    UnLock(dlock);
+                    ok = saw_info;
+                    if (!ok)
+                        fail = "no .info in drawer";
+                }
+            }
+            CloseLibrary(IconBase);
+            IconBase = NULL;
+        }
+        DeleteFile((CONST_STRPTR)(FILE_IN ".info"));
+        cov_case(&st, "wb_file_icon_present", ok, ok ? NULL : fail);
+    }
+
     DeleteFile((CONST_STRPTR)FILE_IN);
     DeleteFile((CONST_STRPTR)(STAGING_ROOT "/wbdrawer.info"));
     DeleteFile((CONST_STRPTR)DRAWER);

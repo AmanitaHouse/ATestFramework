@@ -33,7 +33,12 @@ def test_catalogue_covers_requested_domains() -> None:
     assert "arexx_script_exec" in EXPECTED_CASES["arexx"]
     assert "arexx_script_result" in EXPECTED_CASES["arexx"]
     assert "app_systemtags_echo" in EXPECTED_CASES["apps"]
+    assert "app_mixed_window_dos" in EXPECTED_CASES["apps"]
     assert "wb_appwindow_os_drop" in EXPECTED_CASES["workbench"]
+    assert "dos_system_echo_rc" in EXPECTED_CASES["dos"]
+    assert "intui_screen_wb_lock" in EXPECTED_CASES["intuition"]
+    assert "gfx_scroll_raster" in EXPECTED_CASES["graphics"]
+    assert expected_case_count() >= 90
 
 
 def _pass_batch(batch: str) -> str:

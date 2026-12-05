@@ -109,6 +109,144 @@ LONG run_batch_apps(void)
     }
     cov_case(&st, "app_systemtags_echo", ok, ok ? NULL : "System Echo");
 
+    /* Mixed: window open while DOS write/read, then close — both succeed. */
+    {
+        const char *path = STAGING_ROOT "/apps_mixed.bin";
+        const char *fail = "mixed window+dos";
+
+        DeleteFile((CONST_STRPTR)path);
+        win = OpenWindowTags(
+            NULL,
+            WA_Left, 80,
+            WA_Top, 80,
+            WA_Width, 140,
+            WA_Height, 40,
+            WA_Title, (ULONG) "ATEST Mixed",
+            WA_Flags, WFLG_DRAGBAR | WFLG_ACTIVATE,
+            WA_IDCMP, 0,
+            TAG_DONE);
+        ok = (win != NULL);
+        if (!ok)
+            fail = "OpenWindowTags";
+        if (ok) {
+            fh = Open((CONST_STRPTR)path, MODE_NEWFILE);
+            ok = (fh != 0);
+            if (!ok)
+                fail = "Open NEWFILE";
+            if (ok) {
+                ok = (Write(fh, (APTR) "MIXED_OK", 8) == 8);
+                Close(fh);
+                if (!ok)
+                    fail = "Write";
+            }
+            if (ok) {
+                fh = Open((CONST_STRPTR)path, MODE_OLDFILE);
+                ok = (fh != 0);
+                if (ok) {
+                    memset(buf, 0, sizeof(buf));
+                    n = Read(fh, buf, 8);
+                    Close(fh);
+                    ok = (n == 8 && memcmp(buf, "MIXED_OK", 8) == 0);
+                    if (!ok)
+                        fail = "Read verify";
+                }
+            }
+            CloseWindow(win);
+            win = NULL;
+        }
+        DeleteFile((CONST_STRPTR)path);
+        cov_case(&st, "app_mixed_window_dos", ok, ok ? NULL : fail);
+    }
+
+    /* Dual-window lifecycle: open two, close both, no hang. */
+    {
+        struct Window *w2;
+        const char *fail = "dual window";
+
+        win = OpenWindowTags(
+            NULL,
+            WA_Left, 30,
+            WA_Top, 30,
+            WA_Width, 120,
+            WA_Height, 40,
+            WA_Title, (ULONG) "ATEST DualA",
+            WA_Flags, WFLG_DRAGBAR | WFLG_ACTIVATE,
+            WA_IDCMP, 0,
+            TAG_DONE);
+        w2 = OpenWindowTags(
+            NULL,
+            WA_Left, 160,
+            WA_Top, 50,
+            WA_Width, 120,
+            WA_Height, 40,
+            WA_Title, (ULONG) "ATEST DualB",
+            WA_Flags, WFLG_DRAGBAR | WFLG_ACTIVATE,
+            WA_IDCMP, 0,
+            TAG_DONE);
+        ok = (win != NULL && w2 != NULL);
+        if (!ok)
+            fail = "OpenWindowTags";
+        if (w2) {
+            WindowToFront(w2);
+            Delay(3);
+            CloseWindow(w2);
+        }
+        if (win) {
+            CloseWindow(win);
+            win = NULL;
+        }
+        cov_case(&st, "app_dual_window_lifecycle", ok, ok ? NULL : fail);
+    }
+
+    /* System() while a window is held — child completes; window closes cleanly. */
+    {
+        const char *outp = STAGING_ROOT "/apps_win_sys.out";
+        const char *fail = "window+System";
+
+        DeleteFile((CONST_STRPTR)outp);
+        win = OpenWindowTags(
+            NULL,
+            WA_Left, 50,
+            WA_Top, 100,
+            WA_Width, 130,
+            WA_Height, 36,
+            WA_Title, (ULONG) "ATEST SysWin",
+            WA_Flags, WFLG_DRAGBAR | WFLG_ACTIVATE,
+            WA_IDCMP, 0,
+            TAG_DONE);
+        ok = (win != NULL);
+        if (!ok)
+            fail = "OpenWindowTags";
+        if (ok) {
+            rc = System(
+                (CONST_STRPTR) "C:Echo >" STAGING_ROOT
+                               "/apps_win_sys.out WIN_SYS_OK",
+                NULL);
+            ok = (rc == 0);
+            if (!ok)
+                fail = "System rc";
+            if (ok) {
+                fh = Open((CONST_STRPTR)outp, MODE_OLDFILE);
+                ok = (fh != 0);
+                if (ok) {
+                    memset(buf, 0, sizeof(buf));
+                    n = Read(fh, buf, (LONG)sizeof(buf) - 1);
+                    Close(fh);
+                    if (n < 0)
+                        n = 0;
+                    buf[n] = 0;
+                    ok = (strstr((char *)buf, "WIN_SYS_OK") != NULL);
+                    if (!ok)
+                        fail = "Echo body";
+                }
+            }
+            CloseWindow(win);
+            win = NULL;
+        }
+        DeleteFile((CONST_STRPTR)outp);
+        cov_case(&st, "app_window_system_overlap", ok, ok ? NULL : fail);
+    }
+
     CloseLibrary((struct Library *)IntuitionBase);
     IntuitionBase = NULL;
 

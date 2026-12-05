@@ -48,10 +48,27 @@
       "environment": "ApolloOS Kickstart 51.51 Workbench 40.0 exec 51.3 V4-SA 68080",
       "mitigation": "ATEST_REUSE_SHELL=1 / reuse_shell for routine regression",
       "defect_report": "docs/discovery/phase3-apolloos-newshell-reclaim-defect.md"
+    },
+    {
+      "id": "gfx_scroll_raster_destroys_ink",
+      "summary": "Offscreen ScrollRaster with dy<0 vacates source but deposits no ink (ReadPixel+planar); dx-only and dy>=0 PASS; AmigaOS 3.1 12/12 PASS; ApolloOS window RTG ReadPixel inconclusive",
+      "classification": "apolloos_defect_candidate",
+      "smallest_reproducer": "native/scrollraster-repro; or suite gfx_scroll_raster (dx=-5,dy=-3)",
+      "not": "BltBitMap failure; positive-dy ScrollRaster; NewShell reclaim",
+      "evidence": [
+        "docs/discovery/fixtures/.../scrollraster_apolloos_physical_report.txt",
+        "docs/discovery/fixtures/.../scrollraster_amigaos31_disposable_report.txt",
+        "docs/discovery/fixtures/.../scrollraster_defect.json"
+      ],
+      "disposable_compare": "AmigaOS 3.1 WinUAE 12/12 PASS (offscreen+window)",
+      "oracle": "Autodocs ScrollRaster displace/vacate/exterior with WaitBlit",
+      "environment": "ApolloOS Kickstart 51.51 Workbench 40.0 exec 51.3 V4-SA 68080",
+      "defect_report": "docs/discovery/phase3-apolloos-scrollraster-defect.md"
     }
   ],
   "comparison_notes": [
     "Disposable WinUAE lock-vs-verdict separation retained; physical isolation identified arexx/RexxMast program-dir as holder",
-    "Disposable AmigaOS 3.1 NewShell/NewCLI reclaim within slack; ApolloOS NewShell unreclaimed 53208 B confirmed"
+    "Disposable AmigaOS 3.1 NewShell/NewCLI reclaim within slack; ApolloOS NewShell unreclaimed 53208 B confirmed",
+    "Expansion campaign 2026-12-05: catalogue 90; suite 89/90; new cases 15/16; gfx_scroll_raster new candidate separate from NewShell reclaim"
   ]
 }

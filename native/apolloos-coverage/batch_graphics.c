@@ -11,6 +11,7 @@
 #include <proto/graphics.h>
 #include <proto/intuition.h>
 #include <proto/layers.h>
+#include <stdio.h>
 #include <string.h>
 
 LONG run_batch_graphics(void)
@@ -136,6 +137,73 @@ LONG run_batch_graphics(void)
             FreeBitMap(mbm);
         }
         cov_case(&st, "gfx_multiplane", ok, ok ? NULL : "depth>=2");
+    }
+
+    /* ScrollRaster shifts inked region; destination pixel must match.
+     * Autodocs: negative dx scrolls right, negative dy scrolls down.
+     * Offscreen BitMap RastPort (no Layer). Known ApolloOS fail: dy<0
+     * vacates source but deposits no ink (see scrollraster-repro). */
+    {
+        LONG src_pen;
+        LONG dst_pen;
+        char detail[80];
+
+        SetAPen(&rp, 0);
+        RectFill(&rp, 0, 0, 63, 31);
+        SetAPen(&rp, 1);
+        WritePixel(&rp, 10, 10);
+        /* Sanity: ink present before scroll. */
+        src_pen = ReadPixel(&rp, 10, 10);
+        dst_pen = ReadPixel(&rp, 15, 13);
+        if (src_pen != 1 || dst_pen != 0) {
+            sprintf(detail, "pre src=%ld dst=%ld", (long)src_pen, (long)dst_pen);
+            cov_case(&st, "gfx_scroll_raster", FALSE, detail);
+        } else {
+            ScrollRaster(&rp, -5, -3, 0, 0, 63, 31);
+            src_pen = ReadPixel(&rp, 10, 10);
+            dst_pen = ReadPixel(&rp, 15, 13);
+            /* Expect pixel moved to (15,13); origin cleared. */
+            ok = (dst_pen == 1) && (src_pen == 0);
+            if (ok)
+                cov_case(&st, "gfx_scroll_raster", TRUE, NULL);
+            else {
+                /* Probe Autodocs-expected, sign-inverted, and cardinal neighbours. */
+                sprintf(detail,
+                        "post dx=-5 dy=-3 src=%ld dst15_13=%ld "
+                        "p5_7=%ld p15_7=%ld p5_13=%ld p10_13=%ld p15_10=%ld",
+                        (long)src_pen, (long)dst_pen,
+                        (long)ReadPixel(&rp, 5, 7),
+                        (long)ReadPixel(&rp, 15, 7),
+                        (long)ReadPixel(&rp, 5, 13),
+                        (long)ReadPixel(&rp, 10, 13),
+                        (long)ReadPixel(&rp, 15, 10));
+                cov_case(&st, "gfx_scroll_raster", FALSE, detail);
+            }
+        }
+    }
+
+    /* Clipping exterior: fill a sub-rect; far exterior stays clear. */
+    {
+        SetAPen(&rp, 0);
+        RectFill(&rp, 0, 0, 63, 31);
+        SetAPen(&rp, 1);
+        RectFill(&rp, 4, 4, 20, 18);
+        ok = (ReadPixel(&rp, 12, 10) == 1) && (ReadPixel(&rp, 3, 10) == 0) &&
+             (ReadPixel(&rp, 21, 10) == 0) && (ReadPixel(&rp, 12, 3) == 0) &&
+             (ReadPixel(&rp, 12, 19) == 0) && (ReadPixel(&rp, 60, 28) == 0);
+        cov_case(&st, "gfx_clip_exterior", ok, ok ? NULL : "exterior clear");
+    }
+
+    /* BltClear clears plane storage used by the bitmap. */
+    {
+        SetAPen(&rp, 1);
+        RectFill(&rp, 0, 0, 31, 15);
+        ok = (ReadPixel(&rp, 8, 8) == 1);
+        if (ok && bm->Planes[0]) {
+            BltClear((APTR)bm->Planes[0], RASSIZE(bm->BytesPerRow * 8, bm->Rows), 1);
+            ok = (ReadPixel(&rp, 8, 8) == 0) && (ReadPixel(&rp, 0, 0) == 0);
+        }
+        cov_case(&st, "gfx_bltclear", ok, ok ? NULL : "BltClear");
     }
 
     /* Layers InstallClipRegion contract on a window layer.

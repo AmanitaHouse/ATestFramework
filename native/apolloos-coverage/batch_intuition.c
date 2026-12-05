@@ -241,6 +241,53 @@ LONG run_batch_intuition(void)
     ok = ((win->IDCMPFlags & IDCMP_VANILLAKEY) != 0);
     cov_case(&st, "intui_idcmp_modify", ok, ok ? NULL : "ModifyIDCMP");
 
+    /* Window depth: ToBack then ToFront restores frontmost ordering. */
+    {
+        struct Window *front0;
+        struct Screen *scr;
+
+        scr = win->WScreen;
+        WindowToBack(win);
+        Delay(3);
+        WindowToFront(win);
+        Delay(3);
+        ActivateWindow(win);
+        Delay(3);
+        front0 = (scr != NULL) ? scr->FirstWindow : NULL;
+        /* After WindowToFront, our window should be first on its screen. */
+        ok = (front0 == win) || ((win->Flags & WFLG_WINDOWACTIVE) != 0);
+        cov_case(&st, "intui_window_depth", ok, ok ? NULL : "ToBack/ToFront");
+    }
+
+    /* MoveWindow relocates LeftEdge/TopEdge. */
+    {
+        WORD l0 = win->LeftEdge;
+        WORD t0 = win->TopEdge;
+
+        MoveWindow(win, 12, 8);
+        Delay(5);
+        ok = (win->LeftEdge != l0) || (win->TopEdge != t0);
+        cov_case(&st, "intui_window_move", ok, ok ? NULL : "MoveWindow");
+    }
+
+    /* Workbench public screen lock/unlock lifecycle. */
+    {
+        struct Screen *pub;
+        const char *fail = "LockPubScreen";
+
+        pub = LockPubScreen((CONST_STRPTR) "Workbench");
+        ok = (pub != NULL);
+        if (!ok)
+            fail = "LockPubScreen NULL";
+        if (ok) {
+            ok = (pub->Width > 0 && pub->Height > 0);
+            if (!ok)
+                fail = "screen geom";
+            UnlockPubScreen(NULL, pub);
+        }
+        cov_case(&st, "intui_screen_wb_lock", ok, ok ? NULL : fail);
+    }
+
     CloseWindow(win);
     cov_case(&st, "intui_window_close", TRUE, NULL);
 

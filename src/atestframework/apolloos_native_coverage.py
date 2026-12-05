@@ -55,6 +55,12 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "dos_lock_contention",
         "dos_shared_concurrent",
         "dos_ioerr_object_in_use",
+        # Lifecycle / IPC expansion
+        "dos_rename_roundtrip",
+        "dos_parent_of_lock",
+        "dos_currentdir_restore",
+        "dos_duplock",
+        "dos_system_echo_rc",
     ),
     "intuition": (
         "intui_openlib",
@@ -69,6 +75,10 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "intui_menu_strip",
         "intui_menu_idcmp",
         "intui_idcmp_modify",
+        # Window / screen lifecycle expansion
+        "intui_window_depth",
+        "intui_window_move",
+        "intui_screen_wb_lock",
     ),
     "graphics": (
         "gfx_openlib",
@@ -81,6 +91,10 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "gfx_layers_clip",
         "gfx_blit_overlap",
         "gfx_multiplane",
+        # Bitmap / clipping expansion
+        "gfx_scroll_raster",
+        "gfx_clip_exterior",
+        "gfx_bltclear",
     ),
     "workbench": (
         "wb_ram_drawer_create",
@@ -93,6 +107,8 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "wb_appwindow_add_remove",  # SYNTHETIC PutMsg baseline
         "wb_appwindow_os_drop",  # OS-generated Workbench drop + arg identity
         "wb_drawer_lock_interact",
+        "wb_volume_lock_examine",
+        "wb_file_icon_present",
     ),
     "timer": (
         "timer_msgport",
@@ -127,6 +143,10 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "app_window_ephemeral_close",
         "app_systemtags_echo",
         "app_availmem_recovery",
+        # Mixed-subsystem / resource recovery expansion
+        "app_mixed_window_dos",
+        "app_dual_window_lifecycle",
+        "app_window_system_overlap",
     ),
 }
 

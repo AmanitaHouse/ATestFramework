@@ -83,6 +83,8 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`phase3-apolloos-native-warm-residual-closeout.md`](phase3-apolloos-native-warm-residual-closeout.md) | Warm residual investigation: functional 74/74×3; cleanup/memory then unresolved. |
 | [`phase3-apolloos-native-cleanup-rootcause-closeout.md`](phase3-apolloos-native-cleanup-rootcause-closeout.md) | Staging-lock root cause (RexxMast/program-dir); AppMessage ownership; warm cleanup recovery verified. |
 | [`phase3-apolloos-native-warm-runroot-campaign-closeout.md`](phase3-apolloos-native-warm-runroot-campaign-closeout.md) | Warm ×3 with RUN_ROOT ownership/cleanup; no execute-from-RUN_ROOT; normal cleanup 3/3. |
+| [`phase3-apolloos-newshell-reclaim-defect.md`](phase3-apolloos-newshell-reclaim-defect.md) | Known failing: NewShell/NewCLI unreclaimed ≈53208 B (retained separately). |
+| [`phase3-apolloos-scrollraster-defect.md`](phase3-apolloos-scrollraster-defect.md) | New candidate: `ScrollRaster` destroys offscreen ink (`gfx_scroll_raster`). |
 | [`phase3-area-c-option-d-apolloos-standalone-lock-lifecycle-assessment.md`](phase3-area-c-option-d-apolloos-standalone-lock-lifecycle-assessment.md) | Host-only: load-drawer exclusive lock vs lifecycle verification gap (no reboot assumption). |
 | [`phase3-area-c-option-d-apolloos-standalone-lock-recovery.md`](phase3-area-c-option-d-apolloos-standalone-lock-recovery.md) | Bounded lock recovery: identify Shell cwd → cd RAM: → EndShell verified → delete staging. |
 | [`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md) | C-REQ-3 option D: AmigaOS 3.1 native feasibility **accepted**; daemon integration next; `resource_safe_ready` false. |

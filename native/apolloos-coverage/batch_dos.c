@@ -183,6 +183,203 @@ LONG run_batch_dos(void)
         cov_case(&st, "dos_ioerr_object_in_use", ok, ok ? NULL : "IoErr!=202");
     }
 
+    /* Rename round-trip: write, Rename, open under new name. */
+    {
+        BPTR fh2;
+        const char *src = STAGING_ROOT "/dos_ren_src.bin";
+        const char *dst = STAGING_ROOT "/dos_ren_dst.bin";
+
+        DeleteFile((CONST_STRPTR)dst);
+        DeleteFile((CONST_STRPTR)src);
+        fh = Open((CONST_STRPTR)src, MODE_NEWFILE);
+        ok = (fh != 0);
+        if (ok) {
+            ok = (Write(fh, (APTR) "RENAME_OK", 9) == 9);
+            Close(fh);
+        }
+        if (ok)
+            ok = Rename((CONST_STRPTR)src, (CONST_STRPTR)dst);
+        if (ok) {
+            fh2 = Open((CONST_STRPTR)dst, MODE_OLDFILE);
+            ok = (fh2 != 0);
+            if (ok) {
+                memset(buf, 0, sizeof(buf));
+                n = Read(fh2, buf, 9);
+                ok = (n == 9 && memcmp(buf, "RENAME_OK", 9) == 0);
+                Close(fh2);
+            }
+            /* Source must be gone after successful Rename. */
+            if (ok) {
+                SetIoErr(0);
+                fh2 = Open((CONST_STRPTR)src, MODE_OLDFILE);
+                ok = (fh2 == 0);
+                if (fh2)
+                    Close(fh2);
+            }
+        }
+        DeleteFile((CONST_STRPTR)dst);
+        DeleteFile((CONST_STRPTR)src);
+        cov_case(&st, "dos_rename_roundtrip", ok, ok ? NULL : "Rename");
+    }
+
+    /* ParentDir of a lock returns a usable parent lock. */
+    {
+        BPTR parent;
+        BPTR child;
+        const char *fail = "ParentDir";
+
+        lock = CreateDir((CONST_STRPTR)PATH_DIR);
+        if (lock)
+            UnLock(lock);
+        child = Lock((CONST_STRPTR)PATH_DIR, SHARED_LOCK);
+        ok = (child != 0);
+        if (!ok)
+            fail = "Lock child";
+        if (ok) {
+            parent = ParentDir(child);
+            ok = (parent != 0);
+            if (!ok)
+                fail = "ParentDir NULL";
+            if (ok) {
+                fib = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+                ok = (fib != NULL);
+                if (!ok)
+                    fail = "AllocDosObject FIB";
+                if (ok) {
+                    if (!Examine(parent, fib)) {
+                        ok = FALSE;
+                        fail = "Examine parent";
+                    } else if (fib->fib_DirEntryType <= 0) {
+                        ok = FALSE;
+                        fail = "parent not dir";
+                    }
+                    FreeDosObject(DOS_FIB, fib);
+                }
+                UnLock(parent);
+            }
+            UnLock(child);
+        }
+        DeleteFile((CONST_STRPTR)PATH_DIR);
+        cov_case(&st, "dos_parent_of_lock", ok, ok ? NULL : fail);
+    }
+
+    /* CurrentDir change and restore — process directory lifecycle. */
+    {
+        BPTR old;
+        BPTR neu;
+        BPTR cur;
+        const char *fail = "CurrentDir";
+
+        lock = CreateDir((CONST_STRPTR)PATH_DIR);
+        if (lock)
+            UnLock(lock);
+        neu = Lock((CONST_STRPTR)PATH_DIR, SHARED_LOCK);
+        ok = (neu != 0);
+        if (!ok)
+            fail = "Lock PATH_DIR";
+        if (ok) {
+            old = CurrentDir(neu);
+            cur = Lock((CONST_STRPTR) "", SHARED_LOCK);
+            ok = (cur != 0);
+            if (!ok)
+                fail = "Lock \"\"";
+            if (ok) {
+                fib = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+                ok = (fib != NULL);
+                if (ok) {
+                    ok = Examine(cur, fib);
+                    /* Current dir should be our staging subdir. */
+                    if (ok)
+                        ok = (strstr((char *)fib->fib_FileName, "dos_lockdir") !=
+                              NULL);
+                    if (!ok)
+                        fail = "CurrentDir name";
+                    FreeDosObject(DOS_FIB, fib);
+                }
+                UnLock(cur);
+            }
+            /* Restore previous CurrentDir; unlock the lock we installed. */
+            CurrentDir(old);
+            UnLock(neu);
+        }
+        DeleteFile((CONST_STRPTR)PATH_DIR);
+        cov_case(&st, "dos_currentdir_restore", ok, ok ? NULL : fail);
+    }
+
+    /* DupLock yields an independent shared lock. */
+    {
+        BPTR dup;
+        const char *fail = "DupLock";
+
+        fh = Open((CONST_STRPTR)PATH_FILE, MODE_NEWFILE);
+        if (fh) {
+            Write(fh, (APTR) "DUP", 3);
+            Close(fh);
+        }
+        lock = Lock((CONST_STRPTR)PATH_FILE, SHARED_LOCK);
+        ok = (lock != 0);
+        if (!ok)
+            fail = "Lock";
+        if (ok) {
+            dup = DupLock(lock);
+            ok = (dup != 0);
+            if (!ok)
+                fail = "DupLock NULL";
+            if (ok) {
+                UnLock(lock);
+                lock = 0;
+                fib = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+                ok = (fib != NULL);
+                if (ok) {
+                    ok = Examine(dup, fib);
+                    if (!ok)
+                        fail = "Examine dup";
+                    FreeDosObject(DOS_FIB, fib);
+                }
+                UnLock(dup);
+            }
+            if (lock)
+                UnLock(lock);
+        }
+        DeleteFile((CONST_STRPTR)PATH_FILE);
+        cov_case(&st, "dos_duplock", ok, ok ? NULL : fail);
+    }
+
+    /* Process lifecycle: System() waits for Echo; rc 0 and stdout file. */
+    {
+        BPTR fh2;
+        const char *outp = STAGING_ROOT "/dos_sys_echo.out";
+        LONG rc;
+        const char *fail = "System Echo";
+
+        DeleteFile((CONST_STRPTR)outp);
+        rc = System(
+            (CONST_STRPTR) "C:Echo >" STAGING_ROOT "/dos_sys_echo.out DOS_SYS_OK",
+            NULL);
+        ok = (rc == 0);
+        if (!ok)
+            fail = "System rc";
+        if (ok) {
+            fh2 = Open((CONST_STRPTR)outp, MODE_OLDFILE);
+            ok = (fh2 != 0);
+            if (!ok)
+                fail = "Open echo out";
+            if (ok) {
+                memset(buf, 0, sizeof(buf));
+                n = Read(fh2, buf, (LONG)sizeof(buf) - 1);
+                Close(fh2);
+                if (n < 0)
+                    n = 0;
+                buf[n] = 0;
+                ok = (strstr((char *)buf, "DOS_SYS_OK") != NULL);
+                if (!ok)
+                    fail = "Echo body";
+            }
+        }
+        DeleteFile((CONST_STRPTR)outp);
+        cov_case(&st, "dos_system_echo_rc", ok, ok ? NULL : fail);
+    }
+
     /* Delete probe artefacts (best-effort). */
     DeleteFile((CONST_STRPTR)PATH_FILE);
     DeleteFile((CONST_STRPTR)PATH_DIR);
