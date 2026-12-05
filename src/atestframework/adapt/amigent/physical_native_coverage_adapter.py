@@ -63,6 +63,7 @@ class PhysicalNativeCoverageAdapter:
     last_output: str = ""
     last_rc: int | None = None
     last_process_rc: int | None = None
+    last_shell_rc: int | None = None
     last_route: NativeCoverageEvidence | None = None
     paths: set[str] = field(default_factory=set)
     owned_paths: set[str] = field(default_factory=set)
@@ -265,6 +266,8 @@ class PhysicalNativeCoverageAdapter:
         # process_rc is retained separately as independent evidence.
         self.last_rc = ev.suite_rc
         self.last_process_rc = ev.process_rc
+        self.last_shell_rc = ev.shell_rc
+        self.owned_paths = set(ev.owned_paths)
         self.cleanup_verified = ev.cleanup_verified
         if ev.outcome not in {"PASS", "SUITE_FAIL"}:
             raise AdapterError(f"native coverage route failed: {ev.outcome}: {ev.reason}")
@@ -273,11 +276,13 @@ class PhysicalNativeCoverageAdapter:
             "output": self.last_output,
             "rc": self.last_rc,
             "process_rc": self.last_process_rc,
+            "shell_rc": self.last_shell_rc,
             "suite_rc": ev.suite_rc,
             "route_outcome": ev.outcome,
             "route_reason": ev.reason,
             "staging_lock": dict(ev.staging_lock),
             "cleanup_verified": ev.cleanup_verified,
+            "owned_paths": sorted(self.owned_paths),
             "interim_failures": list(ev.interim_failures),
             "batches": [
                 {
@@ -422,26 +427,13 @@ class PhysicalNativeCoverageAdapter:
         )
 
         safety, AmigaChannel, _A, _s = self._import_amigent()
-        # Soft resume for harvest only — objective already authorised; poll
-        # flakiness must not leave a completed suite unreported.
-        try:
-            if safety.held(self.host):
-                safety.resume(self.host)
-                self._held_for_comms = False
-                time.sleep(0.4)
-        except Exception:  # noqa: BLE001
-            pass
+        # Fail-closed: do not resume for evidence harvest.
+        if self._held_for_comms or safety.held(self.host):
+            return None
 
         try:
-            ch = AmigaChannel(
-                self.roster,
-                self.port,
-                timeout=30.0,
-                key=self.key,
-                address=self.host,
-            )
-            ch.connect()
-        except Exception:  # noqa: BLE001
+            ch = self._channel(safety, AmigaChannel)
+        except CommunicationsError:
             return None
 
         try:
@@ -498,6 +490,24 @@ class PhysicalNativeCoverageAdapter:
                     }
                 )
 
+            shell_rc = None
+            try:
+                if "shell.rc" in names:
+                    sraw = ch.read_file(f"{STAGING}/shell.rc")
+                    stext = (
+                        sraw.decode("iso-8859-1", errors="replace")
+                        if isinstance(sraw, bytes)
+                        else str(sraw)
+                    )
+                    shell_rc = parse_process_rc(stext)
+            except Exception as exc:  # noqa: BLE001
+                interim.append(
+                    {
+                        "kind": "framework_defect",
+                        "detail": f"harvest shell.rc failed: {exc}",
+                    }
+                )
+
             ok, token, suite_rc = suite_summary(batches)
             if ok and process_rc is not None and process_rc != 0:
                 ok = False
@@ -507,7 +517,7 @@ class PhysicalNativeCoverageAdapter:
                 steps=[
                     {
                         "step": "harvest_after_timeout",
-                        "detail": "parsed staging after poll TIMEOUT",
+                        "detail": "parsed staging after poll TIMEOUT (fail-closed)",
                     }
                 ],
                 batches=batches,
@@ -522,6 +532,8 @@ class PhysicalNativeCoverageAdapter:
                 output_token=token,
                 suite_rc=suite_rc,
                 process_rc=process_rc,
+                shell_rc=shell_rc,
+                owned_paths=[STAGING],
                 interim_failures=interim,
                 cleanup_verified=False,
                 staging_absent_after=False,
@@ -561,113 +573,76 @@ class PhysicalNativeCoverageAdapter:
         self._objective_start_resume_once(safety)
         self._refuse_if_held(safety)
 
-        def channel_poll():
-            """In-run AmiGent channel while Amigentd UI is also connected.
+        # One fail-closed file channel opened before Amigentd UI, then reused.
+        # Opening fresh TLS sessions while Amigentd is live triggers SSL
+        # RECORD_LAYER_FAILURE; fail-closed must not auto-resume those.
+        file_ch = self._channel(safety, AmigaChannel)
 
-            Concurrent Amigentd + AmigaChannel can trip the host into a held
-            state via AmiGent's own watchdog. Fail-closed still applies to
-            pre-flight resource/baseline measurement; during the Shell-route
-            objective we must not lock ourselves out of suite.done recovery.
-            """
+        def _close_file_ch() -> None:
             try:
-                if safety.held(self.host):
-                    safety.resume(self.host)
-                    self._held_for_comms = False
-                    time.sleep(0.3)
-                ch = AmigaChannel(
-                    self.roster,
-                    self.port,
-                    timeout=30.0,
-                    key=self.key,
-                    address=self.host,
-                )
-                ch.connect()
-                return ch
+                file_ch.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+        def _file_op(op_name: str, fn):
+            """Run a file-channel op. Fail-closed only on communications loss.
+
+            AmigaDOS errors (e.g. object not found while polling suite.done)
+            propagate as ordinary exceptions — they are not held triggers.
+            """
+            self._refuse_if_held(safety)
+            try:
+                return fn()
+            except CommunicationsError:
+                self._mark_held(safety)
+                raise
             except Exception as exc:  # noqa: BLE001
-                raise CommunicationsError(f"in-run channel connect failed: {exc}") from exc
-
-        def channel():
-            # While Amigentd holds the UI session, prefer soft connect.
-            return channel_poll()
-
-        # Reused channel for high-frequency poll list_dir — opening a fresh
-        # TLS session every half-second starves AmiGent and misses suite.done.
-        poll_ch: Any = None
-
-        def _close_poll_ch() -> None:
-            nonlocal poll_ch
-            if poll_ch is not None:
-                try:
-                    poll_ch.close()
-                except Exception:  # noqa: BLE001
-                    pass
-                poll_ch = None
+                msg = str(exc)
+                comms = (
+                    "AMIGENT_TESTING" in msg
+                    or "SSL" in msg
+                    or "record layer" in msg.lower()
+                    or "not answering" in msg.lower()
+                    or "cannot reach" in msg.lower()
+                )
+                if comms:
+                    self._mark_held(safety)
+                    raise CommunicationsError(f"{op_name} failed: {exc}") from exc
+                raise
 
         def list_dir(path: str):
-            nonlocal poll_ch
-            # Prefer the long-lived poll channel when listing staging during run.
-            if path.rstrip("/").endswith("atest-apollo-cov") or path == STAGING:
-                try:
-                    if poll_ch is None:
-                        poll_ch = channel_poll()
-                    return poll_ch.list_dir(path, recursive=False)
-                except Exception:
-                    _close_poll_ch()
-                    ch = channel_poll()
-                    try:
-                        return ch.list_dir(path, recursive=False)
-                    finally:
-                        ch.close()
-            ch = channel()
-            try:
-                return ch.list_dir(path, recursive=False)
-            finally:
-                ch.close()
+            return _file_op(
+                "list_dir", lambda: file_ch.list_dir(path, recursive=False)
+            )
 
         def mkdir(path: str):
-            ch = channel()
-            try:
-                ch.makedir(path)
-            finally:
-                ch.close()
+            return _file_op("mkdir", lambda: file_ch.makedir(path))
 
         def write_file(path: str, data: bytes):
-            ch = channel()
-            try:
-                ch.write_file(path, data, append=False)
-            finally:
-                ch.close()
+            return _file_op(
+                "write_file",
+                lambda: file_ch.write_file(path, data, append=False),
+            )
 
         def delete(path: str):
-            ch = channel()
-            try:
-                ch.delete(path)
-            finally:
-                ch.close()
+            return _file_op("delete", lambda: file_ch.delete(path))
 
         def read_text(path: str) -> str:
-            # Suite artefact reads during/after poll use the soft channel so a
-            # prior transient list_dir failure cannot fail-closed the recovery.
-            use_poll = path.startswith(STAGING) or "/suite." in path or path.endswith(
-                ".out"
-            )
-            ch = channel_poll() if use_poll else channel()
-            try:
-                data = ch.read_file(path)
+            def _read():
+                data = file_ch.read_file(path)
                 if isinstance(data, bytes):
                     return data.decode("iso-8859-1", errors="replace")
                 return str(data)
-            finally:
-                ch.close()
+
+            return _file_op("read_text", _read)
 
         def screen_text_fn() -> str:
-            ch = channel()
-            try:
+            def _st():
                 return screentext.render(
-                    screentext.parse(ch.screen_text()), "", "", None, False
+                    screentext.parse(file_ch.screen_text()), "", "", None, False
                 )
-            finally:
-                ch.close()
+
+            return _file_op("screen_text", _st)
 
         self._refuse_if_held(safety)
         screen = Amigentd(self.roster, self.port, timeout=60, key=self.key)
@@ -675,6 +650,7 @@ class PhysicalNativeCoverageAdapter:
             screen.connect()
         except Exception as exc:  # noqa: BLE001
             self._mark_held(safety)
+            _close_file_ch()
             raise CommunicationsError(str(exc)) from exc
 
         def menu_select(path: str) -> str:
@@ -752,8 +728,8 @@ class PhysicalNativeCoverageAdapter:
             self._mark_held(safety)
             raise
         finally:
-            _close_poll_ch()
             try:
                 screen.close()
             except Exception:
                 pass
+            _close_file_ch()

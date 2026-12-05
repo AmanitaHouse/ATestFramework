@@ -5,9 +5,10 @@
   "cases_total": 43,
   "suite_token": "ATEST_NATIVE_SUITE_PASS",
   "process_rc": 0,
+  "shell_rc": 0,
   "suite_rc": 0,
   "cleanup_class": "normal_cleanup",
-  "harness_sha256": "6648c8ff7ce6caf4637541204600ba6ec3575feab6c332ef3e8a7b5f16077d78",
+  "harness_sha256": "7d2bb5e98020b5cb1cb82e8e47bf1bdb329edff04bb0437b6e42030d3158443e",
   "batches": {
     "exec": "PASS",
     "dos": "PASS",
@@ -16,5 +17,12 @@
     "workbench": "PASS"
   },
   "adr_0012": true,
-  "general_exec": false
+  "general_exec": false,
+  "oracle_strengthened": true,
+  "framework": {
+    "fail_closed_poll": true,
+    "shell_rc_captured": true,
+    "verify_before_return": true,
+    "owned_staging_only": true
+  }
 }

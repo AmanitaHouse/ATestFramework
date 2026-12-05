@@ -86,12 +86,17 @@ LONG run_batch_graphics(void)
     ok = (ReadPixel(&rp, 30, 14) == 1) && (ReadPixel(&rp, 5, 5) == 0);
     cov_case(&st, "gfx_rectfill", ok, ok ? NULL : "RectFill");
 
+    /* Clipped rendering correctness on offscreen BitMap: interior inked,
+     * exterior and far corners remain clear (bounds as clip oracle). */
     SetAPen(&rp, 0);
     RectFill(&rp, 0, 0, 63, 31);
     SetAPen(&rp, 1);
     RectFill(&rp, 0, 0, 15, 15);
-    ok = (ReadPixel(&rp, 8, 8) == 1) && (ReadPixel(&rp, 50, 20) == 0);
-    cov_case(&st, "gfx_clip_region", ok, ok ? NULL : "clip fill");
+    ok = (ReadPixel(&rp, 0, 0) == 1) && (ReadPixel(&rp, 8, 8) == 1) &&
+         (ReadPixel(&rp, 15, 15) == 1) && (ReadPixel(&rp, 16, 8) == 0) &&
+         (ReadPixel(&rp, 8, 16) == 0) && (ReadPixel(&rp, 50, 20) == 0) &&
+         (ReadPixel(&rp, 63, 31) == 0);
+    cov_case(&st, "gfx_clip_region", ok, ok ? NULL : "clip interior/exterior");
 
     SetAPen(&rp, 0);
     RectFill(&rp, 0, 0, 63, 31);
@@ -186,6 +191,11 @@ LONG run_batch_graphics(void)
                     ok = (prev == NULL);
                     if (!ok)
                         fail = "InstallClipRegion prev";
+                    /* Installed clip must produce an active clip-rect chain. */
+                    if (ok && win->WLayer->ClipRect == NULL) {
+                        ok = FALSE;
+                        fail = "ClipRect null after install";
+                    }
                 }
                 if (ok) {
                     uninstalled = InstallClipRegion(win->WLayer, NULL);

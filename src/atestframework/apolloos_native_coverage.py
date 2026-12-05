@@ -312,24 +312,28 @@ def oracle_basis() -> dict[str, Any]:
     return {
         "exec": (
             "AmigaOS Exec AllocMem/FreeMem, CreateMsgPort, AllocSignal, "
-            "CreateTask, Forbid/Permit, PutMsg/GetMsg, SetTaskPri, reclaim stress"
+            "CreateTask, Forbid/Permit; inter-task WaitPort+PutMsg/GetMsg "
+            "payload contract; SetTaskPri; reclaim stress"
         ),
         "dos": (
             "dos.library Open/Read/Write/Seek/Lock/Examine/IoErr; "
-            "exclusive contention; shared concurrent; ERROR_OBJECT_IN_USE"
+            "competing exclusive/shared locks require ERROR_OBJECT_IN_USE; "
+            "shared concurrent; Delete under exclusive → IoErr 202"
         ),
         "intuition": (
             "intuition.library OpenWindowTags, ActivateWindow, SizeWindow, "
-            "IDCMP, CloseWindow, gadgets, SetMenuStrip, ModifyIDCMP"
+            "actual IDCMP GetMsg delivery (no size-only fallback), CloseWindow, "
+            "gadgets, SetMenuStrip, ModifyIDCMP"
         ),
         "graphics": (
             "graphics.library AllocBitMap, WritePixel/ReadPixel, RectFill, "
-            "BltBitMap; Layers InstallClipRegion return-value handshake; "
+            "clipped interior/exterior pixel oracle on offscreen BitMap; "
+            "Layers InstallClipRegion handshake + ClipRect; "
             "overlapping blit; multiplane (no RTG window ReadPixel oracle)"
         ),
         "workbench": (
             "RAM: drawer CreateDir, file I/O, icon.library Put/GetDiskObject, "
-            "AddAppWindow/RemoveAppWindow, drawer lock interact"
+            "AddAppWindow + AppMessage port delivery/GetMsg, drawer lock interact"
         ),
         "not": "ApolloOS observation replay; not classic amiga_exec",
         "classification": {

@@ -90,8 +90,14 @@ LONG run_batch_intuition(void)
     ok = (win->Width > w0) || (win->Height > h0);
     cov_case(&st, "intui_window_resize", ok, ok ? NULL : "SizeWindow");
 
+    /* Actual IDCMP delivery — drain, force refresh, require GetMsg class. */
+    while ((msg = (struct IntuiMessage *)GetMsg(win->UserPort)) != NULL)
+        ReplyMsg((struct Message *)msg);
+    RefreshWindowFrame(win);
+    SizeWindow(win, -10, -5);
+    Delay(5);
     got_event = FALSE;
-    for (i = 0; i < 40; i++) {
+    for (i = 0; i < 60; i++) {
         msg = (struct IntuiMessage *)GetMsg(win->UserPort);
         if (!msg) {
             Delay(1);
@@ -103,9 +109,8 @@ LONG run_batch_intuition(void)
         if (got_event)
             break;
     }
-    if (!got_event && ((win->Width > w0) || (win->Height > h0)))
-        got_event = TRUE;
-    cov_case(&st, "intui_window_events", got_event, got_event ? NULL : "IDCMP");
+    cov_case(&st, "intui_window_events", got_event,
+             got_event ? NULL : "IDCMP not delivered");
 
     /* Gadget add/remove on the live window. */
     {

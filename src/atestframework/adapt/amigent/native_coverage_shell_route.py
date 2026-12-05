@@ -37,6 +37,8 @@ class NativeCoverageEvidence:
     output_token: str = ""
     suite_rc: int | None = None  # verdict rc from case oracles
     process_rc: int | None = None  # harness-written process return code
+    shell_rc: int | None = None  # Shell $RC after harness command completion
+    owned_paths: list[str] = field(default_factory=list)
     staging_lock: dict[str, Any] = field(default_factory=dict)
     interim_failures: list[dict[str, Any]] = field(default_factory=list)
     cleanup_verified: bool | None = None
@@ -109,20 +111,26 @@ def run_native_coverage_suite(
 
     ev = NativeCoverageEvidence()
     drawer = "atest-apollo-cov"
+    owned: set[str] = set()
 
     def note(step: str, detail: str = "") -> None:
         ev.steps.append({"step": step, "detail": detail[:800]})
 
-    def shell_line(text: str, *, verify_substr: str | None = None) -> None:
+    def shell_line(text: str, *, verify_substr: str) -> None:
+        """Type a Shell command; require positive on-screen verify before Return."""
         type_text(text)
-        time.sleep(0.2)
+        time.sleep(0.25)
         shown = screen_text()
-        if verify_substr and verify_substr not in shown:
-            note("type_verify_soft_miss", f"{verify_substr!r} not in screen")
+        if verify_substr not in shown:
+            raise NativeCoverageHalt(
+                "UNCERTAIN-HALT",
+                f"command text {verify_substr!r} not observed before Return",
+            )
         key("return")
         time.sleep(0.5)
 
-    def rm_tree(path: str) -> None:
+    def rm_owned_tree(path: str) -> None:
+        """Delete only under a positively owned staging path."""
         try:
             names = _entry_names(list_dir(path))
         except Exception as exc:  # noqa: BLE001
@@ -142,7 +150,7 @@ def run_native_coverage_suite(
                         time.sleep(0.5)
                 continue
             if nested:
-                rm_tree(child)
+                rm_owned_tree(child)
             for _ in range(4):
                 try:
                     delete(child)
@@ -150,31 +158,62 @@ def run_native_coverage_suite(
                 except Exception:
                     time.sleep(0.5)
 
+    def _staging_is_ours(contents: set[str]) -> bool:
+        # Empty known staging drawer is residue from a prior aborted mkdir.
+        if not contents:
+            return True
+        markers = {
+            HARNESS_NAME,
+            "suite.done",
+            "suite.token",
+            "suite.rc",
+            "shell.rc",
+            "exec.out",
+            "dos.out",
+        }
+        return bool(contents & markers)
+
     try:
         names = _entry_names(list_dir("RAM:"))
         note("P0_list_ram", f"names={sorted(names)}")
         if drawer in names:
-            note("P0_clear_leftover_staging")
             try:
-                rm_tree(STAGING)
+                leftover = _entry_names(list_dir(STAGING))
+            except Exception as exc:  # noqa: BLE001
+                raise NativeCoverageHalt(
+                    "COLLISION", f"leftover {STAGING} unreadable: {exc}"
+                ) from exc
+            if not _staging_is_ours(leftover):
+                raise NativeCoverageHalt(
+                    "COLLISION",
+                    f"leftover {STAGING} present but not session-owned "
+                    f"(contents={sorted(leftover)})",
+                )
+            note("P0_clear_owned_leftover", f"markers={sorted(leftover & {HARNESS_NAME, 'suite.done', 'suite.token', 'suite.rc', 'exec.out', 'dos.out'})}")
+            owned.add(STAGING)
+            try:
+                rm_owned_tree(STAGING)
                 for _ in range(5):
                     try:
                         delete(STAGING)
                         break
                     except Exception:
                         time.sleep(0.6)
-                        rm_tree(STAGING)
+                        rm_owned_tree(STAGING)
             except Exception as exc:
                 raise NativeCoverageHalt(
-                    "COLLISION", f"could not clear leftover staging: {exc}"
+                    "COLLISION", f"could not clear owned leftover staging: {exc}"
                 ) from exc
+            owned.discard(STAGING)
             names = _entry_names(list_dir("RAM:"))
             if drawer in names:
                 raise NativeCoverageHalt(
-                    "COLLISION", f"leftover {STAGING} remains"
+                    "COLLISION", f"owned leftover {STAGING} remains"
                 )
 
         mkdir(STAGING)
+        owned.add(STAGING)
+        ev.owned_paths = sorted(owned)
         note("S1_mkdir_staging")
 
         tree0 = ui_tree()
@@ -266,9 +305,10 @@ def run_native_coverage_suite(
 
         harness_path = f"{STAGING}/{HARNESS_NAME}"
         write_file(harness_path, harness_bytes)
+        owned.add(harness_path)
+        ev.owned_paths = sorted(owned)
         note("S2_stage_harness", f"bytes={len(harness_bytes)}")
 
-        # Ensure execute bit via Protect if available (soft failure ok).
         shell_line(f"C:Protect {harness_path} +e", verify_substr="Protect")
         time.sleep(0.3)
 
@@ -276,43 +316,42 @@ def run_native_coverage_suite(
         type_text(invoke)
         time.sleep(0.3)
         shown = screen_text()
-        if HARNESS_NAME not in shown and "all" not in shown:
+        if HARNESS_NAME not in shown:
             raise NativeCoverageHalt(
-                "UNCERTAIN-HALT", "harness invoke text not observed before Return"
+                "UNCERTAIN-HALT",
+                "harness invoke text not observed before Return",
             )
         key("return")
         note("S3_invoke", invoke)
+
+        from atestframework.adapt.errors import CommunicationsError
 
         deadline = time.monotonic() + poll_seconds
         staging_names: set[str] = set()
         while time.monotonic() < deadline:
             try:
                 staging_names = _entry_names(list_dir(STAGING))
+            except CommunicationsError:
+                raise
             except Exception as exc:  # noqa: BLE001
                 note("S3_list_err", repr(exc))
                 staging_names = set()
-            # suite.done is definitive; suite.token/suite.rc are late-write
-            # companions that still prove the harness finished.
             if (
                 "suite.done" in staging_names
                 or "suite.token" in staging_names
                 or "suite.rc" in staging_names
             ):
                 break
-            # Direct file probe — list_dir is unreliable while Amigentd holds
-            # the UI channel; a successful read of suite.done is enough.
             try:
                 read_text(f"{STAGING}/suite.done")
                 note("S3_poll_done_read", "suite.done readable")
                 break
+            except CommunicationsError:
+                raise
             except Exception:  # noqa: BLE001
                 pass
             time.sleep(1.0)
         else:
-            # Final chance: list_dir may have failed throughout the poll
-            # while the harness already finished on-target. Prefer a direct
-            # file read of suite.token/suite.done — listing is flaky under
-            # concurrent Amigentd UI sessions.
             recovered = False
             try:
                 staging_names = _entry_names(list_dir(STAGING))
@@ -323,6 +362,8 @@ def run_native_coverage_suite(
                     or "suite.rc" in staging_names
                 ):
                     recovered = True
+            except CommunicationsError:
+                raise
             except Exception as exc:  # noqa: BLE001
                 note("S3_poll_final_err", repr(exc))
                 staging_names = set()
@@ -333,6 +374,8 @@ def run_native_coverage_suite(
                         note("S3_poll_read", f"{probe}={raw[:80]!r}")
                         recovered = True
                         break
+                    except CommunicationsError:
+                        raise
                     except Exception as exc:  # noqa: BLE001
                         note("S3_poll_read_err", f"{probe} {exc!r}")
             if not recovered:
@@ -355,6 +398,47 @@ def run_native_coverage_suite(
                 }
             )
             note("S3_process_rc", f"missing: {exc!r}")
+
+        # Actual Shell $RC after harness command completion.
+        shell_rc_cmd = f"Echo >{STAGING}/shell.rc $RC"
+        type_text(shell_rc_cmd)
+        time.sleep(0.25)
+        shown_rc = screen_text()
+        if "shell.rc" not in shown_rc and "$RC" not in shown_rc:
+            raise NativeCoverageHalt(
+                "UNCERTAIN-HALT",
+                "Shell $RC capture command not observed before Return",
+            )
+        key("return")
+        time.sleep(0.8)
+        owned.add(f"{STAGING}/shell.rc")
+        try:
+            shell_rc_raw = read_text(f"{STAGING}/shell.rc")
+            ev.shell_rc = parse_process_rc(shell_rc_raw)
+            note("S3_shell_rc", f"raw={shell_rc_raw!r} parsed={ev.shell_rc}")
+        except Exception as exc:  # noqa: BLE001
+            ev.shell_rc = None
+            ev.interim_failures.append(
+                {
+                    "kind": "framework_defect",
+                    "detail": f"shell.rc read failed: {exc}",
+                }
+            )
+            note("S3_shell_rc", f"missing: {exc!r}")
+        if (
+            ev.shell_rc is not None
+            and ev.process_rc is not None
+            and ev.shell_rc != ev.process_rc
+        ):
+            ev.interim_failures.append(
+                {
+                    "kind": "framework_defect",
+                    "detail": (
+                        f"shell_rc={ev.shell_rc} disagrees with "
+                        f"process_rc={ev.process_rc}"
+                    ),
+                }
+            )
 
         batches: list[BatchResult] = []
         for batch in BATCH_ORDER:
@@ -412,19 +496,40 @@ def run_native_coverage_suite(
         ev.output_token = token
         ev.suite_rc = suite_rc
 
-        # Normal cleanup: leave staging, Shell Delete, EndShell.
+        # Cleanup: only the positively owned staging drawer for this session.
+        if STAGING not in owned:
+            raise NativeCoverageHalt(
+                "CLEANUP-FAIL", "staging path not session-owned; refusing delete"
+            )
         shell_line("cd SYS:", verify_substr="cd SYS:")
         time.sleep(0.4)
         shell_line(f"C:Delete {STAGING} ALL", verify_substr="Delete")
         time.sleep(1.0)
-        shell_line(f"C:Delete {STAGING} ALL FORCE", verify_substr="Delete")
-        time.sleep(0.8)
+        # Second pass only if owned drawer still present.
+        try:
+            still = drawer in _entry_names(list_dir("RAM:"))
+        except Exception:
+            still = True
+        if still:
+            shell_line(f"C:Delete {STAGING} ALL FORCE", verify_substr="Delete")
+            time.sleep(0.8)
 
         type_text("EndShell")
+        time.sleep(0.2)
+        shown_end = screen_text()
+        if "EndShell" not in shown_end:
+            raise NativeCoverageHalt(
+                "UNCERTAIN-HALT", "EndShell not observed before Return"
+            )
         key("return")
         time.sleep(1.5)
         if _find_shell(ui_tree()) is not None:
             type_text("EndShell")
+            time.sleep(0.2)
+            if "EndShell" not in screen_text():
+                raise NativeCoverageHalt(
+                    "UNCERTAIN-HALT", "EndShell retry not observed before Return"
+                )
             key("return")
             time.sleep(1.5)
         if _find_shell(ui_tree()) is not None:
@@ -439,17 +544,20 @@ def run_native_coverage_suite(
             final_early = {drawer}
         if drawer not in final_early:
             staging_absent = True
+            owned.discard(STAGING)
         else:
-            rm_tree(STAGING)
+            rm_owned_tree(STAGING)
             for attempt in range(5):
                 try:
                     delete(STAGING)
                     staging_absent = True
+                    owned.discard(STAGING)
                     break
                 except Exception as exc:
                     note("C1_delete_staging", f"attempt={attempt} {exc!r}")
                     time.sleep(0.8)
-                    rm_tree(STAGING)
+                    rm_owned_tree(STAGING)
+        ev.owned_paths = sorted(owned)
 
         final = _entry_names(list_dir("RAM:"))
         note("C2_list", f"names={sorted(final)}")

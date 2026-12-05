@@ -117,36 +117,44 @@ LONG run_batch_exec(void)
     Permit();
     cov_case(&st, "exec_forbid_permit", TRUE, NULL);
 
-    /* Inter-task PutMsg / GetMsg. */
+    /* Inter-task PutMsg / GetMsg — WaitPort delivery + payload contract. */
     {
         struct MsgPort *port;
         struct Task *wtask;
         struct Message *got;
-        LONG j;
+        const char *fail = "PutMsg/GetMsg";
 
         port = CreateMsgPort();
         ok = (port != NULL);
         g_msg_dst = port;
+        if (!ok)
+            fail = "CreateMsgPort";
         if (ok) {
             wtask = CreateTask((STRPTR) "atest-msg", 0L, (APTR)msg_worker_entry, 4096L);
             ok = (wtask != NULL);
+            if (!ok)
+                fail = "CreateTask";
             if (ok) {
-                for (j = 0; j < 100; j++) {
-                    got = GetMsg(port);
-                    if (got)
-                        break;
-                    Delay(1);
-                }
+                /* Block until the worker signals the port (actual delivery). */
+                WaitPort(port);
+                got = GetMsg(port);
                 ok = (got != NULL);
-                if (got)
+                if (!ok)
+                    fail = "GetMsg empty after WaitPort";
+                if (ok) {
+                    ok = (got->mn_Length == sizeof(struct Message)) &&
+                         (got->mn_Node.ln_Type == NT_MESSAGE);
+                    if (!ok)
+                        fail = "message payload";
                     FreeMem(got, sizeof(struct Message));
+                }
                 RemTask(wtask);
                 Delay(2);
             }
             DeleteMsgPort(port);
         }
         g_msg_dst = NULL;
-        cov_case(&st, "exec_msg_putget", ok, ok ? NULL : "PutMsg/GetMsg");
+        cov_case(&st, "exec_msg_putget", ok, ok ? NULL : fail);
     }
 
     /* Scheduling: SetTaskPri round-trip on self. */

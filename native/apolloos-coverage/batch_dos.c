@@ -113,20 +113,37 @@ LONG run_batch_dos(void)
     ok = ok && (err == ERROR_OBJECT_NOT_FOUND);
     cov_case(&st, "dos_ioerr_missing", ok, ok ? NULL : "IoErr!=205");
 
-    /* Exclusive lock contention: second exclusive must fail. */
+    /* Competing locks: exclusive held → second exclusive AND shared fail with
+     * ERROR_OBJECT_IN_USE (actual contention, not merely a NULL lock). */
     {
         BPTR lock2;
+        BPTR shared;
+        const char *fail = "exclusive contention";
 
         lock = Lock((CONST_STRPTR)PATH_DIR, EXCLUSIVE_LOCK);
         ok = (lock != 0);
+        if (!ok)
+            fail = "EXCLUSIVE_LOCK";
         if (ok) {
+            SetIoErr(0);
             lock2 = Lock((CONST_STRPTR)PATH_DIR, EXCLUSIVE_LOCK);
-            ok = (lock2 == 0);
+            ok = (lock2 == 0) && (IoErr() == ERROR_OBJECT_IN_USE);
+            if (!ok)
+                fail = "2nd exclusive IoErr";
             if (lock2)
                 UnLock(lock2);
+            if (ok) {
+                SetIoErr(0);
+                shared = Lock((CONST_STRPTR)PATH_DIR, SHARED_LOCK);
+                ok = (shared == 0) && (IoErr() == ERROR_OBJECT_IN_USE);
+                if (!ok)
+                    fail = "shared vs exclusive IoErr";
+                if (shared)
+                    UnLock(shared);
+            }
             UnLock(lock);
         }
-        cov_case(&st, "dos_lock_contention", ok, ok ? NULL : "exclusive contention");
+        cov_case(&st, "dos_lock_contention", ok, ok ? NULL : fail);
     }
 
     /* Concurrent shared locks succeed. */
@@ -158,12 +175,12 @@ LONG run_batch_dos(void)
             SetIoErr(0);
             ok = !DeleteFile((CONST_STRPTR)PATH_FILE);
             err = IoErr();
-            /* Documented ERROR_OBJECT_IN_USE (202); accept any non-zero IoErr. */
-            ok = ok && (err == ERROR_OBJECT_IN_USE || err != 0);
+            /* Require documented ERROR_OBJECT_IN_USE (202). */
+            ok = ok && (err == ERROR_OBJECT_IN_USE);
             UnLock(flock);
         }
         DeleteFile((CONST_STRPTR)PATH_FILE);
-        cov_case(&st, "dos_ioerr_object_in_use", ok, ok ? NULL : "IoErr in-use");
+        cov_case(&st, "dos_ioerr_object_in_use", ok, ok ? NULL : "IoErr!=202");
     }
 
     /* Delete probe artefacts (best-effort). */
