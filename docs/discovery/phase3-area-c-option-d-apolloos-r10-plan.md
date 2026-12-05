@@ -74,3 +74,11 @@ Still no classic unconfined EXEC on the physical target.
 - Flipping `resource_safe_ready()` without human acceptance.
 - Claiming arbitrary-command resource safety from capture ceiling alone.
 - Physical ApolloOS contact from this plan document's execution notes.
+
+## Next gate (refined)
+
+Before any integrated ApolloOS daemon work, review and accept the standalone native-harness proposal:
+
+[`phase3-area-c-option-d-apolloos-standalone-harness-proposal.md`](phase3-area-c-option-d-apolloos-standalone-harness-proposal.md).
+
+That proposal binds exact binaries/digests, authorised volatile staging, tiny finite output limits, resource reserve, termination, cleanup, and operator recovery. It excludes production daemon replacement and the full emulator failure matrix.
