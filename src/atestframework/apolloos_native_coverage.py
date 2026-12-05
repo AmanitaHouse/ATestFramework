@@ -101,9 +101,12 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "gfx_scroll_raster",
         "gfx_clip_exterior",
         "gfx_bltclear",
-        # RTG/SAGA window oracles: direct ReadPixel may be INCONCLUSIVE;
-        # host RGB capture is the independent readback path.
+        # RTG/SAGA window oracles: host RGB is independent display oracle;
+        # classic ReadPixel remains the RKRM pen contract for depth<=8.
+        "gfx_win_bitmap_attrs",
+        "gfx_rtg_api_presence",
         "gfx_win_direct_readback",
+        "gfx_win_cgx_readrgb",
         "gfx_win_host_draw",
         "gfx_win_host_clear",
         "gfx_win_host_clip",

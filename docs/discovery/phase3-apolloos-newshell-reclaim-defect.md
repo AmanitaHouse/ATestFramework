@@ -9,6 +9,18 @@
 **Oracle (PASS criterion):** after verified open→end with the window absent,
 `|Δ sysinfo.total_free| ≤ 512`. Reproduction of −53208 / −53224 is **not** PASS.
 
+### Documentation cross-reference
+
+| Item | Citation | Epistemic class |
+| --- | --- | --- |
+| Open Shell | `ADOS-M` *The AmigaDOS Manual* 3rd ed., command **NEWSHELL** (~p. 120): invokes new interactive Shell; **NEWCLI** same effect | **Documented contract** (lifecycle open) |
+| Close Shell | Same manual **ENDSHELL** / **ENDCLI** (~pp. 82–83): ends a Shell process / closes Shell window | **Documented contract** (lifecycle close) |
+| Reclaim ≤512 B | Not stated in AmigaDOS Manual or RKRM Autodocs | **Empirical tolerance**; AmigaOS 3.1 reclaim = **reference-system observation** |
+| −53208 delta | Measured on ApolloOS V4-SA | **ApolloOS-specific** defect candidate vs reference |
+
+Operator library: `N:\Amiga\Development\Books` —
+`docs/reference/amiga-dev-library-inventory.md`.
+
 ---
 
 ## 1. Summary

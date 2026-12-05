@@ -22,6 +22,16 @@ inside scroll rect `0,0–39,23` and exterior sentinel `(50,28)` outside it;
 
 Positive `dx` scrolls content left; positive `dy` scrolls content up.
 
+### Documentation cross-reference
+
+| Item | Citation | Epistemic class |
+| --- | --- | --- |
+| Contract | `RKRM-IA` Autodoc `graphics.library/ScrollRaster` (Includes & Autodocs 3rd): move bits by `(dx,dy)` toward `(0,0)`; vacated filled with `BPen`; `dx`/`dy` may be positive, zero, or negative | **Documented contract** |
+| Narrative / examples | `RKRM-LI` Libraries 3rd (Beats), scrolling section (OCR index ~pp. 593, 612); example `ScrollRaster(rp,-1,-1)` shifts down and right | Documented |
+| Version note | Same Autodoc BUGS: V1.2/V1.3 SuperBitMap left/right TmpRas leak; damage list not updated for simple-refresh | **Version-dependent** (not the ApolloOS offscreen failure mode) |
+| AmigaOS 3.1 PASS | Disposable WinUAE KS 40.68 | **Reference-system observation** |
+| Operator library | `N:\Amiga\Development\Books` — see `docs/reference/amiga-dev-library-inventory.md` | — |
+
 ---
 
 ## 1. Summary
@@ -72,7 +82,7 @@ remains 1 (scroll-rect exterior OK).
 
 | Target | Bitmap depth | Plane check | Result |
 | --- | --- | --- | --- |
-| ApolloOS physical | 8 (RTG) | no | Inconclusive — `WritePixel`/`ReadPixel` do not round-trip |
+| ApolloOS physical | 8 (RTG) | no | Window scroll under **host RGB** PASSes (±dy); classic `ReadPixel` pen mismatch is a **separate** RTG contract issue (`phase3-apolloos-rtg-readpixel-contract.md`) |
 | AmigaOS 3.1 disposable | 2 | no | **6/6 PASS** via ReadPixel |
 
 ## 4. Environment

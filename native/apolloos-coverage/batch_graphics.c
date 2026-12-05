@@ -14,6 +14,46 @@
 #include <stdio.h>
 #include <string.h>
 
+/* CyberGraphX ReadRGBPixel LVO −108 (no NDK header in Stable tree). */
+static ULONG cgx_read_rgb_pixel(struct Library *base, struct RastPort *rp,
+                                WORD x, WORD y)
+{
+    ULONG result;
+
+    __asm__ __volatile__(
+        "move.l %1,%%a6\n\t"
+        "move.l %2,%%a1\n\t"
+        "move.l %3,%%d0\n\t"
+        "move.l %4,%%d1\n\t"
+        "jsr -108(%%a6)\n\t"
+        "move.l %%d0,%0"
+        : "=g"(result)
+        : "g"(base), "g"(rp), "g"((ULONG)(UWORD)x), "g"((ULONG)(UWORD)y)
+        : "d0", "d1", "a0", "a1", "a6", "memory", "cc");
+    return result;
+}
+
+/* CyberGraphX WriteRGBPixel LVO −114. */
+static ULONG cgx_write_rgb_pixel(struct Library *base, struct RastPort *rp,
+                                 WORD x, WORD y, ULONG argb)
+{
+    ULONG result;
+
+    __asm__ __volatile__(
+        "move.l %1,%%a6\n\t"
+        "move.l %2,%%a1\n\t"
+        "move.l %3,%%d0\n\t"
+        "move.l %4,%%d1\n\t"
+        "move.l %5,%%d2\n\t"
+        "jsr -114(%%a6)\n\t"
+        "move.l %%d0,%0"
+        : "=g"(result)
+        : "g"(base), "g"(rp), "g"((ULONG)(UWORD)x), "g"((ULONG)(UWORD)y),
+          "g"(argb)
+        : "d0", "d1", "d2", "a0", "a1", "a6", "memory", "cc");
+    return result;
+}
+
 /* Host RGB oracle while window stays open. expect_mode: expect_bright|expect_dark. */
 static void gfx_host_oracle(struct CovState *st, struct Window *win,
                             const char *cid, const char *expect_mode)
@@ -358,7 +398,10 @@ LONG run_batch_graphics(void)
         IntuitionBase = (struct IntuitionBase *)OpenLibrary(
             (CONST_STRPTR) "intuition.library", 37);
         if (!IntuitionBase) {
+            cov_inconclusive(&st, "gfx_win_bitmap_attrs", "no intuition");
+            cov_inconclusive(&st, "gfx_rtg_api_presence", "no intuition");
             cov_inconclusive(&st, "gfx_win_direct_readback", "no intuition");
+            cov_inconclusive(&st, "gfx_win_cgx_readrgb", "no intuition");
             cov_inconclusive(&st, "gfx_win_host_draw", "no intuition");
             cov_inconclusive(&st, "gfx_win_host_clear", "no intuition");
             cov_inconclusive(&st, "gfx_win_host_clip", "no intuition");
@@ -384,7 +427,10 @@ LONG run_batch_graphics(void)
             WA_IDCMP, IDCMP_REFRESHWINDOW,
             TAG_DONE);
         if (!win || !win->RPort || !win->RPort->BitMap) {
+            cov_inconclusive(&st, "gfx_win_bitmap_attrs", "OpenWindowTags");
+            cov_inconclusive(&st, "gfx_rtg_api_presence", "OpenWindowTags");
             cov_inconclusive(&st, "gfx_win_direct_readback", "OpenWindowTags");
+            cov_inconclusive(&st, "gfx_win_cgx_readrgb", "OpenWindowTags");
             cov_inconclusive(&st, "gfx_win_host_draw", "OpenWindowTags");
             cov_inconclusive(&st, "gfx_win_host_clear", "OpenWindowTags");
             cov_inconclusive(&st, "gfx_win_host_clip", "OpenWindowTags");
@@ -412,29 +458,106 @@ LONG run_batch_graphics(void)
         ActivateWindow(win);
         Delay(5);
 
-        /* Direct window WritePixel/ReadPixel probe. */
-        SetAPen(wrp, 0);
-        RectFill(wrp, 0, 0, 60, 40);
-        WaitBlit();
-        SetAPen(wrp, 1);
-        WritePixel(wrp, 24, 20);
-        WaitBlit();
-        pre = ReadPixel(wrp, 24, 20);
-        direct_ok = (pre == 1);
-        if (direct_ok) {
+        /* Bitmap attrs via GetBitMapAttr (P96: do not trust Planes). */
+        {
+            ULONG bdepth, bflags;
+            bdepth = GetBitMapAttr(wrp->BitMap, BMA_DEPTH);
+            bflags = GetBitMapAttr(wrp->BitMap, BMA_FLAGS);
+            sprintf(detail, "BMA_DEPTH=%lu BMA_FLAGS=%lu bmDepth=%d",
+                    (unsigned long)bdepth, (unsigned long)bflags,
+                    wrp->BitMap ? (int)wrp->BitMap->Depth : -1);
+            cov_case(&st, "gfx_win_bitmap_attrs", TRUE, detail);
+        }
+
+        /* Which RTG extension libraries are present (P96 / CGX). */
+        {
+            struct Library *p96;
+            struct Library *cgx;
+            p96 = OpenLibrary((CONST_STRPTR) "Picasso96API.library", 0);
+            cgx = OpenLibrary((CONST_STRPTR) "cybergraphics.library", 0);
+            sprintf(detail, "P96=%s CGX=%s",
+                    p96 ? "yes" : "no", cgx ? "yes" : "no");
+            cov_case(&st, "gfx_rtg_api_presence", TRUE, detail);
+            if (p96)
+                CloseLibrary(p96);
+            if (cgx)
+                CloseLibrary(cgx);
+        }
+
+        /*
+         * RKRM-IA graphics.library/ReadPixel: returns pen 0..255 or -1.
+         * Host RGB proves WritePixel/RectFill ink is visible on this window.
+         * Depth<=8 remains a pen/CLUT contract — mismatch is a defect
+         * candidate, not an invalid precondition (see discovery RTG note).
+         * Depth>8: classic ReadPixel is inconclusive; use P96/CGX RGB APIs.
+         */
+        {
+            ULONG bdepth;
+            bdepth = GetBitMapAttr(wrp->BitMap, BMA_DEPTH);
             SetAPen(wrp, 0);
+            RectFill(wrp, 0, 0, 60, 40);
+            WaitBlit();
+            SetAPen(wrp, 1);
             WritePixel(wrp, 24, 20);
             WaitBlit();
-            post = ReadPixel(wrp, 24, 20);
-            direct_ok = (post == 0);
+            pre = ReadPixel(wrp, 24, 20);
+            direct_ok = (pre == 1);
+            if (direct_ok) {
+                SetAPen(wrp, 0);
+                WritePixel(wrp, 24, 20);
+                WaitBlit();
+                post = ReadPixel(wrp, 24, 20);
+                direct_ok = (post == 0);
+            }
+            if (bdepth > 8) {
+                sprintf(detail,
+                        "hi/truecolor BMA_DEPTH=%lu bmDepth=%d pre=%ld; classic_pen_N/A",
+                        (unsigned long)bdepth,
+                        wrp->BitMap ? (int)wrp->BitMap->Depth : -1, (long)pre);
+                cov_inconclusive(&st, "gfx_win_direct_readback", detail);
+            } else if (direct_ok) {
+                cov_case(&st, "gfx_win_direct_readback", TRUE, "pen_ok");
+            } else {
+                sprintf(detail,
+                        "RKRM_pen_mismatch pre=%ld BMA_DEPTH=%lu (host_draw_independent)",
+                        (long)pre, (unsigned long)bdepth);
+                cov_case(&st, "gfx_win_direct_readback", FALSE, detail);
+            }
         }
-        if (direct_ok) {
-            cov_case(&st, "gfx_win_direct_readback", TRUE, "direct_ok");
-        } else {
-            sprintf(detail, "RTG_ReadPixel_invalid pre=%ld depth=%d",
-                    (long)pre,
-                    wrp->BitMap ? (int)wrp->BitMap->Depth : -1);
-            cov_inconclusive(&st, "gfx_win_direct_readback", detail);
+
+        /*
+         * Applicable RTG readback on this WB (CGX present, BMA_DEPTH>8):
+         * CyberGraphX ReadRGBPixel / WriteRGBPixel (CGX-H), not classic pens.
+         */
+        {
+            struct Library *cgx;
+            ULONG c0, c1;
+            ULONG wr;
+
+            cgx = OpenLibrary((CONST_STRPTR) "cybergraphics.library", 40);
+            if (!cgx) {
+                cov_inconclusive(&st, "gfx_win_cgx_readrgb", "no cybergraphics");
+            } else {
+                wr = cgx_write_rgb_pixel(cgx, wrp, 24, 20, 0x00FFFFFFUL);
+                WaitBlit();
+                c1 = cgx_read_rgb_pixel(cgx, wrp, 24, 20);
+                wr = cgx_write_rgb_pixel(cgx, wrp, 24, 20, 0x00000000UL);
+                WaitBlit();
+                c0 = cgx_read_rgb_pixel(cgx, wrp, 24, 20);
+                CloseLibrary(cgx);
+                (void)wr;
+                /* Expect bright then dark in low 24 bits. */
+                if (((c1 & 0x00FFFFFFu) >= 0x00C0C0C0u) &&
+                    ((c0 & 0x00FFFFFFu) <= 0x00202020u)) {
+                    sprintf(detail, "ok c1=0x%08lx c0=0x%08lx",
+                            (unsigned long)c1, (unsigned long)c0);
+                    cov_case(&st, "gfx_win_cgx_readrgb", TRUE, detail);
+                } else {
+                    sprintf(detail, "CGX_RGB_mismatch c1=0x%08lx c0=0x%08lx",
+                            (unsigned long)c1, (unsigned long)c0);
+                    cov_case(&st, "gfx_win_cgx_readrgb", FALSE, detail);
+                }
+            }
         }
 
         /* Bright fill must be visible to host RGB capture. */

@@ -1,5 +1,5 @@
 {
-  "catalogue_expected": 102,
+  "catalogue_expected": 108,
   "route_outcome": "SUITE_FAIL",
   "host_actions": [
     {
@@ -281,10 +281,31 @@
       "new": false
     },
     {
+      "case_id": "gfx_win_bitmap_attrs",
+      "passed": true,
+      "detail": "BMA_DEPTH=24 BMA_FLAGS=2 bmDepth=8",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_rtg_api_presence",
+      "passed": true,
+      "detail": "P96=no CGX=yes",
+      "classification": "pass",
+      "new": true
+    },
+    {
       "case_id": "gfx_win_direct_readback",
       "passed": true,
-      "detail": "RTG_ReadPixel_invalid pre=255 depth=8",
+      "detail": "hi/truecolor BMA_DEPTH=24 bmDepth=8 pre=255; classic_pen_N/A",
       "classification": "inconclusive",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_cgx_readrgb",
+      "passed": true,
+      "detail": "ok c1=0x00ffffff c0=0x00000000",
+      "classification": "pass",
       "new": true
     },
     {
@@ -353,10 +374,31 @@
   ],
   "new_cases": [
     {
+      "case_id": "gfx_win_bitmap_attrs",
+      "passed": true,
+      "detail": "BMA_DEPTH=24 BMA_FLAGS=2 bmDepth=8",
+      "classification": "pass",
+      "new": true
+    },
+    {
+      "case_id": "gfx_rtg_api_presence",
+      "passed": true,
+      "detail": "P96=no CGX=yes",
+      "classification": "pass",
+      "new": true
+    },
+    {
       "case_id": "gfx_win_direct_readback",
       "passed": true,
-      "detail": "RTG_ReadPixel_invalid pre=255 depth=8",
+      "detail": "hi/truecolor BMA_DEPTH=24 bmDepth=8 pre=255; classic_pen_N/A",
       "classification": "inconclusive",
+      "new": true
+    },
+    {
+      "case_id": "gfx_win_cgx_readrgb",
+      "passed": true,
+      "detail": "ok c1=0x00ffffff c0=0x00000000",
+      "classification": "pass",
       "new": true
     },
     {
@@ -436,7 +478,7 @@
     {
       "case_id": "gfx_win_direct_readback",
       "passed": true,
-      "detail": "RTG_ReadPixel_invalid pre=255 depth=8",
+      "detail": "hi/truecolor BMA_DEPTH=24 bmDepth=8 pre=255; classic_pen_N/A",
       "classification": "inconclusive",
       "new": true
     }
@@ -450,5 +492,5 @@
       "new": false
     }
   ],
-  "finished_at_utc": "2026-12-05T10:34:05.224237+00:00"
+  "finished_at_utc": "2026-12-05T10:54:58.231396+00:00"
 }

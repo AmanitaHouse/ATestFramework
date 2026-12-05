@@ -1,7 +1,7 @@
 # ApolloOS native coverage — RTG/SAGA host RGB oracle milestone
 
 > **Audience:** ATestFramework operators and ApolloOS triage  
-> **Status:** Accepted coverage milestone (102 catalogue cases)  
+> **Status:** Accepted coverage milestone (108 catalogue cases; grew with CGX attrs)  
 > **Framework:** ADR-0012 Shell-route (`reuse_shell=True`)  
 > **Evidence:** [`fixtures/phase3-apolloos-native-coverage/rtg_host_oracle_milestone.json`](fixtures/phase3-apolloos-native-coverage/rtg_host_oracle_milestone.json)  
 > **Target:** ApolloOS KS 51.51 / WB 40.0 / exec 51.3 / V4-SA (physical)
@@ -17,7 +17,10 @@ Established against independently observed screen output:
 
 | Case | Result | Notes |
 | --- | --- | --- |
-| `gfx_win_direct_readback` | INCONCLUSIVE | RTG `ReadPixel` invalid |
+| `gfx_win_bitmap_attrs` | PASS | `BMA_DEPTH=24` (truecolour); `bm->Depth=8` misleading |
+| `gfx_rtg_api_presence` | PASS | P96=no, CGX=yes |
+| `gfx_win_direct_readback` | INCONCLUSIVE | Classic pen N/A at `BMA_DEPTH=24` — see ReadPixel contract note |
+| `gfx_win_cgx_readrgb` | PASS | `WriteRGBPixel`/`ReadRGBPixel` `0xffffff`↔`0` — [`phase3-apolloos-rtg-readpixel-contract.md`](phase3-apolloos-rtg-readpixel-contract.md) |
 | `gfx_win_host_draw` | PASS | `RectFill` bright (pens forced B/W) |
 | `gfx_win_host_clear` | PASS | pen-0 clear → dark |
 | `gfx_win_host_clip` | PASS | clipped fill visible |

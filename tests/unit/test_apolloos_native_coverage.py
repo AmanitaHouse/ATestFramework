@@ -39,7 +39,10 @@ def test_catalogue_covers_requested_domains() -> None:
     assert "intui_screen_wb_lock" in EXPECTED_CASES["intuition"]
     assert "gfx_scroll_raster" in EXPECTED_CASES["graphics"]
     assert "gfx_win_host_draw" in EXPECTED_CASES["graphics"]
-    assert expected_case_count() >= 99
+    assert "gfx_win_bitmap_attrs" in EXPECTED_CASES["graphics"]
+    assert "gfx_rtg_api_presence" in EXPECTED_CASES["graphics"]
+    assert "gfx_win_cgx_readrgb" in EXPECTED_CASES["graphics"]
+    assert expected_case_count() >= 108
 
 
 def test_inconclusive_is_not_os_defect() -> None:
