@@ -51,5 +51,7 @@ ALL PASS
 ## Notes
 
 - R92: handler-owned MsgPort; ready/dead handshakes; FH buffer fields as offsets; Close owns FH; no use-after-close; conservative free if shutdown unacked; `pr_WindowPtr=-1` suppresses disk-full requesters.
-- R93: DOS Write exact/span via real Write; finite `bounded_flood_writer` via SystemTags; sticky overflow independent of rc; Echo oracle via `C:Echo` (external; shell-internal Echo did not hit SYS_Output); capture inspected from snapshot before Close.
-- `resource_safe_ready()` remains **false**. No daemon integration, physical ApolloOS, live EXEC, or Area C merge.
+- R93: DOS Write exact/span via real Write; finite `bounded_flood_writer` via SystemTags; sticky overflow independent of rc; capture inspected from snapshot before Close.
+- **Echo distinction (preserve):** unqualified Shell-internal `Echo` under SystemTags produced `writes=0` to the custom FH. The accepted oracle case used external **`C:Echo ATEST_ORACLE_OK`**. Do not treat that plumbing PASS as Shell-internal Echo compatibility.
+- Feasibility **accepted**; C-REQ-3 remains open pending daemon integration + ApolloOS R10.
+- `resource_safe_ready()` remains **false**. No daemon production deploy, physical ApolloOS, live EXEC, or Area C merge.

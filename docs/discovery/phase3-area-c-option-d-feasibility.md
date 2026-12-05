@@ -1,130 +1,95 @@
 # Phase 3 — Area C option D feasibility (C-REQ-3)
 
-> **Status:** Native AmigaOS 3.1 feasibility **passed** for the standalone
-> SystemTags harness (R92/R93) on a disposable WinUAE A4000Test copy.
+> **Status:** Native AmigaOS 3.1 bounded-capture feasibility **accepted**
+> (standalone SystemTags harness R92/R93 on disposable WinUAE A4000Test).
 > Reuses AmiGent draft PR #32 head
 > `594a6ef71eb7f0b31c07267bae490001d1b6477c`
-> (`feature/controlled-temporary-storage`). **No** Area C merge, **no**
-> physical EXEC admission, **no** daemon deployment, **no** live target contact.
+> (`feature/controlled-temporary-storage`). **C-REQ-3 remains open** until
+> bounded capture is integrated into draft confined EXEC, verified, and
+> ApolloOS R10 questions are answered. **`resource_safe_ready()` stays false.**
 >
-> Policy: **no physical EXEC exception.** General EXEC remains blocked until
-> C-REQ-3 is honestly closed for resource-safe admission (daemon integration
-> + ApolloOS R10 still open). **`resource_safe_ready()` stays false.**
+> Policy: **no physical EXEC exception.** No Area C merge, daemon production
+> deploy, live target contact, mint, or unrestricted MCP in this phase.
 >
 > **Do not** treat AmigaOS emulator success as ApolloOS R10 verification.
 
-## 1. Starting point (reused, not restarted)
+## 1. Accepted native feasibility scope
 
-From draft PR #32 at `594a6ef`, already present and kept:
+Accepted for the **standalone** harness only (not `amigentd`):
+
+| Claim | Evidence |
+| --- | --- |
+| Handler-owned MsgPort / signal + ready/dead handshake | R92 harness on AmigaOS 3.1 |
+| Documented FH buffer fields; Close owns FH; snapshot-before-Close | R92 |
+| Exact-limit + spanning rejection via DOS `Write` | R93 `dos_exact_span` |
+| Finite SystemTags flood + sticky overflow ≠ termination | R93 `systemtags_flood_writer` |
+| External `C:Echo ATEST_ORACLE_OK` under SystemTags → rc 0 + exact stdout | R93 `echo_oracle` (see §3) |
+| Separate store / DOS buffer / handler-band accounting (harness estimate) | R93 `alloc_accounting` |
+| NIL: required; fail closed if unavailable | R93 |
+
+Harness SHA-256 (accepted run):
+`4fd554be310299024ef6399bf56a18e69daed714399bb7f33fb858c7ca10597b`.
+
+OS: Kickstart 40.68 / Workbench 40.42; dos.library 40.3.
+Full stdout / markers:
+[`phase3-area-c-option-d-native-run.md`](phase3-area-c-option-d-native-run.md).
+
+## 2. Residual limitations (C-REQ-3 still open)
+
+1. **Not daemon-integrated** — `runner_main` still uses unbounded
+   `Open(scratch)` for confined `SYS_Output` until draft-branch integration.
+2. **Not ApolloOS R10** — AmigaOS 3.1 WinUAE success does not answer Apollo
+   compatibility or `-nostdlib` daemon behaviour on target.
+3. **Harness-global state / ownership gaps** — reusable capture must fix
+   startup-failure frees without shutdown ack, uncertain-shutdown reuse,
+   Flush/Close honesty, and full overhead (including 4096-byte handler stack)
+   before production-path use.
+4. **Echo path caveat** — accepted oracle exercise used **external `C:Echo`**,
+   not Shell-internal `Echo` (see §3).
+5. **Bounded output ≠ arbitrary-command resource safety** — ceiling applies to
+   the capture Write path only.
+6. **`resource_safe_ready()` remains false** — ATestFramework physical EXEC
+   stays blocked.
+
+## 3. Echo: external experiment vs Shell-internal finding
+
+| Path | Under SystemTags + custom `SYS_Output` (AmigaOS 3.1) | Role |
+| --- | --- | --- |
+| Unqualified `Echo ATEST_ORACLE_OK` (Shell-internal) | **Did not** deliver bytes to the custom capture FH (`writes=0`) | Compatibility finding — preserve; do not treat as oracle PASS |
+| `C:Echo ATEST_ORACLE_OK` (external binary) | **Did** deliver `ATEST_ORACLE_OK` + trailing LF; harness PASS | Accepted bounded-capture experiment |
+
+The locked behavioural oracle specification remains the AmigaDOS Echo payload
+and return-code rules in
+[`phase3-amiga-dos-echo-oracle.md`](phase3-amiga-dos-echo-oracle.md).
+Resource-safe EXEC admission must still satisfy that oracle under the **daemon**
+capture path; the external `C:Echo` run proves the bounded FH + SystemTags
+plumbing, not Shell-internal Echo compatibility.
+
+## 4. Starting point (reused Area C draft)
 
 | Mechanism | Maps to | Reuse |
 | --- | --- | --- |
-| `AMIGENT_EXEC_SCRATCH` + `amigent_scratch_path_ok` / ram-handler check | Authorised RAM confinement | Keep |
-| Exclusive `CreateDir` namespace `amigent-<id>/out`; collision refuses delete | Exclusive scratch ownership | Keep |
-| `AMIGENT_EXEC_MAX_OUTPUT` / `max_bytes` wire field + post-send oversize refuse | Bound *after* run (not C-REQ-3) | Keep as wire clamp only |
-| Trailing cleanup byte; dispose only `owned_*`; abandon on broken transfer | Verified cleanup / uncertain retain | Keep |
-| Orphan handover + Ctrl-C; no channel touch after orphan | Interruption → uncertain cleanup | Keep |
-| `tempstore.refuse_resource_safe_admission()` / `resource_safe_ready()==False` | Fail-closed resource-safe gate | Keep until option D proven on-target **and** daemon-integrated |
-| `AMIGENT_TESTING` refuses classic `T:` EXEC; no reconnect/repeat in testing mode | Testing-mode semantics | Keep |
-| Restricted / testing allowlists — **not** unrestricted MCP | Admission posture | Keep |
+| `AMIGENT_EXEC_SCRATCH` + ram-handler check | Authorised RAM confinement | Keep |
+| Exclusive `CreateDir` namespace; collision refuses delete | Exclusive ownership | Keep |
+| Wire `max_bytes` + post-send refuse | Host clamp (not C-REQ-3 alone) | Keep |
+| Trailing cleanup; dispose only `owned_*`; abandon on broken transfer | Cleanup / uncertain retain | Keep |
+| Orphan handover + Ctrl-C | Interruption | Keep |
+| `refuse_resource_safe_admission()` / `resource_safe_ready()==False` | Fail-closed gate | Keep until C-REQ-3 closed |
 
-**Principal blocker (narrowed):** SystemTags `SYS_Output` can be a counting
-custom FileHandle that fails closed at a Write ceiling (proven on AmigaOS 3.1
-emulator). Host timeouts and post-receive checks remain insufficient alone.
-Daemon `runner_main` still uses unbounded `Open(scratch)` until integrated.
+## 5. Next work (daemon integration — draft branch only)
 
-## 2. Option D spike performed
+1. Reusable capture ownership/lifetime (no harness globals; honest Flush/Close;
+   full overhead including handler stack).
+2. Replace confined SystemTags unbounded `Open(scratch)` with bounded component;
+   classic interactive EXEC unchanged.
+3. Verify on disposable WinUAE; FakeAmiga protocol; Apollo `-nostdlib` cross-build;
+   remote CI.
+4. Separate ApolloOS R10 verification plan — **no physical execution yet**.
 
-AmiGent branch `spike/creq3-option-d-bounded-fh` (draft PR #33).
+AmiGent PRs #32 / #33 stay draft/unmerged until review accepts integration.
 
-| Artefact | Role |
-| --- | --- |
-| `src/native/amiga/daemon/bounded_output_fh.h` | Counting Write sink: fail closed at ceiling; no partial accept |
-| `tests/native/test_bounded_output_fh_harness.c` | Host-only Write-sequence tests |
-| `tests/native/amiga/bounded_output_fh_spike.c` | m68k compile/link smoke |
-| `tests/native/amiga/bounded_output_systemtags_harness.c` | R92/R93 standalone SystemTags + DOS FH harness (not `amigentd`) |
-| `tests/native/amiga/bounded_flood_writer.c` | Finite SystemTags flood writer |
-| `docs/area-c/option-d-native-systemtags-harness.md` | Build/run procedure |
+## 6. Stop condition for this document revision
 
-### Host evidence
-
-```text
-cc -DAMIGENT_BOUNDED_OUTPUT_HOST -I src/native/amiga/daemon \
-   -o /tmp/test_bounded_output_fh tests/native/test_bounded_output_fh_harness.c
-/tmp/test_bounded_output_fh
-→ bounded_output_fh harness: ok
-```
-
-### Cross-build evidence
-
-```text
-m68k-amigaos-gcc -O2 -m68020 -noixemul -s \
-  -o out/bounded_output_systemtags_harness \
-  tests/native/amiga/bounded_output_systemtags_harness.c
-m68k-amigaos-gcc ... -o out/bounded_flood_writer tests/native/amiga/bounded_flood_writer.c
-→ Amiga Hunk binaries (exit 0)
-```
-
-Harness SHA-256 (native run binary):
-`4fd554be310299024ef6399bf56a18e69daed714399bb7f33fb858c7ca10597b` (7940 bytes).
-
-### Native SystemTags behaviour — AmigaOS 3.1 (WinUAE) **PASS**
-
-Disposable isolated copy of A4000Test (originals untouched). Network /
-`bsdsocket_emu` / `sana2` / unrelated host dirs disabled. Interactive WinUAE
-run; auto-quit via `uae-configuration SPC_QUIT` after harness.
-
-| Field | Evidence |
-| --- | --- |
-| OS | Kickstart 40.68, Workbench 40.42 |
-| dos.library | 40.3 (harness: version=40 revision=3) |
-| Result | `ALL PASS` |
-| Termination | `R92-harness-start` → `R92-harness-done`; WinUAE exited |
-| Full stdout | [`phase3-area-c-option-d-native-harness-out.txt`](phase3-area-c-option-d-native-harness-out.txt) |
-| Run notes | [`phase3-area-c-option-d-native-run.md`](phase3-area-c-option-d-native-run.md) |
-
-R92 corrections exercised: handler-owned MsgPort/signal; ready/dead handshake;
-documented FH buffer fields; Close owns FH; snapshot-before-Close; conservative
-free on unacked shutdown; `pr_WindowPtr=-1` (no disk-full requester hang).
-
-R93 corrections exercised: exact-limit and spanning rejection via DOS `Write`;
-finite `bounded_flood_writer` via SystemTags; sticky overflow independent of
-command rc (`flood_writer rc=10`); Echo oracle (`C:Echo ATEST_ORACLE_OK`,
-cap=16, trailing LF stripped); separate store/dosbuf/handler-band accounting;
-NIL: required; per-case metrics retained.
-
-**Not claimed:** ApolloOS R10; daemon integration; `resource_safe_ready()==true`.
-
-## 3. Affected AmiGent files (spike)
-
-| Path | Change |
-| --- | --- |
-| `src/native/amiga/daemon/bounded_output_fh.h` | **New** — ceiling Write sink |
-| `tests/native/test_bounded_output_fh_harness.c` | **New** — host harness |
-| `tests/native/amiga/bounded_output_fh_spike.c` | **New** — m68k compile spike |
-| `tests/native/amiga/bounded_output_systemtags_harness.c` | R92/R93 SystemTags harness |
-| `tests/native/amiga/bounded_flood_writer.c` | **New** — finite flood writer |
-| Existing `amigentd.c` / `tempstore.py` / `exec_scratch.h` | **Unchanged** |
-
-## 4. Remaining blockers
-
-1. **ApolloOS R10 native proof** (separate from AmigaOS 3.1 emulator).
-2. **Daemon integration:** replace `Open(scratch)` SYS_Output in `runner_main`
-   with bounded FH; keep confined scratch ownership/cleanup.
-3. **COMPRESS on/off** parity once streaming applies to bounded capture.
-4. Only then flip `resource_safe_ready()` and consider ATestFramework
-   resource-safe EXEC admission for the Echo oracle.
-
-## 5. Smallest recommended implementation (next, still no physical EXEC)
-
-1. Keep PR #32 draft unmerged; continue option D on the spike line after review.
-2. Integrate bounded FH into `amigentd` behind tests; no production deploy yet.
-3. Authorise ApolloOS R10 harness/target separately — still no physical mint.
-4. ATestFramework: keep physical EXEC admission blocked; Echo oracle spec is
-   ready ([`phase3-amiga-dos-echo-oracle.md`](phase3-amiga-dos-echo-oracle.md)).
-
-## 6. Stop condition
-
-Native feasibility result review. Physical contact, mint, daemon deploy, live
-EXEC, baseline rediscovery, unrestricted MCP, and general Area C merge remain
+Feasibility **accepted**; proceed to daemon integration review separately.
+Physical contact, mint, production deploy, live EXEC, and Area C merge remain
 out of scope. `resource_safe_ready()` remains **false**.

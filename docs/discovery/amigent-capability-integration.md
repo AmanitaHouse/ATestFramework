@@ -60,7 +60,7 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | **ATestFramework requirement** | C-REQ-1–4 in [`amigent-capability-requirements.md`](amigent-capability-requirements.md) §3 |
 | **AmiGent status** | **Parked / incomplete.** Draft PR #32; reviewed head `594a6ef71eb7f0b31c07267bae490001d1b6477c`. **Not merged.** Must not block ATestFramework work |
 | **What has been developed (committed on the draft branch only)** | Controlled capture under authorised `RAM:` roots; exclusive namespaces; ownership-safe collision handling; volatility attestation; packing-aligned confined replies; trailing cleanup after successful body delivery; `_put` admission policy; resource-safe admission **refused** while C-REQ-3 is open (`refuse_resource_safe_admission` / equivalent) |
-| **What remains unresolved** | Hard **runtime** storage bounds in **production** `SystemTags` capture (C-REQ-3). Option D standalone harness passed on AmigaOS 3.1 WinUAE ([`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md)); daemon integration + ApolloOS R10 remain open. `resource_safe_ready` stays false. General **EXEC** admission remains blocked. |
+| **What remains unresolved** | Hard **runtime** storage bounds in **production** `SystemTags` capture (C-REQ-3). Standalone AmigaOS 3.1 feasibility **accepted**; daemon integration + ApolloOS R10 remain open ([`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md)). `resource_safe_ready` stays false. General **EXEC** admission remains blocked. |
 | **Simulated verification** | Host/FakeAmiga coverage on the draft branch (not Accepted; not installed) |
 | **Exposed / physical** | **Neither.** Do not treat draft behaviour as available |
 | **Admission implication** | **General EXEC remains blocked** for ATestFramework resource-safe testing. Stage 3 volatile/`EXEC` work stays gated. Host-only framework increments must use a **simulated adapter**, not live EXEC |
@@ -97,7 +97,7 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 ## 6. Open follow-ups (not decided here)
 
 1. Echo behavioural oracle is locked ([`phase3-amiga-dos-echo-oracle.md`](phase3-amiga-dos-echo-oracle.md)); physical EXEC stays blocked (no exception).
-2. Continue minimum Area C work: daemon-integrate option D Write-ceiling after AmigaOS 3.1 native harness PASS ([`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md)); keep `resource_safe_ready` false until daemon + ApolloOS proof.
+2. Continue minimum Area C work: daemon-integrate option D Write-ceiling on the draft branch ([`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md)); keep `resource_safe_ready` false until daemon + ApolloOS proof. Note: Shell-internal `Echo` did not hit custom `SYS_Output`; accepted plumbing used `C:Echo`.
 3. Operational mitigations for deferred host-hardening items 1–5 ([`deferred-host-hardening.md`](deferred-host-hardening.md)).
 4. Reassess `amiga_tasks` / `amiga_loaded` only if future baseline/SYSINFO advertises the required protocol-5 extensions (do not deploy a new daemon solely for this; do not re-run successful discovery merely to refresh evidence).
 5. Deferred R76 follow-ups (ordinary-baseline marker validation; offline exact-timestamp tooling) remain tracked; they do **not** block Phase 3 host work.
