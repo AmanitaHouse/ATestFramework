@@ -171,6 +171,7 @@ def run_native_coverage_suite(
     session_ledger: Path | None = None,
     free_bytes_before: int | None = None,
     poll_seconds: float = 90.0,
+    reuse_shell: bool = False,
 ) -> NativeCoverageEvidence:
     if os.environ.get("AMIGENT_TESTING") != "1":
         raise NativeCoverageHalt("ENV", "AMIGENT_TESTING=1 required")
@@ -1065,16 +1066,30 @@ def run_native_coverage_suite(
             shell_line(f"C:Delete {RUN_ROOT} ALL FORCE")
             time.sleep(0.8)
 
-        shell_line("EndShell")
-        time.sleep(1.5)
-        if _find_shell(ui_tree()) is not None:
+        # Prefer Shell reuse between suite invocations to avoid ApolloOS
+        # NewShell→EndShell unreclaimed free memory (defect candidate).
+        leave_shell = bool(reuse_shell) or (
+            os.environ.get("ATEST_REUSE_SHELL", "").strip() == "1"
+        )
+        if leave_shell:
+            # Park cwd off session drawers; leave Shell window for next run.
+            shell_line("cd SYS:")
+            note(
+                "R1_shell_reuse",
+                "Shell left resident (ATEST_REUSE_SHELL / reuse_shell)",
+            )
+            time.sleep(0.5)
+        else:
             shell_line("EndShell")
             time.sleep(1.5)
-        if _find_shell(ui_tree()) is not None:
-            raise NativeCoverageHalt("CLEANUP-FAIL", "Shell still present")
-        note("R1_endshell", "shell absent")
-        # Memory after verified Shell termination (process release).
-        time.sleep(1.0)
+            if _find_shell(ui_tree()) is not None:
+                shell_line("EndShell")
+                time.sleep(1.5)
+            if _find_shell(ui_tree()) is not None:
+                raise NativeCoverageHalt("CLEANUP-FAIL", "Shell still present")
+            note("R1_endshell", "shell absent")
+            # Memory after verified Shell termination (process release).
+            time.sleep(1.0)
 
         def _force_absent(root: str, ram_name: str) -> bool:
             try:
@@ -1119,7 +1134,15 @@ def run_native_coverage_suite(
         ev.staging_absent_after = staging_absent
         ev.run_root_absent_after = run_root_absent
         shell_gone = _find_shell(ui_tree()) is None
-        ev.cleanup_verified = staging_absent and run_root_absent and shell_gone
+        if leave_shell:
+            # Staging/RUN_ROOT cleanup is authoritative; Shell residency is intentional.
+            ev.cleanup_verified = bool(staging_absent and run_root_absent)
+            note(
+                "R1_shell_state",
+                "resident" if not shell_gone else "absent_unexpected",
+            )
+        else:
+            ev.cleanup_verified = staging_absent and run_root_absent and shell_gone
         ev.normal_cleanup_ok = bool(staging_absent and run_root_absent)
         locked_paths = []
         if not staging_absent:

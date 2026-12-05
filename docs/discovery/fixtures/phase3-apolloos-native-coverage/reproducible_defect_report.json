@@ -42,7 +42,11 @@
         ".atestframework/.../leak-minimal-repro/MINIMAL_REPRO_SUMMARY.json",
         "docs/.../warm_ramt_r6_memory_finding.json"
       ],
-      "disposable_compare": "AmigaOS 3.1 WinUAE reclaim |Δ|≤512 for NewShell and NewCLI; ApolloOS −53208",
+      "disposable_compare": "AmigaOS 3.1 WinUAE reclaim |Δ|≤512 for NewShell and NewCLI; ApolloOS NewShell −53208 / NewCLI −53224",
+      "oracle": "reclaim within 512 B (quantum is diagnostic only)",
+      "process_termination_physical": "unverified",
+      "environment": "ApolloOS Kickstart 51.51 Workbench 40.0 exec 51.3 V4-SA 68080",
+      "mitigation": "ATEST_REUSE_SHELL=1 / reuse_shell for routine regression",
       "defect_report": "docs/discovery/phase3-apolloos-newshell-reclaim-defect.md"
     }
   ],

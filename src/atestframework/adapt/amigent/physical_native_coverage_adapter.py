@@ -58,6 +58,7 @@ class PhysicalNativeCoverageAdapter:
     amigent_src: Path
     harness_path: Path | None = None
     harness_mode: str = "all"
+    reuse_shell: bool = False
     environment: str = "workbench"
     confined_echo_shell_route: bool = True
     objective_authorised: bool = True
@@ -793,6 +794,7 @@ class PhysicalNativeCoverageAdapter:
                 session_ledger=ledger,
                 free_bytes_before=self.free_bytes if self.resources_measured else None,
                 poll_seconds=240.0,
+                reuse_shell=bool(self.reuse_shell),
             )
         except CommunicationsError:
             self._mark_held(safety)

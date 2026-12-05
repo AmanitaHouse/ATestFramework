@@ -1,4 +1,4 @@
-"""Regression: NewShell/EndShell unreclaimed-memory defect constants and fixtures."""
+"""Regression: NewShell reclaim oracle (within 512 B) and diagnostic evidence."""
 
 from __future__ import annotations
 
@@ -6,19 +6,20 @@ import json
 from pathlib import Path
 
 from atestframework.newshell_reclaim import (
-    APOLLOOS_IDLE_SHELL_ROUTE_QUANTUM_BYTES,
-    APOLLOOS_NEWSHELL_ENDSHELL_QUANTUM_BYTES,
-    APOLLOOS_WARM_ALL_STEP_QUANTUM_BYTES,
     DEFECT_CLASSIFICATION,
     DEFECT_ID,
+    DIAGNOSTIC_APOLLOOS_IDLE_SHELL_ROUTE_BYTES,
+    DIAGNOSTIC_APOLLOOS_NEWSHELL_ENDSHELL_BYTES,
+    DIAGNOSTIC_APOLLOOS_WARM_ALL_STEP_BYTES,
     RECLAIM_SLACK_BYTES,
     ReclaimSample,
-    apolloos_quantum_match,
-    classify_vs_reference,
+    classify_defect_status,
+    diagnostic_quantum_match,
     near_zero,
     process_terminated_with_window,
+    reclaim_oracle_fail_reason,
+    reclaim_oracle_pass,
     reference_reclaims,
-    within_slack,
 )
 
 FIXTURE = (
@@ -31,48 +32,66 @@ FIXTURE = (
 )
 
 
-def test_quantum_constants_stable() -> None:
-    assert APOLLOOS_NEWSHELL_ENDSHELL_QUANTUM_BYTES == -53208
-    assert APOLLOOS_IDLE_SHELL_ROUTE_QUANTUM_BYTES == -53896
-    assert APOLLOOS_WARM_ALL_STEP_QUANTUM_BYTES == -55152
+def test_oracle_requires_reclaim_within_slack() -> None:
     assert RECLAIM_SLACK_BYTES == 512
+    assert reclaim_oracle_pass([0, -100, 200, -512, 512])
+    assert not reclaim_oracle_pass([-53208])
+    assert not reclaim_oracle_pass([-513])
+    assert reclaim_oracle_fail_reason([-53208]) is not None
+    assert reclaim_oracle_fail_reason([0, -50]) is None
+
+
+def test_diagnostic_quantum_is_evidence_only() -> None:
+    assert DIAGNOSTIC_APOLLOOS_NEWSHELL_ENDSHELL_BYTES == -53208
+    assert DIAGNOSTIC_APOLLOOS_IDLE_SHELL_ROUTE_BYTES == -53896
+    assert DIAGNOSTIC_APOLLOOS_WARM_ALL_STEP_BYTES == -55152
     assert DEFECT_ID == "newshell_endshell_unreclaimed_53208"
     assert DEFECT_CLASSIFICATION == "apolloos_defect_candidate"
+    # Oracle must not treat the defect quantum as a pass.
+    assert not reclaim_oracle_pass([DIAGNOSTIC_APOLLOOS_NEWSHELL_ENDSHELL_BYTES])
+    assert diagnostic_quantum_match([DIAGNOSTIC_APOLLOOS_NEWSHELL_ENDSHELL_BYTES] * 3)
 
 
-def test_fixture_encodes_apollo_vs_reference() -> None:
+def test_fixture_oracle_and_diagnostic_roles() -> None:
     data = json.loads(FIXTURE.read_text(encoding="utf-8"))
     assert data["defect_id"] == DEFECT_ID
     assert data["classification"] == DEFECT_CLASSIFICATION
     assert data["reclaim_slack_bytes"] == RECLAIM_SLACK_BYTES
     assert data["reclaim_slack_inflated"] is False
+    assert data["oracle"]["require_reclaim_within_bytes"] == RECLAIM_SLACK_BYTES
 
     apollo = data["apolloos_physical"]["newshell_endshell_deltas_bytes"]
-    assert apolloos_quantum_match(apollo)
-    assert all(d == APOLLOOS_NEWSHELL_ENDSHELL_QUANTUM_BYTES for d in apollo)
+    apollo_cli = data["apolloos_physical"]["newcli_endcli_deltas_bytes"]
+    # Open defect: ApolloOS fails reclaim oracle; quantum preserved diagnostically.
+    assert not reclaim_oracle_pass(apollo)
+    assert not reclaim_oracle_pass(apollo_cli)
+    assert diagnostic_quantum_match(apollo)
+    assert diagnostic_quantum_match(apollo_cli)
+    assert data["apolloos_physical"]["reclaim_oracle_pass"] is False
+    assert data["apolloos_physical"]["diagnostic_quantum_match"] is True
+    assert data["apolloos_physical"]["process_termination"] == "unverified"
+    assert data["apolloos_physical"]["environment_versions"]["kickstart"] == "51.51"
 
     ref_shell = data["disposable_amigaos_31_reference"]["newshell_endshell_deltas_bytes"]
     ref_cli = data["disposable_amigaos_31_reference"]["newcli_endcli_deltas_bytes"]
+    assert reclaim_oracle_pass(ref_shell)
+    assert reclaim_oracle_pass(ref_cli)
     assert reference_reclaims(ref_shell)
-    assert reference_reclaims(ref_cli)
-    assert not apolloos_quantum_match(ref_shell)
 
     assert (
-        classify_vs_reference(apollo_deltas=apollo, reference_deltas=ref_shell)
+        classify_defect_status(apollo_deltas=apollo, reference_deltas=ref_shell)
         == DEFECT_CLASSIFICATION
     )
 
 
-def test_controls_rule_out_staging_and_prep() -> None:
+def test_controls_and_process_status() -> None:
     data = json.loads(FIXTURE.read_text(encoding="utf-8"))
     apollo = data["apolloos_physical"]
     assert all(d == 0 for d in apollo["soft_prep_deltas_bytes"])
     assert all(d == 0 for d in apollo["stage_delete_only_deltas_bytes"])
     assert apollo["window_gone_after_endshell"] is True
+    assert apollo["process_termination"] == "unverified"
 
-
-def test_reference_process_terminates_with_window() -> None:
-    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
     ref = data["disposable_amigaos_31_reference"]
     samples = [
         ReclaimSample(
@@ -91,8 +110,8 @@ def test_reference_process_terminates_with_window() -> None:
     assert all(near_zero(s.delta_bytes) for s in samples)
 
 
-def test_slack_helpers() -> None:
-    assert within_slack(-53208, APOLLOOS_NEWSHELL_ENDSHELL_QUANTUM_BYTES)
-    assert not within_slack(-55152, APOLLOOS_NEWSHELL_ENDSHELL_QUANTUM_BYTES)
+def test_near_zero_bound() -> None:
     assert near_zero(-512)
+    assert near_zero(512)
+    assert not near_zero(-513)
     assert not near_zero(-53208)

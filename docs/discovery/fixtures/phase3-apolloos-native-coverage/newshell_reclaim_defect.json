@@ -2,19 +2,45 @@
   "defect_id": "newshell_endshell_unreclaimed_53208",
   "classification": "apolloos_defect_candidate",
   "adr_0012": true,
+  "oracle": {
+    "require_reclaim_within_bytes": 512,
+    "description": "After verified NewShell/NewCLI → EndShell/EndCLI with window absent, |Δ sysinfo.total_free| must be ≤ 512"
+  },
   "reclaim_slack_bytes": 512,
   "reclaim_slack_inflated": false,
+  "diagnostic_evidence_only": {
+    "apolloos_newshell_endshell_quantum_bytes": -53208,
+    "apolloos_idle_shell_route_bytes": -53896,
+    "apolloos_warm_all_step_bytes": -55152,
+    "note": "These quanta document the open defect; they are not pass criteria"
+  },
   "apolloos_physical": {
     "target": "apollo-v4-sa-phys-1",
     "host": "10.20.20.199",
     "os": "ApolloOS",
     "newshell_endshell_deltas_bytes": [-53208, -53208, -53208],
+    "newcli_endcli_deltas_bytes": [-53224, -53224, -53224],
     "idle_shell_route_deltas_bytes": [-53896, -53896, -53896],
     "warm_all_step_deltas_bytes": [-55152, -55152],
     "soft_prep_deltas_bytes": [0, 0],
     "stage_delete_only_deltas_bytes": [0, 0, 0],
     "window_gone_after_endshell": true,
-    "measurement": "sysinfo.total_free after verified EndShell"
+    "window_gone_after_endcli": true,
+    "process_termination": "unverified",
+    "reclaim_oracle_pass": false,
+    "diagnostic_quantum_match": true,
+    "measurement": "sysinfo.total_free after verified EndShell/EndCLI",
+    "environment_versions": {
+      "os": "ApolloOS",
+      "board_name": "V4-SA",
+      "cpu": "68080",
+      "kickstart": "51.51",
+      "workbench_version_string": "Kickstart 51.51, Workbench 40.0",
+      "exec_version": "51.3",
+      "graphics": "45.1",
+      "bsdsocket": "4.57",
+      "console_shell_component_versions": "Version C:Shell/NewShell/NewCLI/CON FULL not captured (Execute menu StopIteration after first Version); sysinfo lists console.device among tasks string — process API not used"
+    }
   },
   "disposable_amigaos_31_reference": {
     "environment": "WinUAE A4000Test disposable (Kickstart 40.68 / AmigaOS 3.1)",
@@ -28,6 +54,7 @@
     "newcli_endcli_deltas_bytes": [24, -24, 48],
     "window_gone": [true, true, true],
     "process_task_still_listed": [false, false, false],
+    "reclaim_oracle_pass": true,
     "near_zero_within_slack": true,
     "matches_apollo_53208": false
   },
@@ -37,7 +64,10 @@
     "subsystem_batches_not_required": true,
     "rexxmast_not_required": true
   },
+  "mitigation": {
+    "shell_reuse": "ATEST_REUSE_SHELL=1 or adapter.reuse_shell leaves Shell resident after staging cleanup to avoid repeated NewShell cycles during routine regression"
+  },
   "smallest_reproducer": "Workbench/Execute command… → C:NewShell → EndShell → measure sysinfo.total_free",
-  "comparison_summary": "ApolloOS loses ≈53208 B per NewShell→EndShell; AmigaOS 3.1 disposable reclaims to within 512 B slack. On the reference, window absence coincides with process task absence (tasks()). Physical amigentd lacks protocol-6 tasks(); physical evidence is window absence + exact free quantum.",
-  "physical_tasks_api": "unavailable_protocol_below_6"
+  "comparison_summary": "Oracle requires reclaim within 512 B. ApolloOS fails oracle with diagnostic −53208. AmigaOS 3.1 disposable passes oracle for NewShell and NewCLI; process absence confirmed via tasks() on reference only. Physical process termination remains unverified (no AmiGent upgrade for tasks()).",
+  "physical_tasks_api": "not_attempted"
 }
