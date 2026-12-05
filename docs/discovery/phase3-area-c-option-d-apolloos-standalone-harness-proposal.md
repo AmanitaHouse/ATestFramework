@@ -1,56 +1,60 @@
-# ApolloOS R10 — standalone native-harness proposal (next gate)
+# ApolloOS R10 — physical standalone native-harness proposal
 
-> **Proposal only.** No physical contact, production daemon replacement, mint,
-> unrestricted MCP, or Area C merge. `resource_safe_ready()` stays false.
-> Physical EXEC remains blocked in ATestFramework.
+> **Proposal only.** No physical contact, operational mint, deployment,
+> unrestricted MCP, AmiGent EXEC, or Area C merge.
+> `resource_safe_ready()` stays **false**. Physical AmiGent EXEC remains blocked.
 
 ## Purpose
 
-Refine the ApolloOS R10 plan into a **separate standalone native-harness**
-proposal first. This gate does **not** include integrated daemon wire
-verification or production `amigentd` replacement on the target.
+Physical-specific **standalone** bounded-capture harness under ApolloOS R10.
+This is **not** the disposable emulator binary unchanged, **not** production
+`amigentd` replacement, and **not** integrated AmiGent EXEC.
 
-AmigaOS 3.1 disposable emulator success (module + integrated protocol) does
-**not** satisfy ApolloOS R10.
+Accepted in principle as the next gate after AmigaOS 3.1 disposable residual
+work. This document binds the offline authorisation package.
 
-## In scope (initial physical proposal)
+## Exact bindings (fill digests at authorisation time)
 
 | Item | Binding |
 | --- | --- |
-| Goal | Prove bounded capture module semantics under ApolloOS dos.library / SystemTags |
-| Binary | Exact `bounded_output_systemtags_harness` + `bounded_flood_writer` digests from the accepted AmiGent spike tip (record SHA-256 at authorisation time) |
-| Staging | Operator-authorised volatile `RAM:` root; host `AMIGENT_EXEC_VOLATILE_OK=1` only after ram-handler attestation |
-| Output limits | Tiny finite ceilings (Echo ≤ 32 bytes; flood harness ceiling 64) |
-| Reserve | `amigent_bound_echo_reserve()` minimum free-mem reserve before run |
-| Termination | Harness exit → Workbench/CLI returned; no production daemon left running |
-| Cleanup | Delete harness scratch under authorised RAM:; retain evidence files off-target |
-| Recovery | Operator recovery checklist if requesters appear (`pr_WindowPtr=-1` expected) or harness hangs |
+| Source revision | AmiGent spike tip SHA (record at authorisation; must include R97 reserve/owned_ok) |
+| Build | ApolloCrossDev / documented m68k flags for the physical target CPU |
+| Binaries | `bounded_output_systemtags_harness` + `bounded_flood_writer` only — SHA-256 + size recorded before session |
+| Namespace | One exclusive authorised volatile RAM root, e.g. `RAM:atest-apollo-standalone/` |
+| Paths | All executable staging copies, scratch, and materialise outputs under that single RAM namespace — **no** `DH1:Harness/harness-mat-out`, **no** persistent volume writes |
+| Attestation | Operator places non-RAM `S:amigent.ram-volatile` (or successor) only if Handler BSTR identity is unavailable; non-mutating Lock only |
+| Command | Independently justified Echo (record absolute path + version probe). Missing command ≠ capture failure — stop and classify as **command unavailable** |
+| Cases (finite, one invocation) | (1) reserve/owned exclusivity unit checks (2) exact-limit Write (3) spanning refuse (4) finalize→materialise under RAM namespace (5) flood sticky overflow (6) Echo oracle **if** command available |
+| Output limits | Echo ≤ 32 bytes; flood ceiling 64 bytes |
+| Resource reserve | Numerical free-mem reserve ≥ staging binaries + sum of case budgets (`amigent_bound_budget_bytes` per case) + `AMIGENT_BOUND_SAFETY_MARGIN` + retained-uncertainty allowance (one capture struct). Record AvailMem before start |
+| Duration | Maximum session wall-clock **≤ 10 minutes**; single harness invocation |
+| Stop conditions | Uncertainty; requester hang; reserve/owned failure; free-mem below reserve; command unavailable; any case FAIL |
+| Retries | **None** after unsafe lifetime uncertainty — halt; no further cases |
+| Termination evidence | Harness stdout captured to operator-held host log only (off-target); Workbench/CLI returned; no daemon left running |
+| Cleanup | Delete only harness-owned objects under the authorised RAM namespace |
+| Recovery | Operator checklist: confirm no leftover handler port; free AllocSignal if uncertain retain; reboot if uncertain_live would block later work |
 
-## Explicitly out of scope (this proposal)
+## Explicitly out of scope
 
-- Production `amigentd` / `amigentd.apollo` replacement on the physical target
-- Full integrated `c_exec` / `send_output` failure matrix on physical hardware
-- Classic unconfined EXEC (`arg=0` / T:) on the registered physical target
-- Entire emulator failure matrix replay on ApolloOS
+- Production `amigentd` / `amigentd.apollo` on the target
+- AmiGent EXEC / TCP protocol / Area C integration
+- Full emulator failure-matrix replay
+- Fresh baseline telemetry or capability discovery beyond the minimal admission
+  checks this experiment itself requires (RAM Handler identity or attested
+  marker; free-mem vs reserve; command presence)
 - Flipping `resource_safe_ready()`
 
-## Pass criteria (standalone)
+## Pass criteria
 
-1. Ready/dead handler handshake; no requester hang.
-2. Exact-limit + spanning Write rejection.
-3. Finalize → materialise order; post-handover `final_*` metrics; exact materialised bytes.
-4. External Echo oracle **only if** ApolloOS command availability is confirmed independently.
-5. Sticky overflow independent of command rc.
-6. Budget/ceiling refuse zero, max+1; Echo reserve accounted.
-
-## Follow-on (not this proposal)
-
-Integrated daemon verification on ApolloOS only after this standalone harness is
-accepted, with a separate authorisation package.
+1. Exclusive reserve: owner proceeds; competitor refused; release restores admit.
+2. Ready/dead handler handshake; no requester; parent signal freed after ack.
+3. Exact-limit + spanning Write rejection; sticky overflow ≠ command rc.
+4. Finalize → materialise under the authorised RAM namespace; post-handover `final_*`.
+5. Echo exact bytes **or** explicit command-unavailable stop (not scored as capture fail).
+6. Uncertainty ⇒ halt; no automatic continuation.
 
 ## Relationship to disposable evidence
 
-Disposable WinUAE integrated protocol 10/10 and residual R94–R96 corrections
-remain AmigaOS 3.1 evidence. Reconnect/post-orphan tests are disposable-emulator
-verification only and are **not** an exception to ATestFramework
-halt-on-uncertainty policy.
+Disposable WinUAE integrated protocol verifies the **daemon** path. This proposal
+is a **separate** physical standalone module proof. Emulator reconnect/post-orphan
+success is not an ATF halt-on-uncertainty exception.
