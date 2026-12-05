@@ -2,7 +2,7 @@
 
 > Concise map from catalogue cases to the operator documentation library.
 > Inventory IDs: [`amiga-dev-library-inventory.md`](amiga-dev-library-inventory.md).
-> Catalogue size at last update: **131** (see `EXPECTED_CASES`).
+> Catalogue size at last update: **138** (see `EXPECTED_CASES`).
 > Full-campaign accounting: [`../discovery/phase3-apolloos-full-catalogue-accounting.md`](../discovery/phase3-apolloos-full-catalogue-accounting.md).
 
 ## Graphics (selected)
@@ -52,7 +52,11 @@ defect. See `docs/discovery/phase3-apolloos-rtg-readpixel-contract.md`.
 | `arexx_findport_absent` | FindPort unknown → NULL | Exec FindPort | Error path |
 | `arexx_ipc_putget_reply` | Named ports PutMsg/GetMsg/ReplyMsg | Exec message ports (baseline) | Interprocess messaging |
 | `arexx_host_cmd_exchange` / `_result` | ADDRESS host receives `RexxMsg`; `rm_Result1` + RESULT argstring; script RC/RESULT | `RKRM-IA` rexxsyslib / ARexx host | Genuine ARexx IPC |
-| `exec_allocmem_fail` | AllocMem NULL when request > free; must not breach reserve | `RKRM-IA` AllocMem + **ADR-0003** | Request `AvailMem+64KiB`; free immediately if unexpected success; **INCONCLUSIVE** if no safe failure-inducing request |
+| `arexx_host_cmd_error` | Host `rm_Result1≠0` → script nonzero RC / error SAY | ARexx host RESULT contract | Application error response |
+| `exec_allocmem_fail` | AllocMem NULL when `req > MEMF_LARGEST`; unexpected success must leave reserve | `RKRM-IA` AllocMem/AvailMem + **ADR-0003** | `req=largest+1` only if `largest < free−reserve`; else **INCONCLUSIVE** |
+| `exec_sem_contention` / `_attempt_held` | ObtainSemaphore serialises; AttemptSemaphore fails while held | `RKRM-IA` SignalSemaphore | Concurrent Exec |
+| `app_mixed_dos_async_window` / `_cancel` / `_reclaim` | DOS under live window + pending SendIO; AbortIO cancel; reclaim | Devices + Intuition + dos | Mixed workload / cancellation |
+| `gfx_win_repeat_transfer` | Repeated RectFill/ClipBlit/RefreshWindowFrame | graphics Autodocs | Repeated window transfers |
 | `exec_msg_two_workers` | Concurrent PutMsg → two GetMsg | Exec MsgPort | Concurrent Exec |
 | `timer_abortio` / `async_abortio` | Pending CheckIO; AbortIO; WaitIO; `io_Error==IOERR_ABORTED`; elapsed ≪ request | `RKRM-IA` AbortIO; `exec/errors.h` | Strengthened AbortIO oracle |
 | `timer_iocmd_nocmd` | Unsupported `io_Command` → `IOERR_NOCMD` | `exec/errors.h` / Devices | Documented error path |

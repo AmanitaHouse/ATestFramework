@@ -381,6 +381,113 @@ LONG run_batch_arexx(void)
         Delay(5);
     }
 
+    /*
+     * Application command error path: host replies rm_Result1 != 0; script
+     * observes nonzero RC and reports ATEST_HOST_ERR (ARexx host contract).
+     */
+    {
+        struct MsgPort *rxhost;
+        struct RexxMsg *rm;
+        BPTR sys_cd;
+        BPTR oldcd;
+        LONG i;
+        const char *fail = "host error reply";
+        BOOL err_ok = FALSE;
+
+        DeleteFile((CONST_STRPTR) AREXX_SCRATCH "atest_host_err.rexx");
+        DeleteFile((CONST_STRPTR) AREXX_SCRATCH "atest_rx_err_out");
+
+        rxhost = NULL;
+        if (!RexxSysBase || !mast_ok) {
+            cov_case(&st, "arexx_host_cmd_error", FALSE, "precondition");
+        } else {
+            rxhost = CreateMsgPort();
+            ok = (rxhost != NULL);
+            if (!ok)
+                fail = "CreateMsgPort";
+            if (ok) {
+                rxhost->mp_Node.ln_Name = (char *) "ATEST_RXERR";
+                rxhost->mp_Node.ln_Pri = 0;
+                AddPort(rxhost);
+                fh = Open((CONST_STRPTR) AREXX_SCRATCH "atest_host_err.rexx",
+                          MODE_NEWFILE);
+                ok = (fh != 0);
+                if (!ok)
+                    fail = "write err script";
+            }
+            if (ok) {
+                FPuts(fh, (CONST_STRPTR) "/* ATest host error response */\n");
+                FPuts(fh, (CONST_STRPTR) "ADDRESS 'ATEST_RXERR'\n");
+                FPuts(fh, (CONST_STRPTR) "'ATEST_FAIL'\n");
+                FPuts(fh, (CONST_STRPTR) "IF RC = 0 THEN EXIT 12\n");
+                FPuts(fh, (CONST_STRPTR) "SAY 'ATEST_HOST_ERR'\n");
+                FPuts(fh, (CONST_STRPTR) "EXIT 0\n");
+                Close(fh);
+                fh = 0;
+
+                sys_cd = Lock((CONST_STRPTR) "SYS:", SHARED_LOCK);
+                oldcd = CurrentDir(sys_cd);
+                SystemTags(
+                    (CONST_STRPTR) "C:rx " AREXX_SCRATCH
+                    "atest_host_err.rexx >" AREXX_SCRATCH "atest_rx_err_out",
+                    SYS_Asynch, TRUE,
+                    SYS_Input, (ULONG)0,
+                    SYS_Output, (ULONG)0,
+                    TAG_DONE);
+                CurrentDir(oldcd);
+                if (sys_cd)
+                    UnLock(sys_cd);
+
+                rm = NULL;
+                for (i = 0; i < 400 && rm == NULL; i++) {
+                    rm = (struct RexxMsg *)GetMsg(rxhost);
+                    if (rm == NULL)
+                        Delay(1);
+                }
+                ok = (rm != NULL && IsRexxMsg(rm));
+                if (!ok)
+                    fail = "no RexxMsg";
+                if (ok) {
+                    rm->rm_Result1 = 15; /* documented nonzero command RC */
+                    rm->rm_Result2 = 0;
+                    ReplyMsg((struct Message *)rm);
+                }
+
+                for (i = 0; i < 200 && !err_ok; i++) {
+                    fh = Open((CONST_STRPTR) AREXX_SCRATCH "atest_rx_err_out",
+                              MODE_OLDFILE);
+                    if (fh) {
+                        n = Read(fh, buf, (LONG)sizeof(buf) - 1);
+                        Close(fh);
+                        if (n < 0)
+                            n = 0;
+                        buf[n] = 0;
+                        err_ok =
+                            (strstr((char *)buf, "ATEST_HOST_ERR") != NULL);
+                    } else {
+                        Delay(1);
+                    }
+                }
+                if (!err_ok)
+                    fail = "missing ATEST_HOST_ERR";
+            }
+            if (rxhost) {
+                RemPort(rxhost);
+                while ((rm = (struct RexxMsg *)GetMsg(rxhost)) != NULL) {
+                    rm->rm_Result1 = 20;
+                    rm->rm_Result2 = 0;
+                    ReplyMsg((struct Message *)rm);
+                }
+                DeleteMsgPort(rxhost);
+            }
+            cov_case(&st, "arexx_host_cmd_error", err_ok,
+                     err_ok ? "RC nonzero from host" : fail);
+        }
+        DeleteFile((CONST_STRPTR) AREXX_SCRATCH "atest_host_err.rexx");
+        DeleteFile((CONST_STRPTR) AREXX_SCRATCH "atest_rx_err_out");
+        Delay(5);
+    }
+
     if (RexxSysBase) {
         CloseLibrary((struct Library *)RexxSysBase);
         RexxSysBase = NULL;

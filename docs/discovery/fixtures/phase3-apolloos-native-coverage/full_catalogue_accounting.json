@@ -1,9 +1,9 @@
 {
-  "catalogue_expected": 131,
+  "catalogue_expected": 138,
   "accounting": {
-    "catalogue_expected": 131,
-    "sum_buckets": 131,
-    "PASS": 129,
+    "catalogue_expected": 138,
+    "sum_buckets": 138,
+    "PASS": 136,
     "known_FAIL": 1,
     "FAIL": 0,
     "INCONCLUSIVE": 1,
@@ -15,14 +15,14 @@
   "NOT_RUN_ids": [],
   "outside_catalogue_known_fail": ["newshell_endshell_unreclaimed_53208"],
   "by_subsystem": {
-    "exec": {"pass": 14, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
+    "exec": {"pass": 16, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
     "dos": {"pass": 24, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
     "intuition": {"pass": 16, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
-    "graphics": {"pass": 25, "known_fail": 1, "fail": 0, "inconclusive": 1, "not_run": 0},
+    "graphics": {"pass": 26, "known_fail": 1, "fail": 0, "inconclusive": 1, "not_run": 0},
     "workbench": {"pass": 11, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
     "timer": {"pass": 10, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
     "asyncio": {"pass": 8, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
-    "arexx": {"pass": 13, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
-    "apps": {"pass": 8, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0}
+    "arexx": {"pass": 14, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0},
+    "apps": {"pass": 11, "known_fail": 0, "fail": 0, "inconclusive": 0, "not_run": 0}
   }
 }

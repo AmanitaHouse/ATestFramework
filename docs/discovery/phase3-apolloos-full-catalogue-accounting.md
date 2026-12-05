@@ -1,6 +1,6 @@
-# Full-catalogue accounting campaign (131 cases)
+# Full-catalogue accounting campaign (138 cases)
 
-> **Status:** Productive campaign after accepted **127-case** milestone  
+> **Status:** Productive campaign after accepted **131-case** milestone  
 > **Route:** ADR-0012 Shell-route  
 > **Evidence:** local `full-catalogue/RESULT.json`; fixture
 > [`fixtures/phase3-apolloos-native-coverage/full_catalogue_accounting.json`](fixtures/phase3-apolloos-native-coverage/full_catalogue_accounting.json)
@@ -9,12 +9,12 @@
 
 | Bucket | Count | Notes |
 | --- | --- | --- |
-| **PASS** | **129** | Strict pass (excludes INCONCLUSIVE) |
+| **PASS** | **136** | Strict pass (excludes INCONCLUSIVE) |
 | **known FAIL** | **1** | `gfx_scroll_raster` (retained ScrollRaster defect) |
 | **FAIL** | **0** | Unexpected OS defect candidates |
 | **INCONCLUSIVE** | **1** | `gfx_win_direct_readback` (classic pen N/A at BMA_DEPTH=24) |
 | **NOT_RUN** | **0** | — |
-| **Sum** | **131** | Equals `catalogue_expected` |
+| **Sum** | **138** | Equals `catalogue_expected` |
 
 Outside this catalogue (retained, not reopened): NewShell reclaim defect
 `newshell_endshell_unreclaimed_53208` (separate oracle / report).
@@ -23,23 +23,23 @@ Outside this catalogue (retained, not reopened): NewShell reclaim defect
 
 | Subsystem | PASS | known FAIL | FAIL | INCONCLUSIVE | NOT_RUN |
 | --- | --- | --- | --- | --- | --- |
-| exec | 14 | 0 | 0 | 0 | 0 |
+| exec | 16 | 0 | 0 | 0 | 0 |
 | dos | 24 | 0 | 0 | 0 | 0 |
 | intuition | 16 | 0 | 0 | 0 | 0 |
-| graphics | 25 | 1 | 0 | 1 | 0 |
+| graphics | 26 | 1 | 0 | 1 | 0 |
 | workbench | 11 | 0 | 0 | 0 | 0 |
 | timer | 10 | 0 | 0 | 0 | 0 |
 | asyncio | 8 | 0 | 0 | 0 | 0 |
-| arexx | 13 | 0 | 0 | 0 | 0 |
-| apps | 8 | 0 | 0 | 0 | 0 |
+| arexx | 14 | 0 | 0 | 0 | 0 |
+| apps | 11 | 0 | 0 | 0 | 0 |
 
-## This wave (oracle strength)
+## This wave (mixed workloads + reserve-safe AllocMem)
 
-- **AbortIO:** `timer_abortio` / `async_abortio` assert pending `CheckIO==NULL`,
-  `WaitIO`/`io_Error==IOERR_ABORTED`, and elapsed ≪ scheduled duration
-- **Device error / concurrent:** `timer_iocmd_nocmd` (`IOERR_NOCMD`);
-  `async_abort_peer_overlap` (abort one request while peer completes)
-- **AllocMem fail:** reserve-safe on unexpected success; **INCONCLUSIVE** when no
-  safe failure-inducing request (wrap or free ≤ reserve+slack)
-- **ARexx IPC:** `arexx_host_cmd_exchange` / `arexx_host_cmd_result` —
-  genuine `RexxMsg` ADDRESS command + RESULT string beyond Exec PutMsg
+- **AllocMem fail:** request `AvailMem(MEMF_LARGEST)+1` only when
+  `largest < free − COV_MEM_RESERVE_BYTES`, so unexpected success cannot consume
+  the mandatory reserve; otherwise **INCONCLUSIVE**
+- **Semaphore / concurrent:** `exec_sem_contention`, `exec_sem_attempt_held`
+- **Mixed DOS + window + async:** `app_mixed_dos_async_window`,
+  `app_async_cancel`, `app_cancel_reclaim`
+- **ARexx error path:** `arexx_host_cmd_error` (nonzero `rm_Result1` → script RC)
+- **Repeated graphics:** `gfx_win_repeat_transfer` (refresh + ClipBlit loop)

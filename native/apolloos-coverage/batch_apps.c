@@ -1,12 +1,19 @@
 /* Non-persistent application interactions — ephemeral window + System(). */
 #include "common.h"
 
+#include <devices/timer.h>
+#include <exec/errors.h>
+#include <exec/io.h>
 #include <intuition/intuition.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <proto/intuition.h>
 #include <stdio.h>
 #include <string.h>
+
+#ifndef TIMERNAME
+#define TIMERNAME "timer.device"
+#endif
 
 LONG run_batch_apps(void)
 {
@@ -245,6 +252,119 @@ LONG run_batch_apps(void)
         }
         DeleteFile((CONST_STRPTR)outp);
         cov_case(&st, "app_window_system_overlap", ok, ok ? NULL : fail);
+    }
+
+    /*
+     * Mixed subsystem: DOS I/O while a window and a pending async timer
+     * request remain active; then AbortIO (controlled cancellation) and
+     * reclaim after normal completion of the surviving resources.
+     */
+    {
+        struct MsgPort *tport;
+        struct timerequest *tr;
+        struct Window *wmix;
+        const char *path = STAGING_ROOT "/apps_async_mix.bin";
+        const char *fail = "dos+window+async";
+        BYTE werr;
+        LONG free_before, free_after;
+        BOOL dos_ok = FALSE;
+        BOOL cancel_ok = FALSE;
+        char detail[96];
+
+        DeleteFile((CONST_STRPTR)path);
+        Delay(5);
+        free_before = AvailMem(MEMF_ANY);
+
+        tport = CreateMsgPort();
+        tr = tport ? (struct timerequest *)CreateIORequest(
+                         tport, (ULONG)sizeof(struct timerequest))
+                   : NULL;
+        wmix = OpenWindowTags(
+            NULL,
+            WA_Left, 70,
+            WA_Top, 70,
+            WA_Width, 150,
+            WA_Height, 44,
+            WA_Title, (ULONG) "ATEST AsyncMix",
+            WA_Flags, WFLG_DRAGBAR | WFLG_ACTIVATE,
+            WA_IDCMP, 0,
+            TAG_DONE);
+        ok = (tport != NULL && tr != NULL && wmix != NULL);
+        if (!ok)
+            fail = "setup window/timer";
+        if (ok) {
+            ok = (OpenDevice((CONST_STRPTR)TIMERNAME, UNIT_VBLANK,
+                             (struct IORequest *)tr, 0) == 0);
+            if (!ok)
+                fail = "OpenDevice timer";
+        }
+        if (ok) {
+            tr->tr_node.io_Command = TR_ADDREQUEST;
+            tr->tr_time.tv_secs = 4;
+            tr->tr_time.tv_micro = 0;
+            SendIO((struct IORequest *)tr);
+
+            fh = Open((CONST_STRPTR)path, MODE_NEWFILE);
+            ok = (fh != 0);
+            if (!ok)
+                fail = "Open NEWFILE under async";
+            if (ok) {
+                ok = (Write(fh, (APTR) "ASYNC_MIX", 9) == 9);
+                Close(fh);
+                if (!ok)
+                    fail = "Write under async";
+            }
+            if (ok) {
+                fh = Open((CONST_STRPTR)path, MODE_OLDFILE);
+                ok = (fh != 0);
+                if (ok) {
+                    memset(buf, 0, sizeof(buf));
+                    n = Read(fh, buf, 9);
+                    Close(fh);
+                    ok = (n == 9 && memcmp(buf, "ASYNC_MIX", 9) == 0);
+                    if (!ok)
+                        fail = "Read verify under async";
+                }
+            }
+            dos_ok = ok;
+
+            /* Controlled cancellation of the still-pending request. */
+            if (CheckIO((struct IORequest *)tr) == NULL) {
+                AbortIO((struct IORequest *)tr);
+                werr = WaitIO((struct IORequest *)tr);
+                cancel_ok = (werr == (BYTE)IOERR_ABORTED) ||
+                            (tr->tr_node.io_Error == (BYTE)IOERR_ABORTED);
+                if (!cancel_ok)
+                    fail = "AbortIO status";
+            } else {
+                WaitIO((struct IORequest *)tr);
+                cancel_ok = FALSE;
+                fail = "timer completed before cancel";
+            }
+            CloseDevice((struct IORequest *)tr);
+        } else if (tr && tr->tr_node.io_Device) {
+            CloseDevice((struct IORequest *)tr);
+        }
+
+        if (wmix)
+            CloseWindow(wmix);
+        if (tr)
+            DeleteIORequest((struct IORequest *)tr);
+        if (tport)
+            DeleteMsgPort(tport);
+        DeleteFile((CONST_STRPTR)path);
+
+        Delay(10);
+        free_after = AvailMem(MEMF_ANY);
+        cov_case(&st, "app_mixed_dos_async_window", dos_ok,
+                 dos_ok ? "DOS under window+SendIO" : fail);
+        cov_case(&st, "app_async_cancel", cancel_ok,
+                 cancel_ok ? "AbortIO while window held" : fail);
+        {
+            BOOL reclaim_ok = (free_after >= free_before - 1024);
+            sprintf(detail, "delta=%ld", (long)(free_after - free_before));
+            cov_case(&st, "app_cancel_reclaim", reclaim_ok, detail);
+        }
     }
 
     CloseLibrary((struct Library *)IntuitionBase);

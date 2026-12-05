@@ -55,6 +55,13 @@ def test_catalogue_covers_requested_domains() -> None:
     assert "arexx_ipc_putget_reply" in EXPECTED_CASES["arexx"]
     assert "arexx_host_cmd_exchange" in EXPECTED_CASES["arexx"]
     assert "arexx_host_cmd_result" in EXPECTED_CASES["arexx"]
+    assert "arexx_host_cmd_error" in EXPECTED_CASES["arexx"]
+    assert "exec_sem_contention" in EXPECTED_CASES["exec"]
+    assert "exec_sem_attempt_held" in EXPECTED_CASES["exec"]
+    assert "gfx_win_repeat_transfer" in EXPECTED_CASES["graphics"]
+    assert "app_mixed_dos_async_window" in EXPECTED_CASES["apps"]
+    assert "app_async_cancel" in EXPECTED_CASES["apps"]
+    assert "app_cancel_reclaim" in EXPECTED_CASES["apps"]
     assert expected_case_count() >= 118
 
 

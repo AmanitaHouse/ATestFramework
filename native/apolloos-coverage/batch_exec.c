@@ -4,6 +4,7 @@
 #include <clib/alib_protos.h>
 #include <exec/memory.h>
 #include <exec/ports.h>
+#include <exec/semaphores.h>
 #include <exec/tasks.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
@@ -16,6 +17,9 @@ static ULONG g_sig_a;
 static ULONG g_sig_b;
 static volatile LONG g_worker_ran;
 static struct MsgPort *g_msg_dst;
+static struct SignalSemaphore g_sem;
+static volatile LONG g_sem_hits;
+static volatile LONG g_attempt_ok;
 
 static void worker_entry(void)
 {
@@ -51,6 +55,39 @@ static void msg_worker_entry(void)
     } else if (m) {
         FreeMem(m, sizeof(struct Message));
     }
+    Wait(0);
+}
+
+static void sem_worker_body(ULONG done_sig)
+{
+    LONG i;
+
+    for (i = 0; i < 25; i++) {
+        ObtainSemaphore(&g_sem);
+        g_sem_hits++;
+        ReleaseSemaphore(&g_sem);
+    }
+    if (g_parent && done_sig)
+        Signal(g_parent, done_sig);
+    Wait(0);
+}
+
+static void sem_worker_a_entry(void)
+{
+    sem_worker_body(g_sig_a);
+}
+
+static void sem_worker_b_entry(void)
+{
+    sem_worker_body(g_sig_b);
+}
+
+static void sem_attempt_worker_entry(void)
+{
+    /* Parent holds the semaphore; AttemptSemaphore must fail (return 0). */
+    g_attempt_ok = AttemptSemaphore(&g_sem) ? 0 : 1;
+    if (g_parent && g_sigmask)
+        Signal(g_parent, g_sigmask);
     Wait(0);
 }
 
@@ -281,47 +318,57 @@ LONG run_batch_exec(void)
     }
 
     /*
-     * AllocMem error handling without compromising ADR-0003 reserve:
-     * request free+64KiB so success is unexpected. On unexpected success,
-     * FreeMem immediately (reserve-safe) then FAIL the oracle. When no safe
-     * failure-inducing request exists (wrap or free below reserve+slack),
-     * mark INCONCLUSIVE rather than risk the reserve.
+     * AllocMem failure probe (ADR-0003): choose req with
+     *   largest < req <= free - COV_MEM_RESERVE_BYTES
+     * so AllocMem should fail (no contiguous block), yet even unexpected
+     * success cannot consume the mandatory reserve. If no such req exists,
+     * mark INCONCLUSIVE.
      */
     {
         ULONG freeb;
+        ULONG largest;
+        ULONG max_safe;
         ULONG req;
         ULONG after;
         APTR huge;
-        char detail[96];
+        char detail[112];
 
         freeb = AvailMem(MEMF_ANY);
-        if (freeb > (~0UL - 65536UL) ||
-            freeb <= COV_MEM_RESERVE_BYTES + 65536UL) {
+        largest = AvailMem(MEMF_LARGEST);
+        if (freeb <= COV_MEM_RESERVE_BYTES) {
             sprintf(detail, "no safe failure-inducing request free=%lu",
                     (unsigned long)freeb);
             cov_inconclusive(&st, "exec_allocmem_fail", detail);
         } else {
-            req = freeb + 65536UL;
-            huge = AllocMem(req, MEMF_ANY);
-            if (huge) {
-                /* Unexpected success: release before any further scoring. */
-                FreeMem(huge, req);
-                after = AvailMem(MEMF_ANY);
-                sprintf(detail, "unexpected success req=%lu free0=%lu free1=%lu",
-                        (unsigned long)req, (unsigned long)freeb,
-                        (unsigned long)after);
-                if (after < COV_MEM_RESERVE_BYTES)
-                    cov_case(&st, "exec_allocmem_fail", FALSE,
-                             "reserve breached after unexpected success");
-                else
-                    cov_case(&st, "exec_allocmem_fail", FALSE, detail);
+            max_safe = freeb - COV_MEM_RESERVE_BYTES;
+            if (largest >= max_safe) {
+                sprintf(detail,
+                        "no safe failure-inducing request largest=%lu free=%lu",
+                        (unsigned long)largest, (unsigned long)freeb);
+                cov_inconclusive(&st, "exec_allocmem_fail", detail);
             } else {
-                after = AvailMem(MEMF_ANY);
-                ok = (after >= COV_MEM_RESERVE_BYTES);
-                sprintf(detail, "req=%lu free0=%lu free1=%lu",
-                        (unsigned long)req, (unsigned long)freeb,
-                        (unsigned long)after);
-                cov_case(&st, "exec_allocmem_fail", ok, detail);
+                req = largest + 1UL;
+                huge = AllocMem(req, MEMF_ANY);
+                if (huge) {
+                    FreeMem(huge, req);
+                    after = AvailMem(MEMF_ANY);
+                    sprintf(detail,
+                            "unexpected success req=%lu largest=%lu free0=%lu free1=%lu",
+                            (unsigned long)req, (unsigned long)largest,
+                            (unsigned long)freeb, (unsigned long)after);
+                    if (after < COV_MEM_RESERVE_BYTES)
+                        cov_case(&st, "exec_allocmem_fail", FALSE,
+                                 "reserve breached after unexpected success");
+                    else
+                        cov_case(&st, "exec_allocmem_fail", FALSE, detail);
+                } else {
+                    after = AvailMem(MEMF_ANY);
+                    ok = (after >= COV_MEM_RESERVE_BYTES);
+                    sprintf(detail, "req=%lu largest=%lu free0=%lu free1=%lu",
+                            (unsigned long)req, (unsigned long)largest,
+                            (unsigned long)freeb, (unsigned long)after);
+                    cov_case(&st, "exec_allocmem_fail", ok, detail);
+                }
             }
         }
     }
@@ -391,6 +438,98 @@ LONG run_batch_exec(void)
             DeleteMsgPort(dst);
         }
         cov_case(&st, "exec_msg_two_workers", ok, ok ? NULL : fail);
+    }
+
+    /*
+     * Semaphore contention + AttemptSemaphore while held (Exec Autodoc).
+     * Two workers serialise through ObtainSemaphore; a third Attempt fails.
+     */
+    {
+        struct Task *ta;
+        struct Task *tb;
+        struct Task *tc;
+        BYTE siga;
+        BYTE sigb;
+        BYTE sigc;
+        const char *fail = "semaphore";
+        char detail[80];
+
+        memset(&g_sem, 0, sizeof(g_sem));
+        InitSemaphore(&g_sem);
+        g_sem_hits = 0;
+        g_attempt_ok = 0;
+        g_parent = FindTask(NULL);
+        siga = AllocSignal(-1);
+        sigb = AllocSignal(-1);
+        sigc = AllocSignal(-1);
+        ok = (siga >= 0 && sigb >= 0 && sigc >= 0);
+        if (!ok)
+            fail = "AllocSignal";
+        if (ok) {
+            g_sig_a = 1UL << siga;
+            g_sig_b = 1UL << sigb;
+            g_sigmask = 1UL << sigc;
+            SetSignal(0, g_sig_a | g_sig_b | g_sigmask);
+
+            ta = CreateTask((STRPTR) "ATEST_SEM_A", 0L,
+                            (APTR)sem_worker_a_entry, 4096L);
+            tb = CreateTask((STRPTR) "ATEST_SEM_B", 0L,
+                            (APTR)sem_worker_b_entry, 4096L);
+            ok = (ta != NULL && tb != NULL);
+            if (!ok)
+                fail = "CreateTask workers";
+            if (ok) {
+                Wait(g_sig_a);
+                Wait(g_sig_b);
+                ok = (g_sem_hits == 50);
+                if (!ok)
+                    fail = "hit count";
+                RemTask(ta);
+                RemTask(tb);
+                Delay(2);
+            } else {
+                if (ta)
+                    RemTask(ta);
+                if (tb)
+                    RemTask(tb);
+            }
+            sprintf(detail, "hits=%ld", (long)g_sem_hits);
+            cov_case(&st, "exec_sem_contention", ok, ok ? detail : fail);
+
+            /* Hold exclusively; peer AttemptSemaphore must return FALSE. */
+            ObtainSemaphore(&g_sem);
+            tc = CreateTask((STRPTR) "ATEST_SEM_C", 0L,
+                            (APTR)sem_attempt_worker_entry, 4096L);
+            ok = (tc != NULL);
+            if (ok) {
+                Wait(g_sigmask);
+                ok = (g_attempt_ok == 1);
+                if (!ok)
+                    fail = "AttemptSemaphore succeeded while held";
+                RemTask(tc);
+                Delay(2);
+            } else {
+                fail = "CreateTask attempt";
+            }
+            ReleaseSemaphore(&g_sem);
+            cov_case(&st, "exec_sem_attempt_held", ok, ok ? NULL : fail);
+
+            FreeSignal(siga);
+            FreeSignal(sigb);
+            FreeSignal(sigc);
+            g_sig_a = 0;
+            g_sig_b = 0;
+            g_sigmask = 0;
+        } else {
+            cov_case(&st, "exec_sem_contention", FALSE, fail);
+            cov_case(&st, "exec_sem_attempt_held", FALSE, fail);
+            if (siga >= 0)
+                FreeSignal(siga);
+            if (sigb >= 0)
+                FreeSignal(sigb);
+            if (sigc >= 0)
+                FreeSignal(sigc);
+        }
     }
 
     cov_finish_batch(&st, "exec");

@@ -48,6 +48,8 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "exec_allocmem_fail",
         "exec_signal_free",
         "exec_msg_two_workers",
+        "exec_sem_contention",
+        "exec_sem_attempt_held",
     ),
     "dos": (
         "dos_fh_write_read",
@@ -129,6 +131,7 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "gfx_win_host_text",
         "gfx_win_host_blt",
         "gfx_win_refresh",
+        "gfx_win_repeat_transfer",
     ),
     "workbench": (
         "wb_ram_drawer_create",
@@ -180,6 +183,7 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "arexx_ipc_putget_reply",
         "arexx_host_cmd_exchange",
         "arexx_host_cmd_result",
+        "arexx_host_cmd_error",
     ),
     "apps": (
         "app_open_intuition",
@@ -191,6 +195,9 @@ EXPECTED_CASES: dict[str, tuple[str, ...]] = {
         "app_mixed_window_dos",
         "app_dual_window_lifecycle",
         "app_window_system_overlap",
+        "app_mixed_dos_async_window",
+        "app_async_cancel",
+        "app_cancel_reclaim",
     ),
 }
 

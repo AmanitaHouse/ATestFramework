@@ -718,6 +718,32 @@ LONG run_batch_graphics(void)
         Delay(3);
         cov_case(&st, "gfx_win_refresh", TRUE, NULL);
 
+        /*
+         * Repeated refresh / clip / ClipBlit transfers under a live window —
+         * documentation-led mixed graphics workload (not a single-shot probe).
+         */
+        {
+            LONG round;
+            BOOL loop_ok = TRUE;
+
+            for (round = 0; round < 4; round++) {
+                SetAPen(wrp, 0);
+                RectFill(wrp, 0, 0, 199, 119);
+                SetAPen(wrp, 1);
+                RectFill(wrp, (WORD)(20 + round * 4), 18,
+                         (WORD)(70 + round * 4), 48);
+                WaitBlit();
+                ClipBlit(wrp, (WORD)(20 + round * 4), 18, wrp, 12, 60, 36, 24,
+                         0xC0);
+                WaitBlit();
+                RefreshWindowFrame(win);
+            }
+            if (win == NULL || wrp == NULL)
+                loop_ok = FALSE;
+            cov_case(&st, "gfx_win_repeat_transfer", loop_ok,
+                     loop_ok ? "4x refresh+clipblit" : "window lost");
+        }
+
         if (win->WScreen) {
             SetRGB4(&win->WScreen->ViewPort, 0, 0, 0, 0);
             SetRGB4(&win->WScreen->ViewPort, 1, 0, 0, 0);
