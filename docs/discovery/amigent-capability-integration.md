@@ -60,7 +60,7 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 | **ATestFramework requirement** | C-REQ-1–4 in [`amigent-capability-requirements.md`](amigent-capability-requirements.md) §3 |
 | **AmiGent status** | **Parked / incomplete.** Draft PR #32; reviewed head `594a6ef71eb7f0b31c07267bae490001d1b6477c`. **Not merged.** Must not block ATestFramework work |
 | **What has been developed (committed on the draft branch only)** | Controlled capture under authorised `RAM:` roots; exclusive namespaces; ownership-safe collision handling; volatility attestation; packing-aligned confined replies; trailing cleanup after successful body delivery; `_put` admission policy; resource-safe admission **refused** while C-REQ-3 is open (`refuse_resource_safe_admission` / equivalent) |
-| **What remains unresolved** | Hard **runtime** storage bounds during `SystemTags` capture (C-REQ-3 architectural blocker); general **EXEC** admission for resource-safe testing; residual native lifetime / confinement / evidence-durability issues calling for eventual resolution |
+| **What remains unresolved** | Hard **runtime** storage bounds during `SystemTags` capture (C-REQ-3). Option D counting Write-sink spike is host/cross-build feasible ([`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md)); native SystemTags growth-stop **unverified**. General **EXEC** admission for resource-safe testing remains blocked. |
 | **Simulated verification** | Host/FakeAmiga coverage on the draft branch (not Accepted; not installed) |
 | **Exposed / physical** | **Neither.** Do not treat draft behaviour as available |
 | **Admission implication** | **General EXEC remains blocked** for ATestFramework resource-safe testing. Stage 3 volatile/`EXEC` work stays gated. Host-only framework increments must use a **simulated adapter**, not live EXEC |
@@ -96,8 +96,8 @@ Stage 1 still stands for the **installed sibling wheel `amigent==1.4.0`** (six-t
 
 ## 6. Open follow-ups (not decided here)
 
-1. Review the first substantive ApolloOS behavioural-test assessment ([`phase3-first-apolloos-behavioural-test-assessment.md`](phase3-first-apolloos-behavioural-test-assessment.md)) — assessment only; no EXEC/Area C/physical contact implied.
-2. When (if ever) Area C returns from park — or a narrowly accepted Echo/`amiga_exec` exception is decided — ATestFramework keeps general EXEC blocked until that decision is explicit.
+1. Echo behavioural oracle is locked ([`phase3-amiga-dos-echo-oracle.md`](phase3-amiga-dos-echo-oracle.md)); physical EXEC stays blocked (no exception).
+2. Continue minimum Area C work: native proof of option D SystemTags Write-ceiling ([`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md)); keep `resource_safe_ready` false until then.
 3. Operational mitigations for deferred host-hardening items 1–5 ([`deferred-host-hardening.md`](deferred-host-hardening.md)).
 4. Reassess `amiga_tasks` / `amiga_loaded` only if future baseline/SYSINFO advertises the required protocol-5 extensions (do not deploy a new daemon solely for this; do not re-run successful discovery merely to refresh evidence).
 5. Deferred R76 follow-ups (ordinary-baseline marker validation; offline exact-timestamp tooling) remain tracked; they do **not** block Phase 3 host work.

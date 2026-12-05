@@ -1,8 +1,10 @@
 # Phase 3 — first substantive ApolloOS behavioural test (assessment)
 
-> **Status:** Assessment for review. **No** physical contact, operational mint,
-> repeated discovery, fresh baseline, EXEC, daemon deployment, or Area C
-> implementation is authorised by this document.
+> **Status:** Assessment **accepted** as the next objective. Refined oracle:
+> [`phase3-amiga-dos-echo-oracle.md`](phase3-amiga-dos-echo-oracle.md). Area C
+> option D feasibility:
+> [`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md).
+> **Policy:** no physical EXEC exception; general EXEC remains blocked.
 >
 > **Prerequisite close-out:** First physical formal observation smoke accepted
 > ([`phase3-physical-formal-observation-closeout.md`](phase3-physical-formal-observation-closeout.md)).
@@ -42,31 +44,26 @@ test.
 `Echo` under authorised `amiga_exec`, asserting **return code** and **captured
 stdout** against an independent CLI expectation.
 
-### Exact intended contract (illustrative)
+### Exact contract (locked)
+
+See [`phase3-amiga-dos-echo-oracle.md`](phase3-amiga-dos-echo-oracle.md).
 
 | Field | Value |
 | --- | --- |
 | Operation | Exact `amiga_exec` with a single fixed command string |
-| Command | `Echo ATEST_ORACLE_OK` (no redirection, no wildcards, no volume writes) |
+| Command | `Echo ATEST_ORACLE_OK` |
 | Expected `rc` | `0` |
-| Expected output | Contains the exact token `ATEST_ORACLE_OK` (and no requirement on ambient banner text beyond that containment) |
-| Timeout | Short hard host budget (≤ existing baseline_operation-scale; fail closed) |
-| Writes | None intended by the command itself; only daemon `T:amigentd-exec-*` scratch as documented for `EXEC` |
-| Formal path | Reuse `LifecycleRunner` + digest-bound specification + single-use physical authorisation + sole finaliser completion (same ownership pattern as formal observation) |
+| Expected stdout | Exact equality to `ATEST_ORACLE_OK` after trailing CR/LF/CRLF strip only |
+| Anti-false-pass | Must not accept command-transcript equality (`Echo ATEST_ORACLE_OK`) or provider diagnostics |
+| Execution context | AmiGent `SystemTags` redirected output — **not** interactive Shell CLI coverage |
+| Formal path | Reuse `LifecycleRunner` + digest-bound specification + single-use physical authorisation + sole finaliser completion |
 
 ### Independent oracle (justification)
 
-AmigaDOS CLI semantics for `Echo`: print the argument text and return success
-(`rc=0`) when the command runs. That expectation is **independent of the
-observation under test** (it is not derived from a prior `amiga_list` /
-screen capture / baseline field). ApolloOS inherits AmigaDOS command behaviour
-for C: CLI utilities; the knowledge base does not presently encode an Echo
-entry, so the oracle is stated as **classic AmigaDOS CLI behaviour to be
-confirmed Observed on ApolloOS by this test**, not as a measured AKB fact.
-
-A second, optional negative half (separate session): a deliberately unknown
-command name expecting a non-zero AmigaDOS failure/`WARN` class `rc` — only if
-the positive Echo path is accepted first.
+Authoritative AmigaDOS / ApolloOS `ECHO` documentation and AmigaOS return-code
+tables establish the expectation independently of any ATestFramework
+observation (full citations in the oracle document). AKB has no Echo entry;
+this is not a measured AKB fact.
 
 ### Why not other candidates
 
@@ -104,21 +101,13 @@ the positive Echo path is accepted first.
 | Verified operational baseline | Separate; not claimed by Echo |
 | Workbench graphical suite | Separate |
 
-### Policy honesty on Area C
+### Policy on Area C / EXEC
 
-AmiGent Area C remains **parked**; ATestFramework currently keeps **general
-EXEC blocked** ([`amigent-capability-integration.md`](amigent-capability-integration.md)).
-This assessment does **not** implement Area C. Before any live Echo mint, a
-separate decision must choose one of:
-
-1. **Narrow exception:** admit only the exact Echo command under documented
-   tiny capture bounds + `T:=RAM:` + cleanup verification, without claiming
-   general Area C satisfaction; or
-2. **Wait:** unblock only after the minimum Area C subset that covers short
-   `SystemTags` capture with hard bounds is honestly available.
-
-Until that decision, host work may prepare the **formal specification /
-assertion / FakeAmiga EXEC fixture path** offline only.
+**No physical EXEC exception.** General EXEC remains blocked. Resume only the
+minimum Area C work needed for C-REQ-3 (option D feasibility:
+[`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md)).
+Host-side formal specification / FakeAmiga fixtures may proceed offline; live
+mint waits on honest `resource_safe_ready()`.
 
 ## 5. Smallest implementation path (after assessment acceptance)
 

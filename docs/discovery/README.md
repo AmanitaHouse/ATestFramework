@@ -73,7 +73,9 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`phase3-physical-formal-observation-acceptance.md`](phase3-physical-formal-observation-acceptance.md) | Acceptance of PR #25 physical formal observation host path (R89–R91). |
 | [`phase3-physical-formal-observation-operational-proposal.md`](phase3-physical-formal-observation-operational-proposal.md) | Operational proposal for first physical smoke (executed; see close-out). |
 | [`phase3-physical-formal-observation-closeout.md`](phase3-physical-formal-observation-closeout.md) | Sanitised close-out of first physical formal smoke (associations, CLEAN; no entry names). |
-| [`phase3-first-apolloos-behavioural-test-assessment.md`](phase3-first-apolloos-behavioural-test-assessment.md) | Assessment (review): first substantive ApolloOS behavioural test (AmigaDOS `rc`/output). |
+| [`phase3-first-apolloos-behavioural-test-assessment.md`](phase3-first-apolloos-behavioural-test-assessment.md) | Accepted next objective: first substantive ApolloOS behavioural test. |
+| [`phase3-amiga-dos-echo-oracle.md`](phase3-amiga-dos-echo-oracle.md) | Locked `Echo ATEST_ORACLE_OK` oracle (exact stdout + rc=0; SystemTags context). |
+| [`phase3-area-c-option-d-feasibility.md`](phase3-area-c-option-d-feasibility.md) | C-REQ-3 option D Write-ceiling spike (host/cross-build; native SystemTags unverified). |
 | [`fixtures/phase3-physical-formal-observation/`](fixtures/phase3-physical-formal-observation/) | Sanitised formal observation rehearsals + physical close-out verification (no entry names). |
 | [`fixtures/phase3-isolated-observation/`](fixtures/phase3-isolated-observation/) | Sanitised FakeAmiga lifecycle observation rehearsals (PASS + post-DIR loss; Simulated verification). |
 
