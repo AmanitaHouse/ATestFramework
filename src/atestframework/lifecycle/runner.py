@@ -36,7 +36,6 @@ from atestframework.disposition.store import (
     TargetDisposition,
 )
 from atestframework.evidence.bundle import EvidenceBundle, EvidenceStatus
-from atestframework.evidence.bundle import EvidenceStatus
 from atestframework.lifecycle.application_lifecycle import (
     LifecycleEvidenceBinding,
     LifecycleObjectiveAuthorisation,
@@ -47,7 +46,6 @@ from atestframework.lifecycle.application_lifecycle import (
     lifecycle_required,
     validate_application_lifecycle_evidence,
 )
-from atestframework.model.types import Operation
 from atestframework.lifecycle.lease import (
     FormalObservationExecutionLease,
     is_genuine_execution_lease,
@@ -257,6 +255,12 @@ class LifecycleRunner:
             # ---- Stage 1: prerequisites (probe only after disposition OK) ----
             try:
                 caps = self.adapter.probe_capabilities()
+                if lifecycle_stateful and not caps.fictional:
+                    raise AdmissionError(
+                        "non-fictional lifecycle.application execution is disabled "
+                        "until the offline reference evidence chain is accepted",
+                        test_specific=False,
+                    )
                 if lifecycle_stateful:
                     if lifecycle_auth is None:
                         if not caps.fictional:
@@ -677,6 +681,7 @@ class LifecycleRunner:
                         ),
                         require_filesystem_clean=False,
                         require_resource_reclaim=False,
+                        artefact_store=self._artefact_store(),
                     )
                     if life_issues:
                         passed = False
@@ -1116,21 +1121,61 @@ class LifecycleRunner:
     def _lifecycle_binding(
         self, auth: LifecycleObjectiveAuthorisation,
     ) -> LifecycleEvidenceBinding:
+        require_store = getattr(
+            self.adapter, "lifecycle_require_artefact_verification", False
+        ) is True
         return LifecycleEvidenceBinding(
             run_id=auth.run_id or "",
             objective_id=auth.objective_id,
             target_id=auth.target_id,
             session_id=auth.session_id,
             allow_simulated=auth.fictional,
+            require_retained_artefact_verification=require_store,
+            max_artefact_staleness_seq=int(
+                getattr(self.adapter, "lifecycle_max_artefact_staleness_seq", 0) or 0
+            ),
         )
+
+    def _artefact_store(self) -> Any | None:
+        return getattr(self.adapter, "artefact_store", None)
 
     def _sync_lifecycle_ledger(
         self, ledger: SessionOwnershipLedger | None,
     ) -> None:
+        """Record only verified authorised acquisitions — never raw adapter paths."""
         if ledger is None:
             return
-        view = self.adapter.state_view()
-        ledger.record(view.owned_paths)
+        report = getattr(self.adapter, "verified_session_acquisitions", None)
+        if not callable(report):
+            return
+        store = self._artefact_store()
+        for acq in report() or ():
+            path = getattr(acq, "path", None)
+            artefact_id = getattr(acq, "artefact_id", None)
+            digest = getattr(acq, "content_digest", None)
+            op_name = getattr(acq, "authorised_op", None)
+            if not (path and artefact_id and digest and op_name):
+                continue
+            if store is not None:
+                issues = store.verify(
+                    artefact_id=str(artefact_id),
+                    expected_digest=str(digest),
+                    domain="filesystem",
+                )
+                if issues:
+                    continue
+            from atestframework.lifecycle.application_lifecycle import (
+                VerifiedAcquisition,
+            )
+
+            ledger.acquire_verified(
+                VerifiedAcquisition(
+                    path=str(path),
+                    artefact_id=str(artefact_id),
+                    content_digest=str(digest),
+                    authorised_op=str(op_name),
+                )
+            )
 
     def _taint_lifecycle(self, result: RunResult, issues: list[str]) -> None:
         detail = "; ".join(issues)
@@ -1195,6 +1240,7 @@ class LifecycleRunner:
             ),
             require_filesystem_clean=True,
             require_resource_reclaim=True,
+            artefact_store=self._artefact_store(),
         )
         item = evidence.add_collected(
             "application_lifecycle_final",
@@ -1281,19 +1327,9 @@ class LifecycleRunner:
             return
 
         try:
+            # Cleanup ops must be declared and authorised — never synthesised from
+            # unverified adapter-reported ownership.
             cleanup_ops = defn.cleanup
-            ledger = self._lifecycle_ownership_ledger
-            # Runner-controlled session reclaim when declarative cleanup is empty.
-            if (
-                lifecycle_required(defn)
-                and not cleanup_ops
-                and ledger is not None
-                and ledger.owned_paths
-            ):
-                cleanup_ops = tuple(
-                    Operation(op="rmdir", args={"path": path})
-                    for path in ledger.owned_paths
-                )
             payload = self.adapter.cleanup(cleanup_ops)
             verify_ok = True
             details: list[str] = []

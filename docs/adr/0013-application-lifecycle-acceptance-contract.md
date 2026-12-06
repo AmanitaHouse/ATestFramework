@@ -34,22 +34,29 @@ that a functional PASS was recorded despite a Software Failure requester
    themselves (fictional harness seal helpers remain offline-only).
 3. Bind lifecycle evidence to the current `run_id` / objective / target /
    session. Distinguish `simulated` harness builders from `observed` target
-   evidence. `observed` provenance requires concrete observation artefacts for
-   target health, process termination, filesystem and resources — matching
-   identifiers and provenance labels alone are insufficient.
-4. Maintain a **runner-controlled** `SessionOwnershipLedger` independent of
-   submitted evidence. Reconcile filesystem claims against that ledger and
-   resource measurements against the **framework-captured** baseline, with
-   reclaim tolerance clamped by the sealed authorisation.
+   evidence. `observed` provenance requires **retained observation artefacts**
+   whose content digests are re-verified by the framework against host-retained
+   bytes — placeholder digests and label-only provenance are refused.
+4. Maintain a **runner-controlled** `SessionOwnershipLedger` populated only from
+   **independently verified acquisitions** (retained artefact + digest +
+   authorised op). Reconcile filesystem claims against that ledger and resource
+   measurements against the **framework-captured** baseline, with reclaim
+   tolerance clamped by the sealed authorisation. Cleanup mutations must be
+   **declared and authorised**; the runner must not synthesise `rmdir` (or other
+   reclaim) operations from unverified adapter-reported ownership.
 5. Require **post-cleanup** final verification of target-health, termination and
    reclamation before overall success is recorded. Mandatory final evidence
    must be **durably persisted**; persistence failure refuses overall success.
 6. Strictly validate evidence types, completeness and consistency. Malformed,
-   stale, contradictory or unbound evidence fails closed.
+   stale, contradictory, nonexistent, digest-mismatched or unbound evidence
+   fails closed. Unowned-path mutation must refuse success.
 7. Preserve separation of functional verdict, infrastructure outcome, cleanup
    disposition and durable target disposition.
-8. Treat stateful lifecycle workloads as mutated even when declarative cleanup
-   lists are empty; the runner may synthesise session-ledger reclaim ops.
+8. Demonstrate the contract with a **controlled offline reference fixture**
+   (`ReferenceLifecycleFixture`): observation → retained artefact → verified
+   digest → framework validation → durable PASS, plus ownership acquisition /
+   authorised mutation / verified cleanup. Non-fictional lifecycle execution
+   remains **disabled** until that reference chain is accepted.
 9. Keep ApolloExplorer protocol and application knowledge in the consumer
    repository. Preserve the published `v0.1.0rc1` tag, the 138-case catalogue,
    and rejected-run evidence.

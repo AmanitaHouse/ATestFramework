@@ -146,8 +146,10 @@ class SimulatedAdapter:
     lifecycle_auth_extra_ops: tuple[dict[str, Any], ...] = ()
     # When True, post-cleanup final evidence transfer/persist is forced to fail.
     lifecycle_block_final_persist: bool = False
-    # Emit OBSERVED provenance + artefacts (non-fictional harness tests).
+    # OBSERVED without a retained store remains refused under fictional auth.
     lifecycle_observed_provenance: bool = False
+    artefact_store: Any | None = None
+    pending_acquisitions: list[Any] = field(default_factory=list)
     # Pre-existing foreign artefacts (never owned by the test).
     foreign_paths: set[str] = field(default_factory=set)
     # Optional sizes for foreign/pre-existing objects (not owned scratch).
@@ -178,6 +180,7 @@ class SimulatedAdapter:
         self.last_output = ""
         self.last_rc = None
         self.lifecycle_session_paths = ()
+        self.pending_acquisitions = []
 
     def seal_lifecycle_authorisation(self, defn: Any, *, target_id: str) -> Any:
         """Seal a fictional lifecycle objective for offline harness runs."""
@@ -921,21 +924,50 @@ class SimulatedAdapter:
             }
         return result
 
+    def verified_session_acquisitions(self) -> list[Any]:
+        items = list(self.pending_acquisitions)
+        self.pending_acquisitions.clear()
+        return items
+
+    def _record_simulated_acquisition(self, path: str, *, authorised_op: str) -> None:
+        from atestframework.lifecycle.application_lifecycle import VerifiedAcquisition
+        from atestframework.lifecycle.retained_artefacts import RetainedArtefactStore
+
+        if self.artefact_store is None:
+            self.artefact_store = RetainedArtefactStore()
+        record = self.artefact_store.retain(
+            domain="filesystem",
+            payload={
+                "event": "acquisition",
+                "path": path,
+                "authorised_op": authorised_op,
+            },
+        )
+        self.pending_acquisitions.append(
+            VerifiedAcquisition(
+                path=path,
+                artefact_id=record.artefact_id,
+                content_digest=record.content_digest,
+                authorised_op=authorised_op,
+            )
+        )
+
     def _lifecycle_bind_kwargs(
         self, *, stage: str = "execute",
     ) -> dict[str, Any]:
         from atestframework.lifecycle.application_lifecycle import (
             EvidenceProvenance,
             VerificationStage,
-            default_observed_artefacts,
         )
 
+        # Never invent observation digests. OBSERVED claims without retained
+        # verification remain fail-closed under fictional authorisation.
         provenance = (
             EvidenceProvenance.OBSERVED
             if self.lifecycle_observed_provenance
             else EvidenceProvenance.SIMULATED
         )
-        kwargs: dict[str, Any] = dict(
+        return dict(
             run_id=self.lifecycle_run_id,
             objective_id=self.lifecycle_objective_id,
             target_id=self.lifecycle_target_id,
@@ -946,12 +978,8 @@ class SimulatedAdapter:
                 if stage == "post_cleanup"
                 else VerificationStage.EXECUTE
             ),
+            observation_artefacts=(),
         )
-        if provenance == EvidenceProvenance.OBSERVED:
-            kwargs["observation_artefacts"] = default_observed_artefacts(
-                prefix=f"{stage}-art"
-            )
-        return kwargs
 
     def _simulate_application_lifecycle(
         self, scenario: str, *, max_scratch_bytes: int
@@ -980,6 +1008,9 @@ class SimulatedAdapter:
         )
         self._allocate(path, 128, max_scratch_bytes)
         self.lifecycle_session_paths = (path,)
+        self._record_simulated_acquisition(
+            path, authorised_op="observe_application_lifecycle"
+        )
         bind = self._lifecycle_bind_kwargs()
 
         if scenario == LIFECYCLE_SCENARIO_FABRICATED_UNBOUND:
@@ -1001,7 +1032,10 @@ class SimulatedAdapter:
             return evidence.to_public_dict()
 
         if scenario == LIFECYCLE_SCENARIO_OMIT_OWNED_PATHS:
-            # Leave path on adapter (ledger) but omit it from both evidence lists.
+            # Acquisition is recorded for the runner ledger; reclaim locally so
+            # cleanup residuals do not overwrite the UNKNOWN disposition that
+            # incomplete evidence must produce. Evidence still omits the paths.
+            self._reclaim_owned_under(path)
             evidence = build_orderly_lifecycle_evidence(
                 observer=observer,
                 owned_paths=(),
@@ -1009,7 +1043,7 @@ class SimulatedAdapter:
                 final_free_bytes=self.free_bytes,
                 still_present=(),
                 shutdown_completed=True,
-                reclamation_completed=False,
+                reclamation_completed=True,
                 adapter_declared_success=True,
                 **bind,
             )
@@ -1025,15 +1059,18 @@ class SimulatedAdapter:
             LIFECYCLE_SCENARIO_WRONG_BASELINE,
             LIFECYCLE_SCENARIO_EXCESSIVE_TOLERANCE,
         }:
-            # Leave session artefacts for runner ledger + cleanup reclaim.
+            # Simulated OK reclaims during execute so empty declarative cleanup
+            # remains valid without synthesising unauthorised rmdir ops.
+            if scenario == LIFECYCLE_SCENARIO_OK:
+                self._reclaim_owned_under(path)
             evidence = build_orderly_lifecycle_evidence(
                 observer=observer,
                 owned_paths=(path,),
                 baseline_free_bytes=baseline_free,
                 final_free_bytes=self.free_bytes,
-                still_present=(path,),
+                still_present=() if scenario == LIFECYCLE_SCENARIO_OK else (path,),
                 shutdown_completed=True,
-                reclamation_completed=False,
+                reclamation_completed=scenario == LIFECYCLE_SCENARIO_OK,
                 adapter_declared_success=True,
                 **bind,
             )

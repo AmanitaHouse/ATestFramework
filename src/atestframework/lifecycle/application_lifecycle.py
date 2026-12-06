@@ -213,23 +213,46 @@ def seal_lifecycle_objective_authorisation(
     )
 
 
+@dataclass(frozen=True)
+class VerifiedAcquisition:
+    """Independently verified ownership acquisition for one path."""
+
+    path: str
+    artefact_id: str
+    content_digest: str
+    authorised_op: str
+
+
 @dataclass
 class SessionOwnershipLedger:
-    """Runner-controlled session ownership; independent of submitted evidence."""
+    """Runner-controlled session ownership via verified authorised acquisition.
+
+    Adapter-reported owned paths are never trusted alone. Acquisition requires an
+    authorised mutation op plus a retained observation artefact whose digest
+    verifies against host-retained content.
+    """
 
     session_id: str
     run_id: str
-    _owned: set[str] = field(default_factory=set)
+    _owned: dict[str, VerifiedAcquisition] = field(default_factory=dict)
 
-    def record(self, paths: Sequence[str]) -> None:
-        for path in paths:
-            if type(path) is not str or not path.strip():  # noqa: E721
-                continue
-            self._owned.add(path)
+    def acquire_verified(self, acquisition: VerifiedAcquisition) -> None:
+        if type(acquisition.path) is not str or not acquisition.path.strip():  # noqa: E721
+            raise ValueError("acquisition path must be non-empty str")
+        self._owned[acquisition.path] = acquisition
+
+    def release(self, path: str) -> None:
+        self._owned.pop(path, None)
+
+    def is_owned(self, path: str) -> bool:
+        return path in self._owned
 
     @property
     def owned_paths(self) -> tuple[str, ...]:
         return tuple(sorted(self._owned))
+
+    def acquisition(self, path: str) -> VerifiedAcquisition | None:
+        return self._owned.get(path)
 
 
 REQUIRED_OBSERVED_ARTEFACT_DOMAINS = frozenset({
@@ -242,15 +265,16 @@ REQUIRED_OBSERVED_ARTEFACT_DOMAINS = frozenset({
 
 @dataclass(frozen=True)
 class ObservationArtefact:
-    """Concrete observation artefact supporting an OBSERVED evidence domain.
+    """Retained observation artefact with a content digest of the actual bytes.
 
-    Matching identifiers and a provenance label alone are insufficient for
-    genuine target evidence.
+    Identifiers and provenance labels alone are insufficient: validation must
+    re-read retained content and verify the digest.
     """
 
     domain: str
     artefact_id: str
     content_digest: str
+    captured_seq: int = 0
 
     def __post_init__(self) -> None:
         if type(self.domain) is not str or not self.domain.strip():  # noqa: E721
@@ -259,6 +283,10 @@ class ObservationArtefact:
             raise ValueError("observation artefact_id must be non-empty str")
         if type(self.content_digest) is not str or not self.content_digest.strip():  # noqa: E721
             raise ValueError("observation artefact content_digest must be non-empty str")
+        if type(self.captured_seq) is not int or isinstance(self.captured_seq, bool):  # noqa: E721
+            raise ValueError("observation artefact captured_seq must be int")
+        if self.captured_seq < 0:
+            raise ValueError("observation artefact captured_seq must be >= 0")
 
 
 
@@ -275,6 +303,10 @@ class LifecycleEvidenceBinding:
     target_id: str
     session_id: str
     allow_simulated: bool
+    # When True, OBSERVED artefacts must verify against a retained artefact store.
+    require_retained_artefact_verification: bool = False
+    # Maximum allowed (store.current_seq - artefact.captured_seq); 0 = current only.
+    max_artefact_staleness_seq: int = 0
 
 
 @dataclass(frozen=True)
@@ -386,6 +418,7 @@ class ApplicationLifecycleEvidence:
                 "domain": a.domain,
                 "artefact_id": a.artefact_id,
                 "content_digest": a.content_digest,
+                "captured_seq": a.captured_seq,
             }
             for a in self.observation_artefacts
         ]
@@ -427,6 +460,7 @@ def validate_application_lifecycle_evidence(
     max_tolerance_bytes: int = 0,
     require_filesystem_clean: bool | None = None,
     require_resource_reclaim: bool | None = None,
+    artefact_store: Any | None = None,
 ) -> list[str]:
     """Fail-closed independent validation. Does not trust adapter_declared_success."""
 
@@ -469,8 +503,13 @@ def validate_application_lifecycle_evidence(
             issues.append(
                 "simulated lifecycle evidence refused for non-fictional objective"
             )
-        if evidence.provenance == EvidenceProvenance.OBSERVED and binding.allow_simulated:
-            # Fictional harness may only emit simulated provenance.
+        # OBSERVED under plain fictional auth is refused unless this is an
+        # offline reference fixture that requires retained-artefact verification.
+        if (
+            evidence.provenance == EvidenceProvenance.OBSERVED
+            and binding.allow_simulated
+            and not binding.require_retained_artefact_verification
+        ):
             issues.append(
                 "observed provenance refused under fictional/simulated authorisation"
             )
@@ -478,7 +517,19 @@ def validate_application_lifecycle_evidence(
         issues.append("lifecycle evidence binding missing")
 
     if evidence.provenance == EvidenceProvenance.OBSERVED:
-        issues.extend(_validate_observation_artefacts(evidence.observation_artefacts))
+        require_store = bool(
+            binding is not None and binding.require_retained_artefact_verification
+        ) or (artefact_store is not None)
+        issues.extend(
+            _validate_observation_artefacts(
+                evidence.observation_artefacts,
+                artefact_store=artefact_store,
+                require_store_verification=require_store,
+                max_staleness_seq=(
+                    binding.max_artefact_staleness_seq if binding is not None else 0
+                ),
+            )
+        )
     elif evidence.observation_artefacts:
         issues.append(
             "observation artefacts present under non-observed provenance"
@@ -635,6 +686,10 @@ def validate_application_lifecycle_evidence(
 
 def _validate_observation_artefacts(
     artefacts: Sequence[ObservationArtefact],
+    *,
+    artefact_store: Any | None = None,
+    require_store_verification: bool = False,
+    max_staleness_seq: int = 0,
 ) -> list[str]:
     issues: list[str] = []
     if not artefacts:
@@ -648,6 +703,11 @@ def _validate_observation_artefacts(
         issues.append(
             "observed provenance missing artefacts for domains: " + ", ".join(missing)
         )
+    if require_store_verification and artefact_store is None:
+        issues.append(
+            "observed provenance requires retained artefact store verification"
+        )
+        return issues
     for artefact in artefacts:
         if artefact.domain not in REQUIRED_OBSERVED_ARTEFACT_DOMAINS:
             issues.append(
@@ -656,6 +716,16 @@ def _validate_observation_artefacts(
         if not artefact.artefact_id.strip() or not artefact.content_digest.strip():
             issues.append(
                 f"observation artefact for {artefact.domain!r} missing id or digest"
+            )
+            continue
+        if artefact_store is not None:
+            issues.extend(
+                artefact_store.verify(
+                    artefact_id=artefact.artefact_id,
+                    expected_digest=artefact.content_digest,
+                    domain=artefact.domain,
+                    max_staleness_seq=max_staleness_seq,
+                )
             )
     return issues
 
@@ -762,6 +832,7 @@ def _from_mapping(data: Mapping[str, Any]) -> ApplicationLifecycleEvidence:
     for idx, raw in enumerate(raw_artefacts):
         if not isinstance(raw, Mapping):
             raise TypeError(f"observation_artefacts[{idx}] must be an object")
+        seq = raw.get("captured_seq", 0)
         artefacts.append(
             ObservationArtefact(
                 domain=_require_str(raw["domain"], f"observation_artefacts[{idx}].domain"),
@@ -772,6 +843,7 @@ def _from_mapping(data: Mapping[str, Any]) -> ApplicationLifecycleEvidence:
                     raw["content_digest"],
                     f"observation_artefacts[{idx}].content_digest",
                 ),
+                captured_seq=_require_int(seq, f"observation_artefacts[{idx}].captured_seq"),
             )
         )
 
@@ -880,18 +952,6 @@ def disposition_for_lifecycle_issues(issues: list[str]) -> str:
     return "TAINTED"
 
 
-def default_observed_artefacts(*, prefix: str = "art") -> tuple[ObservationArtefact, ...]:
-    """Helper for tests / harnesses emitting OBSERVED provenance."""
-    return tuple(
-        ObservationArtefact(
-            domain=domain,
-            artefact_id=f"{prefix}.{domain}",
-            content_digest=f"digest-{domain}",
-        )
-        for domain in sorted(REQUIRED_OBSERVED_ARTEFACT_DOMAINS)
-    )
-
-
 def build_orderly_lifecycle_evidence(
     *,
     observer: str,
@@ -909,17 +969,14 @@ def build_orderly_lifecycle_evidence(
     shutdown_completed: bool = True,
     reclamation_completed: bool = True,
     tolerance_bytes: int = 0,
-    observation_artefacts: tuple[ObservationArtefact, ...] | None = None,
+    observation_artefacts: tuple[ObservationArtefact, ...] = (),
 ) -> ApplicationLifecycleEvidence:
-    """Evidence bundle helper (still subject to independent validation)."""
+    """Evidence bundle helper (still subject to independent validation).
+
+    Does not invent observation digests. OBSERVED provenance requires the
+    caller to supply artefacts retained with verified content digests.
+    """
     final = baseline_free_bytes if final_free_bytes is None else final_free_bytes
-    artefacts = observation_artefacts
-    if artefacts is None:
-        artefacts = (
-            default_observed_artefacts()
-            if provenance == EvidenceProvenance.OBSERVED
-            else ()
-        )
     return ApplicationLifecycleEvidence(
         startup=ok_phase(observer, "started"),
         readiness=ok_phase(observer, "ready"),
@@ -963,7 +1020,7 @@ def build_orderly_lifecycle_evidence(
         target_id=target_id,
         session_id=session_id,
         session_owned_paths=owned_paths,
-        observation_artefacts=artefacts,
+        observation_artefacts=observation_artefacts,
         adapter_declared_success=adapter_declared_success,
     )
 

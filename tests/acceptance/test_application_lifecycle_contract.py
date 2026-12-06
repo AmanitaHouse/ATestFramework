@@ -446,14 +446,8 @@ class _NonFictionalLifecycleAdapter(SimulatedAdapter):
         return snap
 
 
-def test_non_fictional_requires_external_authorisation(store):
-    adapter = _NonFictionalLifecycleAdapter(lifecycle_observed_provenance=True)
-    runner = LifecycleRunner(store, adapter)
-    blocked = runner.run(_lifecycle_def())
-    assert blocked.functional == FunctionalVerdict.NOT_EXECUTED
-    assert blocked.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
-    assert "externally supplied" in _haystack(blocked)
-
+def test_non_fictional_lifecycle_disabled_until_reference_accepted(store):
+    adapter = _NonFictionalLifecycleAdapter()
     auth = seal_lifecycle_objective_authorisation(
         objective_id="objective.lifecycle.live",
         target_id="sim-target",
@@ -467,14 +461,11 @@ def test_non_fictional_requires_external_authorisation(store):
         ],
         fictional=False,
     )
-    from atestframework.disposition.store import DispositionStore
-
-    store2 = DispositionStore(Path(store.root).parent / "life-nf")
-    adapter2 = _NonFictionalLifecycleAdapter(lifecycle_observed_provenance=True)
-    runner2 = LifecycleRunner(store2, adapter2)
-    ok = runner2.run(_lifecycle_def(), lifecycle_authorisation=auth)
-    assert ok.functional == FunctionalVerdict.PASS
-    assert not ok.tainted
+    runner = LifecycleRunner(store, adapter)
+    blocked = runner.run(_lifecycle_def(), lifecycle_authorisation=auth)
+    assert blocked.functional == FunctionalVerdict.NOT_EXECUTED
+    assert blocked.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert "disabled" in _haystack(blocked)
 
 
 def test_omitted_paths_fail_in_execute_and_final_bundles(store):
