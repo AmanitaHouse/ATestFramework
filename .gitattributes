@@ -1,0 +1,4 @@
+
+# Identity hooks and shell tools must keep LF shebangs on Windows checkouts.
+.githooks/** text eol=lf
+tools/*.sh text eol=lf

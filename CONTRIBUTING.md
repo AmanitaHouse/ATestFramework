@@ -10,6 +10,15 @@ For project mission, scope, and design principles, see [`docs/CHARTER.md`](docs/
 
 The following rules govern all changes to this repository:
 
+- **Authorised Git identity:** The only authorised human author, committer and
+  annotated-tag tagger is **AmanitaHouse**
+  (`226066545+AmanitaHouse@users.noreply.github.com`). Local commits and
+  annotated tags must use that identity. GitHub web-flow / squash-merge
+  metadata (`GitHub <noreply@github.com>` as *committer*) is distinct and
+  permitted on GitHub-generated merges; it must not be used as a local
+  identity. Preventive checks live in `.githooks/` (`pre-commit`, `pre-push`;
+  `core.hooksPath`), `tools/check-git-identity.*` (resolved via `git var`),
+  `tools/tag-annotated.sh`, and `.cursor/hooks/git-identity-guard.py`.
 - **`main` is authoritative:** The `main` branch represents the authoritative, reviewed state of the project.
 - **No direct commits to `main`:** Direct commits to `main` are prohibited, with the sole exception of an explicitly authorised initial repository bootstrap.
 - **Branch-based workflow:** All substantive development work shall occur on appropriately named working branches created from an up-to-date `main`.

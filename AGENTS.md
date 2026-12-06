@@ -39,11 +39,27 @@ Agents differ in what they can see (see also [`CONTRIBUTING.md`](CONTRIBUTING.md
 
 - Observe the branch-based Pull Request governance defined in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - Respect working branch boundaries: do not commit directly to `main` (outside an explicitly authorised repository bootstrap).
+- **Git identity:** Create commits and annotated tags only as **AmanitaHouse**
+  `<226066545+AmanitaHouse@users.noreply.github.com>`. Do not use personal
+  workstation identities (for example `deryk`). Distinguish GitHub web-flow
+  committer metadata (`GitHub <noreply@github.com>`) from incorrect local
+  identities. Run `tools/check-git-identity.sh commit` (or the PowerShell
+  equivalent) before committing; the pre-push hook verifies ranges being
+  pushed; use `tools/tag-annotated.sh` for annotated tags. Do **not** rewrite
+  published history or move release tags without explicit operator
+  authorisation after a verified isolated correction.
 - **Explicit operator authorisation is required before performing any of the following:**
   - Creating commits, pushing branches, or deleting branches.
   - Opening, modifying, or merging Pull Requests.
   - Modifying GitHub repository or branch protection settings.
-  - Running destructive Git operations.
+  - Running destructive Git operations (including history rewrite and force-push).
+- **Pull Request updates — no interactive forms:** When PR creation or
+  modification is already authorised, update Pull Requests **directly** via
+  `gh` / the GitHub REST API (for example `gh pr edit`, `gh api`). Do **not**
+  use interactive MCP/Cursor PR update forms, confirmation cards, or other
+  intermediate administrative approval steps that block completion. Only
+  **final squash-and-merge** (or equivalent merge into `main`) remains reserved
+  for explicit operator authorisation.
 - **Physical target safety:** Do **not** inspect, interrogate, modify, or execute tests against the physical ApolloOS target (or any other physical target hardware) without explicit operator authorisation and compliance with the framework's safety gates.
 
 ## 4. Sensitive Data Protection
