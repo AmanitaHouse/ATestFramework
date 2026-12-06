@@ -37,7 +37,13 @@ EVIDENCE_ROOT = (
 )
 DISPOSITION_ROOT = EVIDENCE_ROOT / "disposition"
 PHYS_EN = ROOT / ".atestframework" / "host-state" / "physical-enablement"
-DEFAULT_KEY = PHYS_EN / "keys" / "disposable-shell-route.key"
+DEFAULT_KEY = (
+    PHYS_EN
+    / "disposable-r92-a4000"
+    / "evidence"
+    / "shell-route-rehearsal"
+    / "disposable-shell-route.key"
+)
 RESIDUE_PATHS = (
     "RAM:atest/lifecycle-disposable",
     "RAM:atest-ae",
@@ -82,28 +88,43 @@ def _measure(host: str, port: int, roster: str, key: str) -> dict[str, Any]:
         info = chn.sysinfo() or {}
         free_bytes = int(info.get("free_bytes") or info.get("chip_free") or 0)
         path_status: dict[str, Any] = {}
+        list_errors: list[str] = []
         for path in RESIDUE_PATHS:
             try:
-                entries = chn.list(path)
+                entries = chn.list_dir(path, recursive=False)
                 present = bool(entries)
+                path_status[path] = {
+                    "present": present,
+                    "entries": len(entries or []),
+                }
             except Exception as exc:  # noqa: BLE001
-                present = False
-                path_status[path] = {"present": False, "error": str(exc)}
-            else:
-                path_status[path] = {"present": present, "entries": len(entries or [])}
+                msg = str(exc).lower()
+                # AmigaDOS "object not found" means the residue path is absent.
+                if "object not found" in msg or "not found" in msg:
+                    path_status[path] = {
+                        "present": False,
+                        "entries": 0,
+                        "absent_reason": str(exc),
+                    }
+                else:
+                    # Fail closed: unreadable residue path is not "absent".
+                    list_errors.append(f"{path}:{exc}")
+                    path_status[path] = {
+                        "present": None,
+                        "error": str(exc),
+                        "fail_closed": True,
+                    }
         tasks = []
         try:
             tasks = [str(t) for t in (chn.tasks() or [])]
         except Exception as exc:  # noqa: BLE001
             tasks = [f"tasks_error:{exc}"]
-        screen = screentext.ScreenText(chn)
         try:
-            text = screen.capture() or ""
-        finally:
-            try:
-                screen.close()
-            except Exception:  # noqa: BLE001
-                pass
+            text = screentext.render(
+                screentext.parse(chn.screen_text()), "", "", None, False
+            )
+        except Exception as exc:  # noqa: BLE001
+            text = f"screen_text_error:{exc}"
     finally:
         try:
             chn.close()
@@ -117,11 +138,16 @@ def _measure(host: str, port: int, roster: str, key: str) -> dict[str, Any]:
     residue_present = [
         p for p, st in path_status.items() if st.get("present") is True
     ]
+    residue_unknown = [
+        p for p, st in path_status.items() if st.get("present") is None
+    ]
     ae_task = any("apolloexplorer" in t.lower() for t in tasks)
     return {
         "free_bytes": free_bytes,
         "path_status": path_status,
         "residue_present": residue_present,
+        "residue_unknown": residue_unknown,
+        "list_errors": list_errors,
         "tasks": tasks,
         "ae_task_observed": ae_task,
         "screen_text_len": len(text),
