@@ -27,7 +27,7 @@ function Get-IdentParts([string]$Kind) {
         throw "git-identity: unable to resolve $Kind via git var"
     }
     if ($ident -notmatch '^(.*) <([^>]+)>') {
-        throw "git-identity: unparseable $Kind: $ident"
+        throw "git-identity: unparseable ${Kind}: $ident"
     }
     return @{ Name = $Matches[1]; Email = $Matches[2] }
 }
