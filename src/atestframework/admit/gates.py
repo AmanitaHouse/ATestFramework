@@ -78,28 +78,174 @@ def _verified_echo_shell_route_ownership(
     return False
 
 
+def verify_lifecycle_objective_authorisation(
+    defn: TestDefinition,
+    *,
+    adapter: object | None,
+    authorisation: object | None,
+    target_id: str,
+    caps_fictional: bool,
+) -> None:
+    """Fail-closed lifecycle admission against a sealed objective authorisation.
+
+    Adapter opt-in flags alone are insufficient. Binding covers objective,
+    target identity, session and permitted operations/arguments. Trusted
+    consumer extensions remain outside any sandbox guarantee.
+    """
+    from atestframework.lifecycle.application_lifecycle import (
+        is_genuine_lifecycle_authorisation,
+        lifecycle_required,
+    )
+
+    if not lifecycle_required(defn):
+        return
+    if not is_genuine_lifecycle_authorisation(authorisation):
+        raise AdmissionError(
+            "lifecycle.application requires sealed LifecycleObjectiveAuthorisation",
+            test_specific=False,
+        )
+    assert authorisation is not None
+    if authorisation.target_id != target_id:
+        raise AdmissionError(
+            f"lifecycle authorisation target_id {authorisation.target_id!r} "
+            f"does not match runner target {target_id!r}",
+            test_specific=False,
+        )
+    if authorisation.test_id != defn.id:
+        raise AdmissionError(
+            f"lifecycle authorisation test_id {authorisation.test_id!r} "
+            f"does not match definition {defn.id!r}",
+            test_specific=True,
+        )
+    if not caps_fictional and authorisation.fictional:
+        raise AdmissionError(
+            "non-fictional lifecycle contact refused under fictional authorisation",
+            test_specific=False,
+        )
+    if caps_fictional and not authorisation.fictional:
+        raise AdmissionError(
+            "fictional capability set refused non-fictional lifecycle authorisation",
+            test_specific=False,
+        )
+    for stage_name, ops in (
+        ("prepare", defn.prepare),
+        ("execute", defn.execute),
+        ("cleanup", defn.cleanup),
+    ):
+        for op in ops:
+            if not authorisation.permits(op.op, op.args, stage=stage_name):
+                raise AdmissionError(
+                    f"{stage_name} operation {op.op!r} args {dict(op.args)!r} "
+                    "not permitted by lifecycle objective authorisation",
+                    test_specific=True,
+                )
+    # Opt-in remains necessary but never sufficient without the sealed binding.
+    if getattr(adapter, "application_lifecycle_contract", False) is not True:
+        raise AdmissionError(
+            "adapter has not opted into application_lifecycle_contract",
+            test_specific=False,
+        )
+    if not caps_fictional:
+        if authorisation.fictional:
+            raise AdmissionError(
+                "non-fictional lifecycle contact refused under fictional authorisation",
+                test_specific=False,
+            )
+        allowed = getattr(adapter, "physical_contact_allowed", None)
+        if not callable(allowed) or allowed() is not True:
+            raise AdmissionError(
+                "non-fictional lifecycle contact refused without physical ownership",
+                test_specific=False,
+            )
+
+
+def _verified_application_lifecycle_ownership(
+    defn: TestDefinition,
+    adapter: object | None,
+    execution_lease: object | None,
+    *,
+    lifecycle_authorisation: object | None = None,
+    target_id: str | None = None,
+    caps_fictional: bool = False,
+) -> bool:
+    """Generic application-lifecycle ownership via sealed objective authorisation.
+
+    Non-fictional admission requires an *externally supplied* sealed
+    authorisation (adapters must not authorise themselves). Formal observation
+    lease remains an additional ownership path when present.
+    """
+    from atestframework.lifecycle.application_lifecycle import lifecycle_required
+
+    if adapter is None or not lifecycle_required(defn):
+        return False
+    if target_id is None or lifecycle_authorisation is None:
+        return False
+    if caps_fictional:
+        return False
+    try:
+        verify_lifecycle_objective_authorisation(
+            defn,
+            adapter=adapter,
+            authorisation=lifecycle_authorisation,
+            target_id=target_id,
+            caps_fictional=caps_fictional,
+        )
+    except AdmissionError:
+        return False
+    if _verified_formal_observation_ownership(defn, adapter, execution_lease):
+        return True
+    # Externally sealed non-fictional authorisation + physical ownership is enough.
+    return True
+
+
 def admit_capabilities(
     defn: TestDefinition,
     caps: CapabilitySet,
     *,
     adapter: object | None = None,
     execution_lease: object | None = None,
+    lifecycle_authorisation: object | None = None,
+    target_id: str | None = None,
 ) -> None:
     """Stage-1 prerequisite: environment and full derived capabilities.
 
     A non-fictional capability set is refused unless the runner presents a
     genuine formal-observation execution lease that the adapter verifies
-    against sealed physical ownership, **or** a confined Echo Shell-route
-    behavioural adapter bound to the locked absolute Echo oracle (ADR-0012
-    objective path; still not general EXEC).
+    against sealed physical ownership, a confined Echo Shell-route behavioural
+    adapter, **or** sealed application-lifecycle objective authorisation under
+    ``lifecycle.application`` (ADR-0012 objective path; still not general EXEC).
     """
+    from atestframework.lifecycle.application_lifecycle import lifecycle_required
+
+    if lifecycle_required(defn):
+        if target_id is None:
+            raise AdmissionError(
+                "lifecycle.application admission requires target_id",
+                test_specific=False,
+            )
+        verify_lifecycle_objective_authorisation(
+            defn,
+            adapter=adapter,
+            authorisation=lifecycle_authorisation,
+            target_id=target_id,
+            caps_fictional=caps.fictional,
+        )
+
     if not caps.fictional and not (
         _verified_formal_observation_ownership(defn, adapter, execution_lease)
         or _verified_echo_shell_route_ownership(defn, adapter)
+        or _verified_application_lifecycle_ownership(
+            defn,
+            adapter,
+            execution_lease,
+            lifecycle_authorisation=lifecycle_authorisation,
+            target_id=target_id,
+            caps_fictional=caps.fictional,
+        )
     ):
         raise AdmissionError(
-            "non-fictional adapter refused without verified formal-observation "
-            "or confined Echo Shell-route ownership",
+            "non-fictional adapter refused without verified formal-observation, "
+            "confined Echo Shell-route, or application-lifecycle ownership",
             test_specific=False,
         )
     if caps.environment != defn.environment:

@@ -21,6 +21,7 @@ from atestframework.extensions.registry import (
     mutating_ops,
     operation_capability,
 )
+from atestframework.lifecycle.application_lifecycle import lifecycle_required
 from atestframework.model.types import (
     ALLOWED_ENVIRONMENTS,
     ALLOWED_WRITE_SCOPES,
@@ -28,6 +29,7 @@ from atestframework.model.types import (
     BLOCKED_PHYSICAL_OPS,
     KNOWN_CLEANUP_VERIFY,
     KNOWN_EVIDENCE,
+    LIFECYCLE_OPS,
     OBSERVATION_OPS,
     AssertionSpec,
     CleanupVerifySpec,
@@ -228,6 +230,24 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                 raise ValidationError(
                     f"{field}: observe_confined_shell_app is only admitted in execute"
                 )
+        elif name == "observe_application_lifecycle":
+            unknown = set(op.args) - {"scenario"}
+            if unknown:
+                raise ValidationError(
+                    f"{field}: observe_application_lifecycle unknown args "
+                    f"refused: {sorted(unknown)}"
+                )
+            if "scenario" in op.args and not isinstance(op.args["scenario"], str):
+                raise ValidationError(
+                    f"{field}: observe_application_lifecycle scenario must be str"
+                )
+            if field in {"prepare", "cleanup"}:
+                raise ValidationError(
+                    f"{field}: observe_application_lifecycle is only admitted "
+                    "in execute"
+                )
+            if name in LIFECYCLE_OPS and field == "execute":
+                pass  # capability enforced via required_capabilities_for
         elif name == "observe_amiga_dos_regression":
             unknown = set(op.args) - OBSERVE_AMIGA_DOS_REGRESSION_ARGS
             if unknown:
@@ -324,11 +344,30 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
     mutating = any(
         is_mutating_op(op.op) for op in (*defn.prepare, *defn.execute)
     )
-    if mutating:
+    lifecycle = lifecycle_required(defn)
+    if mutating and not lifecycle:
         if not defn.cleanup:
             raise ValidationError("mutating tests require cleanup operations")
         if not defn.cleanup_verify:
             raise ValidationError("mutating tests require cleanup_verify entries")
+    if lifecycle:
+        if defn.safety.write_scope != "ram_volatile":
+            raise ValidationError(
+                "lifecycle.application tests require safety.write_scope ram_volatile"
+            )
+        if not any(e.kind == "application_lifecycle" for e in defn.evidence):
+            raise ValidationError(
+                "lifecycle.application tests require application_lifecycle evidence"
+            )
+        if any(op.op.lower() in OBSERVATION_OPS for op in defn.execute):
+            raise ValidationError(
+                "lifecycle.application cannot mix with observe_directory_listing"
+            )
+        if any(op.op.lower() in BEHAVIOURAL_OPS for op in defn.execute):
+            raise ValidationError(
+                "lifecycle.application cannot mix with confined micro-app "
+                "behavioural ops (no micro-app admission exception)"
+            )
 
     observation_ops = [
         op for op in (*defn.prepare, *defn.execute, *defn.cleanup)

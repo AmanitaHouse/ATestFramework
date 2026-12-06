@@ -74,6 +74,7 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`phase3-physical-formal-observation-operational-proposal.md`](phase3-physical-formal-observation-operational-proposal.md) | Operational proposal for first physical smoke (executed; see close-out). |
 | [`phase3-physical-formal-observation-closeout.md`](phase3-physical-formal-observation-closeout.md) | Sanitised close-out of first physical formal smoke (associations, CLEAN; no entry names). |
 | [`phase3-first-apolloos-behavioural-test-assessment.md`](phase3-first-apolloos-behavioural-test-assessment.md) | Accepted next objective: first substantive ApolloOS behavioural test. |
+| [`systemtags-async-handle-ownership.md`](systemtags-async-handle-ownership.md) | AmigaDOS `SystemTags`/`SYS_Asynch` handle ownership (do not Close in parent). |
 | [`phase3-amiga-dos-echo-oracle.md`](phase3-amiga-dos-echo-oracle.md) | Locked `Echo ATEST_ORACLE_OK` oracle (exact stdout + rc=0; SystemTags context). |
 | [`phase3-amiga-dos-echo-host-prep.md`](phase3-amiga-dos-echo-host-prep.md) | Formal Echo op + Shell-route admission; physical confined route executed. |
 | [`phase3-amiga-dos-echo-physical-closeout.md`](phase3-amiga-dos-echo-physical-closeout.md) | First formal Echo behavioural PASS close-out. |

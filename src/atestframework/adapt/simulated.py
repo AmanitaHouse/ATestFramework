@@ -31,6 +31,16 @@ __all__ = [
     "WORKSPACE_PREFIX",
     "SimulatedAdapter",
     "SimulatedFault",
+    "LIFECYCLE_SCENARIO_OK",
+    "LIFECYCLE_SCENARIO_CRASH_AFTER_PROTOCOL",
+    "LIFECYCLE_SCENARIO_PORT_CLOSED_WITHOUT_ORDERLY",
+    "LIFECYCLE_SCENARIO_CLEANUP_FAIL",
+    "LIFECYCLE_SCENARIO_MISSING_HEALTH",
+    "LIFECYCLE_SCENARIO_CRASH_DURING_CLEANUP",
+    "LIFECYCLE_SCENARIO_OMIT_OWNED_PATHS",
+    "LIFECYCLE_SCENARIO_WRONG_BASELINE",
+    "LIFECYCLE_SCENARIO_EXCESSIVE_TOLERANCE",
+    "LIFECYCLE_SCENARIO_FABRICATED_UNBOUND",
     "path_in_workspace",
 ]
 
@@ -77,6 +87,21 @@ class SimulatedFault(str, Enum):
     ECHO_BAD_RC = "echo_bad_rc"
 
 
+# Injectable application-lifecycle scenarios (fictional harness only).
+LIFECYCLE_SCENARIO_OK = "ok"
+LIFECYCLE_SCENARIO_CRASH_AFTER_PROTOCOL = "crash_after_protocol"
+LIFECYCLE_SCENARIO_PORT_CLOSED_WITHOUT_ORDERLY = "port_closed_without_orderly"
+LIFECYCLE_SCENARIO_CLEANUP_FAIL = "cleanup_fail"
+LIFECYCLE_SCENARIO_MISSING_HEALTH = "missing_health"
+LIFECYCLE_SCENARIO_CRASH_DURING_CLEANUP = "crash_during_cleanup"
+LIFECYCLE_SCENARIO_OMIT_OWNED_PATHS = "omit_owned_paths"
+LIFECYCLE_SCENARIO_WRONG_BASELINE = "wrong_baseline"
+LIFECYCLE_SCENARIO_EXCESSIVE_TOLERANCE = "excessive_tolerance"
+LIFECYCLE_SCENARIO_FABRICATED_UNBOUND = "fabricated_unbound"
+
+_LIFECYCLE_SESSION_PATH = "RAM:atest/lifecycle-session/"
+
+
 def _norm_dir(path: str) -> str:
     return path.rstrip("/") + "/"
 
@@ -94,11 +119,37 @@ class SimulatedAdapter:
         "obs.directory_listing",
         "obs.amiga_dos_command",
         "obs.confined_shell_app",
+        "lifecycle.application",
     }))
     free_bytes: int = 8 * 1024 * 1024
     reserve_bytes: int = 1 * 1024 * 1024
     scratch_used_bytes: int = 0
     faults: set[SimulatedFault] = field(default_factory=set)
+    # Default lifecycle scenario; execute op args.scenario may override.
+    lifecycle_scenario: str = LIFECYCLE_SCENARIO_OK
+    last_lifecycle_evidence: dict[str, Any] | None = None
+    # Generic lifecycle contract opt-in (never sufficient alone).
+    application_lifecycle_contract: bool = True
+    lifecycle_run_id: str = ""
+    lifecycle_objective_id: str = ""
+    lifecycle_target_id: str = ""
+    lifecycle_session_id: str = ""
+    lifecycle_max_tolerance: int = 0
+    lifecycle_session_paths: tuple[str, ...] = ()
+    # When False, seal_lifecycle_authorisation refuses (auth-mismatch tests).
+    seal_lifecycle_authorisation_ok: bool = True
+    lifecycle_auth_objective_id: str = "objective.lifecycle.sim"
+    lifecycle_auth_session_id: str = "session.lifecycle.sim"
+    lifecycle_auth_target_id: str | None = None
+    lifecycle_auth_test_id: str | None = None
+    lifecycle_auth_max_tolerance: int = 0
+    lifecycle_auth_extra_ops: tuple[dict[str, Any], ...] = ()
+    # When True, post-cleanup final evidence transfer/persist is forced to fail.
+    lifecycle_block_final_persist: bool = False
+    # OBSERVED without a retained store remains refused under fictional auth.
+    lifecycle_observed_provenance: bool = False
+    artefact_store: Any | None = None
+    pending_acquisitions: list[Any] = field(default_factory=list)
     # Pre-existing foreign artefacts (never owned by the test).
     foreign_paths: set[str] = field(default_factory=set)
     # Optional sizes for foreign/pre-existing objects (not owned scratch).
@@ -125,8 +176,164 @@ class SimulatedAdapter:
     def clear_run_local_observation_state(self) -> None:
         """Clear prior-run observation/output so they cannot leak into this run."""
         self.last_observation = None
+        self.last_lifecycle_evidence = None
         self.last_output = ""
         self.last_rc = None
+        self.lifecycle_session_paths = ()
+        self.pending_acquisitions = []
+
+    def seal_lifecycle_authorisation(self, defn: Any, *, target_id: str) -> Any:
+        """Seal a fictional lifecycle objective for offline harness runs."""
+        from atestframework.lifecycle.application_lifecycle import (
+            PermittedOperation,
+            seal_lifecycle_objective_authorisation,
+        )
+
+        if not self.seal_lifecycle_authorisation_ok:
+            raise AdapterError("simulated lifecycle authorisation seal refused")
+        ops = [
+            PermittedOperation(op=op.op, args=dict(op.args)) for op in defn.execute
+        ]
+        for extra in self.lifecycle_auth_extra_ops:
+            ops.append(
+                PermittedOperation(
+                    op=str(extra["op"]), args=dict(extra.get("args") or {})
+                )
+            )
+        return seal_lifecycle_objective_authorisation(
+            objective_id=self.lifecycle_auth_objective_id,
+            target_id=self.lifecycle_auth_target_id or target_id,
+            session_id=self.lifecycle_auth_session_id,
+            test_id=self.lifecycle_auth_test_id or defn.id,
+            permitted_prepare=[
+                {"op": op.op, "args": dict(op.args)} for op in defn.prepare
+            ],
+            permitted_execute=ops,
+            permitted_cleanup=[
+                {"op": op.op, "args": dict(op.args)} for op in defn.cleanup
+            ],
+            max_reclaim_tolerance_bytes=self.lifecycle_auth_max_tolerance,
+            fictional=True,
+        )
+
+    def bind_lifecycle_run_context(
+        self,
+        *,
+        run_id: str,
+        objective_id: str,
+        target_id: str,
+        session_id: str,
+        max_reclaim_tolerance_bytes: int = 0,
+    ) -> None:
+        self.lifecycle_run_id = run_id
+        self.lifecycle_objective_id = objective_id
+        self.lifecycle_target_id = target_id
+        self.lifecycle_session_id = session_id
+        self.lifecycle_max_tolerance = max_reclaim_tolerance_bytes
+
+    def collect_lifecycle_final_verification(
+        self,
+        *,
+        owned_paths: tuple[str, ...] = (),
+        baseline_free_bytes: int | None = None,
+    ) -> dict[str, Any]:
+        """Post-cleanup independent verification (fictional harness)."""
+        from atestframework.lifecycle.application_lifecycle import (
+            ApplicationLifecycleEvidence,
+            EvidenceProvenance,
+            FilesystemCleanupObservation,
+            ProcessTerminationObservation,
+            ResourceReclaimObservation,
+            TargetHealthObservation,
+            TerminationClass,
+            VerificationStage,
+            build_orderly_lifecycle_evidence,
+            missing_phase,
+            ok_phase,
+        )
+
+        paths = owned_paths or self.lifecycle_session_paths
+        baseline = (
+            baseline_free_bytes
+            if baseline_free_bytes is not None
+            else (self.baseline.free_bytes if self.baseline is not None else self.free_bytes)
+        )
+        scenario = self.lifecycle_scenario
+        observer = "simulated.independent.final"
+        bind = self._lifecycle_bind_kwargs(stage="post_cleanup")
+
+        if scenario == LIFECYCLE_SCENARIO_CRASH_DURING_CLEANUP:
+            evidence = ApplicationLifecycleEvidence(
+                startup=ok_phase(observer),
+                readiness=ok_phase(observer),
+                execution=ok_phase(observer),
+                shutdown=missing_phase(observer),
+                reclamation=missing_phase(observer),
+                target_health=TargetHealthObservation(
+                    observed=True,
+                    healthy=False,
+                    software_failure_detected=True,
+                    software_failure_code="#80000008",
+                    alert_text="Software Failure during/after cleanup",
+                    observer=observer,
+                ),
+                termination=ProcessTerminationObservation(
+                    observed=True,
+                    classification=TerminationClass.CRASH,
+                    listen_port_open=False,
+                    orderly_shutdown_acknowledged=False,
+                    observer=observer,
+                ),
+                filesystem=FilesystemCleanupObservation(
+                    observed=True,
+                    owned_paths=paths,
+                    still_present=tuple(p for p in paths if p in self.owned_paths),
+                    observer=observer,
+                ),
+                resources=ResourceReclaimObservation(
+                    observed=True,
+                    baseline_free_bytes=baseline,
+                    final_free_bytes=self.free_bytes,
+                    observer=observer,
+                ),
+                session_owned_paths=paths,
+                adapter_declared_success=True,
+                **bind,
+            )
+            return evidence.to_public_dict()
+
+        still = tuple(sorted(p for p in paths if p in self.owned_paths or p in self.paths))
+        if scenario == LIFECYCLE_SCENARIO_CLEANUP_FAIL:
+            still = paths
+        if scenario == LIFECYCLE_SCENARIO_OMIT_OWNED_PATHS:
+            # Deliberately omit authoritative paths from final evidence.
+            evidence = build_orderly_lifecycle_evidence(
+                observer=observer,
+                owned_paths=(),
+                baseline_free_bytes=baseline,
+                final_free_bytes=self.free_bytes,
+                still_present=(),
+                **bind,
+            )
+            return evidence.to_public_dict()
+
+        tolerance = 0
+        claimed_baseline = baseline
+        if scenario == LIFECYCLE_SCENARIO_WRONG_BASELINE:
+            claimed_baseline = baseline + 999999
+        if scenario == LIFECYCLE_SCENARIO_EXCESSIVE_TOLERANCE:
+            tolerance = max(self.lifecycle_max_tolerance, 0) + 1
+
+        evidence = build_orderly_lifecycle_evidence(
+            observer=observer,
+            owned_paths=paths,
+            baseline_free_bytes=claimed_baseline,
+            final_free_bytes=self.free_bytes if scenario != LIFECYCLE_SCENARIO_CLEANUP_FAIL else self.free_bytes,
+            still_present=still,
+            tolerance_bytes=tolerance,
+            **bind,
+        )
+        return evidence.to_public_dict()
 
     def __post_init__(self) -> None:
         for p in list(self.foreign_paths):
@@ -245,6 +452,12 @@ class SimulatedAdapter:
                         "directory_listing_observation evidence missing for this run"
                     )
                 out[kind] = dict(self.last_observation)
+            elif kind == "application_lifecycle":
+                if self.last_lifecycle_evidence is None:
+                    raise AdapterError(
+                        "application_lifecycle evidence missing for this run"
+                    )
+                out[kind] = dict(self.last_lifecycle_evidence)
         return out
 
     def cleanup_safe(self) -> tuple[bool, str]:
@@ -648,6 +861,24 @@ class SimulatedAdapter:
                     self.last_output = NATIVE_PASS
                     self.last_rc = 0
                 outputs.append(self.last_output)
+            elif name == "observe_application_lifecycle":
+                if cleanup_mode or phase != "execute":
+                    raise AdapterError(
+                        "observe_application_lifecycle is only admitted during "
+                        "execute"
+                    )
+                scenario = str(
+                    op.args.get("scenario") or self.lifecycle_scenario
+                    or LIFECYCLE_SCENARIO_OK
+                )
+                life = self._simulate_application_lifecycle(
+                    scenario, max_scratch_bytes=max_scratch_bytes
+                )
+                self.last_lifecycle_evidence = life
+                # Adapter may claim success even when independent evidence fails.
+                self.last_output = "LIFECYCLE_PROTOCOL_OK"
+                self.last_rc = 0
+                outputs.append(self.last_output)
             else:
                 from atestframework.extensions.registry import get_operation
 
@@ -681,7 +912,310 @@ class SimulatedAdapter:
         }
         if phase == "execute" and self.last_observation is not None:
             result["observation"] = dict(self.last_observation)
+        if phase == "execute" and self.last_lifecycle_evidence is not None:
+            result["application_lifecycle"] = dict(self.last_lifecycle_evidence)
+            result["adapter_declared_success"] = bool(
+                self.last_lifecycle_evidence.get("adapter_declared_success", False)
+            )
+            result["session_ownership"] = {
+                "owned_paths": sorted(self.owned_paths),
+                "mutated": True,
+                "stateful": True,
+            }
         return result
+
+    def verified_session_acquisitions(self) -> list[Any]:
+        items = list(self.pending_acquisitions)
+        self.pending_acquisitions.clear()
+        return items
+
+    def _record_simulated_acquisition(self, path: str, *, authorised_op: str) -> None:
+        from atestframework.lifecycle.application_lifecycle import VerifiedAcquisition
+        from atestframework.lifecycle.retained_artefacts import RetainedArtefactStore
+
+        if self.artefact_store is None:
+            self.artefact_store = RetainedArtefactStore()
+        record = self.artefact_store.retain(
+            domain="filesystem",
+            payload={
+                "event": "acquisition",
+                "path": path,
+                "authorised_op": authorised_op,
+            },
+        )
+        self.pending_acquisitions.append(
+            VerifiedAcquisition(
+                path=path,
+                artefact_id=record.artefact_id,
+                content_digest=record.content_digest,
+                authorised_op=authorised_op,
+            )
+        )
+
+    def _lifecycle_bind_kwargs(
+        self, *, stage: str = "execute",
+    ) -> dict[str, Any]:
+        from atestframework.lifecycle.application_lifecycle import (
+            EvidenceProvenance,
+            VerificationStage,
+        )
+
+        # Never invent observation digests. OBSERVED claims without retained
+        # verification remain fail-closed under fictional authorisation.
+        provenance = (
+            EvidenceProvenance.OBSERVED
+            if self.lifecycle_observed_provenance
+            else EvidenceProvenance.SIMULATED
+        )
+        return dict(
+            run_id=self.lifecycle_run_id,
+            objective_id=self.lifecycle_objective_id,
+            target_id=self.lifecycle_target_id,
+            session_id=self.lifecycle_session_id,
+            provenance=provenance,
+            verification_stage=(
+                VerificationStage.POST_CLEANUP
+                if stage == "post_cleanup"
+                else VerificationStage.EXECUTE
+            ),
+            observation_artefacts=(),
+        )
+
+    def _simulate_application_lifecycle(
+        self, scenario: str, *, max_scratch_bytes: int
+    ) -> dict[str, Any]:
+        """Build simulated execute-stage lifecycle evidence for regressions."""
+        from atestframework.lifecycle.application_lifecycle import (
+            ApplicationLifecycleEvidence,
+            EvidenceProvenance,
+            FilesystemCleanupObservation,
+            PhaseRecord,
+            ProcessTerminationObservation,
+            ResourceReclaimObservation,
+            TargetHealthObservation,
+            TerminationClass,
+            VerificationStage,
+            build_orderly_lifecycle_evidence,
+            missing_phase,
+            ok_phase,
+        )
+
+        self.lifecycle_scenario = scenario
+        observer = "simulated.independent"
+        path = _LIFECYCLE_SESSION_PATH
+        baseline_free = (
+            self.baseline.free_bytes if self.baseline is not None else self.free_bytes
+        )
+        self._allocate(path, 128, max_scratch_bytes)
+        self.lifecycle_session_paths = (path,)
+        self._record_simulated_acquisition(
+            path, authorised_op="observe_application_lifecycle"
+        )
+        bind = self._lifecycle_bind_kwargs()
+
+        if scenario == LIFECYCLE_SCENARIO_FABRICATED_UNBOUND:
+            self._reclaim_owned_under(path)
+            # Looks orderly but is not bound to the current run/objective/session.
+            evidence = build_orderly_lifecycle_evidence(
+                observer=observer,
+                owned_paths=(path,),
+                baseline_free_bytes=baseline_free,
+                final_free_bytes=self.free_bytes,
+                adapter_declared_success=True,
+                provenance=EvidenceProvenance.SIMULATED,
+                verification_stage=VerificationStage.EXECUTE,
+                run_id="fabricated-run",
+                objective_id="fabricated-objective",
+                target_id="fabricated-target",
+                session_id="fabricated-session",
+            )
+            return evidence.to_public_dict()
+
+        if scenario == LIFECYCLE_SCENARIO_OMIT_OWNED_PATHS:
+            # Acquisition is recorded for the runner ledger; reclaim locally so
+            # cleanup residuals do not overwrite the UNKNOWN disposition that
+            # incomplete evidence must produce. Evidence still omits the paths.
+            self._reclaim_owned_under(path)
+            evidence = build_orderly_lifecycle_evidence(
+                observer=observer,
+                owned_paths=(),
+                baseline_free_bytes=baseline_free,
+                final_free_bytes=self.free_bytes,
+                still_present=(),
+                shutdown_completed=True,
+                reclamation_completed=True,
+                adapter_declared_success=True,
+                **bind,
+            )
+            # Force empty session claim even if helper filled owned_paths.
+            payload = evidence.to_public_dict()
+            payload["session_owned_paths"] = []
+            payload["filesystem"]["owned_paths"] = []
+            return payload
+
+        if scenario in {
+            LIFECYCLE_SCENARIO_OK,
+            LIFECYCLE_SCENARIO_CRASH_DURING_CLEANUP,
+            LIFECYCLE_SCENARIO_WRONG_BASELINE,
+            LIFECYCLE_SCENARIO_EXCESSIVE_TOLERANCE,
+        }:
+            # Simulated OK reclaims during execute so empty declarative cleanup
+            # remains valid without synthesising unauthorised rmdir ops.
+            if scenario == LIFECYCLE_SCENARIO_OK:
+                self._reclaim_owned_under(path)
+            evidence = build_orderly_lifecycle_evidence(
+                observer=observer,
+                owned_paths=(path,),
+                baseline_free_bytes=baseline_free,
+                final_free_bytes=self.free_bytes,
+                still_present=() if scenario == LIFECYCLE_SCENARIO_OK else (path,),
+                shutdown_completed=True,
+                reclamation_completed=scenario == LIFECYCLE_SCENARIO_OK,
+                adapter_declared_success=True,
+                **bind,
+            )
+            return evidence.to_public_dict()
+
+        if scenario == LIFECYCLE_SCENARIO_CRASH_AFTER_PROTOCOL:
+            evidence = ApplicationLifecycleEvidence(
+                startup=ok_phase(observer),
+                readiness=ok_phase(observer),
+                execution=ok_phase(observer, "protocol completed before crash"),
+                shutdown=missing_phase(observer),
+                reclamation=missing_phase(observer),
+                target_health=TargetHealthObservation(
+                    observed=True,
+                    healthy=False,
+                    software_failure_detected=True,
+                    software_failure_code="#80000008",
+                    alert_text="simulated Software Failure requester",
+                    observer=observer,
+                ),
+                termination=ProcessTerminationObservation(
+                    observed=True,
+                    classification=TerminationClass.CRASH,
+                    listen_port_open=False,
+                    orderly_shutdown_acknowledged=False,
+                    observer=observer,
+                    detail="crash after successful protocol exchange",
+                ),
+                filesystem=FilesystemCleanupObservation(
+                    observed=True,
+                    owned_paths=(path,),
+                    still_present=(path,),
+                    observer=observer,
+                ),
+                resources=ResourceReclaimObservation(
+                    observed=True,
+                    baseline_free_bytes=baseline_free,
+                    final_free_bytes=self.free_bytes,
+                    observer=observer,
+                ),
+                session_owned_paths=(path,),
+                adapter_declared_success=True,
+                notes="adapter claimed success despite crash",
+                **bind,
+            )
+            return evidence.to_public_dict()
+
+        if scenario == LIFECYCLE_SCENARIO_PORT_CLOSED_WITHOUT_ORDERLY:
+            evidence = ApplicationLifecycleEvidence(
+                startup=ok_phase(observer),
+                readiness=ok_phase(observer),
+                execution=ok_phase(observer),
+                shutdown=PhaseRecord(
+                    completed=True,
+                    observer=observer,
+                    detail="port closed without ack",
+                    adapter_claimed_ok=True,
+                ),
+                reclamation=missing_phase(observer),
+                target_health=TargetHealthObservation(
+                    observed=True,
+                    healthy=True,
+                    software_failure_detected=False,
+                    observer=observer,
+                ),
+                termination=ProcessTerminationObservation(
+                    observed=True,
+                    classification=TerminationClass.PORT_CLOSED_WITHOUT_ORDERLY,
+                    listen_port_open=False,
+                    orderly_shutdown_acknowledged=False,
+                    observer=observer,
+                ),
+                filesystem=FilesystemCleanupObservation(
+                    observed=True,
+                    owned_paths=(path,),
+                    still_present=(path,),
+                    observer=observer,
+                ),
+                resources=ResourceReclaimObservation(
+                    observed=True,
+                    baseline_free_bytes=baseline_free,
+                    final_free_bytes=self.free_bytes,
+                    observer=observer,
+                ),
+                session_owned_paths=(path,),
+                adapter_declared_success=True,
+                **bind,
+            )
+            return evidence.to_public_dict()
+
+        if scenario == LIFECYCLE_SCENARIO_CLEANUP_FAIL:
+            evidence = build_orderly_lifecycle_evidence(
+                observer=observer,
+                owned_paths=(path,),
+                baseline_free_bytes=baseline_free,
+                final_free_bytes=self.free_bytes,
+                still_present=(path,),
+                reclamation_completed=False,
+                adapter_declared_success=True,
+                **bind,
+            )
+            return evidence.to_public_dict()
+
+        if scenario == LIFECYCLE_SCENARIO_MISSING_HEALTH:
+            self._reclaim_owned_under(path)
+            evidence = ApplicationLifecycleEvidence(
+                startup=ok_phase(observer),
+                readiness=ok_phase(observer),
+                execution=ok_phase(observer),
+                shutdown=ok_phase(observer),
+                reclamation=ok_phase(observer),
+                target_health=TargetHealthObservation(
+                    observed=False,
+                    healthy=False,
+                    software_failure_detected=False,
+                    observer="none",
+                ),
+                termination=ProcessTerminationObservation(
+                    observed=True,
+                    classification=TerminationClass.ORDERLY,
+                    listen_port_open=False,
+                    orderly_shutdown_acknowledged=True,
+                    observer=observer,
+                ),
+                filesystem=FilesystemCleanupObservation(
+                    observed=True,
+                    owned_paths=(path,),
+                    still_present=(),
+                    observer=observer,
+                ),
+                resources=ResourceReclaimObservation(
+                    observed=True,
+                    baseline_free_bytes=baseline_free,
+                    final_free_bytes=self.free_bytes,
+                    observer=observer,
+                ),
+                session_owned_paths=(path,),
+                adapter_declared_success=True,
+                provenance=EvidenceProvenance.SIMULATED,
+                verification_stage=VerificationStage.EXECUTE,
+                **{k: v for k, v in bind.items() if k not in {"provenance", "verification_stage"}},
+            )
+            return evidence.to_public_dict()
+
+        raise AdapterError(f"unknown lifecycle scenario {scenario!r}")
 
 
 _ = socket

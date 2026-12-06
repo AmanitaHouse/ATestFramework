@@ -36,6 +36,16 @@ from atestframework.disposition.store import (
     TargetDisposition,
 )
 from atestframework.evidence.bundle import EvidenceBundle, EvidenceStatus
+from atestframework.lifecycle.application_lifecycle import (
+    LifecycleEvidenceBinding,
+    LifecycleObjectiveAuthorisation,
+    SessionOwnershipLedger,
+    VerificationStage,
+    disposition_for_lifecycle_issues,
+    is_genuine_lifecycle_authorisation,
+    lifecycle_required,
+    validate_application_lifecycle_evidence,
+)
 from atestframework.lifecycle.lease import (
     FormalObservationExecutionLease,
     is_genuine_execution_lease,
@@ -165,6 +175,7 @@ class LifecycleRunner:
         *,
         raw: dict | None = None,
         execution_lease: FormalObservationExecutionLease | None = None,
+        lifecycle_authorisation: LifecycleObjectiveAuthorisation | None = None,
     ) -> RunResult:
         """Run one lifecycle.
 
@@ -172,9 +183,14 @@ class LifecycleRunner:
         holds the exclusion, so disposition/begin_execution are skipped, the
         lease's run_id is used and ``complete_execution`` is deferred to the
         physical finaliser (single completion owner).
+
+        Lifecycle workloads require a sealed ``LifecycleObjectiveAuthorisation``
+        (explicitly passed or sealed by a trusted adapter helper). Adapter
+        opt-in flags alone are insufficient.
         """
         self._defer_completion = False
         self._observed_admitted = False
+        self._lifecycle_ownership_ledger: SessionOwnershipLedger | None = None
         validate_test_definition(defn, raw=raw)
 
         # Adapter-specific scope / identity binding before disposition or contact (R85).
@@ -228,6 +244,10 @@ class LifecycleRunner:
 
         baseline: BaselineSnapshot | None = None
         mutated = False
+        lifecycle_stateful = lifecycle_required(defn)
+        lifecycle_evidence_payload: dict | None = None
+        lifecycle_auth = lifecycle_authorisation
+        ownership_ledger: SessionOwnershipLedger | None = None
         assertions_done = False
         durable_complete = False
 
@@ -235,17 +255,79 @@ class LifecycleRunner:
             # ---- Stage 1: prerequisites (probe only after disposition OK) ----
             try:
                 caps = self.adapter.probe_capabilities()
+                if lifecycle_stateful and not caps.fictional:
+                    raise AdmissionError(
+                        "non-fictional lifecycle.application execution is disabled "
+                        "until the offline reference evidence chain is accepted",
+                        test_specific=False,
+                    )
+                if lifecycle_stateful:
+                    if lifecycle_auth is None:
+                        if not caps.fictional:
+                            raise AdmissionError(
+                                "non-fictional lifecycle.application requires "
+                                "externally supplied LifecycleObjectiveAuthorisation "
+                                "(adapters must not authorise themselves)",
+                                test_specific=False,
+                            )
+                        # Fictional offline harness only: adapter may seal a
+                        # simulated authorisation. Trusted extensions remain
+                        # outside any sandbox guarantee.
+                        seal_fn = getattr(
+                            self.adapter, "seal_lifecycle_authorisation", None
+                        )
+                        if callable(seal_fn):
+                            try:
+                                lifecycle_auth = seal_fn(
+                                    defn, target_id=self.target_id
+                                )
+                            except Exception as exc:  # noqa: BLE001
+                                raise AdmissionError(
+                                    f"lifecycle authorisation seal failed: {exc}",
+                                    test_specific=False,
+                                ) from exc
+                    if not is_genuine_lifecycle_authorisation(lifecycle_auth):
+                        raise AdmissionError(
+                            "lifecycle.application requires sealed "
+                            "LifecycleObjectiveAuthorisation",
+                            test_specific=False,
+                        )
+                    assert lifecycle_auth is not None
+                    lifecycle_auth.bind_run(run_id)
+                    ownership_ledger = SessionOwnershipLedger(
+                        session_id=lifecycle_auth.session_id,
+                        run_id=run_id,
+                    )
+                    self._lifecycle_ownership_ledger = ownership_ledger
+                    bind_ctx = getattr(
+                        self.adapter, "bind_lifecycle_run_context", None
+                    )
+                    if callable(bind_ctx):
+                        bind_ctx(
+                            run_id=run_id,
+                            objective_id=lifecycle_auth.objective_id,
+                            target_id=lifecycle_auth.target_id,
+                            session_id=lifecycle_auth.session_id,
+                            max_reclaim_tolerance_bytes=(
+                                lifecycle_auth.max_reclaim_tolerance_bytes
+                            ),
+                        )
                 admit_capabilities(
                     defn,
                     caps,
                     adapter=self.adapter,
                     execution_lease=execution_lease,
+                    lifecycle_authorisation=lifecycle_auth,
+                    target_id=self.target_id,
                 )
                 # Admission refuses non-fictional caps without verified ownership.
                 self._observed_admitted = caps.fictional is False
                 if execution_lease is not None:
                     execution_lease.mark_admitted()
                 self._stage(result, 1, "completed")
+                if lifecycle_stateful:
+                    # Session ownership: stateful lifecycle always mutates.
+                    mutated = True
             except CommunicationsError as e:
                 self._comms_early(result, evidence, 1, str(e))
                 return self._finish(result, evidence, run_id, durable_complete)
@@ -320,6 +402,7 @@ class LifecycleRunner:
             try:
                 prep = self.adapter.prepare(defn.prepare, max_scratch_bytes=max_scratch)
                 mutated = mutated or _ops_mutate(defn.prepare)
+                self._sync_lifecycle_ledger(ownership_ledger)
                 item = evidence.add_collected("prepare", 4, prep)
                 if not self._persist_item(result, evidence, item, stage=4):
                     self._halt_after_evidence_fail(
@@ -390,6 +473,17 @@ class LifecycleRunner:
                 else:
                     public_exec = self._legacy_public_execute_payload(exe)
 
+                self._sync_lifecycle_ledger(ownership_ledger)
+                if lifecycle_stateful and isinstance(exe, dict):
+                    raw_life = exe.get("application_lifecycle")
+                    if isinstance(raw_life, dict):
+                        lifecycle_evidence_payload = dict(raw_life)
+                        public_exec["application_lifecycle"] = dict(raw_life)
+                    elif raw_life is None:
+                        lifecycle_evidence_payload = None
+                    else:
+                        lifecycle_evidence_payload = {"_malformed": True}
+
                 item = evidence.add_collected("execute", 5, public_exec)
                 if not self._persist_item(result, evidence, item, stage=5):
                     if needs_observation:
@@ -398,6 +492,26 @@ class LifecycleRunner:
                         result, evidence, defn, mutated=mutated, baseline=baseline,
                     )
                     return self._finish(result, evidence, run_id, durable_complete)
+
+                if lifecycle_stateful:
+                    life_item = evidence.add_collected(
+                        "application_lifecycle",
+                        5,
+                        lifecycle_evidence_payload,
+                    )
+                    if not self._persist_item(
+                        result, evidence, life_item, stage=5,
+                    ):
+                        self._halt_after_evidence_fail(
+                            result,
+                            evidence,
+                            defn,
+                            mutated=mutated,
+                            baseline=baseline,
+                        )
+                        return self._finish(
+                            result, evidence, run_id, durable_complete
+                        )
 
                 if needs_observation:
                     # Durable authoritative observation before any assertion evaluation.
@@ -539,9 +653,60 @@ class LifecycleRunner:
                 result.functional = (
                     FunctionalVerdict.PASS if passed else FunctionalVerdict.FAIL
                 )
+                lifecycle_detail = ""
+                if lifecycle_stateful:
+                    ledger_paths = (
+                        ownership_ledger.owned_paths
+                        if ownership_ledger is not None
+                        else ()
+                    )
+                    binding = (
+                        self._lifecycle_binding(lifecycle_auth)
+                        if lifecycle_auth is not None
+                        else None
+                    )
+                    baseline_free = (
+                        baseline.free_bytes if baseline is not None else None
+                    )
+                    life_issues = validate_application_lifecycle_evidence(
+                        lifecycle_evidence_payload,
+                        binding=binding,
+                        verification_stage=VerificationStage.EXECUTE,
+                        authoritative_owned_paths=ledger_paths,
+                        framework_baseline_free_bytes=baseline_free,
+                        max_tolerance_bytes=(
+                            lifecycle_auth.max_reclaim_tolerance_bytes
+                            if lifecycle_auth is not None
+                            else 0
+                        ),
+                        require_filesystem_clean=False,
+                        require_resource_reclaim=False,
+                        artefact_store=self._artefact_store(),
+                    )
+                    if life_issues:
+                        passed = False
+                        result.functional = FunctionalVerdict.FAIL
+                        lifecycle_detail = "; ".join(life_issues)
+                        detail = (
+                            f"{detail}; lifecycle contract failed: "
+                            f"{lifecycle_detail}"
+                            if detail
+                            else f"lifecycle contract failed: {lifecycle_detail}"
+                        )
+                        self._taint_lifecycle(result, life_issues)
                 self._stage(result, 6, "completed" if passed else "failed", detail)
                 item = evidence.add_collected(
-                    "assertions", 6, {"passed": passed, "detail": detail},
+                    "assertions",
+                    6,
+                    {
+                        "passed": passed,
+                        "detail": detail,
+                        **(
+                            {"lifecycle_issues": lifecycle_detail}
+                            if lifecycle_detail
+                            else {}
+                        ),
+                    },
                 )
                 if not self._persist_item(result, evidence, item, stage=6):
                     # Functional verdict already recorded; halt further ops.
@@ -642,6 +807,31 @@ class LifecycleRunner:
             self._attempt_cleanup(
                 result, evidence, defn, baseline, mutated=mutated,
             )
+
+            # Post-cleanup final verification is mandatory before overall success.
+            # When execute-stage lifecycle already failed, do not override that
+            # disposition via a later final check.
+            if (
+                lifecycle_stateful
+                and result.functional == FunctionalVerdict.PASS
+            ):
+                final_issues = self._verify_lifecycle_post_cleanup(
+                    result,
+                    evidence,
+                    defn,
+                    baseline,
+                    lifecycle_auth=lifecycle_auth,
+                    ownership_ledger=ownership_ledger,
+                )
+                if final_issues:
+                    # Preserve dimension separation: assertions may have passed,
+                    # but overall success is refused.
+                    result.functional = FunctionalVerdict.FAIL
+                    self._taint_lifecycle(result, final_issues)
+                    if result.infrastructure == InfrastructureOutcome.NOT_ATTEMPTED:
+                        result.infrastructure = InfrastructureOutcome.COMPLETED
+                    durable_complete = True
+                    return self._finish(result, evidence, run_id, durable_complete)
 
             if result.infrastructure == InfrastructureOutcome.NOT_ATTEMPTED:
                 result.infrastructure = InfrastructureOutcome.COMPLETED
@@ -858,12 +1048,15 @@ class LifecycleRunner:
             "allocations",
             "scratch_used_bytes",
             "free_bytes",
-                "route_outcome",
-                "route_reason",
-                "oracle_ok",
-                "oracle_detail",
-                "cases",
-            ):
+            "route_outcome",
+            "route_reason",
+            "oracle_ok",
+            "oracle_detail",
+            "cases",
+            "application_lifecycle",
+            "adapter_declared_success",
+            "session_ownership",
+        ):
             if key in exe:
                 out[key] = exe[key]
         return out
@@ -925,6 +1118,175 @@ class LifecycleRunner:
     ) -> tuple[bool, str]:
         return evaluate_assertions(defn, output, view, observation=observation)
 
+    def _lifecycle_binding(
+        self, auth: LifecycleObjectiveAuthorisation,
+    ) -> LifecycleEvidenceBinding:
+        require_store = getattr(
+            self.adapter, "lifecycle_require_artefact_verification", False
+        ) is True
+        return LifecycleEvidenceBinding(
+            run_id=auth.run_id or "",
+            objective_id=auth.objective_id,
+            target_id=auth.target_id,
+            session_id=auth.session_id,
+            allow_simulated=auth.fictional,
+            require_retained_artefact_verification=require_store,
+            max_artefact_staleness_seq=int(
+                getattr(self.adapter, "lifecycle_max_artefact_staleness_seq", 0) or 0
+            ),
+        )
+
+    def _artefact_store(self) -> Any | None:
+        return getattr(self.adapter, "artefact_store", None)
+
+    def _sync_lifecycle_ledger(
+        self, ledger: SessionOwnershipLedger | None,
+    ) -> None:
+        """Record only verified authorised acquisitions — never raw adapter paths."""
+        if ledger is None:
+            return
+        report = getattr(self.adapter, "verified_session_acquisitions", None)
+        if not callable(report):
+            return
+        store = self._artefact_store()
+        for acq in report() or ():
+            path = getattr(acq, "path", None)
+            artefact_id = getattr(acq, "artefact_id", None)
+            digest = getattr(acq, "content_digest", None)
+            op_name = getattr(acq, "authorised_op", None)
+            if not (path and artefact_id and digest and op_name):
+                continue
+            if store is not None:
+                issues = store.verify(
+                    artefact_id=str(artefact_id),
+                    expected_digest=str(digest),
+                    domain="filesystem",
+                )
+                if issues:
+                    continue
+            from atestframework.lifecycle.application_lifecycle import (
+                VerifiedAcquisition,
+            )
+
+            ledger.acquire_verified(
+                VerifiedAcquisition(
+                    path=str(path),
+                    artefact_id=str(artefact_id),
+                    content_digest=str(digest),
+                    authorised_op=str(op_name),
+                )
+            )
+
+    def _taint_lifecycle(self, result: RunResult, issues: list[str]) -> None:
+        detail = "; ".join(issues)
+        disp_name = disposition_for_lifecycle_issues(issues)
+        disp = (
+            TargetDisposition.UNKNOWN
+            if disp_name == "UNKNOWN"
+            else TargetDisposition.TAINTED
+        )
+        self._taint(
+            result,
+            f"application lifecycle evidence failed: {detail}",
+            disposition=disp,
+        )
+
+    def _verify_lifecycle_post_cleanup(
+        self,
+        result: RunResult,
+        evidence: EvidenceBundle,
+        defn: TestDefinition,
+        baseline: BaselineSnapshot | None,
+        *,
+        lifecycle_auth: LifecycleObjectiveAuthorisation | None,
+        ownership_ledger: SessionOwnershipLedger | None,
+    ) -> list[str]:
+        """Final health/termination/reclamation check after framework cleanup."""
+        ledger_paths = (
+            ownership_ledger.owned_paths if ownership_ledger is not None else ()
+        )
+        collect = getattr(self.adapter, "collect_lifecycle_final_verification", None)
+        final_payload: dict | None = None
+        if callable(collect):
+            try:
+                final_payload = collect(
+                    owned_paths=ledger_paths,
+                    baseline_free_bytes=(
+                        baseline.free_bytes if baseline is not None else None
+                    ),
+                )
+            except Exception as exc:  # noqa: BLE001
+                return [f"post-cleanup lifecycle verification failed: {exc}"]
+        else:
+            return ["post-cleanup lifecycle verification collector missing"]
+
+        binding = (
+            self._lifecycle_binding(lifecycle_auth)
+            if lifecycle_auth is not None
+            else None
+        )
+        issues = validate_application_lifecycle_evidence(
+            final_payload,
+            binding=binding,
+            verification_stage=VerificationStage.POST_CLEANUP,
+            authoritative_owned_paths=ledger_paths,
+            framework_baseline_free_bytes=(
+                baseline.free_bytes if baseline is not None else None
+            ),
+            max_tolerance_bytes=(
+                lifecycle_auth.max_reclaim_tolerance_bytes
+                if lifecycle_auth is not None
+                else 0
+            ),
+            require_filesystem_clean=True,
+            require_resource_reclaim=True,
+            artefact_store=self._artefact_store(),
+        )
+        item = evidence.add_collected(
+            "application_lifecycle_final",
+            8,
+            {
+                "evidence": final_payload,
+                "issues": issues,
+                "cleanup_disposition": result.cleanup.value
+                if hasattr(result.cleanup, "value")
+                else str(result.cleanup),
+                "runner_session_owned_paths": list(ledger_paths),
+            },
+        )
+        try:
+            transfer_ok = self.adapter.transfer_ok()
+            if getattr(self.adapter, "lifecycle_block_final_persist", False) is True:
+                transfer_ok = False
+            status = evidence.transfer_and_persist(
+                item, transfer_ok=transfer_ok,
+            )
+            if status != EvidenceStatus.DURABLY_PERSISTED:
+                issues.append(
+                    "post-cleanup lifecycle evidence not durably persisted: "
+                    f"{status.value}"
+                )
+                if result.infrastructure == InfrastructureOutcome.NOT_ATTEMPTED:
+                    if status == EvidenceStatus.TRANSFERRED_NOT_PERSISTED:
+                        result.infrastructure = (
+                            InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+                        )
+                    else:
+                        result.infrastructure = (
+                            InfrastructureOutcome.EVIDENCE_TRANSFER_FAILED
+                        )
+        except OSError as exc:
+            issues.append(
+                f"post-cleanup lifecycle evidence persistence failed: {exc}"
+            )
+            if result.infrastructure == InfrastructureOutcome.NOT_ATTEMPTED:
+                result.infrastructure = InfrastructureOutcome.HOST_PERSISTENCE_FAILED
+        if issues:
+            result.messages.append(
+                "post-cleanup lifecycle verification failed: " + "; ".join(issues)
+            )
+        return issues
+
     def _attempt_cleanup(
         self,
         result: RunResult,
@@ -935,6 +1297,9 @@ class LifecycleRunner:
         mutated: bool,
         skip_if_unpersisted: bool = False,
     ) -> None:
+        # Stateful lifecycle workloads require cleanup even with empty lists.
+        if lifecycle_required(defn):
+            mutated = True
         if not mutated and not defn.cleanup:
             result.cleanup = CleanupDisposition.CLEANUP_NOT_REQUIRED
             self._stage(result, 8, "skipped", "no target mutation")
@@ -962,7 +1327,10 @@ class LifecycleRunner:
             return
 
         try:
-            payload = self.adapter.cleanup(defn.cleanup)
+            # Cleanup ops must be declared and authorised — never synthesised from
+            # unverified adapter-reported ownership.
+            cleanup_ops = defn.cleanup
+            payload = self.adapter.cleanup(cleanup_ops)
             verify_ok = True
             details: list[str] = []
             if baseline is None:
