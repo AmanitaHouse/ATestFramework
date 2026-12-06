@@ -1,14 +1,14 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "atestframework"
-version = "0.1.0rc1"
+dynamic = ["version"]
 description = "Reusable host framework for Amiga-compatible OS/application testing (adapters, suites, extensions)"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
 authors = [{ name = "AmanitaHouse" }]
 dependencies = []
 
@@ -17,6 +17,9 @@ dev = ["pytest>=7.4"]
 
 [project.scripts]
 atest = "atestframework.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "atestframework.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

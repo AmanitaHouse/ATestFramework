@@ -1,0 +1,5 @@
+{
+  "adapter": "consumer_comms_fault",
+  "target_id": "consumer-comms-fault",
+  "extensions": ["consumer_extensions"]
+}

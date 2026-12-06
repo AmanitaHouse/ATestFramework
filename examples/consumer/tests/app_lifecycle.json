@@ -1,0 +1,24 @@
+{
+  "id": "consumer.app_lifecycle",
+  "description": "Offline application lifecycle: startup, readiness, protocol, orderly shutdown, cleanup and memory reclaim on the simulated target.",
+  "environment": "cli_without_workbench",
+  "required_capabilities": [
+    "lifecycle.application",
+    "sim.echo",
+    "sim.baseline",
+    "sim.cleanup",
+    "sim.filesystem"
+  ],
+  "resources": {"min_free_bytes": 100, "max_scratch_bytes": 65536},
+  "safety": {"write_scope": "ram_volatile"},
+  "prepare": [],
+  "execute": [{"op": "observe_application_lifecycle", "scenario": "ok"}],
+  "assertions": [{"kind": "output_equals", "value": "LIFECYCLE_PROTOCOL_OK"}],
+  "evidence": [
+    {"kind": "stdout"},
+    {"kind": "application_lifecycle"},
+    {"kind": "baseline"}
+  ],
+  "cleanup": [],
+  "cleanup_verify": []
+}

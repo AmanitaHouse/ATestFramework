@@ -5,9 +5,14 @@ import json
 import sys
 from pathlib import Path
 
+from atestframework import __version__
 from atestframework.adapt.factory import create_adapter, list_adapters
 from atestframework.disposition.store import DispositionStore
-from atestframework.extensions.registry import clear_extensions, import_extension_modules
+from atestframework.extensions.registry import (
+    ExtensionError,
+    clear_extensions,
+    import_extension_modules,
+)
 from atestframework.lifecycle.runner import LifecycleRunner
 from atestframework.model.load import load_test_file
 from atestframework.orchestrate.queue import SequentialQueue
@@ -20,7 +25,45 @@ from atestframework.results.types import (
     FunctionalVerdict,
     InfrastructureOutcome,
 )
-from atestframework.target_config import TargetConfig, load_target_config
+from atestframework.target_config import (
+    TargetConfig,
+    TargetConfigError,
+    load_target_config,
+)
+from atestframework.validate.validate import ValidationError
+
+
+class CliInputError(Exception):
+    """A test, manifest, target configuration or extension the user supplied is unusable."""
+
+
+class _ArgumentParser(argparse.ArgumentParser):
+    # Exit 2 is reserved for assertion failures, so usage errors exit 1.
+    def error(self, message: str):
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
+
+
+def _load_test(path: Path):
+    try:
+        return load_test_file(path)
+    except FileNotFoundError as exc:
+        raise CliInputError(f"test definition not found: {path}") from exc
+    except json.JSONDecodeError as exc:
+        raise CliInputError(f"{path}: invalid JSON: {exc}") from exc
+    except ValidationError as exc:
+        raise CliInputError(f"{path}: invalid test definition: {exc}") from exc
+
+
+def _load_target_config(path: Path | None) -> TargetConfig:
+    try:
+        return load_target_config(path)
+    except FileNotFoundError as exc:
+        raise CliInputError(f"target configuration not found: {path}") from exc
+    except json.JSONDecodeError as exc:
+        raise CliInputError(f"{path}: invalid JSON: {exc}") from exc
+    except TargetConfigError as exc:
+        raise CliInputError(f"{path}: {exc}") from exc
 
 
 def default_state_dir() -> Path:
@@ -106,7 +149,7 @@ def suite_accounting(results: list, mismatches: list[str]) -> dict:
 
 
 def _resolve_config(args) -> TargetConfig:
-    cfg = load_target_config(getattr(args, "target_config", None))
+    cfg = _load_target_config(getattr(args, "target_config", None))
     adapter = getattr(args, "adapter", None) or cfg.adapter
     target_id = getattr(args, "target_id", None) or cfg.target_id
     state_dir = getattr(args, "state_dir", None)
@@ -154,7 +197,7 @@ def cmd_run(args) -> int:
     runner = LifecycleRunner(
         store, adapter, target_id=target_id, machine_id=machine_id
     )
-    defn = load_test_file(args.test)
+    defn = _load_test(args.test)
     result = runner.run(defn)
     evidence_dir = state_dir / "runs" / result.run_id
     print(f"run_id={result.run_id}", file=sys.stderr)
@@ -170,14 +213,18 @@ def cmd_suite(args) -> int:
     cfg = _resolve_config(args)
     store, adapter, target_id, machine_id, state_dir = _prepare_runtime(cfg)
     manifest_path = Path(args.manifest)
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise CliInputError(f"suite manifest not found: {manifest_path}") from exc
+    except json.JSONDecodeError as exc:
+        raise CliInputError(f"{manifest_path}: invalid JSON: {exc}") from exc
     if not isinstance(manifest, dict) or "tests" not in manifest:
-        print("suite manifest must contain a tests list", file=sys.stderr)
-        return 1
+        raise CliInputError(f"{manifest_path}: suite manifest must contain a tests list")
     base = manifest_path.parent
     tests = []
     for rel in manifest["tests"]:
-        tests.append(load_test_file(base / rel))
+        tests.append(_load_test(base / rel))
     queue = SequentialQueue(
         store, adapter, target_id=target_id, machine_id=machine_id
     )
@@ -225,6 +272,48 @@ def cmd_list_adapters(_args) -> int:
     return 0
 
 
+def cmd_list_capabilities(args) -> int:
+    from atestframework.extensions.registry import (
+        known_assertions,
+        known_ops,
+        mutating_ops,
+        operation_capability,
+    )
+    from atestframework.model.types import (
+        ALLOWED_ENVIRONMENTS,
+        ALLOWED_WRITE_SCOPES,
+        BLOCKED_PHYSICAL_OPS,
+        KNOWN_CLEANUP_VERIFY,
+        KNOWN_EVIDENCE,
+    )
+
+    clear_extensions()
+    extensions = list(getattr(args, "extension", None) or [])
+    if getattr(args, "target_config", None):
+        extensions = [*_load_target_config(args.target_config).extensions, *extensions]
+    if extensions:
+        import_extension_modules(extensions)
+    mutating = mutating_ops()
+    print(json.dumps({
+        "operations": [
+            {
+                "op": op,
+                "capability": operation_capability(op),
+                "mutating": op in mutating,
+            }
+            for op in sorted(known_ops())
+        ],
+        "assertions": sorted(known_assertions()),
+        "evidence": sorted(KNOWN_EVIDENCE),
+        "cleanup_verify": sorted(KNOWN_CLEANUP_VERIFY),
+        "environments": sorted(ALLOWED_ENVIRONMENTS),
+        "write_scopes": sorted(ALLOWED_WRITE_SCOPES),
+        "refused_operations": sorted(BLOCKED_PHYSICAL_OPS),
+        "adapters": list(list_adapters()),
+    }, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
 
@@ -233,14 +322,18 @@ def main(argv: list[str] | None = None) -> int:
         "run",
         "suite",
         "list-adapters",
+        "list-capabilities",
         "help",
     }:
         if argv[0].endswith(".json"):
             argv = ["run", *argv]
 
-    parser = argparse.ArgumentParser(
+    parser = _ArgumentParser(
         prog="atest",
         description="ATestFramework host runner (suite + adapter selection)",
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -289,8 +382,30 @@ def main(argv: list[str] | None = None) -> int:
     p_list = sub.add_parser("list-adapters", help="List available adapters")
     p_list.set_defaults(func=cmd_list_adapters)
 
+    p_caps = sub.add_parser(
+        "list-capabilities",
+        help="List operations, assertions and evidence kinds a test may use",
+    )
+    p_caps.add_argument(
+        "--target-config",
+        type=Path,
+        default=None,
+        help="Also load the extensions named in this target configuration",
+    )
+    p_caps.add_argument(
+        "--extension",
+        action="append",
+        default=[],
+        help="Python module to import before listing (repeatable)",
+    )
+    p_caps.set_defaults(func=cmd_list_capabilities)
+
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except (CliInputError, ExtensionError, TargetConfigError) as exc:
+        print(f"atest: error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

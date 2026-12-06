@@ -18,8 +18,14 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > ([`discovery/apolloexplorer-disposable-lifecycle-adoption-acceptance.md`](discovery/apolloexplorer-disposable-lifecycle-adoption-acceptance.md);
 > framework PR #36 `36c762a`, consumer PR #2 `d6b8583`). The accepted outcome
 > is the detected `209,728`-byte `ApolloExplorerSrv` reclaim failure. The
-> disposable target remains **TAINTED**, and no successor objective is yet
-> authorised. Area C / general
+> disposable target remains **TAINTED**, and no successor lifecycle objective is yet
+> authorised. **Developer usability and distribution readiness** makes the existing
+> capabilities usable by independent Amiga developers: verified wheel and sdist,
+> non-editable consumer installs on Windows and Linux in Host CI, and consumer
+> documentation in [`user/`](user/README.md)
+> ([`discovery/developer-usability-distribution-readiness-acceptance.md`](discovery/developer-usability-distribution-readiness-acceptance.md)).
+> The next developer preview's remaining requirements are listed in
+> [`releases/next-developer-preview-requirements.md`](releases/next-developer-preview-requirements.md). Area C / general
 > physical EXEC remains gated. Verified operational baseline for the physical
 > target is **not** claimed solely from catalogue PASS counts.
 
@@ -38,6 +44,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Lifecycle** | Offline application-lifecycle foundation | **Accepted** | ADR-0013 offline contract + reference evidence chain (PR #33); non-fictional genuine-target path still disabled |
 | **Lifecycle next** | Genuine disposable-target lifecycle observation | **Accepted / closed** | `ba06198e` (Δ=0); PR #35 `991766d`; admission hold at close-out |
 | **Lifecycle AE** | ApolloExplorer disposable lifecycle adoption | **Accepted / closed** | Independent consumer adoption (`36c762a` / AE `d6b8583`); genuine reclaim defect detected (`289d6efd`, Δ 209,728); target TAINTED |
+| **Usability** | Developer usability & distribution readiness | **Delivered for review** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors; next-preview requirements listed; no release cut |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | AmigaOS target profile; generalise ApolloOS-specific assumptions |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
@@ -164,6 +171,34 @@ ApolloExplorer PR #2):**
 the disposable target requires measured reclaim recovery against run
 `289d6efd`'s baseline, plus operator confirmation, under a newly authorised
 objective.
+
+---
+
+## Developer usability and distribution readiness (Delivered for review)
+
+Objective `DEVELOPER_USABILITY_AND_DISTRIBUTION_READINESS` (ADR-0012): make the
+existing capabilities accessible to ordinary Amiga developers without expanding
+testing capabilities.
+
+- Wheel and sdist build cleanly (SPDX licence metadata, single-sourced version)
+  and are verified by `tools/verify_installed_package.py`: non-editable offline
+  install outside the checkout, then the consumer example's pass, assertion
+  failure, infrastructure failure and hold, suite, evidence inspection, extension
+  registration, application lifecycle and programmatic API. It runs in every
+  Host CI cell.
+- Usability blockers corrected: a circular import when
+  `atestframework.extensions` or `atestframework.validate` was imported first;
+  tracebacks for invalid input; usage errors sharing exit status `2` with
+  assertion failures. Added `atest --version` and `atest list-capabilities`.
+- Consumer documentation in [`user/`](user/README.md), including the
+  application-lifecycle and managed-session interfaces delivered after `0.1.0rc1`.
+- ApolloExplorer offline compatibility verified against the branch wheel without
+  changing its historical evidence.
+- Release remains reserved:
+  [`releases/next-developer-preview-requirements.md`](releases/next-developer-preview-requirements.md)
+  lists the version identity, licence text and asset decisions.
+- Acceptance:
+  [`discovery/developer-usability-distribution-readiness-acceptance.md`](discovery/developer-usability-distribution-readiness-acceptance.md).
 
 ---
 

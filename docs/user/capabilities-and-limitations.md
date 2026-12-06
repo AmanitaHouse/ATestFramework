@@ -1,0 +1,86 @@
+# Supported capabilities and limitations
+
+This page describes what an installed ATestFramework package can do for a
+consumer today, and what it deliberately does not do. `atest list-capabilities`
+prints the exact operations, assertions, evidence kinds, environments and write
+scopes of your installation.
+
+## Host platforms
+
+| Item | Support |
+| --- | --- |
+| Python | 3.11 or later. Host CI covers 3.11 and 3.15; the installed-package verification also ran on 3.13. |
+| Operating systems | Windows and Linux hosts are tested in Host CI and by the installed-package verification. Managed emulator sessions require Windows or Linux. |
+| Runtime dependencies | None. The package uses only the standard library. |
+| Distribution | Git URL or locally built wheel. Not published on PyPI. |
+
+## Adapters
+
+| Adapter | Contacts | Needs | Use |
+| --- | --- | --- | --- |
+| `simulated` | nothing | nothing | Authoring and CI. Deterministic simulated Amiga with `RAM:`, memory accounting and fault injection (`SimulatedAdapter.inject`). Supports the generic application lifecycle with a fictional authorisation. |
+| `isolated_observation` | nothing (in-process MCP fixture) | nothing | Read-only directory observation through the AmiGent-style protocol path. |
+| `disposable_amigaos_observation` | nothing (in-process MCP fixture) | nothing | Same observation path with an AmigaOS-shaped `RAM:` listing; portable observation tests. |
+| `confined_echo_shell` | an authorised AmiGent endpoint | AmiGent source tree, key reference (`key_path` / `key_env`), `objective_authorised: true` | Locked Echo oracle and optionally one hash-bound native micro-app through the Shell route. Physical targets require operator authorisation. |
+| `disposable_lifecycle` | the disposable WinUAE endpoint `127.0.0.1:16801` | AmiGent source tree, key reference, a managed WinUAE session, sealed lifecycle authorisation | Genuine application-lifecycle observation on a disposable emulator. |
+
+Further adapters can be added from extension modules with `register_adapter`
+without changing the framework.
+
+## Capabilities
+
+- **Nine-stage lifecycle** for every test: capability and prerequisite checks,
+  resource and safety checks, baseline, prepare, execute, assertions, evidence,
+  cleanup with independent verification, durable result.
+- **Separate result dimensions** (functional, infrastructure, cleanup, evidence,
+  taint) with a non-masking exit status. See [Results and evidence](results-and-evidence.md).
+- **Target disposition**: tainted targets are held until recovery is verified and
+  confirmed; sequential, exclusive execution per target and per machine.
+- **Suites** with expected outcomes and consistent labels and exit status.
+- **Extensions**: custom operations, assertions and adapters from trusted Python
+  modules, loaded with `--extension` or the target configuration.
+- **Application lifecycle** contract (startup, readiness, execution, shutdown,
+  reclamation) and **managed emulator sessions** with verified teardown. See
+  [Application lifecycle and managed sessions](application-lifecycle-and-managed-sessions.md).
+- **Programmatic API**: `LifecycleRunner`, `DispositionStore`, `create_adapter`,
+  `load_test_file`, `SequentialQueue` and the result types, as used in
+  [`examples/consumer/run_programmatically.py`](../../examples/consumer/run_programmatically.py).
+
+## Deliberate restrictions
+
+- No unrestricted command execution: `exec`, `amiga_exec` and `physical_exec` are
+  always refused. Real-target adapters run only locked oracles or hash-bound,
+  authorised workloads.
+- Target writes are confined to the `RAM:atest/` workspace and require
+  `write_scope: ram_volatile`, cleanup and cleanup verification.
+- Physical targets are contacted only with an explicit authorisation flag and
+  credential references, never inline secrets.
+- Reclaim tolerance for application-lifecycle memory checks is capped at
+  64 bytes; unexplained memory loss is reported, not hidden.
+- Extension modules and native applications are **trusted code**. Registration is
+  a trust boundary, not a sandbox.
+
+## Current limitations
+
+- **No CLI for clearing a held target.** Clearing taint uses the
+  `DispositionStore` API after verified recovery and operator confirmation.
+- **Directory observation is non-recursive** (`recursive: false` only).
+- **Real-target adapters depend on AmiGent**, which is not bundled. Physical
+  ApolloOS work is governed by operator authorisation
+  ([ADR-0012](../adr/0012-objective-level-operator-authorisation.md)).
+- **Repository tools are not packaged.** Scripts under `tools/` (for example
+  `tools/disposable_winuae_session.py`) are available from a framework checkout
+  only; the wheel contains the `atestframework` package and the `atest` command.
+- **The sdist contains only the package source**, the README and the build
+  configuration; tests, examples and documentation are in the repository.
+- **ApolloOS catalogue expansion is suspended.** The 138-case validation baseline
+  and its known defects are preserved as evidence, not as a consumer feature.
+
+### Version identity
+
+The package version is defined once, in `atestframework.__version__`, and the wheel
+metadata is derived from it. The published developer preview is `0.1.0rc1`.
+Development after that preview still reports `0.1.0rc1` until the next preview is
+cut, so a version number alone does not distinguish them: pin a commit when
+installing unreleased development. See
+[next developer-preview requirements](../releases/next-developer-preview-requirements.md).
