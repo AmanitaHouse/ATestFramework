@@ -10,7 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from atestframework.adapt.paths import validate_target_id
+from atestframework.lifecycle.application_lifecycle import (
+    ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+)
 from atestframework.persist import atomic_write_json
+
+RECLAIM_REQUIREMENT = "reclaim_verified"
+RECLAIM_BINDING_UNMET = "reclaim_verified:tainting_run_binding"
 
 
 class TargetDisposition(str, Enum):
@@ -71,6 +77,8 @@ class TargetRecord:
     operator_confirmed: bool = False
     recovery_evidence_path: str = ""
     incomplete_run_ids: list[str] = field(default_factory=list)
+    recovery_requirements: list[str] = field(default_factory=list)
+    taint_run_id: str = ""
     updated_at: str = field(default_factory=_now)
 
     def to_dict(self) -> dict[str, Any]:
@@ -90,6 +98,8 @@ class TargetRecord:
             operator_confirmed=bool(data.get("operator_confirmed")),
             recovery_evidence_path=str(data.get("recovery_evidence_path") or ""),
             incomplete_run_ids=list(data.get("incomplete_run_ids") or []),
+            recovery_requirements=list(data.get("recovery_requirements") or []),
+            taint_run_id=str(data.get("taint_run_id") or ""),
             updated_at=str(data.get("updated_at") or _now()),
         )
 
@@ -153,7 +163,8 @@ class DispositionStore:
         atomic_write_json(self._target_path(record.target_id), record.to_dict())
 
     def mark_tainted(self, target_id: str, reason: str,
-                     disposition: TargetDisposition = TargetDisposition.TAINTED) -> None:
+                     disposition: TargetDisposition = TargetDisposition.TAINTED,
+                     *, run_id: str | None = None) -> None:
         if self.fail_taint_persist:
             raise OSError("injected durable taint persistence failure")
         rec = self.load_target(target_id)
@@ -162,7 +173,95 @@ class DispositionStore:
         rec.recovery_verified = False
         rec.operator_confirmed = False
         rec.recovery_evidence_path = ""
+        rec.taint_run_id = run_id or ""
         self.save_target(rec)
+
+    def _tainting_run_candidates(self, rec: TargetRecord) -> list[str]:
+        """Runs whose durable result is the taint currently recorded on ``rec``."""
+        found: list[str] = []
+        if not rec.reason:
+            return found
+        for run_dir in sorted(self.runs.iterdir()):
+            try:
+                result = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            taint_reason = str(result.get("taint_reason") or "")
+            if (
+                result.get("tainted") is True
+                and result.get("target_id") == rec.target_id
+                and result.get("run_id") == run_dir.name
+                and taint_reason
+                and rec.reason.startswith(taint_reason)
+            ):
+                found.append(run_dir.name)
+        return found
+
+    def resolve_taint_run(self, target_id: str) -> str:
+        """Return (and durably bind) the run that tainted ``target_id``.
+
+        A record tainted with a run id is already bound. A legacy record is bound
+        only when exactly one durable tainted run result matches the recorded
+        taint reason; otherwise the binding is refused rather than guessed.
+        """
+        rec = self.load_target(target_id)
+        if rec.disposition == TargetDisposition.CLEAN:
+            raise PermissionError(f"{target_id} is CLEAN; there is no tainting run")
+        if rec.taint_run_id:
+            if rec.taint_run_id not in self._tainting_run_candidates(rec):
+                raise PermissionError(
+                    f"bound tainting run {rec.taint_run_id} has no matching durable "
+                    "tainted result for this target"
+                )
+            return rec.taint_run_id
+        candidates = self._tainting_run_candidates(rec)
+        if len(candidates) != 1:
+            raise PermissionError(
+                f"cannot bind tainting run for {target_id}: {len(candidates)} matching "
+                "durable tainted results"
+            )
+        rec.taint_run_id = candidates[0]
+        self.save_target(rec)
+        return rec.taint_run_id
+
+    def reclaim_baseline(self, target_id: str) -> dict[str, Any]:
+        """Pre-run free memory recorded by the run that tainted ``target_id`` (stage 3)."""
+        run_id = self.resolve_taint_run(target_id)
+        path = self.runs / run_id / "evidence" / "03_baseline.json"
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            raise PermissionError(f"tainting run {run_id} baseline unreadable: {e}") from e
+        return {
+            "source_run_id": run_id,
+            "source_path": str(path),
+            "baseline_free_bytes": (data.get("payload") or {}).get("free_bytes"),
+            "tolerance_bytes": ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+        }
+
+    def _reclaim_bound_to_tainting_run(self, rec: TargetRecord, evidence: dict[str, Any]) -> bool:
+        """Reclaim evidence must use the bound tainting run's own baseline and clamp."""
+        if not rec.taint_run_id:
+            return False
+        reclaim = evidence.get("reclaim") or {}
+        try:
+            expected = self.reclaim_baseline(rec.target_id)
+        except PermissionError:
+            return False
+        return (
+            expected["source_run_id"] == rec.taint_run_id
+            and reclaim.get("source_run_id") == rec.taint_run_id
+            and reclaim.get("baseline_free_bytes") == expected["baseline_free_bytes"]
+            and reclaim.get("tolerance_bytes") == expected["tolerance_bytes"]
+        )
+
+    def _unmet_requirements(self, rec: TargetRecord, evidence: dict[str, Any]) -> list[str]:
+        unmet = [k for k in rec.recovery_requirements if evidence.get(k) is not True]
+        if RECLAIM_REQUIREMENT in rec.recovery_requirements and not (
+            self._reclaim_bound_to_tainting_run(rec, evidence)
+        ):
+            unmet.append(RECLAIM_BINDING_UNMET)
+        return unmet
 
     def _read_marker(self, target_id: str) -> dict[str, Any] | None:
         meta = self._meta_path(target_id)
@@ -502,14 +601,19 @@ class DispositionStore:
             "missing_fields": missing,
             "recorded_at": _now(),
         }
-        atomic_write_json(path, payload)
         rec = self.load_target(target_id)
+        unmet = self._unmet_requirements(rec, evidence)
+        payload["recovery_requirements"] = list(rec.recovery_requirements)
+        payload["taint_run_id"] = rec.taint_run_id
+        payload["unmet_requirements"] = unmet
+        atomic_write_json(path, payload)
         operational = evidence.get("operational_ok")
         infra = evidence.get("infrastructure_restored")
         complete = evidence.get("verification_complete") is True and not missing
         rec.recovery_verified = bool(
             verified
             and complete
+            and not unmet
             and operational is True
             and infra is True
             and evidence.get("ok") is True
@@ -517,14 +621,41 @@ class DispositionStore:
             and evidence.get("reserve_ok") is True
         )
         rec.recovery_evidence_path = str(path)
-        if note:
-            rec.reason = note
-        if missing:
-            rec.reason = (
-                f"recovery evidence missing required fields: {missing}"
-            )
+        # The taint reason is authoritative until taint is cleared; recovery notes
+        # live in the recovery evidence payload.
+        if rec.disposition == TargetDisposition.CLEAN:
+            if note:
+                rec.reason = note
+            if missing:
+                rec.reason = (
+                    f"recovery evidence missing required fields: {missing}"
+                )
         self.save_target(rec)
         return path
+
+    def require_recovery_evidence(self, target_id: str, keys: list[str]) -> None:
+        """Require ``evidence[key] is True`` for every key before taint may be cleared.
+
+        Invalidates any prior recovery verification that does not satisfy the
+        requirements. Requirements persist until taint is cleared.
+        """
+        rec = self.load_target(target_id)
+        for key in keys:
+            if key not in rec.recovery_requirements:
+                rec.recovery_requirements.append(key)
+        if rec.recovery_verified and not self._evidence_meets_requirements(rec):
+            rec.recovery_verified = False
+        self.save_target(rec)
+
+    def _evidence_meets_requirements(self, rec: TargetRecord) -> bool:
+        if not rec.recovery_evidence_path:
+            return False
+        try:
+            payload = json.loads(Path(rec.recovery_evidence_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        evidence = payload.get("evidence") or {}
+        return payload.get("verified") is True and not self._unmet_requirements(rec, evidence)
 
     def record_operator_confirmation(self, target_id: str, confirmed: bool) -> None:
         rec = self.load_target(target_id)
@@ -657,11 +788,18 @@ class DispositionStore:
             )
         if not rec.recovery_evidence_path:
             raise PermissionError("recovery evidence path missing")
+        if rec.recovery_requirements and not self._evidence_meets_requirements(rec):
+            raise PermissionError(
+                "recovery evidence does not satisfy recorded requirements "
+                f"{rec.recovery_requirements}"
+            )
         history = list(rec.incomplete_run_ids)
         rec.disposition = TargetDisposition.CLEAN
         rec.reason = f"cleared; prior incomplete runs retained: {history}"
         rec.recovery_verified = False
         rec.operator_confirmed = False
+        rec.recovery_requirements = []
+        rec.taint_run_id = ""
         # Remove abandoned exclusion only (never incomplete_metadata / active).
         meta = self._meta_path(target_id)
         if meta.exists():

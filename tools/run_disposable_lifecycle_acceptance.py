@@ -25,12 +25,11 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tools"))
 
 from disposable_winuae_session import (  # noqa: E402
+    managed_session_gate,
     verify_session_ownership,
-    wait_for_owned_session,
 )
 
 PHYS_EN = ROOT / ".atestframework" / "host-state" / "physical-enablement"
-WINUAE_SCRIPT = PHYS_EN / "_relaunch_winuae_shellroute.ps1"
 HARNESS = PHYS_EN / "disposable-r92-a4000" / "DH1" / "Harness"
 DISPOSABLE_KEY = (
     PHYS_EN
@@ -47,7 +46,6 @@ EVIDENCE_ROOT = (
     / "disposable-lifecycle-acceptance"
 )
 REPORT_PATH = EVIDENCE_ROOT / "GENUINE_DISPOSABLE_LIFECYCLE_REPORT.json"
-SESSION_PID_PATH = EVIDENCE_ROOT / "session_winuae.pid"
 DISPOSITION_ROOT = EVIDENCE_ROOT / "disposition"
 
 
@@ -67,133 +65,14 @@ def _wait_port(host: str, port: int, timeout: float = 180.0) -> bool:
     return False
 
 
-def _read_session_pid() -> int | None:
-    if not SESSION_PID_PATH.is_file():
-        return None
-    try:
-        return int(SESSION_PID_PATH.read_text(encoding="ascii").strip())
-    except ValueError:
-        return None
-
-
-def _stop_owned_winuae(pid: int | None) -> dict:
-    """Stop only the session-owned WinUAE PID (never mass-kill)."""
-    quitf = HARNESS / "quit.txt"
-    try:
-        quitf.write_text("1", encoding="ascii")
-    except OSError as exc:
-        quit_status = f"quit_write_failed:{exc}"
-    else:
-        quit_status = "quit_signalled"
-    if pid is None:
-        return {"status": "no_session_pid", "quit": quit_status}
-    # Wait briefly for cooperative quit, then force only the owned PID.
-    deadline = time.monotonic() + 15.0
-    while time.monotonic() < deadline:
-        check = _run(
-            [
-                "powershell.exe",
-                "-NoProfile",
-                "-Command",
-                f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) "
-                f"{{ 'RUNNING' }} else {{ 'GONE' }}",
-            ]
-        )
-        if "GONE" in (check.stdout or ""):
-            try:
-                SESSION_PID_PATH.unlink()
-            except OSError:
-                pass
-            return {"status": "stopped_cooperative", "pid": pid, "quit": quit_status}
-        time.sleep(1.0)
-    stop = _run(
-        [
-            "powershell.exe",
-            "-NoProfile",
-            "-Command",
-            f"Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue; "
-            f"Start-Sleep -Seconds 1; "
-            f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) "
-            f"{{ 'STILL_RUNNING' }} else {{ 'STOPPED' }}",
-        ]
-    )
-    out = (stop.stdout or "").strip()
-    if "STOPPED" in out:
-        try:
-            SESSION_PID_PATH.unlink()
-        except OSError:
-            pass
-    return {"status": out or "force_attempted", "pid": pid, "quit": quit_status}
-
-
 def _restore_winuae() -> dict:
-    """Launch disposable WinUAE, replacing only a prior session-owned PID."""
-    ready = HARNESS / "daemon-ready.txt"
-    quitf = HARNESS / "quit.txt"
-    for p in (ready, quitf):
-        try:
-            p.unlink()
-        except OSError:
-            pass
-    if not WINUAE_SCRIPT.is_file():
-        return {"status": "missing_script", "path": str(WINUAE_SCRIPT)}
-    owned = _read_session_pid()
-    if owned is not None:
-        _stop_owned_winuae(owned)
-    args = [
-        "powershell.exe",
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        str(WINUAE_SCRIPT),
-    ]
-    if owned is not None:
-        args.extend(["-OwnedPid", str(owned)])
-    else:
-        # First launch in this evidence tree: do not mass-kill foreign WinUAE.
-        args.extend(["-OwnedPid", "0", "-NoMassKill"])
-    launched = _run(args)
-    if launched.returncode != 0:
-        return {
-            "status": "launch_failed",
-            "returncode": launched.returncode,
-            "stdout": launched.stdout,
-            "stderr": launched.stderr,
-        }
-    m = re.search(r"started pid=(\d+)", launched.stdout or "")
-    if not m:
-        return {
-            "status": "launch_pid_missing",
-            "stdout": launched.stdout,
-            "stderr": launched.stderr,
-        }
-    pid = int(m.group(1))
-    EVIDENCE_ROOT.mkdir(parents=True, exist_ok=True)
-    SESSION_PID_PATH.write_text(str(pid), encoding="ascii")
-    # Ownership requires identity + creation time + UAE config + endpoint —
-    # not the saved PID alone.
-    owned = wait_for_owned_session(claimed_pid=pid, timeout=180.0)
-    if owned.get("status") != "owned":
-        owned = wait_for_owned_session(claimed_pid=None, timeout=30.0)
-    if owned.get("status") == "owned":
-        SESSION_PID_PATH.write_text(str(owned["verified_pid"]), encoding="ascii")
-        return {
-            "status": "ready",
-            "ready_marker": str(ready) if ready.is_file() else "",
-            "session_pid": owned["verified_pid"],
-            "session_ownership": {
-                "status": owned.get("status"),
-                "verified_pid": owned.get("verified_pid"),
-                "verified_start_time": owned.get("verified_start_time"),
-                "verified_path": owned.get("verified_path"),
-            },
-        }
-    return {
-        "status": "ownership_not_verified",
-        "launch_pid": pid,
-        "session_ownership": owned,
-    }
+    """Require a managed disposable WinUAE session; never launch or stop WinUAE here.
+
+    Run as ``tools/disposable_winuae_session.py run -- python
+    tools/run_disposable_lifecycle_acceptance.py``; the session wrapper owns
+    mandatory, verified teardown on every exit path.
+    """
+    return managed_session_gate()
 
 
 def main() -> int:
@@ -250,7 +129,7 @@ def main() -> int:
 
     restore = _restore_winuae()
     report["winuae_restore"] = restore
-    session_pid = restore.get("session_pid") or _read_session_pid()
+    session_pid = restore.get("session_pid")
     if restore.get("status") != "ready":
         report["status"] = "BLOCKED"
         report["reason"] = "disposable WinUAE not ready / ownership not verified"
@@ -394,9 +273,7 @@ def main() -> int:
     # Mechanism demonstration may still fail reclaim honestly — record status.
     report["status"] = "PASS" if success else "FAIL_OR_PROVISIONAL"
     report["accepted_lifecycle_pass"] = False
-    report["winuae_shutdown"] = _stop_owned_winuae(
-        int(session_pid) if session_pid else _read_session_pid()
-    )
+    report["winuae_shutdown"] = "owned by the managed session wrapper (verified teardown)"
     REPORT_PATH.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
     return 0 if success else 1

@@ -34,12 +34,11 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 from disposable_winuae_session import (  # noqa: E402
     EXPECTED_UAE,
-    wait_for_owned_session,
+    managed_session_gate,
     verify_session_ownership,
 )
 
 PHYS_EN = ROOT / ".atestframework" / "host-state" / "physical-enablement"
-WINUAE_SCRIPT = PHYS_EN / "_relaunch_winuae_shellroute.ps1"
 HARNESS = PHYS_EN / "disposable-r92-a4000" / "DH1" / "Harness"
 DISPOSABLE_KEY = (
     PHYS_EN
@@ -53,7 +52,6 @@ EVIDENCE_ROOT = (
     ROOT / ".atestframework" / "host-state" / "disposable-lifecycle-acceptance"
 )
 RUNS_ROOT = EVIDENCE_ROOT / "investigation-runs"
-SESSION_PID_PATH = EVIDENCE_ROOT / "session_winuae.pid"
 DISPOSITION_ROOT = EVIDENCE_ROOT / "disposition"
 ABSOLUTE_CLAMP = 64
 
@@ -67,131 +65,14 @@ def _run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, cwd=str(ROOT), text=True, capture_output=True)
 
 
-def _read_session_pid() -> int | None:
-    if not SESSION_PID_PATH.is_file():
-        return None
-    try:
-        return int(SESSION_PID_PATH.read_text(encoding="ascii").strip())
-    except ValueError:
-        return None
-
-
-def _stop_owned(pid: int | None) -> dict:
-    quitf = HARNESS / "quit.txt"
-    try:
-        quitf.write_text("1", encoding="ascii")
-        quit_status = "quit_signalled"
-    except OSError as exc:
-        quit_status = f"quit_write_failed:{exc}"
-    if pid is None:
-        return {"status": "no_pid", "quit": quit_status}
-    deadline = time.monotonic() + 15.0
-    while time.monotonic() < deadline:
-        check = _run(
-            [
-                "powershell.exe",
-                "-NoProfile",
-                "-Command",
-                f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) "
-                f"{{ 'RUNNING' }} else {{ 'GONE' }}",
-            ]
-        )
-        if "GONE" in (check.stdout or ""):
-            try:
-                SESSION_PID_PATH.unlink()
-            except OSError:
-                pass
-            return {"status": "stopped_cooperative", "pid": pid, "quit": quit_status}
-        time.sleep(1.0)
-    stop = _run(
-        [
-            "powershell.exe",
-            "-NoProfile",
-            "-Command",
-            f"Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue; "
-            f"Start-Sleep -Seconds 1; "
-            f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) "
-            f"{{ 'STILL_RUNNING' }} else {{ 'STOPPED' }}",
-        ]
-    )
-    out = (stop.stdout or "").strip()
-    if "STOPPED" in out:
-        try:
-            SESSION_PID_PATH.unlink()
-        except OSError:
-            pass
-    return {"status": out or "force_attempted", "pid": pid, "quit": quit_status}
-
-
 def _restore_winuae() -> dict:
-    ready = HARNESS / "daemon-ready.txt"
-    quitf = HARNESS / "quit.txt"
-    for p in (ready, quitf):
-        try:
-            p.unlink()
-        except OSError:
-            pass
-    claimed = _read_session_pid()
-    # Verify existing ownership first — do not trust saved PID alone.
-    existing = verify_session_ownership(claimed_pid=None)
-    if existing.get("status") == "owned":
-        # Reuse verified session; update saved PID to verified owner.
-        SESSION_PID_PATH.parent.mkdir(parents=True, exist_ok=True)
-        SESSION_PID_PATH.write_text(str(existing["verified_pid"]), encoding="ascii")
-        return {
-            "status": "reused_verified_session",
-            "session_ownership": existing,
-            "session_pid": existing["verified_pid"],
-            "prior_claimed_pid": claimed,
-        }
-    if claimed is not None:
-        _stop_owned(claimed)
-    args = [
-        "powershell.exe",
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        str(WINUAE_SCRIPT),
-        "-OwnedPid",
-        "0",
-        "-NoMassKill",
-    ]
-    launched = _run(args)
-    if launched.returncode != 0:
-        return {
-            "status": "launch_failed",
-            "returncode": launched.returncode,
-            "stdout": launched.stdout,
-            "stderr": launched.stderr,
-        }
-    m = re.search(r"started pid=(\d+)", launched.stdout or "")
-    if not m:
-        return {
-            "status": "launch_pid_missing",
-            "stdout": launched.stdout,
-            "stderr": launched.stderr,
-        }
-    pid = int(m.group(1))
-    SESSION_PID_PATH.parent.mkdir(parents=True, exist_ok=True)
-    SESSION_PID_PATH.write_text(str(pid), encoding="ascii")
-    owned = wait_for_owned_session(claimed_pid=pid, timeout=180.0)
-    if owned.get("status") != "owned":
-        # Accept verified owner if saved PID raced during start.
-        owned = wait_for_owned_session(claimed_pid=None, timeout=30.0)
-    if owned.get("status") == "owned":
-        SESSION_PID_PATH.write_text(str(owned["verified_pid"]), encoding="ascii")
-        return {
-            "status": "ready",
-            "session_pid": owned["verified_pid"],
-            "session_ownership": owned,
-            "launch_stdout": launched.stdout,
-        }
-    return {
-        "status": "ownership_not_verified",
-        "launch_pid": pid,
-        "session_ownership": owned,
-    }
+    """Require a managed disposable WinUAE session; never launch or stop WinUAE here.
+
+    Run as ``tools/disposable_winuae_session.py run -- python
+    tools/investigate_disposable_reclaim.py``; the session wrapper owns
+    mandatory, verified teardown on every exit path.
+    """
+    return managed_session_gate()
 
 
 def _channel_factory(key: str):
@@ -587,6 +468,8 @@ def phase_shell_cycle(open_ch: Callable[[], Any], key: str) -> dict[str, Any]:
                     shell=pre,
                     click=helpers.get("click"),
                     settle_after_return=1.0,
+                    tasks=_tasks_fn(open_ch),
+                    allow_window_close=True,
                 )
                 time.sleep(0.5)
             except ShellCommandDeliveryError as exc:
@@ -627,6 +510,8 @@ def phase_shell_cycle(open_ch: Callable[[], Any], key: str) -> dict[str, Any]:
             shell=shell,
             click=helpers.get("click"),
             settle_after_return=1.0,
+            tasks=_tasks_fn(open_ch),
+            allow_window_close=True,
         )
         time.sleep(0.5)
         term = confirm_shell_terminated(
@@ -726,6 +611,7 @@ def phase_echo_in_shell(open_ch: Callable[[], Any], key: str) -> dict[str, Any]:
             shell=shell,
             click=helpers.get("click"),
             settle_after_return=1.0,
+            tasks=_tasks_fn(open_ch),
         )
         after_echo = _sysinfo_free(open_ch)
         text_after = helpers["screen_text"]()
@@ -788,6 +674,8 @@ def phase_echo_in_shell(open_ch: Callable[[], Any], key: str) -> dict[str, Any]:
             shell=shell,
             click=helpers.get("click"),
             settle_after_return=1.0,
+            tasks=_tasks_fn(open_ch),
+            allow_window_close=True,
         )
         time.sleep(0.5)
         term = confirm_shell_terminated(
@@ -1213,7 +1101,7 @@ def main() -> int:
         "reason": (restore.get("session_ownership") or {}).get("reason"),
     }
     ownership = restore.get("session_ownership") or {}
-    if restore.get("status") not in {"ready", "reused_verified_session"}:
+    if restore.get("status") != "ready":
         report["status"] = "BLOCKED"
         report["reason"] = "session ownership not verified before contact"
         report["winuae_restore_detail"] = restore
@@ -1387,10 +1275,7 @@ def main() -> int:
         encoding="utf-8",
     )
     print(json.dumps(report, indent=2))
-    # Shutdown only verified owned PID.
-    report_shutdown = _stop_owned(int(ownership["verified_pid"]))
-    # Append shutdown to saved report.
-    report["winuae_shutdown"] = report_shutdown
+    report["winuae_shutdown"] = "owned by the managed session wrapper (verified teardown)"
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return 0 if report.get("acceptance") == "eligible_for_operator_review" else 1
 

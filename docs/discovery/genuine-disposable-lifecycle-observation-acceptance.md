@@ -1,11 +1,12 @@
 # Acceptance evidence — genuine disposable WinUAE lifecycle observation
 
-> **Status:** Observation-mechanism evidence **accepted** (`ba06198e`); PR #35
-> prepared for squash-and-merge  
+> **Status:** Observation-mechanism evidence **accepted** (`ba06198e`); objective
+> **closed** (PR #35 merged `991766d`)  
 > **Objective:** `GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION`  
 > **Target:** Disposable WinUAE AmigaOS 3.1 (shell-route AmiGent loopback)  
 > **Not claimed:** Long-running application / daemon lifecycle support;
-> disposition recovery / target re-admission
+> disposition recovery / target re-admission (held at close-out; recovery is a
+> precondition of the successor ApolloExplorer adoption objective)
 
 ## Accepted observation-mechanism run
 
@@ -29,19 +30,18 @@
 | Attribution | Test-infrastructure failure era — **not** AmigaOS |
 | Preservation | Retained in authoritative store `incomplete_run_ids` |
 
-## Disposition and admission (authoritative store)
+## Disposition at objective close-out
 
 | Step | Result |
 | --- | --- |
 | Store | `.atestframework/.../disposition` only (**no sibling bypass**) |
-| Recovery verification | **Not established** from retained evidence |
-| Operator confirmation | **Not** recorded for recovery clear |
-| Target disposition | **TAINTED** — admission hold **retained** |
-| Relation to `ba06198e` | Accepted observation-mechanism evidence does **not** constitute disposition recovery verification or clear taint |
+| Recovery verification | **Not** established under this objective |
+| Target disposition at close | **TAINTED** — admission hold retained |
+| Relation to `ba06198e` | Observation-mechanism evidence ≠ disposition recovery |
 
-A prior hardcoded reconciliation utility that manufactured recovery evidence,
-operator confirmation, and `clear_taint` has been **removed**. Manufactured
-recovery artefacts were withdrawn. No workload re-execution was performed.
+Manufactured recovery utilities were refused and removed. Successor objective
+`APOLLOEXPLORER_DISPOSABLE_LIFECYCLE_ADOPTION` must establish **verified**
+recovery before re-admission.
 
 ## Shell task-termination capability
 
@@ -51,7 +51,7 @@ recovery artefacts were withdrawn. No workload re-execution was performed.
 | Disposable lifecycle observation | `require_shell_task_termination=True` + `tasks()` |
 | Offline regressions | `tests/unit/test_shell_task_termination_capability.py` |
 
-## Explicit exclusions
+## Explicit exclusions (this objective)
 
-No ApolloExplorer resume; no physical ApolloOS contact for this close-out; no
-unrestricted EXEC; no catalogue expansion; `v0.1.0rc1` unmoved.
+No ApolloExplorer resume under this closed objective; no physical ApolloOS
+contact; no unrestricted EXEC; no catalogue expansion; `v0.1.0rc1` unmoved.

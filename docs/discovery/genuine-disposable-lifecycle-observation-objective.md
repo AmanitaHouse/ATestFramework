@@ -1,21 +1,16 @@
 # Objective — genuine disposable-target lifecycle observation
 
-> **Status:** **Approved**; implementation under evidence-quality hold
-> (operator 2026-12-06). Provisional run `d21072d1` retained — **not** accepted
-> lifecycle PASS.  
+> **Status:** **Closed / accepted** (PR #35 merge `991766d`; run `ba06198e`)  
 > **Objective id:** `GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION`  
 > **Prerequisite:** Offline lifecycle foundation **accepted** on `main` via
 > PR #33 (`2faa5f3`) — see [`ADR-0013`](../adr/0013-application-lifecycle-acceptance-contract.md)
 > and [`lifecycle-offline-foundation-acceptance.md`](lifecycle-offline-foundation-acceptance.md).  
-> **Genuine acceptance target:** disposable **WinUAE AmigaOS 3.1** (shell-route
-> loopback). FakeAmiga / offline fixtures are rehearsal and negative-regression
-> only — they **cannot** satisfy genuine acceptance.  
-> **Workload note:** locked `C:Echo` is an **observation-mechanism demonstration**,
+> **Acceptance:** [`genuine-disposable-lifecycle-observation-acceptance.md`](genuine-disposable-lifecycle-observation-acceptance.md)  
+> **Successor:** [`apolloexplorer-disposable-lifecycle-adoption-objective.md`](apolloexplorer-disposable-lifecycle-adoption-objective.md)  
+> **Workload note:** locked `C:Echo` was an **observation-mechanism demonstration**,
 > not proof of long-running application lifecycle support.  
-> **Policy:** Do **not** resume ApolloExplorer. Preserve published `v0.1.0rc1`,
-> the 138-case catalogue, and rejected-run evidence (`b70adab4`). Physical
-> ApolloOS contact remains separately gated. No unrestricted EXEC, catalogue
-> expansion, or release changes.
+> **Preserved:** published `v0.1.0rc1`, the 138-case catalogue, and rejected-run
+> evidence (`b70adab4`).
 
 ## 1. Why this follows the offline foundation
 

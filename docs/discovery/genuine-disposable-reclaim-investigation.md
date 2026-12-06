@@ -4,7 +4,7 @@
 > **Accepted run:** `ba06198e-7acc-4757-a566-409f243ba4e1` (reclaim Δ **0**)  
 > **Historic TAINTED:** `e0186352` preserved; admission hold retained  
 > **Clamp:** 64 bytes (**not** relaxed)  
-> **PR #35:** prepared for squash-and-merge
+> **PR #35:** merged (`991766d`); objective closed
 
 ## Infrastructure failure and fix
 

@@ -70,7 +70,44 @@ Agents differ in what they can see (see also [`CONTRIBUTING.md`](CONTRIBUTING.md
   `main`) remains reserved for explicit operator authorisation.
 - **Physical target safety:** Do **not** inspect, interrogate, modify, or execute tests against the physical ApolloOS target (or any other physical target hardware) without explicit operator authorisation and compliance with the framework's safety gates.
 
-## 4. Sensitive Data Protection
+## 4. Emulator Session Lifecycle (Standing Requirement)
+
+Test-owned emulators (for example disposable WinUAE) must never be left running.
+This is enforced by the harness, not by agent recollection:
+
+- **Launch only through a managed session.** Start emulators only via
+  `atestframework.session.ManagedSession` — for disposable WinUAE,
+  `python tools/disposable_winuae_session.py run -- <command...>`, or a
+  consumer harness that opens its own `ManagedSession`. Do not launch
+  emulators with `Start-Process`, ad hoc scripts or IDE terminals, and do not
+  attach tests to an emulator that no managed session owns: target-contacting
+  tools refuse to run outside one (`require_managed_session`).
+- **Mandatory teardown.** The session tears the emulator down on successful
+  completion, failure, timeout (watchdog), exception and cancellation
+  (SIGINT, SIGTERM, SIGBREAK, SIGHUP, interpreter exit). Teardown runs even
+  when the session record cannot be written. If the harness itself dies, the
+  operating system kills the emulator and its workload: on Windows the
+  process is created inside a kill-on-close job object (no post-launch
+  assignment window), on Linux the parent-death signal is armed before
+  `exec`. Cancellation signals arriving during launch are deferred until the
+  process is recorded, then delivered. The next session start, or
+  `disposable_winuae_session.py reap`, closes and records any orphan.
+- **Verified completion.** Report a session as complete only after positive
+  verification that the process and every descendant have terminated and
+  the session endpoint is entirely free (`TeardownReport.verified`). Unknown
+  descendant state, or any listener left on the endpoint, is a failure,
+  never a pass.
+- **Preserve unrelated instances.** Never terminate an emulator the session
+  did not launch, including an unrelated listener found on the session
+  endpoint during teardown. An occupied endpoint causes refusal, not termination; never
+  use name-based kills such as `Get-Process winuae | Stop-Process` or
+  `taskkill /IM`. Closing an existing instance requires verified ownership
+  (`disposable_winuae_session.py close --pid N`).
+- **Leaving an emulator running** after testing requires explicit operator
+  authorisation, recorded against the session
+  (`ManagedSession.leave_running_with_operator_authorisation`).
+
+## 5. Sensitive Data Protection
 
 - Never store secrets, API keys, tokens, or credentials in version-controlled files or in `.atestframework/STATE.md`.
 - Keep local state (`/.atestframework/`), local environment files (`.env`, `.env.*`), local and workspace MCP configuration (`/.mcp.local.json`, `/.cursor/mcp.json`), and generated artefacts excluded from version control (see [`CONTRIBUTING.md`](CONTRIBUTING.md), Section 6). Other shared Cursor configuration remains eligible for version control.

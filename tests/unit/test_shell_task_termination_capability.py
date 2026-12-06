@@ -225,3 +225,110 @@ def test_require_task_termination_fails_if_shell_task_remains():
     )
     assert ev.outcome == "CLEANUP-FAIL"
     assert "task" in ev.reason.lower() or "terminated" in ev.reason.lower()
+
+
+def test_redirected_execute_with_delayed_completion_passes_without_false_lost_return():
+    """Slow C:Execute (redirected stdout) stays on prompt line briefly without failing."""
+    from atestframework.adapt.amigent.echo_shell_route_admission import INVOKE_EXECUTE
+
+    state = {
+        "lines": ["window 'ATEST' 1 (0,11 640x100) active", "  (4,30) 3.System:> "],
+        "shell_present": True,
+        "exec_polls": 0,
+        "tasks": ["T\t078d1da8\tShell Process\t\tprocess\t0\twait"],
+        "files": {},
+        "returns": 0,
+    }
+
+    def list_dir(path: str):
+        if path.rstrip("/") == "RAM:":
+            return []
+        if path.rstrip("/") == STAGING_DIR.rstrip("/"):
+            if STDOUT_PATH in state["files"] and RC_PATH not in state["files"]:
+                state["exec_polls"] += 1
+                if state["exec_polls"] >= 3:
+                    state["files"][RC_PATH] = "0\n"
+                    state["lines"].append("  (4,46) 3.Ram Disk:> ")
+                    state["tasks"] = [
+                        "T\t078d1da8\tShell Process\t\tprocess\t0\twait",
+                        "T\t078f0000\tBackground CLI\tRAM:atest-ae/ApolloExplorerSrv\tprocess\t0\twait",
+                    ]
+            return [{"name": k.rsplit("/", 1)[-1]} for k in state["files"]]
+        return []
+
+    def mkdir(path: str):
+        pass
+
+    def put_bytes(data: bytes, path: str):
+        state["files"][path] = data.decode("iso-8859-1", errors="replace")
+
+    def delete(path: str):
+        state["files"].pop(path, None)
+        for k in list(state["files"]):
+            if k.startswith(path.rstrip("/")):
+                state["files"].pop(k, None)
+
+    def read_text(path: str):
+        if path == STDOUT_PATH and RC_PATH not in state["files"]:
+            raise RuntimeError("object is in use")
+        return state["files"][path]
+
+    def screen_text() -> str:
+        return "\n".join(state["lines"]) + "\n"
+
+    def type_text(text: str) -> None:
+        head = state["lines"][-1].split(">", 1)[0] + "> "
+        state["lines"][-1] = head + text
+
+    def key(combo: str) -> None:
+        if combo == "backspace":
+            return
+        if combo != "return":
+            return
+        state["returns"] += 1
+        last = state["lines"][-1]
+        cmd = last.split(">", 1)[1].strip() if ">" in last else ""
+        if cmd == "cd RAM:":
+            state["lines"].append("  (4,38) 3.Ram Disk:> ")
+        elif cmd == INVOKE_EXECUTE:
+            # Prompt remains on (4,38) while redirected app runs; stdout opens first.
+            state["files"][STDOUT_PATH] = ORACLE_STDOUT
+            state["tasks"] = [
+                "T\t078d1da8\tShell Process\tdemo_app\tprocess\t0\twait",
+                "T\t078f0000\tBackground CLI\tRAM:atest-ae/ApolloExplorerSrv\tprocess\t0\twait",
+            ]
+        elif cmd == "EndShell":
+            state["shell_present"] = False
+            state["lines"] = ["window '' 2 (0,11 640x245) active", "  (25,108) System"]
+            state["tasks"] = [
+                "T\t078f0000\tBackground CLI\tRAM:atest-ae/ApolloExplorerSrv\tprocess\t0\twait"
+            ]
+
+    def ui_tree():
+        if state["shell_present"]:
+            return [{"kind": "window", "title": "ATEST", "active": True, "x": 0, "y": 11, "w": 640, "h": 100}]
+        return [{"kind": "window", "title": "", "active": True, "x": 0, "y": 11, "w": 640, "h": 245}]
+
+    def tasks():
+        return list(state["tasks"])
+
+    ev = run_echo_shell_route(
+        command=ORACLE_COMMAND_ABSOLUTE,
+        list_dir=list_dir,
+        mkdir=mkdir,
+        put_bytes=put_bytes,
+        delete=delete,
+        ui_tree=ui_tree,
+        screen_text=screen_text,
+        type_text=type_text,
+        key=key,
+        read_text=read_text,
+        click=lambda *a, **k: None,
+        tasks=tasks,
+        require_shell_task_termination=True,
+        poll_seconds=5.0,
+    )
+    assert ev.outcome == "PASS"
+    assert ev.oracle_ok is True
+    assert state["returns"] == 3  # cd RAM: + Execute + EndShell (never duplicate!)
+

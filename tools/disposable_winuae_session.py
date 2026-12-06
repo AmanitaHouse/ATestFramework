@@ -1,23 +1,46 @@
 #!/usr/bin/env python3
-"""Verify disposable WinUAE session ownership before target contact.
+"""Disposable WinUAE session lifecycle and ownership verification.
+
+Subcommands:
+
+``run [--max-duration S] -- <command...>``
+    Launch WinUAE as a managed, session-owned process, run ``command`` inside
+    the session, then always tear WinUAE down and verify process termination
+    and release of the loopback endpoint. Teardown is mandatory on success,
+    failure, timeout, exception and cancellation; the exit status is non-zero
+    whenever teardown is not verified.
+``close --pid N``
+    Close an already-running instance after verifying it is the session-owned
+    disposable WinUAE (identity, creation time, configuration, endpoint).
+``reap``
+    Close recorded sessions whose harness process is gone.
+``status`` / ``verify`` (default)
+    Report session records and ownership.
 
 Ownership is established from process identity, creation time, configuration
 path association, and loopback endpoint binding — not from a saved PID or
-configured machine identifier alone.
+configured machine identifier alone. Unrelated WinUAE instances are never
+terminated.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
+import os
 import socket
 import subprocess
+import sys
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 PHYS_EN = ROOT / ".atestframework" / "host-state" / "physical-enablement"
+SESSION_RECORD_DIR = ROOT / ".atestframework" / "host-state" / "sessions"
 EXPECTED_UAE = PHYS_EN / "A4000Test-shell-route-disposable.uae"
 EXPECTED_EXE_NEEDLES = ("winuae.exe", "winuae")
 EXPECTED_DH1 = PHYS_EN / "disposable-r92-a4000" / "DH1"
@@ -249,5 +272,202 @@ def wait_for_owned_session(
     return last
 
 
+def managed_session_gate() -> dict[str, Any]:
+    """Return a ready session report, or refusal, for tools that contact the disposable target.
+
+    Such tools never launch or stop WinUAE themselves; they must run inside
+    ``disposable_winuae_session.py run -- ...``, which owns teardown.
+    """
+    from atestframework.session import SessionRefused, require_managed_session
+    from atestframework.session.winuae import DISPOSABLE_ENDPOINT
+
+    try:
+        record = require_managed_session(DISPOSABLE_ENDPOINT)
+    except SessionRefused as exc:
+        return {"status": "refused_unmanaged_session", "reason": str(exc)}
+    pid = int(record["process"]["pid"])
+    ownership = verify_session_ownership(claimed_pid=pid)
+    if ownership.get("status") != "owned":
+        return {
+            "status": "ownership_not_verified",
+            "session_id": record.get("session_id"),
+            "session_ownership": ownership,
+        }
+    return {
+        "status": "ready",
+        "session_id": record.get("session_id"),
+        "session_pid": pid,
+        "session_ownership": ownership,
+    }
+
+
+def _emit(payload: dict[str, Any]) -> None:
+    print(json.dumps(payload, indent=2, default=str), flush=True)
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    from atestframework.session import (
+        SESSION_RECORD_ENV,
+        BoundProcess,
+        ManagedSession,
+        SessionError,
+        SessionTeardownError,
+    )
+    from atestframework.session.winuae import disposable_winuae_spec, resolve_winuae_paths
+
+    command = list(args.command)
+    if command and command[0] == "--":
+        command = command[1:]
+    if not command:
+        _emit({"status": "refused", "reason": "no command given after --"})
+        return 2
+    try:
+        exe, config = resolve_winuae_paths(args.winuae_exe, args.winuae_config or EXPECTED_UAE)
+        spec = disposable_winuae_spec(
+            exe=exe,
+            config=config,
+            record_dir=Path(args.record_dir),
+            max_duration=args.max_duration,
+        )
+    except SessionError as exc:
+        _emit({"status": "refused", "reason": str(exc)})
+        return 2
+
+    summary: dict[str, Any] = {"command": command}
+    child: BoundProcess | None = None
+    rc: int | None = None
+    session = ManagedSession(spec)
+    summary["session_id"] = session.session_id
+    try:
+        with session:
+            summary["session_record"] = str(session.record_path)
+            summary["reaped_orphans"] = session.reaped
+            ownership = verify_session_ownership(claimed_pid=session.identity.pid)
+            summary["session_ownership"] = {
+                k: ownership.get(k) for k in ("status", "reason", "verified_pid", "verified_start_time")
+            }
+            if ownership.get("status") != "owned":
+                session.mark_outcome("ownership_not_verified")
+                rc = 2
+            else:
+                env = dict(os.environ)
+                env[SESSION_RECORD_ENV] = str(session.record_path)
+                try:
+                    child = BoundProcess(command, env=env)
+                    rc = child.wait()
+                finally:
+                    if child is not None:
+                        child.stop()
+                if rc != 0:
+                    session.mark_outcome(f"command_rc_{rc}")
+    except SessionTeardownError as exc:
+        summary["status"] = "TEARDOWN_NOT_VERIFIED"
+        summary["teardown"] = exc.report.to_dict()
+        _emit(summary)
+        return 3
+    except SessionError as exc:
+        summary["status"] = "SESSION_FAILED"
+        summary["reason"] = str(exc)
+        teardown = session.teardown_report
+        if teardown is not None:
+            summary["teardown"] = teardown.to_dict()
+            if not teardown.verified:
+                _emit(summary)
+                return 3
+        _emit(summary)
+        return 2
+    except BaseException as exc:  # noqa: BLE001 - cancellation already tore the session down
+        summary["status"] = "CANCELLED"
+        summary["reason"] = f"{type(exc).__name__}: {exc}"
+        teardown = session.teardown_report or session.teardown(f"cancelled:{type(exc).__name__}")
+        summary["teardown"] = teardown.to_dict()
+        _emit(summary)
+        return 130 if teardown.verified else 3
+    summary["teardown"] = session.teardown_report.to_dict()
+    summary["command_rc"] = rc
+    summary["status"] = "COMPLETED_TEARDOWN_VERIFIED"
+    _emit(summary)
+    return int(rc or 0)
+
+
+def _cmd_close(args: argparse.Namespace) -> int:
+    from atestframework.session import SessionRefused, close_verified_process, process_identity
+    from atestframework.session.winuae import DISPOSABLE_ENDPOINT, WINUAE_IMAGE_NEEDLE
+
+    ownership = verify_session_ownership(claimed_pid=args.pid)
+    if ownership.get("status") != "owned":
+        _emit({"status": "refused", "reason": ownership.get("reason"), "ownership": ownership})
+        return 2
+    identity = process_identity(args.pid)
+    if identity is None:
+        _emit({"status": "already_exited", "pid": args.pid})
+        return 0
+    try:
+        report = close_verified_process(
+            identity,
+            endpoint=DISPOSABLE_ENDPOINT,
+            image_needle=WINUAE_IMAGE_NEEDLE,
+            reason="verified_close_cli",
+        )
+    except SessionRefused as exc:
+        _emit({"status": "refused", "reason": str(exc)})
+        return 2
+    _emit({"status": "closed" if report.verified else "close_not_verified",
+           "teardown": report.to_dict()})
+    return 0 if report.verified else 3
+
+
+def _cmd_reap(args: argparse.Namespace) -> int:
+    from atestframework.session import reap_orphaned_sessions
+
+    results = reap_orphaned_sessions(Path(args.record_dir))
+    _emit({"reaped": results})
+    failed = [r for r in results if not (r.get("teardown") or {}).get("verified", True)]
+    return 3 if failed else 0
+
+
+def _cmd_status(args: argparse.Namespace) -> int:
+    from atestframework.session import load_session_records
+
+    records = load_session_records(Path(args.record_dir))
+    _emit(
+        {
+            "records": [
+                {k: r.get(k) for k in ("session_id", "state", "process", "started_at", "ended_at")}
+                for r in records
+            ],
+            "ownership": verify_session_ownership(),
+        }
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--record-dir", default=str(SESSION_RECORD_DIR))
+    sub = parser.add_subparsers(dest="cmd")
+    run = sub.add_parser("run")
+    run.add_argument("--winuae-exe", default=None)
+    run.add_argument("--winuae-config", default=None)
+    run.add_argument("--max-duration", type=float, default=None)
+    run.add_argument("command", nargs=argparse.REMAINDER)
+    close = sub.add_parser("close")
+    close.add_argument("--pid", type=int, required=True)
+    sub.add_parser("reap")
+    sub.add_parser("status")
+    sub.add_parser("verify")
+    args = parser.parse_args(argv)
+    if args.cmd == "run":
+        return _cmd_run(args)
+    if args.cmd == "close":
+        return _cmd_close(args)
+    if args.cmd == "reap":
+        return _cmd_reap(args)
+    if args.cmd == "status":
+        return _cmd_status(args)
+    _emit(verify_session_ownership())
+    return 0
+
+
 if __name__ == "__main__":
-    print(json.dumps(verify_session_ownership(), indent=2))
+    raise SystemExit(main())
