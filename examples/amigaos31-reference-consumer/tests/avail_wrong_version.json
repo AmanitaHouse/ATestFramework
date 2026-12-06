@@ -1,0 +1,22 @@
+{
+  "id": "amigaos31.avail_wrong_version",
+  "description": "The replayed C:Avail version string is asserted against a version the reference file does not contain. This is an incorrect expected result for the replay, not an execution of Avail. The scratch directory must still be reclaimed.",
+  "environment": "cli_without_workbench",
+  "required_capabilities": [
+    "consumer.recorded_utility_version",
+    "sim.filesystem",
+    "sim.baseline",
+    "sim.cleanup"
+  ],
+  "resources": {"min_free_bytes": 1024, "max_scratch_bytes": 4096},
+  "safety": {"write_scope": "ram_volatile"},
+  "prepare": [{"op": "mkdir", "path": "RAM:atest/avail-wrong/"}],
+  "execute": [{"op": "recorded_utility_version", "name": "avail"}],
+  "assertions": [{"kind": "output_equals", "value": "$VER: avail 99.1 (1.1.90)"}],
+  "evidence": [{"kind": "stdout"}, {"kind": "baseline"}],
+  "cleanup": [{"op": "rmdir", "path": "RAM:atest/avail-wrong/"}],
+  "cleanup_verify": [
+    {"kind": "path_absent", "path": "RAM:atest/avail-wrong/"},
+    {"kind": "memory_restored"}
+  ]
+}

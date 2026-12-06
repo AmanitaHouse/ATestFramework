@@ -1,0 +1,21 @@
+{
+  "id": "amigaos31.sys_c_listing",
+  "description": "Non-recursive directory observation under RAM:atest/, replaying the host-counted file total of the reference C: directory. The simulated workspace cannot name SYS:; this is not a listing captured from a running Amiga.",
+  "environment": "cli_without_workbench",
+  "required_capabilities": ["obs.directory_listing", "sim.baseline"],
+  "resources": {"min_free_bytes": 0, "max_scratch_bytes": 0},
+  "safety": {"write_scope": "none"},
+  "prepare": [],
+  "execute": [
+    {"op": "observe_directory_listing", "path": "RAM:atest/reference-sys-c/", "recursive": false}
+  ],
+  "assertions": [
+    {"kind": "observation_path_equals", "value": "RAM:atest/reference-sys-c/"},
+    {"kind": "observation_recursive_equals", "value": false},
+    {"kind": "observation_empty_directory_equals", "value": false},
+    {"kind": "observation_entry_count_equals", "value": 56}
+  ],
+  "evidence": [{"kind": "directory_listing_observation"}, {"kind": "baseline"}],
+  "cleanup": [],
+  "cleanup_verify": []
+}

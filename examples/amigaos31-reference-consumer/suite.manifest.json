@@ -1,0 +1,14 @@
+{
+  "id": "amigaos31.reference.simulated",
+  "description": "Simulated AmigaOS 3.1 reference workflow. Genuine execution is a separate, expected refusal.",
+  "tests": [
+    "tests/avail_identity.json",
+    "tests/sys_c_listing.json",
+    "tests/lifecycle_reclaim.json"
+  ],
+  "expected": {
+    "amigaos31.avail_identity": {"functional": "PASS"},
+    "amigaos31.sys_c_listing": {"functional": "PASS"},
+    "amigaos31.lifecycle_reclaim": {"functional": "PASS"}
+  }
+}
