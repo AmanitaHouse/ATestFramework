@@ -23,7 +23,13 @@ from atestframework.model.types import (
 )
 
 # Built-in mutating set (must stay aligned with validate.MUTATING_OPS builtins).
-_BUILTIN_MUTATING = frozenset({"mkdir", "write", "rmdir", "consume_memory"})
+_BUILTIN_MUTATING = frozenset({
+    "mkdir",
+    "write",
+    "rmdir",
+    "consume_memory",
+    "observe_application_lifecycle",
+})
 
 _BUILTIN_OP_CAPS = {
     "echo": "sim.echo",
@@ -37,6 +43,7 @@ _BUILTIN_OP_CAPS = {
     "observe_amiga_dos_regression": "obs.amiga_dos_command",
     "observe_apolloos_native_coverage": "obs.amiga_dos_command",
     "observe_confined_shell_app": "obs.confined_shell_app",
+    "observe_application_lifecycle": "lifecycle.application",
 }
 
 

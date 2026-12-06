@@ -31,6 +31,11 @@ __all__ = [
     "WORKSPACE_PREFIX",
     "SimulatedAdapter",
     "SimulatedFault",
+    "LIFECYCLE_SCENARIO_OK",
+    "LIFECYCLE_SCENARIO_CRASH_AFTER_PROTOCOL",
+    "LIFECYCLE_SCENARIO_PORT_CLOSED_WITHOUT_ORDERLY",
+    "LIFECYCLE_SCENARIO_CLEANUP_FAIL",
+    "LIFECYCLE_SCENARIO_MISSING_HEALTH",
     "path_in_workspace",
 ]
 
@@ -77,6 +82,16 @@ class SimulatedFault(str, Enum):
     ECHO_BAD_RC = "echo_bad_rc"
 
 
+# Injectable application-lifecycle scenarios (fictional harness only).
+LIFECYCLE_SCENARIO_OK = "ok"
+LIFECYCLE_SCENARIO_CRASH_AFTER_PROTOCOL = "crash_after_protocol"
+LIFECYCLE_SCENARIO_PORT_CLOSED_WITHOUT_ORDERLY = "port_closed_without_orderly"
+LIFECYCLE_SCENARIO_CLEANUP_FAIL = "cleanup_fail"
+LIFECYCLE_SCENARIO_MISSING_HEALTH = "missing_health"
+
+_LIFECYCLE_SESSION_PATH = "RAM:atest/lifecycle-session/"
+
+
 def _norm_dir(path: str) -> str:
     return path.rstrip("/") + "/"
 
@@ -94,11 +109,17 @@ class SimulatedAdapter:
         "obs.directory_listing",
         "obs.amiga_dos_command",
         "obs.confined_shell_app",
+        "lifecycle.application",
     }))
     free_bytes: int = 8 * 1024 * 1024
     reserve_bytes: int = 1 * 1024 * 1024
     scratch_used_bytes: int = 0
     faults: set[SimulatedFault] = field(default_factory=set)
+    # Default lifecycle scenario; execute op args.scenario may override.
+    lifecycle_scenario: str = LIFECYCLE_SCENARIO_OK
+    last_lifecycle_evidence: dict[str, Any] | None = None
+    # Generic lifecycle contract opt-in (not product-specific).
+    application_lifecycle_contract: bool = True
     # Pre-existing foreign artefacts (never owned by the test).
     foreign_paths: set[str] = field(default_factory=set)
     # Optional sizes for foreign/pre-existing objects (not owned scratch).
@@ -125,6 +146,7 @@ class SimulatedAdapter:
     def clear_run_local_observation_state(self) -> None:
         """Clear prior-run observation/output so they cannot leak into this run."""
         self.last_observation = None
+        self.last_lifecycle_evidence = None
         self.last_output = ""
         self.last_rc = None
 
@@ -245,6 +267,12 @@ class SimulatedAdapter:
                         "directory_listing_observation evidence missing for this run"
                     )
                 out[kind] = dict(self.last_observation)
+            elif kind == "application_lifecycle":
+                if self.last_lifecycle_evidence is None:
+                    raise AdapterError(
+                        "application_lifecycle evidence missing for this run"
+                    )
+                out[kind] = dict(self.last_lifecycle_evidence)
         return out
 
     def cleanup_safe(self) -> tuple[bool, str]:
@@ -648,6 +676,24 @@ class SimulatedAdapter:
                     self.last_output = NATIVE_PASS
                     self.last_rc = 0
                 outputs.append(self.last_output)
+            elif name == "observe_application_lifecycle":
+                if cleanup_mode or phase != "execute":
+                    raise AdapterError(
+                        "observe_application_lifecycle is only admitted during "
+                        "execute"
+                    )
+                scenario = str(
+                    op.args.get("scenario") or self.lifecycle_scenario
+                    or LIFECYCLE_SCENARIO_OK
+                )
+                life = self._simulate_application_lifecycle(
+                    scenario, max_scratch_bytes=max_scratch_bytes
+                )
+                self.last_lifecycle_evidence = life
+                # Adapter may claim success even when independent evidence fails.
+                self.last_output = "LIFECYCLE_PROTOCOL_OK"
+                self.last_rc = 0
+                outputs.append(self.last_output)
             else:
                 from atestframework.extensions.registry import get_operation
 
@@ -681,7 +727,219 @@ class SimulatedAdapter:
         }
         if phase == "execute" and self.last_observation is not None:
             result["observation"] = dict(self.last_observation)
+        if phase == "execute" and self.last_lifecycle_evidence is not None:
+            result["application_lifecycle"] = dict(self.last_lifecycle_evidence)
+            result["adapter_declared_success"] = bool(
+                self.last_lifecycle_evidence.get("adapter_declared_success", False)
+            )
+            result["session_ownership"] = {
+                "owned_paths": sorted(self.owned_paths),
+                "mutated": True,
+                "stateful": True,
+            }
         return result
+
+    def _simulate_application_lifecycle(
+        self, scenario: str, *, max_scratch_bytes: int
+    ) -> dict[str, Any]:
+        """Build independent lifecycle evidence for regression scenarios."""
+        from atestframework.lifecycle.application_lifecycle import (
+            ApplicationLifecycleEvidence,
+            FilesystemCleanupObservation,
+            PhaseRecord,
+            ProcessTerminationObservation,
+            ResourceReclaimObservation,
+            TargetHealthObservation,
+            TerminationClass,
+            build_orderly_lifecycle_evidence,
+            missing_phase,
+            ok_phase,
+        )
+
+        observer = "simulated.independent"
+        path = _LIFECYCLE_SESSION_PATH
+        baseline_free = (
+            self.baseline.free_bytes if self.baseline is not None else self.free_bytes
+        )
+        # Session ownership: allocate stateful scratch.
+        self._allocate(path, 128, max_scratch_bytes)
+
+        if scenario == LIFECYCLE_SCENARIO_OK:
+            self._reclaim_owned_under(path)
+            evidence = build_orderly_lifecycle_evidence(
+                observer=observer,
+                owned_paths=(path,),
+                baseline_free_bytes=baseline_free,
+                final_free_bytes=self.free_bytes,
+                adapter_declared_success=True,
+            )
+            return evidence.to_public_dict()
+
+        if scenario == LIFECYCLE_SCENARIO_CRASH_AFTER_PROTOCOL:
+            evidence = ApplicationLifecycleEvidence(
+                startup=ok_phase(observer),
+                readiness=ok_phase(observer),
+                execution=ok_phase(observer, "protocol completed before crash"),
+                shutdown=missing_phase(observer),
+                reclamation=missing_phase(observer),
+                target_health=TargetHealthObservation(
+                    observed=True,
+                    healthy=False,
+                    software_failure_detected=True,
+                    software_failure_code="#80000008",
+                    alert_text="simulated Software Failure requester",
+                    observer=observer,
+                ),
+                termination=ProcessTerminationObservation(
+                    observed=True,
+                    classification=TerminationClass.CRASH,
+                    listen_port_open=False,
+                    orderly_shutdown_acknowledged=False,
+                    observer=observer,
+                    detail="crash after successful protocol exchange",
+                ),
+                filesystem=FilesystemCleanupObservation(
+                    observed=True,
+                    owned_paths=(path,),
+                    still_present=(path,),
+                    observer=observer,
+                ),
+                resources=ResourceReclaimObservation(
+                    observed=True,
+                    baseline_free_bytes=baseline_free,
+                    final_free_bytes=self.free_bytes,
+                    observer=observer,
+                ),
+                session_owned_paths=(path,),
+                adapter_declared_success=True,
+                notes="adapter claimed success despite crash",
+            )
+            return evidence.to_public_dict()
+
+        if scenario == LIFECYCLE_SCENARIO_PORT_CLOSED_WITHOUT_ORDERLY:
+            evidence = ApplicationLifecycleEvidence(
+                startup=ok_phase(observer),
+                readiness=ok_phase(observer),
+                execution=ok_phase(observer),
+                shutdown=PhaseRecord(
+                    completed=True,
+                    observer=observer,
+                    detail="port closed without ack",
+                    adapter_claimed_ok=True,
+                ),
+                reclamation=missing_phase(observer),
+                target_health=TargetHealthObservation(
+                    observed=True,
+                    healthy=True,
+                    software_failure_detected=False,
+                    observer=observer,
+                ),
+                termination=ProcessTerminationObservation(
+                    observed=True,
+                    classification=TerminationClass.PORT_CLOSED_WITHOUT_ORDERLY,
+                    listen_port_open=False,
+                    orderly_shutdown_acknowledged=False,
+                    observer=observer,
+                ),
+                filesystem=FilesystemCleanupObservation(
+                    observed=True,
+                    owned_paths=(path,),
+                    still_present=(path,),
+                    observer=observer,
+                ),
+                resources=ResourceReclaimObservation(
+                    observed=True,
+                    baseline_free_bytes=baseline_free,
+                    final_free_bytes=self.free_bytes,
+                    observer=observer,
+                ),
+                session_owned_paths=(path,),
+                adapter_declared_success=True,
+            )
+            return evidence.to_public_dict()
+
+        if scenario == LIFECYCLE_SCENARIO_CLEANUP_FAIL:
+            evidence = ApplicationLifecycleEvidence(
+                startup=ok_phase(observer),
+                readiness=ok_phase(observer),
+                execution=ok_phase(observer),
+                shutdown=ok_phase(observer),
+                reclamation=PhaseRecord(
+                    completed=True,
+                    observer=observer,
+                    detail="reclamation claimed",
+                    adapter_claimed_ok=True,
+                ),
+                target_health=TargetHealthObservation(
+                    observed=True,
+                    healthy=True,
+                    software_failure_detected=False,
+                    observer=observer,
+                ),
+                termination=ProcessTerminationObservation(
+                    observed=True,
+                    classification=TerminationClass.ORDERLY,
+                    listen_port_open=False,
+                    orderly_shutdown_acknowledged=True,
+                    observer=observer,
+                ),
+                filesystem=FilesystemCleanupObservation(
+                    observed=True,
+                    owned_paths=(path,),
+                    still_present=(path,),
+                    observer=observer,
+                ),
+                resources=ResourceReclaimObservation(
+                    observed=True,
+                    baseline_free_bytes=baseline_free,
+                    final_free_bytes=self.free_bytes,
+                    observer=observer,
+                ),
+                session_owned_paths=(path,),
+                adapter_declared_success=True,
+                notes="stateful artefacts remain",
+            )
+            return evidence.to_public_dict()
+
+        if scenario == LIFECYCLE_SCENARIO_MISSING_HEALTH:
+            self._reclaim_owned_under(path)
+            evidence = ApplicationLifecycleEvidence(
+                startup=ok_phase(observer),
+                readiness=ok_phase(observer),
+                execution=ok_phase(observer),
+                shutdown=ok_phase(observer),
+                reclamation=ok_phase(observer),
+                target_health=TargetHealthObservation(
+                    observed=False,
+                    healthy=False,
+                    software_failure_detected=False,
+                    observer="none",
+                ),
+                termination=ProcessTerminationObservation(
+                    observed=True,
+                    classification=TerminationClass.ORDERLY,
+                    listen_port_open=False,
+                    orderly_shutdown_acknowledged=True,
+                    observer=observer,
+                ),
+                filesystem=FilesystemCleanupObservation(
+                    observed=True,
+                    owned_paths=(path,),
+                    still_present=(),
+                    observer=observer,
+                ),
+                resources=ResourceReclaimObservation(
+                    observed=True,
+                    baseline_free_bytes=baseline_free,
+                    final_free_bytes=self.free_bytes,
+                    observer=observer,
+                ),
+                session_owned_paths=(path,),
+                adapter_declared_success=True,
+            )
+            return evidence.to_public_dict()
+
+        raise AdapterError(f"unknown lifecycle scenario {scenario!r}")
 
 
 _ = socket

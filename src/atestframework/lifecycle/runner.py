@@ -36,6 +36,11 @@ from atestframework.disposition.store import (
     TargetDisposition,
 )
 from atestframework.evidence.bundle import EvidenceBundle, EvidenceStatus
+from atestframework.lifecycle.application_lifecycle import (
+    disposition_for_lifecycle_issues,
+    lifecycle_required,
+    validate_application_lifecycle_evidence,
+)
 from atestframework.lifecycle.lease import (
     FormalObservationExecutionLease,
     is_genuine_execution_lease,
@@ -228,6 +233,8 @@ class LifecycleRunner:
 
         baseline: BaselineSnapshot | None = None
         mutated = False
+        lifecycle_stateful = lifecycle_required(defn)
+        lifecycle_evidence_payload: dict | None = None
         assertions_done = False
         durable_complete = False
 
@@ -246,6 +253,9 @@ class LifecycleRunner:
                 if execution_lease is not None:
                     execution_lease.mark_admitted()
                 self._stage(result, 1, "completed")
+                if lifecycle_stateful:
+                    # Session ownership: stateful lifecycle always mutates.
+                    mutated = True
             except CommunicationsError as e:
                 self._comms_early(result, evidence, 1, str(e))
                 return self._finish(result, evidence, run_id, durable_complete)
@@ -390,6 +400,16 @@ class LifecycleRunner:
                 else:
                     public_exec = self._legacy_public_execute_payload(exe)
 
+                if lifecycle_stateful and isinstance(exe, dict):
+                    raw_life = exe.get("application_lifecycle")
+                    if isinstance(raw_life, dict):
+                        lifecycle_evidence_payload = dict(raw_life)
+                        public_exec["application_lifecycle"] = dict(raw_life)
+                    elif raw_life is None:
+                        lifecycle_evidence_payload = None
+                    else:
+                        lifecycle_evidence_payload = {"_malformed": True}
+
                 item = evidence.add_collected("execute", 5, public_exec)
                 if not self._persist_item(result, evidence, item, stage=5):
                     if needs_observation:
@@ -398,6 +418,26 @@ class LifecycleRunner:
                         result, evidence, defn, mutated=mutated, baseline=baseline,
                     )
                     return self._finish(result, evidence, run_id, durable_complete)
+
+                if lifecycle_stateful:
+                    life_item = evidence.add_collected(
+                        "application_lifecycle",
+                        5,
+                        lifecycle_evidence_payload,
+                    )
+                    if not self._persist_item(
+                        result, evidence, life_item, stage=5,
+                    ):
+                        self._halt_after_evidence_fail(
+                            result,
+                            evidence,
+                            defn,
+                            mutated=mutated,
+                            baseline=baseline,
+                        )
+                        return self._finish(
+                            result, evidence, run_id, durable_complete
+                        )
 
                 if needs_observation:
                     # Durable authoritative observation before any assertion evaluation.
@@ -539,9 +579,46 @@ class LifecycleRunner:
                 result.functional = (
                     FunctionalVerdict.PASS if passed else FunctionalVerdict.FAIL
                 )
+                lifecycle_detail = ""
+                if lifecycle_stateful:
+                    life_issues = validate_application_lifecycle_evidence(
+                        lifecycle_evidence_payload,
+                    )
+                    if life_issues:
+                        passed = False
+                        result.functional = FunctionalVerdict.FAIL
+                        lifecycle_detail = "; ".join(life_issues)
+                        detail = (
+                            f"{detail}; lifecycle contract failed: "
+                            f"{lifecycle_detail}"
+                            if detail
+                            else f"lifecycle contract failed: {lifecycle_detail}"
+                        )
+                        disp_name = disposition_for_lifecycle_issues(life_issues)
+                        disp = (
+                            TargetDisposition.UNKNOWN
+                            if disp_name == "UNKNOWN"
+                            else TargetDisposition.TAINTED
+                        )
+                        self._taint(
+                            result,
+                            f"application lifecycle evidence failed: "
+                            f"{lifecycle_detail}",
+                            disposition=disp,
+                        )
                 self._stage(result, 6, "completed" if passed else "failed", detail)
                 item = evidence.add_collected(
-                    "assertions", 6, {"passed": passed, "detail": detail},
+                    "assertions",
+                    6,
+                    {
+                        "passed": passed,
+                        "detail": detail,
+                        **(
+                            {"lifecycle_issues": lifecycle_detail}
+                            if lifecycle_detail
+                            else {}
+                        ),
+                    },
                 )
                 if not self._persist_item(result, evidence, item, stage=6):
                     # Functional verdict already recorded; halt further ops.
@@ -858,12 +935,15 @@ class LifecycleRunner:
             "allocations",
             "scratch_used_bytes",
             "free_bytes",
-                "route_outcome",
-                "route_reason",
-                "oracle_ok",
-                "oracle_detail",
-                "cases",
-            ):
+            "route_outcome",
+            "route_reason",
+            "oracle_ok",
+            "oracle_detail",
+            "cases",
+            "application_lifecycle",
+            "adapter_declared_success",
+            "session_ownership",
+        ):
             if key in exe:
                 out[key] = exe[key]
         return out
@@ -935,6 +1015,9 @@ class LifecycleRunner:
         mutated: bool,
         skip_if_unpersisted: bool = False,
     ) -> None:
+        # Stateful lifecycle workloads require cleanup even with empty lists.
+        if lifecycle_required(defn):
+            mutated = True
         if not mutated and not defn.cleanup:
             result.cleanup = CleanupDisposition.CLEANUP_NOT_REQUIRED
             self._stage(result, 8, "skipped", "no target mutation")

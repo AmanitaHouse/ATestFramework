@@ -78,6 +78,40 @@ def _verified_echo_shell_route_ownership(
     return False
 
 
+def _verified_application_lifecycle_ownership(
+    defn: TestDefinition,
+    adapter: object | None,
+    execution_lease: object | None,
+) -> bool:
+    """Generic application-lifecycle ownership (not app-specific admission).
+
+    Admits objective-scoped consumer-defined operations and assertions when the
+    definition requires ``lifecycle.application`` and the adapter opts into the
+    generic lifecycle contract. Does not lock tokens, ports, or product names.
+    Classic EXEC remains blocked separately.
+    """
+    from atestframework.lifecycle.application_lifecycle import lifecycle_required
+
+    if adapter is None or not lifecycle_required(defn):
+        return False
+    if getattr(adapter, "application_lifecycle_contract", False) is not True:
+        return False
+    allowed = getattr(adapter, "physical_contact_allowed", None)
+    if not callable(allowed) or allowed() is not True:
+        return False
+    if _verified_formal_observation_ownership(defn, adapter, execution_lease):
+        return True
+    if getattr(adapter, "objective_authorised", False) is not True:
+        return False
+    verify = getattr(adapter, "verify_application_lifecycle_admission", None)
+    if callable(verify):
+        try:
+            verify(defn, execution_lease)
+        except Exception:  # noqa: BLE001 — any verification failure refuses
+            return False
+    return True
+
+
 def admit_capabilities(
     defn: TestDefinition,
     caps: CapabilitySet,
@@ -89,17 +123,18 @@ def admit_capabilities(
 
     A non-fictional capability set is refused unless the runner presents a
     genuine formal-observation execution lease that the adapter verifies
-    against sealed physical ownership, **or** a confined Echo Shell-route
-    behavioural adapter bound to the locked absolute Echo oracle (ADR-0012
-    objective path; still not general EXEC).
+    against sealed physical ownership, a confined Echo Shell-route behavioural
+    adapter, **or** generic application-lifecycle contract ownership under
+    ``lifecycle.application`` (ADR-0012 objective path; still not general EXEC).
     """
     if not caps.fictional and not (
         _verified_formal_observation_ownership(defn, adapter, execution_lease)
         or _verified_echo_shell_route_ownership(defn, adapter)
+        or _verified_application_lifecycle_ownership(defn, adapter, execution_lease)
     ):
         raise AdmissionError(
-            "non-fictional adapter refused without verified formal-observation "
-            "or confined Echo Shell-route ownership",
+            "non-fictional adapter refused without verified formal-observation, "
+            "confined Echo Shell-route, or application-lifecycle ownership",
             test_specific=False,
         )
     if caps.environment != defn.environment:

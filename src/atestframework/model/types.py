@@ -34,6 +34,7 @@ KNOWN_OPS = frozenset({
     "observe_amiga_dos_regression",
     "observe_apolloos_native_coverage",
     "observe_confined_shell_app",
+    "observe_application_lifecycle",
 })
 
 # Read-only structured observation ops (never mutate target scratch).
@@ -47,6 +48,11 @@ BEHAVIOURAL_OPS = frozenset({
     "observe_amiga_dos_regression",
     "observe_apolloos_native_coverage",
     "observe_confined_shell_app",
+})
+
+# Stateful application-lifecycle ops (generic contract; not micro-app locked).
+LIFECYCLE_OPS = frozenset({
+    "observe_application_lifecycle",
 })
 
 KNOWN_ASSERTIONS = frozenset({
@@ -68,6 +74,7 @@ KNOWN_EVIDENCE = frozenset({
     "baseline",
     "paths",
     "directory_listing_observation",
+    "application_lifecycle",
 })
 
 KNOWN_CLEANUP_VERIFY = frozenset({
