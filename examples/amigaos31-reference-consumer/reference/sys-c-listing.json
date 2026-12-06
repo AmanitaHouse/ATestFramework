@@ -1,0 +1,13 @@
+{
+  "path": "RAM:atest/reference-sys-c/",
+  "source": "Host directory listing of the reference system volume's C: directory. This is not an AmigaDOS List capture from a running system.",
+  "file_count": 56,
+  "empty_directory": false,
+  "names_observed_that_are_not_commodore_amigados_commands": [
+    "amigentd",
+    "bounded_daemon_capture_smoke",
+    "bounded_output_systemtags_harness",
+    "ram_probe",
+    "uae-configuration"
+  ]
+}

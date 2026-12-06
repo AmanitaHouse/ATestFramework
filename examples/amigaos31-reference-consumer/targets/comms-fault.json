@@ -1,0 +1,6 @@
+{
+  "adapter": "amigaos31_reference_comms_fault",
+  "target_id": "amigaos31-reference-comms",
+  "machine_id": "amigaos31-winuae-reference",
+  "extensions": ["reference_extensions"]
+}

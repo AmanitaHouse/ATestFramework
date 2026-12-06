@@ -1,0 +1,20 @@
+{
+  "source": "Host-side read of $VER strings in the reference system volume's C: directory. The utilities were not executed.",
+  "utilities": {
+    "avail": {
+      "file": "C:Avail",
+      "bytes": 736,
+      "ver": "$VER: avail 40.1 (9.2.93)"
+    },
+    "version": {
+      "file": "C:Version",
+      "bytes": 4448,
+      "ver": "$VER: Version 40.3 (1.4.99)"
+    },
+    "list": {
+      "file": "C:List",
+      "bytes": 5108,
+      "ver": "$VER: list 37.5 (8.11.91)"
+    }
+  }
+}

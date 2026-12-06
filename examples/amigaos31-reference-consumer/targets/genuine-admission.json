@@ -1,0 +1,14 @@
+{
+  "adapter": "disposable_lifecycle",
+  "target_id": "amigaos31-winuae-reference",
+  "machine_id": "amigaos31-winuae-reference",
+  "extensions": [],
+  "adapter_options": {
+    "host": "127.0.0.1",
+    "port": 16801,
+    "machine_id": "amigaos31-winuae-reference",
+    "amigent_src": "%AMIGENT_SRC%",
+    "key_env": "ATEST_AMIGAOS31_DUMMY_KEY",
+    "objective_authorised": false
+  }
+}

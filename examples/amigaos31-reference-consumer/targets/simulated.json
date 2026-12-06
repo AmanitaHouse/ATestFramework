@@ -1,0 +1,6 @@
+{
+  "adapter": "amigaos31_reference_sim",
+  "target_id": "amigaos31-reference-sim",
+  "machine_id": "amigaos31-winuae-reference",
+  "extensions": ["reference_extensions"]
+}

@@ -24,11 +24,15 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > non-editable consumer installs on Windows and Linux in Host CI, and consumer
 > documentation in [`user/`](user/README.md)
 > ([`discovery/developer-usability-distribution-readiness-acceptance.md`](discovery/developer-usability-distribution-readiness-acceptance.md);
-> PR #38 `f4814ec`, closed). **Developer preview `0.1.0rc2`** is prepared for
-> publication as a GitHub pre-release with verified wheel, sdist, `SHA256SUMS` and
-> verification reports ([`releases/0.1.0rc2-developer-preview.md`](releases/0.1.0rc2-developer-preview.md),
-> [`releases/0.1.0rc2-release-acceptance.md`](releases/0.1.0rc2-release-acceptance.md));
-> tagging and publication are operator-authorised steps. Area C / general
+> PR #38 `f4814ec`, closed). **Developer preview `0.1.0rc2`** is **published**
+> ([release](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc2),
+> tag `v0.1.0rc2` → `468cf49`). A later documentation correction on `main`
+> (`0fe4c7c`) attributes ApolloExplorer run `289d6efd` to framework `efae401`;
+> the tag and the release assets are unchanged. **Phase 5** has started: an
+> AmigaOS 3.1 / WinUAE profile and a simulated consumer workflow on that wheel.
+> Genuine execution was not admitted
+> ([`targets/amigaos31-winuae-reference-profile.md`](targets/amigaos31-winuae-reference-profile.md)).
+> Area C / general
 > physical EXEC remains gated. Verified operational baseline for the physical
 > target is **not** claimed solely from catalogue PASS counts.
 
@@ -48,9 +52,9 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Lifecycle next** | Genuine disposable-target lifecycle observation | **Accepted / closed** | `ba06198e` (Δ=0); PR #35 `991766d`; admission hold at close-out |
 | **Lifecycle AE** | ApolloExplorer disposable lifecycle adoption | **Accepted / closed** | Independent consumer adoption (`36c762a` / AE `d6b8583`); genuine reclaim defect detected (`289d6efd`, Δ 209,728); target TAINTED |
 | **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
-| **Preview 2** | Developer preview `0.1.0rc2` | **Prepared; publication reserved** | Version, MIT `LICENSE`, release notes, verified assets with `SHA256SUMS`; exact post-merge publication procedure ([`releases/0.1.0rc2-release-acceptance.md`](releases/0.1.0rc2-release-acceptance.md)); PyPI deferred |
+| **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
-| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | AmigaOS target profile; generalise ApolloOS-specific assumptions |
+| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **Started** | AmigaOS 3.1 / WinUAE profile documented from files; simulated consumer workflow on published `0.1.0rc2`; genuine admission blocked by the held disposable identity |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
 
 ---
@@ -211,7 +215,7 @@ testing capabilities.
 
 ---
 
-## Developer preview `0.1.0rc2` (Prepared; publication reserved)
+## Developer preview `0.1.0rc2` (Published)
 
 Objective `DEVELOPER_PREVIEW_RC2_RELEASE` (ADR-0012). Operator-ratified
 parameters: version `0.1.0rc2`, developer preview / pre-release, MIT licence
@@ -227,8 +231,12 @@ wheel, sdist, `SHA256SUMS` and verification reports as assets; PyPI deferred.
 - Release notes: [`releases/0.1.0rc2-developer-preview.md`](releases/0.1.0rc2-developer-preview.md).
 - Acceptance record and exact post-merge publication procedure:
   [`releases/0.1.0rc2-release-acceptance.md`](releases/0.1.0rc2-release-acceptance.md).
-- No new testing capabilities, live testing or target recovery. `v0.1.0rc1`, the
-  known defects and the `TAINTED` disposition are preserved.
+- No new testing capabilities, live testing or target recovery during that
+  objective. `v0.1.0rc1`, the known defects and the `TAINTED` disposition are
+  preserved.
+- Published 2026-12-06 as GitHub pre-release `v0.1.0rc2` → `468cf49`, six
+  assets. The tag was not moved when the run-`289d6efd` attribution was
+  corrected on `main` (`0fe4c7c`).
 
 ---
 
@@ -242,14 +250,32 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
 
 ---
 
-## Phase 5: Multi-Target Support — AmigaOS and Compatibility Expansion (Proposed)
+## Phase 5: Multi-Target Support — AmigaOS and Compatibility Expansion (Started)
 
-**Goals:**
+**Achieved under `AMIGAOS_REFERENCE_CONSUMER_WORKFLOW`:**
 
-- Define the initial AmigaOS target profile (release/hardware scope TBD).
-- Audit capability parity vs ApolloOS.
-- Generalise ApolloOS-specific assumptions discovered in Phases 3–3b.
-- Introduce compatibility specs executable across both profiles.
+- AmigaOS 3.1 / WinUAE reference profile from the existing disposable
+  configuration and system volume, without booting it
+  ([`targets/amigaos31-winuae-reference-profile.md`](targets/amigaos31-winuae-reference-profile.md)).
+  Kickstart identity, 68040 / AGA configuration and recorded `C:Avail` version
+  are file observations. The WinUAE 5 binary named by `config_version` 5.3.1
+  was not found.
+- Capability comparison against the preserved ApolloOS session (Kickstart
+  51.51, 68080). Differences that were not measured are stated as such.
+- Independent consumer of the published `0.1.0rc2` wheel
+  ([`examples/amigaos31-reference-consumer/`](../examples/amigaos31-reference-consumer/README.md)):
+  simulated `C:Avail` identity, wrong expected version, `SYS:C` file count,
+  lifecycle reclaim, communications-loss hold, and a repeated suite.
+- Genuine execution was refused before contact. The disposable adapter admits
+  only `disposable-amigaos-a4000`, which stays `TAINTED`. Admission was not
+  weakened, and no framework code change was required to record that limit.
+
+**Not achieved:**
+
+- A booted AmigaOS 3.1 session, an Avail memory report, or a compatibility
+  suite that runs on both this profile and ApolloOS.
+- An independent disposable environment. A different target id is not one, and
+  the held disk and endpoint were not reused.
 
 ---
 
