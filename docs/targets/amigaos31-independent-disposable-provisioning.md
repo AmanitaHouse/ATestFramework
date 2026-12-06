@@ -47,7 +47,9 @@ inputs, none of which is modified during provisioning or execution:
 
 ### Clean `S:UserStartup` (No Pre-Opened Interactive Shell)
 
-Provisioned targets write a minimal `DH0:S/UserStartup` that starts **only**
+Provisioned targets write `DH0:S/amigent.key` and a minimal `DH0:S/UserStartup`
+using **pure Amiga LF (`\n`) line endings** (never Windows CRLF `\r\n`, which
+causes AmigaDOS `ReadArgs` to reject `QUIET\r`) so that boot starts **only**
 `C:amigentd` on the target's dedicated loopback port:
 
 ```text

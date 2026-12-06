@@ -25,7 +25,8 @@ python -m venv .venv-consumer
 # Windows: .venv-consumer\Scripts\Activate.ps1
 # Linux:   source .venv-consumer/bin/activate
 python -m pip install -U pip
-python -m pip install atestframework-0.1.0rc3.dev0-py3-none-any.whl
+python -m pip install "pillow>=10" "capstone>=5"
+python -m pip install --no-deps atestframework-0.1.0rc3.dev0-py3-none-any.whl
 atest --version    # atest 0.1.0rc3.dev0 (distinct from published 0.1.0rc2)
 ```
 
