@@ -8,11 +8,13 @@ dies, the operating system kills the session process (Windows job object with
 kill-on-close; Linux parent-death signal), and :func:`reap_orphaned_sessions`
 closes any recorded session whose harness is gone.
 
-Session completion is reported only after process termination *and* release
-of the session-owned endpoint are verified. Processes that the session did not
-launch are never terminated: refusal is the only response to an occupied
-endpoint, and every forced termination re-verifies the exact process identity
-(PID plus creation token).
+Session completion is reported only after positive verification that the
+process and every descendant have terminated *and* the session endpoint is
+free. Unknown is never accepted. Processes that the session did not launch are
+never terminated: refusal is the only response to an occupied endpoint, and
+every forced termination re-verifies the exact process identity (PID plus
+creation token). Teardown proceeds even when the session record cannot be
+written.
 """
 
 from __future__ import annotations
@@ -128,6 +130,8 @@ class TeardownReport:
     endpoint_released: bool | None = None
     endpoint_listeners_after: list[int] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    record_persisted: bool = True
+    record_errors: list[str] = field(default_factory=list)
     started_at: str = field(default_factory=_now)
     finished_at: str = ""
 
@@ -145,26 +149,89 @@ def _poll(predicate: Callable[[], bool], timeout: float, interval: float = 0.2) 
         time.sleep(interval)
 
 
+_CANCEL_SIGNAL_NAMES = ("SIGINT", "SIGTERM", "SIGBREAK", "SIGHUP")
+
+
+class _DeferredCancellation:
+    """Hold cancellation signals while a process is created and recorded.
+
+    The first signal received is re-delivered by :meth:`redeliver` once the
+    process handle is stored, so cancellation cannot strand an unrecorded child.
+    """
+
+    def __init__(self) -> None:
+        self.pending: int | None = None
+        self._saved: dict[int, Any] = {}
+
+    def __enter__(self) -> "_DeferredCancellation":
+        if threading.current_thread() is threading.main_thread():
+            for name in _CANCEL_SIGNAL_NAMES:
+                signum = getattr(signal, name, None)
+                if signum is None:
+                    continue
+                try:
+                    self._saved[signum] = signal.signal(signum, self._defer)
+                except (OSError, ValueError):
+                    continue
+        return self
+
+    def _defer(self, signum: int, frame: Any) -> None:
+        if self.pending is None:
+            self.pending = signum
+
+    def __exit__(self, *exc: Any) -> bool:
+        for signum, handler in self._saved.items():
+            try:
+                signal.signal(signum, signal.SIG_DFL if handler is None else handler)
+            except (OSError, ValueError, TypeError):
+                pass
+        self._saved.clear()
+        return False
+
+    def redeliver(self) -> None:
+        if self.pending is not None:
+            signum, self.pending = self.pending, None
+            signal.raise_signal(signum)
+
+
 def _endpoint_released(endpoint: Endpoint, owned_pids: set[int]) -> tuple[bool, list[int], str]:
+    """The endpoint must be entirely free; another listener is reported, never terminated."""
     view = plat.listener_view(endpoint.port)
     if not view.complete:
         return False, sorted(view.pids), "listener_ownership_unverifiable"
     still_ours = sorted(view.pids & owned_pids)
     if still_ours:
         return False, still_ours, "session_process_still_listening"
-    if view.listener_count == 0 and plat.endpoint_accepting(endpoint.host, endpoint.port):
+    if view.listener_count:
+        return False, sorted(view.pids), "endpoint_occupied_by_unrelated_listener"
+    if plat.endpoint_accepting(endpoint.host, endpoint.port):
         return False, [], "endpoint_accepting_without_visible_listener"
-    return True, sorted(view.pids), ""
+    return True, [], ""
+
+
+def _descendants_after_exit(identity: ProcessIdentity, *, process_group: bool) -> bool | None:
+    """Positive descendant check for a process that has already exited."""
+    if process_group:
+        return plat.process_group_empty(identity.pid)
+    if not plat.IS_WINDOWS:
+        return None  # orphans are reparented; an exited parent's tree is not observable
+    remaining = plat.descendants(identity)
+    return None if remaining is None else not remaining
 
 
 class _TerminationTarget:
-    """What teardown acts on: an identity, plus optional handles owned by the harness."""
+    """What teardown acts on: an identity, plus optional handles owned by the harness.
+
+    Descendants are verified through the job object (Windows), the process
+    group (Linux), or otherwise a descendant tree captured while the process
+    was verified alive.
+    """
 
     def __init__(
         self,
         identity: ProcessIdentity,
         *,
-        popen: subprocess.Popen | None = None,
+        popen: Any = None,
         job: Any = None,
         process_group: bool = False,
         new_process_group: bool = False,
@@ -174,6 +241,9 @@ class _TerminationTarget:
         self.job = job
         self.process_group = process_group
         self.new_process_group = new_process_group
+        self.tracked: list[ProcessIdentity] | None = None
+        if job is None and not process_group:
+            self.tracked = plat.descendants(identity) if plat.identity_alive(identity) else None
 
     def exited(self) -> bool:
         if self.popen is not None and self.popen.poll() is None:
@@ -183,13 +253,52 @@ class _TerminationTarget:
     def exit_code(self) -> int | None:
         return self.popen.poll() if self.popen is not None else None
 
+    def owned_pids(self) -> set[int]:
+        return {self.identity.pid, *(d.pid for d in self.tracked or [])}
+
+    def _refresh_tracked(self) -> bool:
+        assert self.tracked is not None
+        known = {d.pid for d in self.tracked}
+        for node in [self.identity, *self.tracked]:
+            if not plat.identity_alive(node):
+                continue
+            fresh = plat.descendants(node)
+            if fresh is None:
+                return False
+            for d in fresh:
+                if d.pid not in known:
+                    known.add(d.pid)
+                    self.tracked.append(d)
+        return True
+
     def descendants_gone(self) -> bool | None:
         if self.job is not None:
+            if not self.job.handle:
+                return None
             active = self.job.active_processes()
             return None if active is None else active == 0
         if self.process_group:
             return plat.process_group_empty(self.identity.pid)
-        return None
+        if self.tracked is None or not self._refresh_tracked():
+            return None
+        if any(plat.identity_alive(d) for d in self.tracked):
+            return False
+        for node in [self.identity, *self.tracked]:
+            late = plat.descendants(node)
+            if late is None:
+                return None
+            if late:
+                return False
+        return True
+
+    def kill_descendants(self) -> None:
+        if self.job is not None and self.job.handle:
+            self.job.terminate()
+        elif self.process_group:
+            plat.kill_process_group(self.identity.pid)
+        else:
+            for d in self.tracked or []:
+                plat.force_terminate(d, process_group=False)
 
 
 def _terminate_and_verify(
@@ -241,22 +350,21 @@ def _terminate_and_verify(
 
     descendants = target.descendants_gone()
     if descendants is False:
-        if target.job is not None and target.job.handle:
-            target.job.terminate()
-        elif target.process_group:
-            plat.kill_process_group(target.identity.pid)
+        target.kill_descendants()
         _poll(lambda: target.descendants_gone() is not False, kill_timeout)
         descendants = target.descendants_gone()
     report.descendants_gone = descendants
     if descendants is False:
         report.errors.append("descendant_processes_still_running")
+    elif descendants is None:
+        report.errors.append("descendant_termination_unverified")
 
     if target.job is not None:
         target.job.close()
 
     if endpoint is not None:
         report.endpoint = {"host": endpoint.host, "port": endpoint.port}
-        owned = {target.identity.pid}
+        owned = target.owned_pids()
         state: dict[str, Any] = {}
 
         def released() -> bool:
@@ -271,10 +379,39 @@ def _terminate_and_verify(
 
     report.verified = bool(
         report.process_gone
-        and descendants is not False
-        and (endpoint is None or report.endpoint_released)
+        and descendants is True
+        and (endpoint is None or report.endpoint_released is True)
         and not report.errors
     )
+    report.finished_at = _now()
+    return report
+
+
+def _verify_already_gone(
+    report: TeardownReport,
+    identity: ProcessIdentity,
+    *,
+    endpoint: Endpoint | None,
+    process_group: bool,
+) -> TeardownReport:
+    """Verify an exited process: no descendants remain and the endpoint is free."""
+    report.pid = identity.pid
+    report.graceful_result = "already_exited"
+    report.process_gone = True
+    report.descendants_gone = _descendants_after_exit(identity, process_group=process_group)
+    if report.descendants_gone is False:
+        report.errors.append("descendant_processes_still_running")
+    elif report.descendants_gone is None:
+        report.errors.append("descendant_termination_unverified")
+    if endpoint is not None:
+        # The recorded process has exited, so any listener (even on a reused PID) is unrelated.
+        ok, pids, why = _endpoint_released(endpoint, set())
+        report.endpoint = asdict(endpoint)
+        report.endpoint_released = ok
+        report.endpoint_listeners_after = pids
+        if not ok:
+            report.errors.append(f"endpoint_not_released:{why}")
+    report.verified = report.descendants_gone is True and not report.errors
     report.finished_at = _now()
     return report
 
@@ -313,6 +450,14 @@ class ManagedSession:
         self._record.update(updates)
         self._record["updated_at"] = _now()
         atomic_write_json(self.record_path, self._record)
+
+    def _write_record_best_effort(self, report: TeardownReport, **updates: Any) -> None:
+        """Teardown must not depend on the record being writable."""
+        try:
+            self._write_record(**updates)
+        except Exception as exc:  # noqa: BLE001
+            report.record_persisted = False
+            report.record_errors.append(f"{type(exc).__name__}: {exc}")
 
     # --- lifecycle -------------------------------------------------------
     def __enter__(self) -> "ManagedSession":
@@ -366,30 +511,28 @@ class ManagedSession:
             "endpoint": asdict(spec.endpoint) if spec.endpoint else None,
             "harness": harness.to_dict() if harness else None,
             "identity_image_needle": spec.identity_image_needle,
+            "process_group": not plat.IS_WINDOWS,
             "started_at": _now(),
         }
-        self._write_record()
+        try:
+            self._write_record()
+        except OSError as exc:
+            raise SessionRefused(
+                f"session record {self.record_path} not persisted ({exc}); refusing launch"
+            ) from exc
 
         env = dict(os.environ)
         if spec.env:
             env.update(spec.env)
         try:
-            self._popen = subprocess.Popen(
-                [str(a) for a in spec.argv],
-                cwd=str(spec.cwd) if spec.cwd else None,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                **plat.popen_platform_kwargs(),
-            )
-        except OSError as exc:
-            self._write_record(state=STATE_TERMINATED_VERIFIED, launch_error=str(exc))
-            raise SessionLaunchError(f"launch failed: {exc}") from exc
-
-        self._register_cleanup_hooks()
-        try:
-            if plat.IS_WINDOWS:
-                self._job = plat.WindowsJob()
-                self._job.assign(int(self._popen._handle))  # type: ignore[attr-defined]
+            self._register_cleanup_hooks()
+            with _DeferredCancellation() as deferred:
+                if plat.IS_WINDOWS:
+                    self._job = plat.WindowsJob()
+                self._popen = plat.spawn(spec.argv, cwd=spec.cwd, env=env, job=self._job)
+            deferred.redeliver()
+            if self._job is not None and not self._job.contains(self._popen._handle):
+                raise SessionLaunchError("session process is not a member of its job object")
             self.identity = plat.process_identity(self._popen.pid)
             if self.identity is None:
                 raise SessionLaunchError("session process exited immediately after launch")
@@ -404,16 +547,14 @@ class ManagedSession:
                 self._wait_ready()
         except BaseException as exc:
             report = self.teardown(f"start_failed:{type(exc).__name__}")
-            if isinstance(exc, SessionError):
-                if not report.verified:
-                    raise SessionTeardownError(
-                        f"start failed ({exc}) and teardown not verified: {report.errors}",
-                        report,
-                    ) from exc
+            if not report.verified:
+                raise SessionTeardownError(
+                    f"start failed ({exc!r}) and teardown not verified: {report.errors}",
+                    report,
+                ) from exc
+            if isinstance(exc, SessionError) or not isinstance(exc, Exception):
                 raise
-            if isinstance(exc, Exception):
-                raise SessionLaunchError(f"start failed: {exc}") from exc
-            raise
+            raise SessionLaunchError(f"start failed: {exc}") from exc
         if spec.max_duration:
             self._watchdog = threading.Timer(spec.max_duration, self._on_timeout)
             self._watchdog.daemon = True
@@ -509,23 +650,23 @@ class ManagedSession:
                 self._watchdog.cancel()
             report = TeardownReport(session_id=self.session_id, reason=reason)
             self.teardown_report = report
-            if self._popen is None:
-                report.verified = True
-                report.process_gone = True
-                report.finished_at = _now()
-            else:
-                self._write_record(state=STATE_TEARING_DOWN, teardown_reason=reason)
-                identity = self.identity or ProcessIdentity(
-                    pid=self._popen.pid, creation_token="unknown"
-                )
-                target = _TerminationTarget(
-                    identity,
-                    popen=self._popen,
-                    job=self._job,
-                    process_group=not plat.IS_WINDOWS,
-                    new_process_group=True,
-                )
-                try:
+            self._write_record_best_effort(
+                report, state=STATE_TEARING_DOWN, teardown_reason=reason
+            )
+            try:
+                if self._popen is None:
+                    self._teardown_unlaunched(report)
+                else:
+                    identity = self.identity or ProcessIdentity(
+                        pid=self._popen.pid, creation_token="unknown"
+                    )
+                    target = _TerminationTarget(
+                        identity,
+                        popen=self._popen,
+                        job=self._job,
+                        process_group=not plat.IS_WINDOWS,
+                        new_process_group=True,
+                    )
                     _terminate_and_verify(
                         target,
                         report,
@@ -535,17 +676,39 @@ class ManagedSession:
                         kill_timeout=self.spec.kill_timeout,
                         release_timeout=self.spec.release_timeout,
                     )
-                except Exception as exc:  # noqa: BLE001
-                    report.errors.append(f"teardown_exception:{type(exc).__name__}:{exc}")
-                    report.verified = False
-                    report.finished_at = _now()
-                self._write_record(
-                    state=STATE_TERMINATED_VERIFIED if report.verified else STATE_TEARDOWN_FAILED,
-                    teardown=report.to_dict(),
-                    ended_at=_now(),
-                )
+            except Exception as exc:  # noqa: BLE001
+                report.errors.append(f"teardown_exception:{type(exc).__name__}:{exc}")
+                report.verified = False
+                report.finished_at = _now()
+            self._write_record_best_effort(
+                report,
+                state=STATE_TERMINATED_VERIFIED if report.verified else STATE_TEARDOWN_FAILED,
+                teardown=report.to_dict(),
+                ended_at=_now(),
+            )
             self._restore_hooks()
             return report
+
+    def _teardown_unlaunched(self, report: TeardownReport) -> None:
+        """No process handle was stored; anything created inside the job is still removed."""
+        report.graceful_result = "not_launched"
+        job = self._job
+        if job is None:
+            report.process_gone = True
+            report.descendants_gone = True
+        else:
+            job.terminate()
+            _poll(lambda: job.active_processes() == 0, self.spec.kill_timeout)
+            active = job.active_processes()
+            report.descendants_gone = None if active is None else active == 0
+            report.process_gone = report.descendants_gone is True
+            job.close()
+            if report.descendants_gone is None:
+                report.errors.append("descendant_termination_unverified")
+            elif not report.descendants_gone:
+                report.errors.append("job_processes_still_running")
+        report.verified = report.process_gone and not report.errors
+        report.finished_at = _now()
 
     def leave_running_with_operator_authorisation(self, authorisation_ref: str) -> None:
         """Detach without teardown. Requires an explicit operator authorisation reference."""
@@ -561,6 +724,11 @@ class ManagedSession:
         with self._lock:
             if self.teardown_report is not None:
                 raise SessionError("session already torn down")
+            # Record the authorisation durably before the emulator stops being harness-bound.
+            self._write_record(
+                state=STATE_LEFT_RUNNING_AUTHORISED,
+                operator_authorisation=authorisation_ref,
+            )
             if self._watchdog is not None:
                 self._watchdog.cancel()
             if self._job is not None:
@@ -576,10 +744,6 @@ class ManagedSession:
             if self._job is not None:
                 self._job.close()
                 self._job = None
-            self._write_record(
-                state=STATE_LEFT_RUNNING_AUTHORISED,
-                operator_authorisation=authorisation_ref,
-            )
             self._restore_hooks()
 
 
@@ -588,21 +752,24 @@ class BoundProcess:
 
     def __init__(self, argv: Sequence[str], *, env: Mapping[str, str] | None = None,
                  cwd: Path | None = None) -> None:
-        self.popen = subprocess.Popen(
-            [str(a) for a in argv],
-            env=dict(env) if env is not None else None,
-            cwd=str(cwd) if cwd else None,
-            **plat.popen_platform_kwargs(),
-        )
         self._job: Any = None
-        if plat.IS_WINDOWS:
-            try:
+        with _DeferredCancellation() as deferred:
+            if plat.IS_WINDOWS:
                 self._job = plat.WindowsJob()
-                self._job.assign(int(self.popen._handle))  # type: ignore[attr-defined]
-            except OSError:
-                self.popen.kill()
-                self.popen.wait()
+            try:
+                self.popen = plat.spawn(argv, cwd=cwd, env=env, job=self._job)
+            except BaseException:
+                if self._job is not None:
+                    self._job.terminate()
+                    self._job.close()
                 raise
+        try:
+            if self._job is not None and not self._job.contains(self.popen._handle):
+                raise OSError("workload process is not a member of its job object")
+            deferred.redeliver()
+        except BaseException:
+            self.stop()
+            raise
 
     def wait(self, poll: float = 0.5) -> int:
         """Wait in short slices so signal handlers and the watchdog can interrupt."""
@@ -684,19 +851,14 @@ def reap_orphaned_sessions(
             endpoint_data = record.get("endpoint")
             endpoint = Endpoint(**endpoint_data) if endpoint_data else None
             if current is None or current.creation_token != identity.creation_token:
-                report = TeardownReport(
-                    session_id=str(record.get("session_id")), reason="orphan_already_gone"
+                report = _verify_already_gone(
+                    TeardownReport(
+                        session_id=str(record.get("session_id")), reason="orphan_already_gone"
+                    ),
+                    identity,
+                    endpoint=endpoint,
+                    process_group=bool(record.get("process_group")),
                 )
-                if endpoint is not None:
-                    ok, pids, why = _endpoint_released(endpoint, {identity.pid})
-                    report.endpoint = asdict(endpoint)
-                    report.endpoint_released = ok
-                    report.endpoint_listeners_after = pids
-                    if not ok:
-                        report.errors.append(f"endpoint_not_released:{why}")
-                report.process_gone = True
-                report.verified = not report.errors
-                report.finished_at = _now()
             elif not _image_matches(current, record.get("identity_image_needle")):
                 outcome["result"] = "identity_image_mismatch_refused"
                 results.append(outcome)
@@ -744,18 +906,7 @@ def close_verified_process(
     report = TeardownReport(session_id=f"external-{identity.pid}", reason=reason)
     current = plat.process_identity(identity.pid)
     if current is None:
-        report.graceful_result = "already_exited"
-        report.process_gone = True
-        if endpoint is not None:
-            ok, pids, why = _endpoint_released(endpoint, {identity.pid})
-            report.endpoint = asdict(endpoint)
-            report.endpoint_released = ok
-            report.endpoint_listeners_after = pids
-            if not ok:
-                report.errors.append(f"endpoint_not_released:{why}")
-        report.verified = not report.errors
-        report.finished_at = _now()
-        return report
+        return _verify_already_gone(report, identity, endpoint=endpoint, process_group=False)
     if current.creation_token != identity.creation_token:
         raise SessionRefused(
             f"pid {identity.pid} creation token differs from the verified identity; refusing"

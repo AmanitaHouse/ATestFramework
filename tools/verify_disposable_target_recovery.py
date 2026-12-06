@@ -11,6 +11,8 @@ Does **not** use a sibling disposition store. Must run inside a managed session
 Application exit and absent RAM paths are not recovery: free memory must return
 to the tainting run's pre-run baseline within the 64-byte clamp
 (``reclaim_verified``), recorded as a store requirement before taint may clear.
+The baseline comes only from the run the store binds as the tainting run
+(``DispositionStore.reclaim_baseline``); no other run's baseline can be selected.
 
 Clearing taint requires both successful measured recovery verification and
 explicit operator confirmation under an authorised objective (ADR-0005 / 0012).
@@ -46,7 +48,11 @@ from atestframework.disposition.disposable_recovery import (  # noqa: E402
     HISTORIC_DISPOSABLE_TAINTED_RUN,
     build_recovery_evidence,
 )
-from atestframework.disposition.store import DispositionStore, TargetDisposition  # noqa: E402
+from atestframework.disposition.store import (  # noqa: E402
+    RECLAIM_REQUIREMENT,
+    DispositionStore,
+    TargetDisposition,
+)
 
 EVIDENCE_ROOT = (
     ROOT / ".atestframework" / "host-state" / "disposable-lifecycle-acceptance"
@@ -69,9 +75,6 @@ RESIDUE_PATHS = (
 )
 
 
-RECLAIM_TOLERANCE_BYTES = 64
-RECLAIM_REQUIREMENT = "reclaim_verified"
-
 
 def _verify_session_ownership() -> dict[str, Any]:
     path = ROOT / "tools" / "disposable_winuae_session.py"
@@ -82,38 +85,6 @@ def _verify_session_ownership() -> dict[str, Any]:
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
     return mod.managed_session_gate()
-
-
-def _latest_tainted_run(store: DispositionStore) -> str | None:
-    latest: tuple[str, str] | None = None
-    for run_dir in store.runs.iterdir():
-        result_path = run_dir / "result.json"
-        marker_path = run_dir / "marker.json"
-        if not result_path.is_file() or not marker_path.is_file():
-            continue
-        try:
-            result = json.loads(result_path.read_text(encoding="utf-8"))
-            marker = json.loads(marker_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        if result.get("tainted") is not True:
-            continue
-        stamp = str(marker.get("completed_at") or marker.get("started_at") or "")
-        if latest is None or stamp > latest[0]:
-            latest = (stamp, run_dir.name)
-    return latest[1] if latest else None
-
-
-def _reclaim_baseline(store: DispositionStore, run_id: str) -> dict[str, Any]:
-    """Pre-run free memory recorded by the tainting run (stage 3 baseline evidence)."""
-    path = store.runs / run_id / "evidence" / "03_baseline.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return {
-        "source_run_id": run_id,
-        "source_path": str(path),
-        "baseline_free_bytes": (data.get("payload") or {}).get("free_bytes"),
-        "tolerance_bytes": RECLAIM_TOLERANCE_BYTES,
-    }
 
 
 def _load_key(path: Path) -> str:
@@ -214,12 +185,6 @@ def main() -> int:
         "--objective-id",
         default="APOLLOEXPLORER_DISPOSABLE_LIFECYCLE_ADOPTION",
     )
-    parser.add_argument(
-        "--taint-run-id",
-        default=None,
-        help="Run whose pre-run baseline free memory recovery must restore "
-        "(default: most recent tainted run in the store).",
-    )
     args = parser.parse_args()
 
     report: dict[str, Any] = {
@@ -244,10 +209,9 @@ def main() -> int:
         store.save_target(before)
     store.require_recovery_evidence(DISPOSABLE_MACHINE_ID, [RECLAIM_REQUIREMENT])
 
-    taint_run = args.taint_run_id or _latest_tainted_run(store)
     try:
-        reclaim_baseline = _reclaim_baseline(store, taint_run) if taint_run else None
-    except (OSError, json.JSONDecodeError) as exc:
+        reclaim_baseline = store.reclaim_baseline(DISPOSABLE_MACHINE_ID)
+    except PermissionError as exc:
         reclaim_baseline = None
         report["reclaim_baseline_error"] = str(exc)
     report["reclaim_baseline"] = reclaim_baseline

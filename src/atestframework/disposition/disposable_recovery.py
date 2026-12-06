@@ -10,6 +10,10 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from atestframework.lifecycle.application_lifecycle import (
+    ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+)
+
 HISTORIC_DISPOSABLE_TAINTED_RUN = "e0186352-c5d0-41d6-8fac-dd9729bf9ca2"
 
 
@@ -205,7 +209,13 @@ def _assess_reclaim(
         "tolerance_bytes": tolerance,
         "measured_free_bytes": free_bytes if resources_complete else None,
     }
-    if not _is_int(baseline) or baseline <= 0 or not _is_int(tolerance) or tolerance < 0:
+    if (
+        not _is_int(baseline)
+        or baseline <= 0
+        or not _is_int(tolerance)
+        or not 0 <= tolerance <= ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES
+        or not reclaim_baseline.get("source_run_id")
+    ):
         return False, detail, ["reclaim_baseline_invalid"]
     if not resources_complete:
         return False, detail, ["reclaim_unmeasured"]

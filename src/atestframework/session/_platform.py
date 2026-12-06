@@ -14,7 +14,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 IS_WINDOWS = os.name == "nt"
 IS_LINUX = sys.platform.startswith("linux")
@@ -153,6 +153,97 @@ if IS_WINDOWS:
     ]
     _kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
     _kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    _kernel32.IsProcessInJob.argtypes = [
+        wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL),
+    ]
+
+    _WAIT_OBJECT_0 = 0x00000000
+    _WAIT_FAILED = 0xFFFFFFFF
+    _INFINITE = 0xFFFFFFFF
+    _INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+    _STD_OUTPUT_HANDLE = 0xFFFFFFF5
+    _STD_ERROR_HANDLE = 0xFFFFFFF4
+    _DUPLICATE_SAME_ACCESS = 0x00000002
+    _STARTF_USESTDHANDLES = 0x00000100
+    _CREATE_NEW_PROCESS_GROUP = 0x00000200
+    _CREATE_UNICODE_ENVIRONMENT = 0x00000400
+    _EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+    _PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x00020002
+    _PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x0002000D
+    _TH32CS_SNAPPROCESS = 0x00000002
+
+    class _STARTUPINFOW(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("lpReserved", wintypes.LPWSTR),
+            ("lpDesktop", wintypes.LPWSTR),
+            ("lpTitle", wintypes.LPWSTR),
+            ("dwX", wintypes.DWORD),
+            ("dwY", wintypes.DWORD),
+            ("dwXSize", wintypes.DWORD),
+            ("dwYSize", wintypes.DWORD),
+            ("dwXCountChars", wintypes.DWORD),
+            ("dwYCountChars", wintypes.DWORD),
+            ("dwFillAttribute", wintypes.DWORD),
+            ("dwFlags", wintypes.DWORD),
+            ("wShowWindow", wintypes.WORD),
+            ("cbReserved2", wintypes.WORD),
+            ("lpReserved2", ctypes.c_void_p),
+            ("hStdInput", wintypes.HANDLE),
+            ("hStdOutput", wintypes.HANDLE),
+            ("hStdError", wintypes.HANDLE),
+        ]
+
+    class _STARTUPINFOEXW(ctypes.Structure):
+        _fields_ = [("StartupInfo", _STARTUPINFOW), ("lpAttributeList", ctypes.c_void_p)]
+
+    class _PROCESS_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("hProcess", wintypes.HANDLE),
+            ("hThread", wintypes.HANDLE),
+            ("dwProcessId", wintypes.DWORD),
+            ("dwThreadId", wintypes.DWORD),
+        ]
+
+    class _PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", ctypes.c_wchar * 260),
+        ]
+
+    _kernel32.InitializeProcThreadAttributeList.argtypes = [
+        ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.c_size_t),
+    ]
+    _kernel32.UpdateProcThreadAttribute.argtypes = [
+        ctypes.c_void_p, wintypes.DWORD, ctypes.c_size_t, ctypes.c_void_p,
+        ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p,
+    ]
+    _kernel32.DeleteProcThreadAttributeList.argtypes = [ctypes.c_void_p]
+    _kernel32.CreateProcessW.argtypes = [
+        wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.LPVOID, wintypes.LPVOID, wintypes.BOOL,
+        wintypes.DWORD, wintypes.LPVOID, wintypes.LPCWSTR,
+        ctypes.POINTER(_STARTUPINFOEXW), ctypes.POINTER(_PROCESS_INFORMATION),
+    ]
+    _kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    _kernel32.GetStdHandle.restype = wintypes.HANDLE
+    _kernel32.GetStdHandle.argtypes = [wintypes.DWORD]
+    _kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    _kernel32.DuplicateHandle.argtypes = [
+        wintypes.HANDLE, wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.HANDLE),
+        wintypes.DWORD, wintypes.BOOL, wintypes.DWORD,
+    ]
+    _kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    _kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    _kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)]
+    _kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)]
     _iphlpapi.GetExtendedTcpTable.restype = wintypes.DWORD
     _iphlpapi.GetExtendedTcpTable.argtypes = [
         wintypes.LPVOID,
@@ -252,6 +343,14 @@ if IS_WINDOWS:
             if not _kernel32.AssignProcessToJobObject(self.handle, process_handle):
                 raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject failed")
 
+        def contains(self, process_handle: int) -> bool:
+            result = wintypes.BOOL(False)
+            if not self.handle or not _kernel32.IsProcessInJob(
+                process_handle, self.handle, ctypes.byref(result)
+            ):
+                return False
+            return bool(result.value)
+
         def active_processes(self) -> int | None:
             if not self.handle:
                 return 0
@@ -269,9 +368,160 @@ if IS_WINDOWS:
             return bool(_kernel32.TerminateJobObject(self.handle, exit_code))
 
         def close(self) -> None:
-            if self.handle:
+            if getattr(self, "handle", 0):
                 _kernel32.CloseHandle(self.handle)
                 self.handle = 0
+
+        def __del__(self) -> None:
+            # An unreferenced job closes its handle, so kill-on-close still applies.
+            self.close()
+
+    class WindowsProcess:
+        """Minimal ``Popen``-compatible handle for a process created inside a job."""
+
+        def __init__(self, handle: int, pid: int, args: Sequence[str]) -> None:
+            self._handle = handle
+            self.pid = pid
+            self.args = list(args)
+            self.returncode: int | None = None
+
+        def poll(self) -> int | None:
+            if self.returncode is None and self._handle:
+                if _kernel32.WaitForSingleObject(self._handle, 0) == _WAIT_OBJECT_0:
+                    code = wintypes.DWORD()
+                    if _kernel32.GetExitCodeProcess(self._handle, ctypes.byref(code)):
+                        self.returncode = int(code.value)
+            return self.returncode
+
+        def wait(self, timeout: float | None = None) -> int:
+            if self.poll() is not None:
+                return self.returncode  # type: ignore[return-value]
+            ms = _INFINITE if timeout is None else max(0, int(timeout * 1000))
+            rc = _kernel32.WaitForSingleObject(self._handle, ms)
+            if rc == _WAIT_FAILED:
+                raise ctypes.WinError(ctypes.get_last_error())
+            if self.poll() is None:
+                raise subprocess.TimeoutExpired(self.args, timeout)
+            return self.returncode  # type: ignore[return-value]
+
+        def kill(self) -> None:
+            if self.poll() is None:
+                _kernel32.TerminateProcess(self._handle, 1)
+
+        terminate = kill
+
+        def close(self) -> None:
+            if self._handle:
+                _kernel32.CloseHandle(self._handle)
+                self._handle = 0
+
+        def __del__(self) -> None:
+            self.close()
+
+    def _inheritable_duplicate(handle: int) -> int:
+        current = _kernel32.GetCurrentProcess()
+        out = wintypes.HANDLE()
+        if not _kernel32.DuplicateHandle(
+            current, handle, current, ctypes.byref(out), 0, True, _DUPLICATE_SAME_ACCESS
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return int(out.value)
+
+    def _null_handle() -> int:
+        import msvcrt
+
+        fd = os.open(os.devnull, os.O_RDWR)
+        try:
+            return _inheritable_duplicate(msvcrt.get_osfhandle(fd))
+        finally:
+            os.close(fd)
+
+    def _std_handle_or_null(which: int) -> int:
+        handle = _kernel32.GetStdHandle(which)
+        if handle and handle != _INVALID_HANDLE_VALUE:
+            try:
+                return _inheritable_duplicate(handle)
+            except OSError:
+                pass
+        return _null_handle()
+
+    def _environment_block(env: Mapping[str, str]) -> Any:
+        items = sorted(env.items(), key=lambda kv: kv[0].upper())
+        block = "".join(f"{k}={v}\0" for k, v in items) + "\0"
+        return (ctypes.c_wchar * len(block))(*block)
+
+    def _win_spawn_in_job(
+        argv: Sequence[str], cwd: str | None, env: Mapping[str, str] | None, job: "WindowsJob"
+    ) -> "WindowsProcess":
+        """CreateProcessW with PROC_THREAD_ATTRIBUTE_JOB_LIST: job member from creation."""
+        if not job.handle:
+            raise OSError("job object is closed")
+        inherited = [_null_handle()]
+        try:
+            inherited.append(_std_handle_or_null(_STD_OUTPUT_HANDLE))
+            inherited.append(_std_handle_or_null(_STD_ERROR_HANDLE))
+            size = ctypes.c_size_t(0)
+            _kernel32.InitializeProcThreadAttributeList(None, 2, 0, ctypes.byref(size))
+            attr_buf = ctypes.create_string_buffer(size.value)
+            if not _kernel32.InitializeProcThreadAttributeList(attr_buf, 2, 0, ctypes.byref(size)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                job_list = (wintypes.HANDLE * 1)(job.handle)
+                handle_list = (wintypes.HANDLE * len(inherited))(*inherited)
+                for attribute, value in (
+                    (_PROC_THREAD_ATTRIBUTE_JOB_LIST, job_list),
+                    (_PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handle_list),
+                ):
+                    if not _kernel32.UpdateProcThreadAttribute(
+                        attr_buf, 0, attribute, ctypes.byref(value), ctypes.sizeof(value),
+                        None, None,
+                    ):
+                        raise ctypes.WinError(ctypes.get_last_error())
+                info = _STARTUPINFOEXW()
+                info.StartupInfo.cb = ctypes.sizeof(info)
+                info.StartupInfo.dwFlags = _STARTF_USESTDHANDLES
+                info.StartupInfo.hStdInput = inherited[0]
+                info.StartupInfo.hStdOutput = inherited[1]
+                info.StartupInfo.hStdError = inherited[2]
+                info.lpAttributeList = ctypes.cast(attr_buf, ctypes.c_void_p)
+                proc_info = _PROCESS_INFORMATION()
+                command_line = ctypes.create_unicode_buffer(
+                    subprocess.list2cmdline([str(a) for a in argv])
+                )
+                env_block = _environment_block(env) if env is not None else None
+                flags = (
+                    _CREATE_NEW_PROCESS_GROUP
+                    | _CREATE_UNICODE_ENVIRONMENT
+                    | _EXTENDED_STARTUPINFO_PRESENT
+                )
+                if not _kernel32.CreateProcessW(
+                    None, command_line, None, None, True, flags, env_block, cwd,
+                    ctypes.byref(info), ctypes.byref(proc_info),
+                ):
+                    raise ctypes.WinError(ctypes.get_last_error())
+            finally:
+                _kernel32.DeleteProcThreadAttributeList(attr_buf)
+        finally:
+            for handle in inherited:
+                _kernel32.CloseHandle(handle)
+        _kernel32.CloseHandle(proc_info.hThread)
+        return WindowsProcess(int(proc_info.hProcess), int(proc_info.dwProcessId), argv)
+
+    def _win_parent_pids() -> dict[int, int] | None:
+        snapshot = _kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+        if not snapshot or snapshot == _INVALID_HANDLE_VALUE:
+            return None
+        try:
+            entry = _PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(entry)
+            parents: dict[int, int] = {}
+            ok = _kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+            while ok:
+                parents[int(entry.th32ProcessID)] = int(entry.th32ParentProcessID)
+                ok = _kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+            return parents
+        finally:
+            _kernel32.CloseHandle(snapshot)
 
 
 def process_identity(pid: int) -> ProcessIdentity | None:
@@ -368,6 +618,98 @@ def popen_platform_kwargs() -> dict[str, Any]:
     if IS_LINUX:
         kwargs["preexec_fn"] = _linux_set_parent_death_signal(os.getpid())
     return kwargs
+
+
+def spawn(
+    argv: Sequence[str],
+    *,
+    cwd: Path | str | None = None,
+    env: Mapping[str, str] | None = None,
+    job: Any = None,
+) -> Any:
+    """Start ``argv`` already bound to the harness lifetime, with stdin from the null device.
+
+    Windows: the process is created as a member of ``job`` (required), so there
+    is no window between creation and job assignment. Linux: the parent-death
+    signal is armed in the child before ``exec``.
+    """
+    cwd_str = str(cwd) if cwd else None
+    if IS_WINDOWS:
+        if job is None:
+            raise ValueError("Windows spawn requires a kill-on-close job object")
+        return _win_spawn_in_job(argv, cwd_str, env, job)
+    return subprocess.Popen(
+        [str(a) for a in argv],
+        cwd=cwd_str,
+        env=dict(env) if env is not None else None,
+        stdin=subprocess.DEVNULL,
+        **popen_platform_kwargs(),
+    )
+
+
+def _linux_parent_pids() -> dict[int, int] | None:
+    parents: dict[int, int] = {}
+    try:
+        entries = list(Path("/proc").iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / "stat").read_text(encoding="ascii", errors="replace")
+        except OSError:
+            continue
+        rest = stat[stat.rfind(")") + 2:].split()
+        if len(rest) > 1 and rest[1].isdigit():
+            parents[int(entry.name)] = int(rest[1])
+    return parents
+
+
+def _token_value(identity: ProcessIdentity) -> int | None:
+    try:
+        return int(identity.creation_token.split(":", 1)[1])
+    except (IndexError, ValueError):
+        return None
+
+
+def descendants(identity: ProcessIdentity) -> list[ProcessIdentity] | None:
+    """Live processes descended from ``identity``; None when the process table is unreadable.
+
+    A child counts only if it was created no earlier than its parent, so
+    processes left over from an earlier holder of a reused PID are excluded.
+    Linux reparents orphans, so descendants of an exited process are only
+    found while they were tracked beforehand.
+    """
+    if IS_WINDOWS:
+        parents = _win_parent_pids()
+    elif IS_LINUX:
+        parents = _linux_parent_pids()
+    else:
+        parents = None
+    root_token = _token_value(identity)
+    if parents is None or root_token is None:
+        return None
+    children: dict[int, list[int]] = {}
+    for pid, ppid in parents.items():
+        if pid != ppid:
+            children.setdefault(ppid, []).append(pid)
+    found: list[ProcessIdentity] = []
+    seen = {identity.pid}
+    queue = [(identity.pid, root_token)]
+    while queue:
+        pid, token = queue.pop()
+        for child in children.get(pid, ()):
+            if child in seen:
+                continue
+            current = process_identity(child)
+            child_token = _token_value(current) if current else None
+            if current is None or child_token is None or child_token < token:
+                continue
+            seen.add(child)
+            found.append(current)
+            queue.append((child, child_token))
+    return found
 
 
 def _linux_set_parent_death_signal(parent_pid: int):

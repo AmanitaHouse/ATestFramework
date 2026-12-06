@@ -84,16 +84,22 @@ This is enforced by the harness, not by agent recollection:
   tools refuse to run outside one (`require_managed_session`).
 - **Mandatory teardown.** The session tears the emulator down on successful
   completion, failure, timeout (watchdog), exception and cancellation
-  (SIGINT, SIGTERM, SIGBREAK, SIGHUP, interpreter exit). If the harness itself
-  dies, the operating system kills the emulator (Windows job object with
-  kill-on-close; Linux parent-death signal) and the next session start, or
+  (SIGINT, SIGTERM, SIGBREAK, SIGHUP, interpreter exit). Teardown runs even
+  when the session record cannot be written. If the harness itself dies, the
+  operating system kills the emulator and its workload: on Windows the
+  process is created inside a kill-on-close job object (no post-launch
+  assignment window), on Linux the parent-death signal is armed before
+  `exec`. Cancellation signals arriving during launch are deferred until the
+  process is recorded, then delivered. The next session start, or
   `disposable_winuae_session.py reap`, closes and records any orphan.
-- **Verified completion.** Report a session as complete only after process
-  termination and release of the session-owned endpoint are verified
-  (`TeardownReport.verified`). An unverified teardown is a failure, never a
-  pass.
+- **Verified completion.** Report a session as complete only after positive
+  verification that the process and every descendant have terminated and
+  the session endpoint is entirely free (`TeardownReport.verified`). Unknown
+  descendant state, or any listener left on the endpoint, is a failure,
+  never a pass.
 - **Preserve unrelated instances.** Never terminate an emulator the session
-  did not launch. An occupied endpoint causes refusal, not termination; never
+  did not launch, including an unrelated listener found on the session
+  endpoint during teardown. An occupied endpoint causes refusal, not termination; never
   use name-based kills such as `Get-Process winuae | Stop-Process` or
   `taskkill /IM`. Closing an existing instance requires verified ownership
   (`disposable_winuae_session.py close --pid N`).

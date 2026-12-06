@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+
+import pytest
 
 from atestframework.adapt.amigent.disposable_observations import (
     observe_filesystem_paths_absent,
@@ -300,11 +303,39 @@ def test_reclaim_within_clamp_is_verified_and_beyond_clamp_is_not():
     assert ok2 is False and ev2["reclaim_verified"] is False
 
 
+TAINT_RUN = "289d6efd-47ce-4180-87c8-0d5f14abb998"
+OTHER_RUN = "0ac0ffee-0000-4000-8000-000000000001"
+TARGET = "disposable-amigaos-a4000"
+TAINT_REASON = "application lifecycle evidence failed: free memory not restored to baseline"
+
+
+def _write_run(store: DispositionStore, run_id: str, *, baseline_free: int,
+               tainted: bool = True, reason: str = TAINT_REASON) -> None:
+    run = store.runs / run_id
+    (run / "evidence").mkdir(parents=True, exist_ok=True)
+    (run / "result.json").write_text(json.dumps({
+        "run_id": run_id, "target_id": TARGET, "tainted": tainted,
+        "taint_reason": reason if tainted else "",
+    }), encoding="utf-8")
+    (run / "evidence" / "03_baseline.json").write_text(
+        json.dumps({"payload": {"free_bytes": baseline_free}}), encoding="utf-8"
+    )
+
+
+def _store_with_tainting_run(tmp_path: Path, baseline_free: int = CLEAN_FREE) -> DispositionStore:
+    store = DispositionStore(tmp_path / "disp")
+    _write_run(store, TAINT_RUN, baseline_free=baseline_free)
+    store.mark_tainted(TARGET, TAINT_REASON, run_id=TAINT_RUN)
+    store.require_recovery_evidence(TARGET, ["reclaim_verified"])
+    return store
+
+
 def test_store_requirement_blocks_clear_without_reclaim_evidence(tmp_path: Path):
     store = DispositionStore(tmp_path / "disp")
-    target = "disposable-amigaos-a4000"
-    taint_reason = "application lifecycle evidence failed: free memory not restored to baseline"
-    store.mark_tainted(target, taint_reason)
+    target = TARGET
+    taint_reason = TAINT_REASON
+    _write_run(store, TAINT_RUN, baseline_free=CLEAN_FREE)
+    store.mark_tainted(target, taint_reason, run_id=TAINT_RUN)
 
     legacy = dict(_build(_clean_measured())[0])
     legacy.pop("reclaim_verified")
@@ -316,7 +347,6 @@ def test_store_requirement_blocks_clear_without_reclaim_evidence(tmp_path: Path)
     assert rec.recovery_verified is False
     assert rec.reason == taint_reason
     store.record_operator_confirmation(target, True)
-    import pytest
 
     with pytest.raises(PermissionError):
         store.clear_taint(target)
@@ -337,3 +367,90 @@ def test_store_requirement_blocks_clear_without_reclaim_evidence(tmp_path: Path)
     after = store.load_target(target)
     assert after.disposition == TargetDisposition.CLEAN
     assert after.recovery_requirements == []
+    assert after.taint_run_id == ""
+
+
+def test_store_supplies_the_tainting_runs_own_baseline(tmp_path: Path):
+    store = _store_with_tainting_run(tmp_path, baseline_free=9_468_088)
+    _write_run(store, OTHER_RUN, baseline_free=9_258_360, tainted=False)
+    baseline = store.reclaim_baseline(TARGET)
+    assert baseline["source_run_id"] == TAINT_RUN
+    assert baseline["baseline_free_bytes"] == 9_468_088
+    assert baseline["tolerance_bytes"] == 64
+
+
+def test_unrelated_historical_baseline_cannot_satisfy_recovery(tmp_path: Path):
+    """Run 289d6efd leaked 209,728 bytes; an older run's lower baseline must not mask it."""
+    store = _store_with_tainting_run(tmp_path, baseline_free=9_468_088)
+    _write_run(store, OTHER_RUN, baseline_free=9_258_360, tainted=False)
+    leaking = _clean_measured()
+    leaking["resources"]["free_bytes"] = 9_258_360
+    forged = dict(_baseline(9_258_360), source_run_id=OTHER_RUN)
+    ev, ok = build_recovery_evidence(leaking, reclaim_baseline=forged)
+    assert ok is True and ev["reclaim_verified"] is True
+
+    path = store.record_recovery_verification(TARGET, ev, verified=ok, note="wrong baseline")
+    rec = store.load_target(TARGET)
+    assert rec.recovery_verified is False
+    assert rec.disposition == TargetDisposition.TAINTED
+    assert rec.reason == TAINT_REASON
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    assert "reclaim_verified:tainting_run_binding" in payload["unmet_requirements"]
+    store.record_operator_confirmation(TARGET, True)
+    with pytest.raises(PermissionError):
+        store.clear_taint(TARGET)
+    assert store.load_target(TARGET).disposition == TargetDisposition.TAINTED
+
+
+def test_altered_baseline_value_for_tainting_run_is_refused(tmp_path: Path):
+    store = _store_with_tainting_run(tmp_path, baseline_free=9_468_088)
+    leaking = _clean_measured()
+    leaking["resources"]["free_bytes"] = 9_258_360
+    ev, ok = build_recovery_evidence(
+        leaking, reclaim_baseline=dict(_baseline(9_258_360), source_run_id=TAINT_RUN)
+    )
+    assert ok is True
+    store.record_recovery_verification(TARGET, ev, verified=ok)
+    assert store.load_target(TARGET).recovery_verified is False
+
+
+def test_reclaim_tolerance_above_clamp_is_invalid():
+    ev, ok = build_recovery_evidence(_clean_measured(), reclaim_baseline=_baseline(tolerance=65))
+    assert ok is False
+    assert "reclaim_baseline_invalid" in ev["issues"]
+    ev2, ok2 = build_recovery_evidence(
+        _clean_measured(), reclaim_baseline=dict(_baseline(), source_run_id="")
+    )
+    assert ok2 is False
+    assert "reclaim_baseline_invalid" in ev2["issues"]
+
+
+def test_legacy_taint_binds_only_to_unique_matching_run(tmp_path: Path):
+    store = DispositionStore(tmp_path / "disp")
+    _write_run(store, TAINT_RUN, baseline_free=9_468_088)
+    _write_run(store, OTHER_RUN, baseline_free=9_258_360, reason="some earlier failure")
+    store.mark_tainted(TARGET, f"{TAINT_REASON} [run {TAINT_RUN}]")
+    assert store.load_target(TARGET).taint_run_id == ""
+    assert store.resolve_taint_run(TARGET) == TAINT_RUN
+    assert store.load_target(TARGET).taint_run_id == TAINT_RUN
+    assert store.load_target(TARGET).disposition == TargetDisposition.TAINTED
+
+
+def test_legacy_taint_with_ambiguous_or_missing_run_is_refused(tmp_path: Path):
+    store = DispositionStore(tmp_path / "disp")
+    store.mark_tainted(TARGET, TAINT_REASON)
+    with pytest.raises(PermissionError, match="0 matching"):
+        store.reclaim_baseline(TARGET)
+    _write_run(store, TAINT_RUN, baseline_free=9_468_088)
+    _write_run(store, OTHER_RUN, baseline_free=9_258_360)
+    with pytest.raises(PermissionError, match="2 matching"):
+        store.reclaim_baseline(TARGET)
+    assert store.load_target(TARGET).taint_run_id == ""
+
+
+def test_bound_run_without_durable_tainted_result_is_refused(tmp_path: Path):
+    store = DispositionStore(tmp_path / "disp")
+    _write_run(store, OTHER_RUN, baseline_free=9_258_360, tainted=False)
+    store.mark_tainted(TARGET, TAINT_REASON, run_id=OTHER_RUN)
+    with pytest.raises(PermissionError, match="no matching durable tainted result"):
+        store.reclaim_baseline(TARGET)

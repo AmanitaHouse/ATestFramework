@@ -20,6 +20,7 @@ def main() -> int:
     parser.add_argument("--no-listen", action="store_true")
     parser.add_argument("--exit-after", type=float, default=None)
     parser.add_argument("--spawn-child", action="store_true")
+    parser.add_argument("--child-pid-file", default=None)
     args = parser.parse_args()
 
     if args.ignore_term:
@@ -29,7 +30,10 @@ def main() -> int:
                 signal.signal(signum, signal.SIG_IGN)
 
     if args.spawn_child:
-        subprocess.Popen([sys.executable, "-c", "import time\nwhile True: time.sleep(1)"])
+        child = subprocess.Popen([sys.executable, "-c", "import time\nwhile True: time.sleep(1)"])
+        if args.child_pid_file:
+            with open(args.child_pid_file, "w", encoding="ascii") as handle:
+                handle.write(str(child.pid))
 
     server = None
     if not args.no_listen:

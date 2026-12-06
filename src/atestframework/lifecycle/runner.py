@@ -1493,7 +1493,9 @@ class LifecycleRunner:
         result.tainted = True
         result.taint_reason = reason
         try:
-            self.store.mark_tainted(self.ownership_id, reason, disposition=disposition)
+            self.store.mark_tainted(
+                self.ownership_id, reason, disposition=disposition, run_id=result.run_id
+            )
             return True
         except OSError as e:
             # Keep in-memory taint; exclusion must remain until durable disposition exists.
