@@ -13,10 +13,13 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > [`discovery/lifecycle-offline-foundation-acceptance.md`](discovery/lifecycle-offline-foundation-acceptance.md)).
 > Genuine disposable lifecycle observation is **accepted**
 > ([`discovery/genuine-disposable-lifecycle-observation-acceptance.md`](discovery/genuine-disposable-lifecycle-observation-acceptance.md);
-> PR #35). Next authorised objective: **ApolloExplorer disposable lifecycle
-> adoption**
-> ([`discovery/apolloexplorer-disposable-lifecycle-adoption-objective.md`](discovery/apolloexplorer-disposable-lifecycle-adoption-objective.md))
-> — disposable WinUAE only; no physical ApolloOS contact. Area C / general
+> PR #35). **ApolloExplorer disposable lifecycle adoption** is **closed**
+> as successful independent framework adoption and genuine defect detection
+> ([`discovery/apolloexplorer-disposable-lifecycle-adoption-acceptance.md`](discovery/apolloexplorer-disposable-lifecycle-adoption-acceptance.md);
+> framework PR #36 `36c762a`, consumer PR #2 `d6b8583`). The accepted outcome
+> is the detected `209,728`-byte `ApolloExplorerSrv` reclaim failure. The
+> disposable target remains **TAINTED**, and no successor objective is yet
+> authorised. Area C / general
 > physical EXEC remains gated. Verified operational baseline for the physical
 > target is **not** claimed solely from catalogue PASS counts.
 
@@ -34,7 +37,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Preview** | Developer-preview RC `0.1.0rc1` | **Published / preserved** | Release-readiness notes ([`releases/0.1.0rc1-developer-preview.md`](releases/0.1.0rc1-developer-preview.md)); tag unmoved |
 | **Lifecycle** | Offline application-lifecycle foundation | **Accepted** | ADR-0013 offline contract + reference evidence chain (PR #33); non-fictional genuine-target path still disabled |
 | **Lifecycle next** | Genuine disposable-target lifecycle observation | **Accepted / closed** | `ba06198e` (Δ=0); PR #35 `991766d`; admission hold at close-out |
-| **Lifecycle AE** | ApolloExplorer disposable lifecycle adoption | **Authorised / in progress** | Recovery before re-admission; AE consumer owns AE logic |
+| **Lifecycle AE** | ApolloExplorer disposable lifecycle adoption | **Accepted / closed** | Independent consumer adoption (`36c762a` / AE `d6b8583`); genuine reclaim defect detected (`289d6efd`, Δ 209,728); target TAINTED |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | AmigaOS target profile; generalise ApolloOS-specific assumptions |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
@@ -119,7 +122,7 @@ catalogue expansion (suspended).
 
 ---
 
-## Lifecycle foundation (Accepted offline; genuine target next)
+## Lifecycle foundation (Accepted offline; genuine disposable observation and AE adoption closed)
 
 **Accepted (offline):**
 
@@ -137,15 +140,30 @@ catalogue expansion (suspended).
 - Shell task-termination is capability-aware (disposable opts in; confined
   physical routes remain window-only).
 
-**Next (authorised):**
+**Accepted / closed (`APOLLOEXPLORER_DISPOSABLE_LIFECYCLE_ADOPTION`, PR #36 /
+ApolloExplorer PR #2):**
 
-- `APOLLOEXPLORER_DISPOSABLE_LIFECYCLE_ADOPTION` —
-  [`discovery/apolloexplorer-disposable-lifecycle-adoption-objective.md`](discovery/apolloexplorer-disposable-lifecycle-adoption-objective.md).
-- Verified disposable recovery before re-admission; SystemTags async
-  handle-ownership correction in the consumer; AE lifecycle integration with
-  accepted framework mechanisms; preserve `b70adab4` rejected-run evidence.
-- AE-specific logic stays in ApolloExplorer. No physical ApolloOS contact.
-- Final merges remain reserved for explicit operator authorisation.
+- ApolloExplorer adopted the framework as an independent consumer: a pinned,
+  non-editable install with AE-specific logic kept in the consumer.
+- Run `289d6efd` observed genuine startup, readiness, fixture protocol,
+  orderly shutdown, task and port termination, target health and filesystem
+  cleanup. It then **failed honestly on memory reclaim** (`209,728` bytes
+  against the unchanged 64-byte clamp). The operator accepted this as a valid
+  defect-detection outcome. The product defect is recorded in the consumer,
+  and no product code was changed.
+- Framework additions:
+  - harness-owned emulator sessions with verified teardown (`AGENTS.md`
+    Section 4);
+  - reclaim-gated recovery bound to the tainting run.
+- `disposable-amigaos-a4000` remains **TAINTED** (`recovery_requirements:
+  ["reclaim_verified"]`). No recovery was attempted at close-out.
+- Close-out:
+  [`discovery/apolloexplorer-disposable-lifecycle-adoption-acceptance.md`](discovery/apolloexplorer-disposable-lifecycle-adoption-acceptance.md).
+
+**Next:** no successor lifecycle objective is authorised. Any re-admission of
+the disposable target requires measured reclaim recovery against run
+`289d6efd`'s baseline, plus operator confirmation, under a newly authorised
+objective.
 
 ---
 
