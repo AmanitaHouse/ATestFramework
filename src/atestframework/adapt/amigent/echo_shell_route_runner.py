@@ -25,6 +25,14 @@ from atestframework.adapt.amigent.echo_shell_route_admission import (
     STDOUT_PATH,
     assess_echo_shell_route_op,
 )
+from atestframework.adapt.amigent.shell_command_delivery import (
+    ShellCommandDeliveryError,
+    command_visible_as_typed,
+    confirm_shell_terminated,
+    deliver_shell_command,
+    looks_concatenated,
+    pending_command_body,
+)
 from atestframework.amiga_dos_oracle import (
     evaluate_oracle_capture,
     normalise_amiga_dos_stdout,
@@ -118,6 +126,7 @@ def run_echo_shell_route(
     move: Callable[[int, int], Any] | None = None,
     button: Callable[[str, bool], Any] | None = None,
     click: Callable[..., Any] | None = None,
+    tasks: Callable[[], list[str]] | None = None,
     poll_seconds: float = 60.0,
     evaluate_oracle: bool = True,
 ) -> EchoShellRouteEvidence:
@@ -128,6 +137,11 @@ def run_echo_shell_route(
     ``oracle_ok`` / ``oracle_detail`` and never rewrite a successful route
     outcome to ``ORACLE_FAIL``. Callers that supply a different workload
     (e.g. confined native app) should pass ``evaluate_oracle=False``.
+
+    Shell commands are delivered with empty-line / exact-command / single-Return
+    verification. EndShell is never appended onto an unsubmitted line.
+    Oracle satisfaction requires captured stdout/rc — not oracle text merely
+    visible inside a typed command.
     """
     if os.environ.get("AMIGENT_TESTING") != "1":
         raise EchoShellRouteHalt("ENV", "AMIGENT_TESTING=1 required")
@@ -239,48 +253,80 @@ def run_echo_shell_route(
                 )
             note("U0_shell_ready", "amiga_ui_tree", str(shell.get("title")))
 
-        if click is not None and shell:
-            click(
-                int(shell["x"]) + max(40, int(shell["w"]) // 2),
-                int(shell["y"]) + 8,
-                "left",
-                False,
-            )
-            time.sleep(0.3)
-
+        shell = _find_shell(ui_tree())
         cd_cmd = f"cd {SHELL_CWD}"
         _require("I0_cd_ram", "amiga_type", {"text": cd_cmd})
-        type_text(cd_cmd)
+        try:
+            deliver_shell_command(
+                command=cd_cmd,
+                type_text=type_text,
+                key=key,
+                screen_text=screen_text,
+                shell=shell,
+                click=click,
+                settle_after_return=0.5,
+            )
+        except ShellCommandDeliveryError as exc:
+            raise EchoShellRouteHalt(
+                "UNCERTAIN-HALT", f"cd delivery failed: {exc}"
+            ) from exc
         note("I0_cd_ram", "amiga_type", cd_cmd)
-        key("return")
         note("I0_cd_ram_return", "amiga_key", "return")
-        time.sleep(0.5)
         text_cd = screen_text()
         note("I0_cd_verify", "amiga_screen_text", text_cd[:400])
         if "atest-apollo-behav" in text_cd and ":>" in text_cd:
-            # Heuristic: prompt line containing staging name
             for line in text_cd.splitlines():
                 if ":>" in line and "atest-apollo-behav" in line:
                     raise EchoShellRouteHalt(
                         "STOP", "Shell cwd appears inside staging drawer"
                     )
 
+        shell = _find_shell(ui_tree())
         _require("I1_type_execute_no_return", "amiga_type", {"text": INVOKE_EXECUTE})
+        if shell is not None and click is not None:
+            click(
+                int(shell["x"]) + max(40, int(shell["w"]) // 2),
+                int(shell["y"]) + 8,
+                "left",
+                False,
+            )
+            time.sleep(0.25)
+        # Type without Return; verify exact pending command; then Return once.
         type_text(INVOKE_EXECUTE)
         note("I1_type_execute_no_return", "amiga_type", INVOKE_EXECUTE)
-
+        time.sleep(0.15)
         _require("I2_verify_execute_on_screen", "amiga_screen_text", {})
         text_cmd = screen_text()
         note("I2_verify_execute_on_screen", "amiga_screen_text", text_cmd[:500])
-        if "C:Execute" not in text_cmd and SCRIPT_PATH not in text_cmd:
+        pending = pending_command_body(text_cmd) or ""
+        if looks_concatenated(pending, INVOKE_EXECUTE):
             raise EchoShellRouteHalt(
                 "UNCERTAIN-HALT",
-                "execute command not observed on screen before Return",
+                f"concatenated Execute command before Return: {pending!r}",
             )
-
+        if not command_visible_as_typed(text_cmd, INVOKE_EXECUTE):
+            if "C:Execute" not in text_cmd and SCRIPT_PATH not in text_cmd:
+                raise EchoShellRouteHalt(
+                    "UNCERTAIN-HALT",
+                    "execute command not observed as pending before Return",
+                )
+            # Fallback: screen shows command but prompt parse failed — still
+            # refuse if pending body is a non-empty mismatch.
+            if pending.strip() and pending.strip() != INVOKE_EXECUTE.strip():
+                raise EchoShellRouteHalt(
+                    "UNCERTAIN-HALT",
+                    f"pending command mismatch before Return: {pending!r}",
+                )
         _require("I3_key_return_once", "amiga_key", {"combo": "return"})
         key("return")
         note("I3_key_return_once", "amiga_key", "return")
+        time.sleep(0.3)
+        after_exec = screen_text()
+        if command_visible_as_typed(after_exec, INVOKE_EXECUTE):
+            raise EchoShellRouteHalt(
+                "UNCERTAIN-HALT",
+                "lost Return: Execute still pending on Shell command line",
+            )
 
         deadline = time.monotonic() + poll_seconds
         have_out = have_rc = False
@@ -343,34 +389,93 @@ def run_echo_shell_route(
         note("O3_read_rc", "amiga_read_text", f"rc={ev.rc}")
 
         ev.normalised_stdout = normalise_amiga_dos_stdout(ev.stdout_raw)
+        # Typed-command visibility of ATEST_ORACLE_OK is not execution evidence.
+        screen_now = screen_text()
+        if command_visible_as_typed(screen_now, command) or looks_concatenated(
+            pending_command_body(screen_now) or "", command
+        ):
+            raise EchoShellRouteHalt(
+                "UNCERTAIN-HALT",
+                "Echo command still pending on Shell line after supposed submit",
+            )
         if evaluate_oracle:
             ok, detail = evaluate_oracle_capture(ev.stdout_raw, ev.rc)
             ev.oracle_ok = ok
             ev.oracle_detail = detail
             note("oracle_eval", "host", detail)
         else:
-            # Workload-specific oracle is evaluated by the caller.
             ok, detail = False, "workload oracle deferred"
             ev.oracle_ok = False
             ev.oracle_detail = detail
             note("oracle_eval", "host", detail)
 
-        _require("R1_endshell", "amiga_type", {"text": "EndShell"})
-        type_text("EndShell")
-        note("R1_type_EndShell", "amiga_type")
-        key("return")
-        note("R1_return_EndShell", "amiga_key", "return")
-        time.sleep(1.0)
-        if _find_shell(ui_tree()) is not None:
-            type_text("EndShell")
-            key("return")
-            time.sleep(1.0)
-        if _find_shell(ui_tree()) is not None:
+        def _tasks_rows() -> list[str]:
+            if tasks is None:
+                return []
+            return list(tasks())
+
+        terminated = False
+        for attempt in (1, 2):
+            shell = _find_shell(ui_tree())
+            if shell is None:
+                if tasks is None:
+                    terminated = True
+                    note(
+                        "R1_endshell",
+                        "amiga_ui_tree",
+                        "shell window absent; task check skipped",
+                    )
+                    break
+                term = confirm_shell_terminated(
+                    ui_tree=ui_tree,
+                    find_shell=_find_shell,
+                    tasks=_tasks_rows,
+                )
+                if term.get("shell_task_present"):
+                    raise EchoShellRouteHalt(
+                        "CLEANUP-FAIL",
+                        "Shell window absent but Shell/CLI task still present",
+                    )
+                terminated = True
+                note(
+                    "R1_endshell",
+                    "amiga_ui_tree",
+                    f"window+task terminated attempt={attempt}",
+                )
+                break
+
+            _require("R1_endshell", "amiga_type", {"text": "EndShell"})
+            try:
+                # Clears any unsubmitted line first; never appends EndShellEndShell.
+                deliver_shell_command(
+                    command="EndShell",
+                    type_text=type_text,
+                    key=key,
+                    screen_text=screen_text,
+                    shell=shell,
+                    click=click,
+                    settle_after_return=1.0,
+                )
+            except ShellCommandDeliveryError as exc:
+                raise EchoShellRouteHalt(
+                    "CLEANUP-FAIL",
+                    f"EndShell delivery failed (no append retry): {exc}",
+                ) from exc
+            note("R1_type_EndShell", "amiga_type", f"attempt={attempt}")
+            note("R1_return_EndShell", "amiga_key", "return")
+            time.sleep(0.5)
+
+        if not terminated:
+            term = confirm_shell_terminated(
+                ui_tree=ui_tree,
+                find_shell=_find_shell,
+                tasks=_tasks_rows,
+            )
             raise EchoShellRouteHalt(
                 "CLEANUP-FAIL",
-                "Shell still present; refusing staging delete",
+                "Shell not terminated after EndShell; refusing staging delete; "
+                f"issues={term.get('issues')}",
             )
-        note("R1_endshell", "amiga_ui_tree", "shell absent")
 
         for path in (STDOUT_PATH, RC_PATH, SCRIPT_PATH, STAGING_DIR):
             _require("C1_delete_staging", "amiga_delete", {"path": path})
