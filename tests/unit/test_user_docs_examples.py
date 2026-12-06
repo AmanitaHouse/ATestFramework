@@ -79,8 +79,15 @@ def test_install_instructions_match_the_installed_version():
     readme = (DOCS.parents[1] / "README.md").read_text(encoding="utf-8")
     readme_quick_start = BASH_BLOCK.search(readme, readme.index("## Quick start for consumers")).group(1)
     if any(cmd in readme_quick_start for cmd in DEV_ONLY_COMMANDS):
-        assert f"@v{atestframework.__version__}\"" in readme_quick_start, readme_quick_start
         assert atestframework.__version__ != "0.1.0rc1"
+        assert "@v0.1.0rc1\"" not in readme_quick_start, readme_quick_start
+        if ".dev" in atestframework.__version__:
+            # During post-release development cycles, consumer quick-start remains pinned
+            # to the latest published tag rather than referencing an unpublished .dev tag.
+            assert "@v0.1.0rc2\"" in readme_quick_start, readme_quick_start
+            assert f"@v{atestframework.__version__}\"" not in readme_quick_start
+        else:
+            assert f"@v{atestframework.__version__}\"" in readme_quick_start, readme_quick_start
 
 
 def test_quick_start_target_configuration_is_valid():

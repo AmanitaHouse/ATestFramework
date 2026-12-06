@@ -139,6 +139,18 @@ def evaluate_assertions(
                     f"{a.kind}: field {field} mismatch "
                     f"(expected {expected!r}, got {actual!r})"
                 )
+        elif a.kind == "avail_memory_table_valid":
+            from atestframework.amiga_dos_oracle import evaluate_avail_oracle
+
+            actual_rc = getattr(view, "last_rc", 0)
+            ok, detail, _rep = evaluate_avail_oracle(
+                output,
+                0 if actual_rc is None else int(actual_rc),
+                min_chip_maximum=int(a.args.get("min_chip_maximum", 1)),
+                min_fast_maximum=int(a.args.get("min_fast_maximum", 0)),
+            )
+            if not ok:
+                return False, f"avail_memory_table_valid: {detail}"
         else:
             ext = get_assertion(a.kind)
             if ext is None:
@@ -198,9 +210,21 @@ class LifecycleRunner:
         if callable(validate_scope):
             try:
                 validate_scope(defn)
+            except AdmissionError as e:
+                return self._blocked_without_adapter(
+                    defn, str(e), test_specific=e.test_specific
+                )
             except Exception as e:  # noqa: BLE001 — map any scope refusal to blocked
                 return self._blocked_without_adapter(
                     defn, str(e), test_specific=True
+                )
+        verify_store = getattr(self.adapter, "verify_authoritative_store", None)
+        if callable(verify_store):
+            try:
+                verify_store(self.store, ownership_id=self.ownership_id)
+            except Exception as e:  # noqa: BLE001
+                return self._blocked_without_adapter(
+                    defn, str(e), test_specific=False
                 )
         bound = getattr(self.adapter, "framework_target_id", None)
         if isinstance(bound, str) and bound != self.target_id:

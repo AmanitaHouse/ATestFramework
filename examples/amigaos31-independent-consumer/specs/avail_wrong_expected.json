@@ -1,0 +1,64 @@
+{
+  "id": "amigaos31.indep.avail_wrong_expected",
+  "description": "Negative oracle check: C:Avail executed on an 8 MiB Fast RAM A4000 must fail an impossible 512 MiB Fast RAM requirement cleanly.",
+  "environment": "workbench",
+  "required_capabilities": [
+    "lifecycle.application",
+    "obs.amiga_dos_command",
+    "sim.baseline",
+    "sim.cleanup",
+    "sim.filesystem"
+  ],
+  "resources": {
+    "min_free_bytes": 1048576,
+    "max_scratch_bytes": 65536
+  },
+  "safety": {
+    "write_scope": "ram_volatile",
+    "allow_unclassified_writes": false
+  },
+  "prepare": [
+    {
+      "op": "mkdir",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ],
+  "execute": [
+    {
+      "op": "observe_application_lifecycle",
+      "command": "C:Avail"
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "avail_memory_table_valid",
+      "min_fast_maximum": 536870912
+    }
+  ],
+  "evidence": [
+    {
+      "kind": "stdout"
+    },
+    {
+      "kind": "application_lifecycle"
+    },
+    {
+      "kind": "baseline"
+    }
+  ],
+  "cleanup": [
+    {
+      "op": "rmdir",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ],
+  "cleanup_verify": [
+    {
+      "kind": "path_absent",
+      "path": "RAM:atest/lifecycle-disposable/"
+    },
+    {
+      "kind": "memory_restored"
+    }
+  ]
+}

@@ -36,7 +36,7 @@ def _dist(tmp_path: Path) -> Path:
 # --- release identity ------------------------------------------------------
 
 def test_release_identity_and_licence_configuration():
-    assert VERSION == "0.1.0rc2"
+    assert VERSION == "0.1.0rc3.dev0"
     licence = (ROOT / "LICENSE").read_text(encoding="utf-8")
     assert licence.startswith("MIT License") and "Copyright (c) 2026 AmanitaHouse" in licence
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")

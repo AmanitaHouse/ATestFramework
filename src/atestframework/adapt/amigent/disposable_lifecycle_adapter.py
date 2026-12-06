@@ -22,16 +22,31 @@ from atestframework.adapt.amigent.physical_echo_shell_adapter import (
     PhysicalEchoShellAdapter,
 )
 from atestframework.adapt.amigent.resource_measure import measure_via_channel
-from atestframework.adapt.errors import AdapterError, CleanupError, CommunicationsError
+from atestframework.adapt.errors import (
+    AdapterError,
+    BaselineError,
+    CleanupError,
+    CommunicationsError,
+)
 from atestframework.adapt.protocol import (
     AdapterStateView,
     BaselineSnapshot,
     CapabilitySet,
     ResourceSnapshot,
 )
+from atestframework.admit.disposable_registry import (
+    DisposableTargetRegistration,
+    DisposableTargetRegistry,
+    LiveSessionAdmissionReceipt,
+    TargetAdmissionError,
+    verify_live_session_target_admission,
+    verify_no_state_dir_bypass,
+)
 from atestframework.amiga_dos_oracle import (
+    AVAIL_COMMAND_ABSOLUTE,
     ORACLE_COMMAND_ABSOLUTE,
-    require_admitted_oracle_command,
+    evaluate_avail_oracle,
+    require_admitted_disposable_lifecycle_command,
 )
 from atestframework.lifecycle.application_lifecycle import (
     ApplicationLifecycleEvidence,
@@ -55,6 +70,7 @@ from atestframework.adapt.amigent.disposable_endpoint import (
 from atestframework.adapt.amigent.disposable_observations import (
     observe_filesystem_path,
     observe_screen_health,
+    verify_disposable_runtime_environment,
 )
 from atestframework.lifecycle.durable_artefacts import DurableRetainedArtefactStore
 from atestframework.model.types import Operation
@@ -105,16 +121,28 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     baseline: BaselineSnapshot | None = None
     allocations: dict[str, int] = field(default_factory=dict)
     expected_machine_id: str = DISPOSABLE_MACHINE_ID
+    registration: DisposableTargetRegistration | None = None
+    last_session_receipt: LiveSessionAdmissionReceipt | None = None
+    last_runtime_verification: dict[str, Any] | None = None
+    last_executed_command: str = ORACLE_COMMAND_ABSOLUTE
+    last_avail_report: dict[str, Any] | None = None
     # Measured free_bytes variation vs stage-3 baseline (investigation only).
     last_reclaim_delta_bytes: int | None = None
 
     def __post_init__(self) -> None:
+        if self.registration is not None:
+            self.expected_machine_id = self.registration.machine_id
         require_disposable_endpoint(
             host=self.host,
             port=self.port,
             roster=self.roster,
             machine_id=self.expected_machine_id,
+            registration=self.registration,
         )
+        if self.durable_artefact_root is None and self.registration is not None:
+            self.durable_artefact_root = (
+                Path(self.registration.authoritative_disposition_dir) / "artefacts"
+            )
         if self.durable_artefact_root is not None:
             self.artefact_store = DurableRetainedArtefactStore(
                 root=Path(self.durable_artefact_root)
@@ -129,15 +157,66 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             and self.disposable_lifecycle_observation
         )
 
+    def _enforce_loopback_admission(self) -> None:
+        self._before_contact()
+
+    def validate_run_scope(self, defn: Any) -> None:
+        self._before_contact()
+        if self.last_session_receipt is not None and defn is not None:
+            grant = self.last_session_receipt.objective_grant
+            for op in getattr(defn, "execute", ()) or ():
+                if op.op.lower() == "observe_application_lifecycle":
+                    cmd = str(op.args.get("command") or ORACLE_COMMAND_ABSOLUTE)
+                    require_admitted_disposable_lifecycle_command(cmd)
+                    if cmd not in set(grant.allowed_commands):
+                        raise TargetAdmissionError(
+                            f"command {cmd!r} is not permitted under objective "
+                            f"{grant.objective_id!r} (allowed: {list(grant.allowed_commands)})"
+                        )
+
+    def verify_authoritative_store(self, store: Any, *, ownership_id: str) -> None:
+        if str(ownership_id) != str(self.expected_machine_id):
+            raise TargetAdmissionError(
+                f"disposition ownership mismatch: runner ownership_id {ownership_id!r} "
+                f"must equal registered machine_id {self.expected_machine_id!r}"
+            )
+        reg = self.registration
+        if reg is None:
+            registry = DisposableTargetRegistry(self.registry_dir)
+            reg = registry.load(self.expected_machine_id)
+            self.registration = reg
+        verify_no_state_dir_bypass(reg, getattr(store, "root", None))
+
     def _before_contact(self) -> None:
         assert_adapter_disposable_identity(self)
-        if self.lifecycle_target_id:
-            require_disposable_endpoint(
-                host=self.host,
-                port=self.port,
-                roster=self.roster,
-                target_id=self.lifecycle_target_id,
+        registry = DisposableTargetRegistry(self.registry_dir)
+        try:
+            receipt = verify_live_session_target_admission(
+                registry,
+                machine_id=self.expected_machine_id,
+                objective_id=(
+                    self.authorised_objective_id
+                    or self.lifecycle_objective_id
+                    or None
+                ),
+                requested_host=self.host,
+                requested_port=self.port,
+                adapter_name="disposable_lifecycle",
+                allow_active_self_lock=True,
             )
+        except TargetAdmissionError as exc:
+            raise AdapterError(str(exc)) from exc
+        self.registration = receipt.registration
+        self.last_session_receipt = receipt
+        if self.durable_artefact_root is None:
+            self.durable_artefact_root = (
+                receipt.authoritative_disposition_dir / "artefacts"
+            )
+            if self.lifecycle_run_id:
+                self.artefact_store = DurableRetainedArtefactStore(
+                    root=self.durable_artefact_root / self.lifecycle_run_id
+                )
+                setattr(self.artefact_store, "require_semantic_payloads", True)
 
     def probe_capabilities(self) -> CapabilitySet:
         return CapabilitySet(
@@ -189,6 +268,41 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         return super().read_resources()
 
     def capture_baseline(self) -> BaselineSnapshot:
+        self._before_contact()
+        with self._with_helpers() as helpers:
+            self._env()
+            import sys as _sys
+
+            _sys.path.insert(0, str(self.amigent_src))
+            from amigent import safety
+            from amigent.channel import AmigaChannel
+
+            def _open_ch():
+                safety.resume(self.host)
+                ch = AmigaChannel(
+                    self.roster,
+                    self.port,
+                    timeout=60.0,
+                    key=self.key,
+                    address=self.host,
+                )
+                ch.connect()
+                return ch
+
+            try:
+                runtime_obs = verify_disposable_runtime_environment(
+                    open_channel_fn=_open_ch,
+                    screen_text_fn=helpers["screen_text"],
+                    ui_tree_fn=helpers["screen"].ui_tree,
+                    list_dir_fn=helpers["list_dir"],
+                    read_tasks_fn=self._read_tasks,
+                )
+            except Exception as exc:  # noqa: BLE001
+                raise BaselineError(
+                    f"disposable runtime/capability verification failed: {exc}"
+                ) from exc
+            self.last_runtime_verification = runtime_obs
+
         snap = self.read_resources()
         self.baseline = BaselineSnapshot(
             free_bytes=snap.free_bytes,
@@ -405,6 +519,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 tasks=tasks,
                 require_shell_task_termination=True,
                 poll_seconds=90.0,
+                allow_disposable_utilities=True,
             )
         finally:
             try:
@@ -423,18 +538,46 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         if path not in self.owned_paths:
             raise AdapterError("session path not acquired under prepare")
 
-        # Independently observe a short-lived AmigaDOS process (Echo) terminate.
-        command = ORACLE_COMMAND_ABSOLUTE
-        require_admitted_oracle_command(command)
+        # Independently observe a short-lived AmigaDOS process terminate.
+        command = str(ops[0].args.get("command") or ORACLE_COMMAND_ABSOLUTE)
+        try:
+            require_admitted_disposable_lifecycle_command(command)
+        except ValueError as exc:
+            raise AdapterError(str(exc)) from exc
+        if self.last_session_receipt is not None:
+            allowed_cmds = set(self.last_session_receipt.objective_grant.allowed_commands)
+            if command not in allowed_cmds:
+                raise AdapterError(
+                    f"command {command!r} is not authorised under objective "
+                    f"{self.last_session_receipt.objective_grant.objective_id!r}"
+                )
+        self.last_executed_command = command
+        self.last_avail_report = None
         route = self._run_route(command)
         self.last_route = route
         self.last_output = route.normalised_stdout or ""
         self.last_rc = route.rc
         if route.outcome != "PASS" or not route.oracle_ok or route.rc != 0:
             raise AdapterError(
-                f"lifecycle Echo process failed: outcome={route.outcome} "
+                f"lifecycle workload ({command}) failed: outcome={route.outcome} "
                 f"rc={route.rc} detail={route.oracle_detail}"
             )
+        if command == AVAIL_COMMAND_ABSOLUTE:
+            sysinfo_totals: dict[str, int] | None = None
+            if self.last_runtime_verification:
+                si = self.last_runtime_verification.get("os_sysinfo") or {}
+                totals_tmp: dict[str, int] = {}
+                for k in ("chip_total", "fast_total"):
+                    if k in si and str(si[k]).strip().isdigit():
+                        totals_tmp[k] = int(str(si[k]).strip())
+                if totals_tmp:
+                    sysinfo_totals = totals_tmp
+            av_ok, av_detail, av_rep = evaluate_avail_oracle(
+                route.stdout_raw, route.rc, sysinfo_totals=sysinfo_totals
+            )
+            if not av_ok or av_rep is None:
+                raise AdapterError(f"Avail oracle cross-check failed: {av_detail}")
+            self.last_avail_report = av_rep.to_dict()
 
         with self._with_helpers() as helpers:
             health_raw, health_obs = self._observe_health(helpers)
@@ -527,11 +670,31 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             if kind == "stdout":
                 out[kind] = self.last_output
             elif kind == "baseline":
-                out[kind] = {
+                base_payload: dict[str, Any] = {
                     "free_bytes": self.free_bytes,
                     "paths": sorted(self.paths),
                     "environment": self.environment,
                 }
+                if self.last_runtime_verification is not None:
+                    base_payload["runtime_verification"] = dict(
+                        self.last_runtime_verification
+                    )
+                if self.last_session_receipt is not None:
+                    base_payload["session_admission"] = {
+                        "machine_id": self.last_session_receipt.registration.machine_id,
+                        "objective_id": self.last_session_receipt.objective_grant.objective_id,
+                        "session_id": self.last_session_receipt.session_id,
+                        "session_pid": self.last_session_receipt.session_pid,
+                        "session_creation_token": self.last_session_receipt.session_creation_token,
+                        "process_cmdline_detail": self.last_session_receipt.process_cmdline_detail,
+                        "endpoint": {
+                            "host": self.last_session_receipt.registration.endpoint_host,
+                            "port": self.last_session_receipt.registration.endpoint_port,
+                        },
+                    }
+                if self.last_avail_report is not None:
+                    base_payload["avail_report"] = dict(self.last_avail_report)
+                out[kind] = base_payload
             elif kind == "application_lifecycle" and self.last_lifecycle_evidence:
                 out[kind] = dict(self.last_lifecycle_evidence)
         return out
@@ -687,14 +850,18 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             try:
                 task_rows = self._read_tasks()
                 tasks_ok = True
-                echo_present = any("echo" in str(row).lower() for row in task_rows)
+                echo_present = any(
+                    tok in str(row).lower()
+                    for row in task_rows
+                    for tok in ("echo", "avail")
+                )
             except Exception as exc:  # noqa: BLE001
                 tasks_error = str(exc)
                 tasks_ok = False
         raw = {
             "observer": "disposable.echo_shell_route+tasks",
             "observed_at": _utc_now(),
-            "command": ORACLE_COMMAND_ABSOLUTE,
+            "command": self.last_executed_command,
             "rc": getattr(route, "rc", None) if route is not None else None,
             "normalised_stdout": (
                 getattr(route, "normalised_stdout", None) if route is not None else None

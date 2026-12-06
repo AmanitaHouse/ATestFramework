@@ -67,6 +67,7 @@ KNOWN_ASSERTIONS = frozenset({
     "observation_empty_directory_equals",
     "observation_path_equals",
     "observation_recursive_equals",
+    "avail_memory_table_valid",
 })
 
 KNOWN_EVIDENCE = frozenset({

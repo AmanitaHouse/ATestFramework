@@ -71,6 +71,27 @@ class PhysicalEchoShellAdapter:
     owned_paths: set[str] = field(default_factory=set)
     free_bytes: int = 0
     scratch_used_bytes: int = 0
+    expected_machine_id: str | None = None
+    registry_dir: Path | None = None
+    authorised_objective_id: str | None = None
+
+    def _enforce_loopback_admission(self) -> None:
+        from atestframework.adapt.amigent.disposable_endpoint import (
+            require_registered_disposable_for_loopback,
+        )
+
+        require_registered_disposable_for_loopback(
+            host=self.host,
+            port=self.port,
+            adapter_name="confined_echo_shell",
+            machine_id=self.expected_machine_id,
+            registry_dir=self.registry_dir,
+            objective_id=self.authorised_objective_id,
+            allow_active_self_lock=True,
+        )
+
+    def validate_run_scope(self, _defn: Any) -> None:
+        self._enforce_loopback_admission()
 
     def physical_contact_allowed(self) -> bool:
         return bool(self.objective_authorised and self.confined_echo_shell_route)
@@ -87,6 +108,7 @@ class PhysicalEchoShellAdapter:
 
     def read_resources(self) -> ResourceSnapshot:
         """Measure free memory via AmiGent sysinfo; fail closed if unverified."""
+        self._enforce_loopback_admission()
         self._contact_count += 1
         self._env()
         import sys
@@ -126,6 +148,7 @@ class PhysicalEchoShellAdapter:
         return snap
 
     def capture_baseline(self) -> BaselineSnapshot:
+        self._enforce_loopback_admission()
         self._contact_count += 1
         return BaselineSnapshot(
             free_bytes=self.free_bytes,
@@ -253,6 +276,7 @@ class PhysicalEchoShellAdapter:
 
     def _bind_channel_helpers(self):
         """Shared AmiGent channel helpers for Echo and confined app routes."""
+        self._enforce_loopback_admission()
         self._env()
         import sys
 
