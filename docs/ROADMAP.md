@@ -30,7 +30,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Phase 3c** | Real-target portability | **Accepted / live consumer closed** | Installed-package consumer CLI; live disposable WinUAE + physical ApolloOS; confined native app; secure key refs |
 | **Preview** | Developer-preview RC `0.1.0rc1` | **Published / preserved** | Release-readiness notes ([`releases/0.1.0rc1-developer-preview.md`](releases/0.1.0rc1-developer-preview.md)); tag unmoved |
 | **Lifecycle** | Offline application-lifecycle foundation | **Accepted** | ADR-0013 offline contract + reference evidence chain (PR #33); non-fictional genuine-target path still disabled |
-| **Lifecycle next** | Genuine disposable-target lifecycle observation | **Prepared** | Raw artefacts; verified termination, health, reclaim on disposable target only — no AE resume |
+| **Lifecycle next** | Genuine disposable-target lifecycle observation | **Implemented / review** | Live WinUAE AmigaOS disposable PASS prepared for review; FakeAmiga ≠ genuine acceptance; no AE resume |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | AmigaOS target profile; generalise ApolloOS-specific assumptions |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
@@ -125,14 +125,18 @@ catalogue expansion (suspended).
 - Offline reference chain and negatives
   ([`discovery/lifecycle-offline-foundation-acceptance.md`](discovery/lifecycle-offline-foundation-acceptance.md)).
 
-**Next (prepared, not executed):**
+**Next (approved; genuine disposable evidence prepared for review):**
 
 - `GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION` —
-  [`discovery/genuine-disposable-lifecycle-observation-objective.md`](discovery/genuine-disposable-lifecycle-observation-objective.md).
-- Disposable target only; durable raw artefacts; independently verified
-  process termination, target health and resource reclamation.
-- **Do not** resume ApolloExplorer; **do not** treat offline PASS as genuine
-  target acceptance; preserve `v0.1.0rc1`, catalogue and rejected-run evidence.
+  [`discovery/genuine-disposable-lifecycle-observation-objective.md`](discovery/genuine-disposable-lifecycle-observation-objective.md);
+  acceptance evidence:
+  [`discovery/genuine-disposable-lifecycle-observation-acceptance.md`](discovery/genuine-disposable-lifecycle-observation-acceptance.md).
+- Live disposable **WinUAE AmigaOS** only for genuine acceptance; FakeAmiga /
+  offline fixtures remain rehearsal/negatives.
+- Durable raw artefacts; semantic validation; independently observed Echo
+  termination, screen-text health, ownership cleanup, baseline-relative reclaim.
+- **Do not** resume ApolloExplorer; preserve `v0.1.0rc1`, catalogue and
+  rejected-run evidence.
 
 ---
 

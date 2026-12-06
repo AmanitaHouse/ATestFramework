@@ -148,7 +148,7 @@ def test_reference_negative_substitutions_refuse_success(store, fault, expect):
     assert expect in _haystack(result)
 
 
-def test_non_fictional_lifecycle_remains_disabled(tmp_path):
+def test_non_fictional_lifecycle_blocked_without_disposable_marker(tmp_path):
     from atestframework.adapt.protocol import CapabilitySet
     from atestframework.adapt.simulated import SimulatedAdapter
     from dataclasses import dataclass
@@ -185,4 +185,4 @@ def test_non_fictional_lifecycle_remains_disabled(tmp_path):
     result = runner.run(_ref_def(), lifecycle_authorisation=auth)
     assert result.functional == FunctionalVerdict.NOT_EXECUTED
     assert result.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
-    assert "disabled" in _haystack(result)
+    assert "disposable" in _haystack(result)

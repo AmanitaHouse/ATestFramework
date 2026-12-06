@@ -256,11 +256,23 @@ class LifecycleRunner:
             try:
                 caps = self.adapter.probe_capabilities()
                 if lifecycle_stateful and not caps.fictional:
-                    raise AdmissionError(
-                        "non-fictional lifecycle.application execution is disabled "
-                        "until the offline reference evidence chain is accepted",
-                        test_specific=False,
+                    # Offline foundation accepted (ADR-0013). Genuine non-fictional
+                    # lifecycle is admitted only for disposable WinUAE observation.
+                    disposable_ok = (
+                        getattr(
+                            self.adapter,
+                            "disposable_lifecycle_observation",
+                            False,
+                        )
+                        is True
                     )
+                    if not disposable_ok:
+                        raise AdmissionError(
+                            "non-fictional lifecycle.application execution is "
+                            "disabled outside disposable WinUAE lifecycle "
+                            "observation (physical ApolloOS / AE remain blocked)",
+                            test_specific=False,
+                        )
                 if lifecycle_stateful:
                     if lifecycle_auth is None:
                         if not caps.fictional:

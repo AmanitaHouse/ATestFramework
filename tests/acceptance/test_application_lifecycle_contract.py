@@ -446,7 +446,7 @@ class _NonFictionalLifecycleAdapter(SimulatedAdapter):
         return snap
 
 
-def test_non_fictional_lifecycle_disabled_until_reference_accepted(store):
+def test_non_fictional_lifecycle_blocked_without_disposable_marker(store):
     adapter = _NonFictionalLifecycleAdapter()
     auth = seal_lifecycle_objective_authorisation(
         objective_id="objective.lifecycle.live",
@@ -465,7 +465,7 @@ def test_non_fictional_lifecycle_disabled_until_reference_accepted(store):
     blocked = runner.run(_lifecycle_def(), lifecycle_authorisation=auth)
     assert blocked.functional == FunctionalVerdict.NOT_EXECUTED
     assert blocked.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
-    assert "disabled" in _haystack(blocked)
+    assert "disposable" in _haystack(blocked)
 
 
 def test_omitted_paths_fail_in_execute_and_final_bundles(store):
