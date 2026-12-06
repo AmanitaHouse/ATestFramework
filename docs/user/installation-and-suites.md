@@ -14,10 +14,16 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate
 # Unix:    source .venv/bin/activate
 python -m pip install -U pip
-python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@<tag-or-commit>"
-# or a locally built wheel:
-# python -m pip install atestframework-<version>-py3-none-any.whl
+# the 0.1.0rc2 release wheel, after checking it against SHA256SUMS:
+python -m pip install atestframework-0.1.0rc2-py3-none-any.whl
+# or from a tag or commit:
+# python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@<tag-or-commit>"
 ```
+
+Release assets (wheel, sdist, `SHA256SUMS` and verification reports) are on the
+[GitHub release page](https://github.com/AmanitaHouse/ATestFramework/releases);
+the [`0.1.0rc2` release notes](../releases/0.1.0rc2-developer-preview.md#installation)
+show how to check the hash. The package is not published on PyPI.
 
 The [Quick start](quick-start.md#1-install-the-package-non-editable) compares the
 installation sources. Editable installs (`python -m pip install -e ".[dev]"`) are
@@ -32,8 +38,7 @@ atest list-adapters
 # confined_echo_shell, plus any adapters registered by extensions
 ```
 
-The development version (after `v0.1.0rc1`) also lists the `disposable_lifecycle`
-adapter and provides:
+`0.1.0rc2` and later also list the `disposable_lifecycle` adapter and provide:
 
 ```bash
 atest --version
@@ -41,7 +46,7 @@ atest list-capabilities
 # operations, assertions, evidence kinds, environments and write scopes
 ```
 
-The published `0.1.0rc1` rejects these two commands; the
+The earlier `0.1.0rc1` rejects these two commands; the
 [Quick start](quick-start.md#if-you-installed-010rc1) lists the other differences.
 
 ## Target configuration (separate from tests)
@@ -145,7 +150,7 @@ Unknown fields, wrong types, an empty `tests` list and `expected` entries for te
 not in the suite are refused with `atest: error: <manifest>: invalid suite manifest:
 ...` (exit `1`) before any test runs. If any listed test does not run (for example
 because the target is held), the suite reports `SUITE_INFRA_FAIL` and lists those
-tests under `not_executed`. The published `0.1.0rc1` performs none of these checks.
+tests under `not_executed`. The earlier `0.1.0rc1` performs none of these checks.
 
 ## Trusted extensions (not a sandbox)
 

@@ -12,7 +12,8 @@ scopes of your installation.
 | Python | 3.11 or later. Host CI covers 3.11 and 3.15; the installed-package verification also ran on 3.13. |
 | Operating systems | Windows and Linux hosts are tested in Host CI and by the installed-package verification. Managed emulator sessions require Windows or Linux. |
 | Runtime dependencies | None. The package uses only the standard library. |
-| Distribution | Git URL or locally built wheel. Not published on PyPI. |
+| Distribution | GitHub release assets (wheel, sdist, `SHA256SUMS`, verification reports), a git tag or commit, or a locally built wheel. Not published on PyPI. |
+| Licence | MIT, Copyright (c) 2026 AmanitaHouse; `LICENSE` is included in the wheel and the sdist. |
 
 ## Adapters
 
@@ -71,16 +72,18 @@ without changing the framework.
 - **Repository tools are not packaged.** Scripts under `tools/` (for example
   `tools/disposable_winuae_session.py`) are available from a framework checkout
   only; the wheel contains the `atestframework` package and the `atest` command.
-- **The sdist contains only the package source**, the README and the build
-  configuration; tests, examples and documentation are in the repository.
+- **The sdist contains only the package source**, the README, `LICENSE` and the
+  build configuration; tests, examples and documentation are in the repository.
+- **Builds are not byte-reproducible.** Check release files against the published
+  `SHA256SUMS` rather than against a local build.
 - **ApolloOS catalogue expansion is suspended.** The 138-case validation baseline
   and its known defects are preserved as evidence, not as a consumer feature.
 
 ### Version identity
 
 The package version is defined once, in `atestframework.__version__`, and the wheel
-metadata is derived from it. The published developer preview is `0.1.0rc1`.
-Development after that preview still reports `0.1.0rc1` until the next preview is
-cut, so a version number alone does not distinguish them: pin a commit when
-installing unreleased development. See
-[next developer-preview requirements](../releases/next-developer-preview-requirements.md).
+metadata is derived from it. The current developer preview is `0.1.0rc2`
+([release notes](../releases/0.1.0rc2-developer-preview.md)); the earlier
+`0.1.0rc1` remains available from its tag. Development after `0.1.0rc2` still
+reports `0.1.0rc2` until the next version is set, so a version number alone does
+not distinguish them: pin a commit when installing unreleased development.

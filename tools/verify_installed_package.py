@@ -31,6 +31,7 @@ from email.parser import Parser
 from pathlib import Path
 
 from owned_scratch import OwnedScratch, ScratchRefused
+from write_once import OutputRefused, check_new_output, write_new_text
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -169,17 +170,35 @@ def check_wheel(checks: Checks, wheel: Path, version: str) -> None:
     py_in_wheel = {n for n in names if n.endswith(".py")}
     missing = sorted(source_modules() - py_in_wheel)
     checks.record("wheel_contains_every_source_module", not missing, f"{len(py_in_wheel)} modules" if not missing else f"missing {missing[:5]}")
+    licence_member = dist_info + "licenses/LICENSE"
+    licence_text = ""
+    if licence_member in names:
+        with zipfile.ZipFile(wheel) as zf:
+            licence_text = zf.read(licence_member).decode("utf-8")
+    checks.record(
+        "wheel_license_file",
+        meta.get_all("License-File") == ["LICENSE"] and same_licence(licence_text),
+        f"{licence_member}; License-File: {meta.get_all('License-File')}",
+    )
+
+
+def same_licence(text: str) -> bool:
+    expected = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    return bool(text) and text.replace("\r\n", "\n").strip() == expected.replace("\r\n", "\n").strip()
 
 
 def check_sdist(checks: Checks, sdist: Path, version: str) -> None:
     prefix = f"atestframework-{version}/"
     with tarfile.open(sdist) as tf:
         names = {m.name for m in tf.getmembers()}
+        licence = tf.extractfile(prefix + "LICENSE") if prefix + "LICENSE" in names else None
+        licence_text = licence.read().decode("utf-8") if licence else ""
     checks.record("sdist_filename", sdist.name == f"atestframework-{version}.tar.gz", sdist.name)
     required = {prefix + "pyproject.toml", prefix + "README.md", prefix + "PKG-INFO"}
     checks.record("sdist_has_project_files", required <= names, ", ".join(sorted(n[len(prefix):] for n in required - names)) or "pyproject.toml, README.md, PKG-INFO")
     missing = sorted(m for m in source_modules() if prefix + "src/" + m not in names)
     checks.record("sdist_contains_every_source_module", not missing, "" if not missing else f"missing {missing[:5]}")
+    checks.record("sdist_license_file", same_licence(licence_text), "LICENSE matches the checkout's LICENSE")
 
 
 def check_sdist_rebuild(checks: Checks, sdist: Path, wheel: Path, work: Path) -> None:
@@ -343,7 +362,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workdir", type=Path,
                         help="New scratch directory to create; it must not exist yet and must not overlap "
                              "the checkout, --dist-dir or --report (default: new temporary directory)")
-    parser.add_argument("--report", type=Path, help="Write the JSON report here")
+    parser.add_argument("--report", type=Path,
+                        help="Write the JSON report to this new file; an existing file, or a path inside "
+                             "--dist-dir or the package source, is refused")
     parser.add_argument("--skip-sdist-rebuild", action="store_true",
                         help="Do not rebuild a wheel from the sdist (that step downloads build requirements)")
     parser.add_argument("--keep", action="store_true", help="Keep the scratch directory")
@@ -352,6 +373,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.dist_dir and not args.dist_dir.is_dir():
         print(f"verify_installed_package: refused: --dist-dir {args.dist_dir} is not a directory", file=sys.stderr)
         return 1
+    report_path = None
+    if args.report:
+        try:
+            report_path = check_new_output(
+                args.report, keep_clear_of={"dist directory": args.dist_dir, "package source tree": SRC},
+            )
+        except OutputRefused as exc:
+            print(f"verify_installed_package: refused: --report {exc}", file=sys.stderr)
+            return 1
     try:
         scratch = OwnedScratch.create(
             args.workdir,
@@ -380,6 +410,10 @@ def main(argv: list[str] | None = None) -> int:
         if not args.dist_dir:
             build_distributions(dist_dir)
         wheel, sdist = find_dists(dist_dir)
+        report["distributions"] = {
+            "wheel": {"name": wheel.name, "sha256": sha256(wheel), "bytes": wheel.stat().st_size},
+            "sdist": {"name": sdist.name, "sha256": sha256(sdist), "bytes": sdist.stat().st_size},
+        }
         check_wheel(checks, wheel, version)
         check_sdist(checks, sdist, version)
         if not args.skip_sdist_rebuild:
@@ -393,10 +427,12 @@ def main(argv: list[str] | None = None) -> int:
         install_checks(checks, py, wheel, venv_dir, consumer, version)
         consumer_scenarios(checks, py, atest, consumer, version)
 
-        report["distributions"] = {
-            "wheel": {"name": wheel.name, "sha256": sha256(wheel), "bytes": wheel.stat().st_size},
-            "sdist": {"name": sdist.name, "sha256": sha256(sdist), "bytes": sdist.stat().st_size},
-        }
+        recorded = report["distributions"]
+        checks.record(
+            "distributions_unchanged_during_verification",
+            sha256(wheel) == recorded["wheel"]["sha256"] and sha256(sdist) == recorded["sdist"]["sha256"],
+            "SHA-256 of both files identical before and after",
+        )
     except SystemExit as exc:
         error = str(exc.code)
         print(f"verify_installed_package: {error}", file=sys.stderr)
@@ -412,10 +448,14 @@ def main(argv: list[str] | None = None) -> int:
     if error:
         report["error"] = error
     report["result"] = "PASS" if passed else "FAIL"
-    if args.report:
-        args.report.parent.mkdir(parents=True, exist_ok=True)
-        args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(f"PACKAGE_VERIFICATION_{report['result']} ({sum(i['ok'] for i in checks.items)}/{len(checks.items)} checks)")
+    if report_path:
+        try:
+            write_new_text(report_path, json.dumps(report, indent=2) + "\n")
+        except FileExistsError:
+            print(f"verify_installed_package: report {args.report} appeared during verification; not overwritten",
+                  file=sys.stderr)
+            passed = False
+    print(f"PACKAGE_VERIFICATION_{'PASS' if passed else 'FAIL'} ({sum(i['ok'] for i in checks.items)}/{len(checks.items)} checks)")
     return 0 if passed else 1
 
 

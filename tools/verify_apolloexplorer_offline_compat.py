@@ -6,9 +6,11 @@ ApolloExplorer checkout.
 
 1. Hashes ApolloExplorer's protected evidence (atest/evidence/{adoption,review,raw},
    atest/artifacts) and records ``git status`` before and after.
-2. Builds the framework wheel and installs it non-editably into a fresh virtual
-   environment in an owned scratch directory (ApolloExplorer's own pinned venv
-   is not touched).
+2. Builds the framework wheel (or takes the exact wheel given with ``--wheel``)
+   and installs it non-editably into a fresh virtual environment in an owned
+   scratch directory. ApolloExplorer's own pinned venv is not touched, and its
+   framework pin (``atest/pyproject.toml``, the adoption harness constant and the
+   pinned venv's install record) is hashed before and after.
 3. Runs ApolloExplorer's offline unit tests as they are. Its adoption harness
    accepts only the pinned VCS installation, so the pinned-commit tests are
    expected to refuse a locally built wheel.
@@ -23,7 +25,8 @@ The stubbed gate is always disclosed: this is not unconditional compatibility.
 
 Usage:
   python tools/verify_apolloexplorer_offline_compat.py --consumer <ApolloExplorer checkout>
-      --amigent <AmiGent checkout> --report <path> [--workdir <new scratch dir>]
+      --amigent <AmiGent checkout> --report <new path> [--workdir <new scratch dir>]
+      [--wheel <atestframework wheel>]
 """
 from __future__ import annotations
 
@@ -32,12 +35,14 @@ import hashlib
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import venv
 from pathlib import Path
 
 from owned_scratch import OwnedScratch, ScratchRefused, overlaps
+from write_once import OutputRefused, check_new_output, write_new_text
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
 PROTECTED = ("evidence/adoption", "evidence/review", "evidence/raw", "artifacts")
@@ -77,6 +82,28 @@ def digests(atest: Path) -> dict[str, str]:
             if p.is_file():
                 out[p.relative_to(atest).as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
     return out
+
+
+def dependency_pin(atest: Path) -> dict:
+    """Read-only record of where ApolloExplorer pins the framework, and to which commit."""
+    sources = {
+        "pyproject.toml": (atest / "pyproject.toml", re.compile(r"ATestFramework\.git@([0-9a-f]{40})")),
+        "tools/run_ae_lifecycle_adoption.py": (atest / "tools" / "run_ae_lifecycle_adoption.py",
+                                               re.compile(r'PINNED_FRAMEWORK_COMMIT = "([0-9a-f]{40})"')),
+    }
+    installed = [*atest.glob(".venv*/Lib/site-packages/atestframework-*.dist-info/direct_url.json"),
+                 *atest.glob(".venv*/lib/python*/site-packages/atestframework-*.dist-info/direct_url.json")]
+    for direct_url in sorted(installed):
+        sources[direct_url.relative_to(atest).as_posix()] = (direct_url, re.compile(r'"commit_id": "([0-9a-f]{40})"'))
+    record = {}
+    for name, (path, pattern) in sources.items():
+        if path.is_file():
+            data = path.read_bytes()
+            match = pattern.search(data.decode("utf-8", errors="replace"))
+            record[name] = {"sha256": hashlib.sha256(data).hexdigest(), "commit": match.group(1) if match else None}
+        else:
+            record[name] = {"sha256": None, "commit": None}
+    return record
 
 
 def run(cmd, cwd: Path, extra_env: dict | None = None) -> subprocess.CompletedProcess:
@@ -128,6 +155,13 @@ def evaluate(report: dict) -> list[str]:
     suite = report.get("simulated_suite") or {}
     if suite.get("returncode") != 0 or suite.get("label") != "SUITE_PASS":
         problems.append(f"simulated suite: exit {suite.get('returncode')} label {suite.get('label')}")
+    pin = report.get("dependency_pin")
+    if pin is not None:
+        if pin.get("before") != pin.get("after"):
+            problems.append("ApolloExplorer's framework dependency pin changed")
+        declared = {v.get("commit") for k, v in (pin.get("before") or {}).items() if not k.startswith(".venv")}
+        if None in declared or len(declared) != 1:
+            problems.append(f"ApolloExplorer's framework pin is missing or inconsistent: {sorted(map(str, declared))}")
     evidence = report.get("protected_evidence") or {}
     if not evidence.get("files"):
         problems.append("no protected evidence files found; is --consumer the ApolloExplorer checkout?")
@@ -138,15 +172,20 @@ def evaluate(report: dict) -> list[str]:
     return problems
 
 
-def exercise_wheel(report: dict, atest: Path, amigent: Path, work: Path) -> None:
+def exercise_wheel(report: dict, atest: Path, amigent: Path, work: Path, given_wheel: Path | None = None) -> None:
     (work / "plugins").mkdir()
     (work / "plugins" / "ae_pin_stub.py").write_text(PIN_STUB, encoding="utf-8")
 
-    proc = run([sys.executable, "-m", "build", "--wheel", "--outdir", work / "dist", FRAMEWORK], cwd=work)
-    wheels = sorted((work / "dist").glob("atestframework-*.whl"))
-    if proc.returncode != 0 or len(wheels) != 1:
-        raise StepFailed(f"wheel build failed: {(proc.stderr or proc.stdout)[-500:]}")
-    wheel = wheels[0]
+    if given_wheel is not None:
+        wheel = given_wheel
+        report["wheel_source"] = "given (--wheel); not rebuilt"
+    else:
+        proc = run([sys.executable, "-m", "build", "--wheel", "--outdir", work / "dist", FRAMEWORK], cwd=work)
+        wheels = sorted((work / "dist").glob("atestframework-*.whl"))
+        if proc.returncode != 0 or len(wheels) != 1:
+            raise StepFailed(f"wheel build failed: {(proc.stderr or proc.stdout)[-500:]}")
+        wheel = wheels[0]
+        report["wheel_source"] = "built from the framework checkout"
     report["wheel"] = {"name": wheel.name, "sha256": hashlib.sha256(wheel.read_bytes()).hexdigest()}
 
     venv.create(work / "venv", with_pip=True)
@@ -195,9 +234,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workdir", type=Path,
                         help="New scratch directory to create; it must not exist yet and must not overlap "
                              "any checkout or the report (default: new temporary directory)")
+    parser.add_argument("--wheel", type=Path,
+                        help="Check this exact wheel (for example a release asset) instead of building one")
     args = parser.parse_args(argv)
+    given_wheel = None
+    if args.wheel:
+        given_wheel = args.wheel.resolve()
+        if not given_wheel.is_file() or not given_wheel.name.startswith("atestframework-") \
+                or given_wheel.suffix != ".whl":
+            print(f"refused: --wheel {args.wheel} is not an atestframework wheel file", file=sys.stderr)
+            return 1
 
-    consumer, amigent, report_path = args.consumer.resolve(), args.amigent.resolve(), args.report.resolve()
+    consumer, amigent = args.consumer.resolve(), args.amigent.resolve()
+    try:
+        report_path = check_new_output(args.report, keep_clear_of={"package source tree": FRAMEWORK / "src"})
+    except OutputRefused as exc:
+        print(f"refused: --report {exc}", file=sys.stderr)
+        return 1
     atest = consumer / "atest"
     if not (atest / "suite.manifest.json").is_file():
         print(f"refused: {args.consumer} is not an ApolloExplorer checkout (no atest/suite.manifest.json)",
@@ -237,8 +290,9 @@ def main(argv: list[str] | None = None) -> int:
         "python": platform.python_version(),
     }
     before = digests(atest)
+    pin_before = dependency_pin(atest)
     try:
-        exercise_wheel(report, atest, amigent, scratch.path)
+        exercise_wheel(report, atest, amigent, scratch.path, given_wheel)
     except StepFailed as exc:
         report["error"] = str(exc)
     finally:
@@ -253,6 +307,8 @@ def main(argv: list[str] | None = None) -> int:
         "manifest_sha256_after": hashlib.sha256(json.dumps(after, sort_keys=True).encode()).hexdigest(),
         "changed": sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k)),
     }
+    pin_after = dependency_pin(atest)
+    report["dependency_pin"] = {"before": pin_before, "after": pin_after, "unchanged": pin_before == pin_after}
     report["ae_status_after"] = git("status", "--short").splitlines()
     report["ae_worktree_unchanged"] = report["ae_status_before"] == report["ae_status_after"]
 
@@ -260,8 +316,11 @@ def main(argv: list[str] | None = None) -> int:
     report["result"] = "FAIL" if problems else RESULT_COMPATIBLE
     report["disclosure"] = DISCLOSURE
     report["problems"] = problems
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    try:
+        write_new_text(report_path, json.dumps(report, indent=2) + "\n")
+    except FileExistsError:
+        print(f"report {args.report} appeared during the run; not overwritten", file=sys.stderr)
+        return 1
     for problem in problems:
         print(f"problem: {problem}", file=sys.stderr)
     print(f"AE_OFFLINE_COMPAT_{report['result']}")
