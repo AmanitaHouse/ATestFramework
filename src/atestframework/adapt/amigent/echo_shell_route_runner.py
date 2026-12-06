@@ -294,50 +294,28 @@ def run_echo_shell_route(
 
         shell = _find_shell(ui_tree())
         _require("I1_type_execute_no_return", "amiga_type", {"text": INVOKE_EXECUTE})
-        if shell is not None and click is not None:
-            click(
-                int(shell["x"]) + max(40, int(shell["w"]) // 2),
-                int(shell["y"]) + 8,
-                "left",
-                False,
-            )
-            time.sleep(0.25)
-        # Type without Return; verify exact pending command; then Return once.
-        type_text(INVOKE_EXECUTE)
-        note("I1_type_execute_no_return", "amiga_type", INVOKE_EXECUTE)
-        time.sleep(0.15)
-        _require("I2_verify_execute_on_screen", "amiga_screen_text", {})
-        text_cmd = screen_text()
-        note("I2_verify_execute_on_screen", "amiga_screen_text", text_cmd[:500])
-        pending = pending_command_body(text_cmd) or ""
-        if looks_concatenated(pending, INVOKE_EXECUTE):
-            raise EchoShellRouteHalt(
-                "UNCERTAIN-HALT",
-                f"concatenated Execute command before Return: {pending!r}",
-            )
-        if not command_visible_as_typed(text_cmd, INVOKE_EXECUTE):
-            if "C:Execute" not in text_cmd and SCRIPT_PATH not in text_cmd:
-                raise EchoShellRouteHalt(
-                    "UNCERTAIN-HALT",
-                    "execute command not observed as pending before Return",
-                )
-            # Fallback: screen shows command but prompt parse failed — still
-            # refuse if pending body is a non-empty mismatch.
-            if pending.strip() and pending.strip() != INVOKE_EXECUTE.strip():
-                raise EchoShellRouteHalt(
-                    "UNCERTAIN-HALT",
-                    f"pending command mismatch before Return: {pending!r}",
-                )
         _require("I3_key_return_once", "amiga_key", {"combo": "return"})
-        key("return")
-        note("I3_key_return_once", "amiga_key", "return")
-        time.sleep(0.3)
-        after_exec = screen_text()
-        if command_visible_as_typed(after_exec, INVOKE_EXECUTE):
-            raise EchoShellRouteHalt(
-                "UNCERTAIN-HALT",
-                "lost Return: Execute still pending on Shell command line",
+        try:
+            delivery = deliver_shell_command(
+                command=INVOKE_EXECUTE,
+                type_text=type_text,
+                key=key,
+                screen_text=screen_text,
+                shell=shell,
+                click=click,
+                settle_after_return=0.8,
             )
+        except ShellCommandDeliveryError as exc:
+            raise EchoShellRouteHalt(
+                "UNCERTAIN-HALT", f"Execute delivery failed: {exc}"
+            ) from exc
+        note("I1_type_execute_no_return", "amiga_type", INVOKE_EXECUTE)
+        note("I3_key_return_once", "amiga_key", "return")
+        note(
+            "I2_verify_execute_on_screen",
+            "amiga_screen_text",
+            (delivery.screen_after_return or "")[:500],
+        )
 
         deadline = time.monotonic() + poll_seconds
         have_out = have_rc = False

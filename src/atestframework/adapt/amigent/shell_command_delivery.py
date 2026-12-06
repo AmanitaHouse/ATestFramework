@@ -217,11 +217,27 @@ def deliver_shell_command(
             f"expected {command!r}, got {pending_command_body(pre_return)!r}"
         )
 
+    # Re-focus the Shell immediately before submit; long commands can leave
+    # focus ambiguous after typing.
+    if shell is not None:
+        focus_shell_window(shell=shell, click=click)
+        time.sleep(0.1)
     key("return")
-    time.sleep(settle_after_return)
+    time.sleep(max(float(settle_after_return), 0.8))
     after = screen_text()
     pending = pending_command_body(after)
+    notes = ["delivered_once"]
     # Lost Return: exact command still pending on the prompt.
+    if pending is not None and pending.strip() == command.strip():
+        # One alternate submit key only; still fail closed if unresolved.
+        if shell is not None:
+            focus_shell_window(shell=shell, click=click)
+            time.sleep(0.1)
+        key("enter")
+        notes.append("enter_retry_after_lost_return")
+        time.sleep(max(float(settle_after_return), 0.8))
+        after = screen_text()
+        pending = pending_command_body(after)
     if pending is not None and pending.strip() == command.strip():
         raise ShellCommandDeliveryError(
             f"lost Return: command still pending after submit: {pending!r}"
@@ -230,13 +246,14 @@ def deliver_shell_command(
         raise ShellCommandDeliveryError(
             f"concatenated command after failed submit: {pending!r}"
         )
+    notes.append("return_confirmed_not_pending")
 
     return DeliveryResult(
         command=command,
         screen_before_type=before[:2000],
         screen_before_return=pre_return[:2000],
         screen_after_return=after[:2000],
-        notes=["delivered_once", "return_confirmed_not_pending"],
+        notes=notes,
     )
 
 
