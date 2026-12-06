@@ -864,7 +864,8 @@ def test_managed_session_identity_mismatches_teardown_and_unrelated_preservation
                     objective_id="WRONG_OBJECTIVE",
                 )
 
-            # Exclusive disposition lock held by another run -> refused when allow_active_self_lock=False.
+            # Exclusive disposition lock: refused when allow_active_self_lock=False,
+            # permitted for the active same-PID LifecycleRunner when allow_active_self_lock=True!
             other_store = DispositionStore(Path(reg.authoritative_disposition_dir))
             other_run_id = other_store.begin_execution(reg.machine_id, "other-run")
             try:
@@ -874,6 +875,12 @@ def test_managed_session_identity_mismatches_teardown_and_unrelated_preservation
                         machine_id=reg.machine_id,
                         allow_active_self_lock=False,
                     )
+                self_lock_receipt = verify_live_session_target_admission(
+                    harness.registry,
+                    machine_id=reg.machine_id,
+                    allow_active_self_lock=True,
+                )
+                assert self_lock_receipt.session_pid == session.identity.pid
             finally:
                 other_store._release_exclusion_for_run(reg.machine_id, other_run_id)
 

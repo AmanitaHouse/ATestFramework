@@ -893,6 +893,7 @@ class DisposableTargetRegistry:
         candidate: DisposableTargetRegistration,
         *,
         allow_same_machine_update: bool = False,
+        read_only_recheck: bool = False,
     ) -> EmulatorConfigVerification:
         """Verify digests, emulator config, provenance, and non-aliased storage isolation."""
         candidate.validate_structure()
@@ -1059,15 +1060,10 @@ class DisposableTargetRegistry:
         # 8. Check against all other registered targets in the registry.
         for other in self.list_registrations():
             if other.machine_id == candidate.machine_id:
-                if not allow_same_machine_update:
+                if not allow_same_machine_update and not read_only_recheck:
                     raise TargetAdmissionError(
                         f"conflicting target identity: {candidate.machine_id!r} is already registered"
                     )
-                # Updating an existing registration must never alter disposition_dir,
-                # writable storage, or endpoint while held!
-                ok, reason, _disp = inspect_disposition_readonly(
-                    Path(other.authoritative_disposition_dir), other.machine_id
-                )
                 other_disp_id = canonicalise_host_path(
                     other.authoritative_disposition_dir, must_exist=False
                 )
@@ -1077,11 +1073,16 @@ class DisposableTargetRegistry:
                         f"(existing={other.authoritative_disposition_dir!r}, "
                         f"proposed={candidate.authoritative_disposition_dir!r})"
                     )
-                if not ok:
-                    raise TargetAdmissionError(
-                        f"refusing registration modification for held target "
-                        f"{candidate.machine_id!r}: {reason}"
+                if not read_only_recheck:
+                    # Updating an existing registration must never alter a held target!
+                    ok, reason, _disp = inspect_disposition_readonly(
+                        Path(other.authoritative_disposition_dir), other.machine_id
                     )
+                    if not ok:
+                        raise TargetAdmissionError(
+                            f"refusing registration modification for held target "
+                            f"{candidate.machine_id!r}: {reason}"
+                        )
                 continue
 
             if int(other.endpoint_port) == int(candidate.endpoint_port):
@@ -1243,7 +1244,7 @@ def verify_prelaunch_target_admission(
 
     grant = reg.find_objective_grant(objective_id)
     cfg_ver = registry.verify_registration_integrity_and_isolation(
-        reg, allow_same_machine_update=True
+        reg, read_only_recheck=True
     )
 
     # Verify the authoritative disposition store is actually writable for run/taint records.
@@ -1360,7 +1361,7 @@ def verify_live_session_target_admission(
 
     # Re-verify digests & storage isolation (catches post-registration tampering/aliases).
     registry.verify_registration_integrity_and_isolation(
-        reg, allow_same_machine_update=True
+        reg, read_only_recheck=True
     )
 
     # Require live ManagedSession owning the exact registered endpoint.
