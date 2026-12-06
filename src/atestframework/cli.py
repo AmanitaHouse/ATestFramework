@@ -199,12 +199,11 @@ def _seal_for_registered_target(
         TargetAdmissionError,
         verify_live_session_target_admission,
     )
-    from atestframework.amiga_dos_oracle import ORACLE_COMMAND_ABSOLUTE
+    from atestframework.admit.registered_binding import enforce_objective_grant_scope
     from atestframework.lifecycle.application_lifecycle import (
         lifecycle_required,
         seal_lifecycle_objective_authorisation,
     )
-    from atestframework.validate.validate import required_capabilities_for
 
     if not lifecycle_required(defn):
         return None
@@ -219,24 +218,10 @@ def _seal_for_registered_target(
         return None
 
     grant = receipt.objective_grant
-    needed_caps = required_capabilities_for(defn)
-    if not needed_caps.issubset(set(grant.permitted_capabilities)):
+    try:
+        enforce_objective_grant_scope(reg, grant, defn, adapter_name=adapter_name)
+    except TargetAdmissionError:
         return None
-    if any(
-        o.op.lower() not in {p.lower() for p in grant.permitted_prepare_ops}
-        for o in defn.prepare
-    ):
-        return None
-    if any(
-        o.op.lower() not in {c.lower() for c in grant.permitted_cleanup_ops}
-        for o in defn.cleanup
-    ):
-        return None
-    for op in defn.execute:
-        if op.op.lower() == "observe_application_lifecycle":
-            cmd = str(op.args.get("command") or ORACLE_COMMAND_ABSOLUTE)
-            if cmd not in set(grant.allowed_commands):
-                return None
 
     return seal_lifecycle_objective_authorisation(
         objective_id=grant.objective_id,
@@ -257,15 +242,25 @@ def _prepare_runtime(cfg: TargetConfig):
     from atestframework.admit.disposable_registry import (
         DisposableTargetRegistry,
         TargetAdmissionError,
+        TargetDisposition,
+        inspect_registered_disposition,
         normalise_loopback_host,
         verify_no_state_dir_bypass,
     )
+    from atestframework.admit.host_authority import resolve_authoritative_registry_root
 
     clear_extensions()
     clear_adapter_registry()
     ensure_builtin_adapters(force=True)
     if cfg.extensions:
         import_extension_modules(cfg.extensions)
+
+    if cfg.registry_dir and not cfg.registered_target:
+        # A consumer-supplied registry location never establishes authority.
+        try:
+            resolve_authoritative_registry_root(cfg.registry_dir)
+        except TargetAdmissionError as exc:
+            raise CliInputError(str(exc)) from exc
 
     auth_provider = None
     if cfg.registered_target:
@@ -276,10 +271,8 @@ def _prepare_runtime(cfg: TargetConfig):
                     f"{cfg.registered_target!r} must not set adapter_options.{forbidden_key}; "
                     "admission authority comes from the host registry and ManagedSession"
                 )
-        registry = DisposableTargetRegistry(
-            Path(cfg.registry_dir) if cfg.registry_dir else None
-        )
         try:
+            registry = DisposableTargetRegistry(cfg.registry_dir or None)
             reg = registry.load(cfg.registered_target)
             if cfg.adapter not in set(reg.permitted_adapters):
                 raise TargetAdmissionError(
@@ -315,15 +308,23 @@ def _prepare_runtime(cfg: TargetConfig):
                     f"conflicts with registered target {reg.machine_id!r}"
                 )
             state_dir = verify_no_state_dir_bypass(reg, cfg.state_dir)
+            # Lost, corrupt, relocated or unbound state refuses here; a held
+            # (for example TAINTED) target proceeds so the runner records
+            # PREREQUISITE_BLOCKED without contact.
+            ok, reason, disp = inspect_registered_disposition(
+                reg, registry_root=registry.root
+            )
+            if not ok and disp == TargetDisposition.UNKNOWN:
+                raise TargetAdmissionError(
+                    f"registered target {reg.machine_id!r} refused: {reason}"
+                )
         except TargetAdmissionError as exc:
             raise CliInputError(str(exc)) from exc
 
-        state_dir.mkdir(parents=True, exist_ok=True)
         store = DispositionStore(state_dir)
         effective_options = {
             **cfg.adapter_options,
             "_bound_registration": reg,
-            "registry_dir": str(registry.root),
             "host": reg.endpoint_host,
             "port": reg.endpoint_port,
             "machine_id": reg.machine_id,
@@ -341,37 +342,12 @@ def _prepare_runtime(cfg: TargetConfig):
         )
         return store, adapter, target_id, machine_id, state_dir, auth_provider
 
-    # Guard against omitting registered_target to bypass an existing registration/sentinel hold.
+    # Omitting registered_target must not bypass registration or a held disposition.
     if cfg.adapter == "disposable_lifecycle":
-        cand_machine = str(
-            cfg.machine_id
-            or cfg.adapter_options.get("machine_id")
-            or cfg.adapter_options.get("expected_machine_id")
-            or "disposable-amigaos-a4000"
-        ).strip()
-        registry = DisposableTargetRegistry(
-            Path(cfg.registry_dir) if cfg.registry_dir else None
+        raise CliInputError(
+            "adapter 'disposable_lifecycle' requires registered_target selecting a "
+            "target in the host's authoritative registry"
         )
-        sentinel = registry.get_sentinel(cand_machine)
-        if sentinel is not None and sentinel.authoritative_disposition_dir and cfg.state_dir:
-            auth_p = Path(sentinel.authoritative_disposition_dir).resolve()
-            req_p = Path(cfg.state_dir).resolve()
-            if auth_p != req_p:
-                # Only block when cand_machine actually matches the sentinel and port matches,
-                # so unregistered-identity / wrong-port pre-contact tests still hit adapter check.
-                cand_port = cfg.adapter_options.get("port", 16801)
-                if str(cand_port) == str(sentinel.endpoint_port):
-                    raise CliInputError(
-                        f"disposition bypass refused for protected target {cand_machine!r}: "
-                        f"requested state_dir {cfg.state_dir!r} does not match "
-                        f"authoritative disposition directory {str(auth_p)!r}"
-                    )
-        for existing in registry.list_registrations():
-            if existing.machine_id == cand_machine:
-                try:
-                    verify_no_state_dir_bypass(existing, cfg.state_dir)
-                except TargetAdmissionError as exc:
-                    raise CliInputError(str(exc)) from exc
 
     state_dir = Path(cfg.state_dir) if cfg.state_dir else default_state_dir()
     state_dir.mkdir(parents=True, exist_ok=True)

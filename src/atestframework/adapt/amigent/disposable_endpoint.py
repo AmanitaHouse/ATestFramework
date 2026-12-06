@@ -7,7 +7,6 @@ AmiGent channel is opened.
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from atestframework.adapt.errors import AdapterError
@@ -15,13 +14,12 @@ from atestframework.admit.disposable_registry import (
     LEGACY_DISPOSABLE_MACHINE_ID,
     LEGACY_DISPOSABLE_PORT,
     DisposableTargetRegistration,
-    DisposableTargetRegistry,
     LiveSessionAdmissionReceipt,
     TargetAdmissionError,
     is_loopback_host,
     normalise_loopback_host,
-    verify_live_session_target_admission,
 )
+from atestframework.admit.registered_binding import require_bound_loopback_contact
 
 # Historical protected defaults preserved (ADR-0014).
 DISPOSABLE_ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -119,52 +117,23 @@ def require_registered_disposable_for_loopback(
     host: str,
     port: int,
     adapter_name: str,
-    machine_id: str | None = None,
-    registry_dir: Path | str | None = None,
-    objective_id: str | None = None,
-    requested_state_dir: Path | str | None = None,
+    binding: Any,
     allow_active_self_lock: bool = True,
 ) -> LiveSessionAdmissionReceipt | None:
-    """Enforce registered disposable target & ManagedSession admission on loopback contact.
+    """Enforce the run's authoritative binding and live admission on loopback contact.
 
     Prevents alternative real-target adapters (such as ``confined_echo_shell``,
     ``PhysicalDosRegressionAdapter``, or ``PhysicalNativeCoverageAdapter``) from
-    bypassing target registration, authoritative disposition holds, or managed
-    session ownership when pointed at a loopback address.
+    bypassing target registration, the authoritative disposition, the registered
+    objective, or managed session ownership when pointed at a loopback address.
+    ``binding`` is set by ``LifecycleRunner`` via ``bind_registered_loopback_run``.
     """
-    if not is_loopback_host(host or ""):
-        return None
-
-    registry = DisposableTargetRegistry(
-        Path(registry_dir) if registry_dir is not None else None
-    )
-    resolved_machine = (machine_id or "").strip()
-    if not resolved_machine:
-        # Attempt unambiguous port lookup in registry; otherwise fall back to legacy id.
-        matches = [
-            r.machine_id
-            for r in registry.list_registrations()
-            if int(r.endpoint_port) == int(port)
-        ]
-        if len(matches) == 1:
-            resolved_machine = matches[0]
-        elif int(port) == DISPOSABLE_ALLOWED_PORT:
-            resolved_machine = DISPOSABLE_MACHINE_ID
-        else:
-            raise AdapterError(
-                f"loopback contact on {host}:{port} via {adapter_name!r} refused: "
-                "no registered disposable target owns this endpoint"
-            )
-
     try:
-        return verify_live_session_target_admission(
-            registry,
-            machine_id=resolved_machine,
-            objective_id=objective_id,
-            requested_state_dir=requested_state_dir,
-            requested_host=host,
-            requested_port=int(port),
+        return require_bound_loopback_contact(
+            host=host,
+            port=port,
             adapter_name=adapter_name,
+            binding=binding,
             allow_active_self_lock=allow_active_self_lock,
         )
     except TargetAdmissionError as exc:

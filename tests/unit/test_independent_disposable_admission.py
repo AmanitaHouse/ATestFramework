@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -29,27 +30,39 @@ from atestframework.adapt.amigent.physical_native_coverage_adapter import (
     PhysicalNativeCoverageAdapter,
 )
 from atestframework.adapt.errors import AdapterError
+from atestframework.admit import host_authority
 from atestframework.admit.disposable_registry import (
+    ACTIVE_OBJECTIVE_ENV,
     LEGACY_DISPOSABLE_MACHINE_ID,
     LEGACY_DISPOSABLE_PORT,
+    TARGET_REGISTRY_ENV,
     DisposableTargetRegistration,
     DisposableTargetRegistry,
     EmulatorConfigVerification,
     ObjectiveAuthorisationGrant,
-    ProtectedTargetSentinel,
     ProvisioningProvenance,
     ReadOnlyMediaRef,
     TargetAdmissionError,
     WritableStorageMount,
     inspect_disposition_readonly,
+    inspect_registered_disposition,
     register_emulator_verifier,
     verify_live_session_target_admission,
     verify_no_state_dir_bypass,
     verify_prelaunch_target_admission,
 )
+from atestframework.admit.host_authority import (
+    ProtectedTargetDeclaration,
+    establish_host_authority,
+)
+from atestframework.admit.registered_binding import (
+    RegisteredLoopbackBinding,
+    bind_registered_loopback_run,
+)
 from atestframework.amiga_dos_oracle import (
     AVAIL_COMMAND_ABSOLUTE,
     ORACLE_COMMAND_ABSOLUTE,
+    ORACLE_STDOUT,
     evaluate_avail_oracle,
 )
 from atestframework.cli import main as cli_main
@@ -153,8 +166,28 @@ class _StandInFakeEmulatorVerifier:
 register_emulator_verifier("fake_winuae", _StandInFakeEmulatorVerifier())
 
 
+@pytest.fixture
+def tmp_path(tmp_path: Path) -> Path:
+    # Registered paths must be canonical; CI temp dirs may use 8.3 short names.
+    return tmp_path.resolve()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_host_authority(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the per-user host authority anchor at a per-test location."""
+    anchor = tmp_path / "host-authority" / host_authority.AUTHORITY_FILENAME
+    monkeypatch.setattr(host_authority, "authority_file_path", lambda: anchor)
+    monkeypatch.delenv(TARGET_REGISTRY_ENV, raising=False)
+    monkeypatch.delenv(ACTIVE_OBJECTIVE_ENV, raising=False)
+    return anchor
+
+
 class _FixtureHarness:
-    """Reusable synthetic target-registry builder for isolated unit tests."""
+    """Reusable synthetic target-registry builder for isolated unit tests.
+
+    Establishes the host authority with a held legacy target declared from a
+    WinUAE configuration mounting its DH0/DH1, exactly as on a real host.
+    """
 
     def __init__(self, tmp_path: Path) -> None:
         self.base = tmp_path
@@ -184,17 +217,23 @@ class _FixtureHarness:
             reason="historical reclaim hold preserved",
             run_id="historical-run-001",
         )
-        self.sentinel = ProtectedTargetSentinel(
+        self.held_uae = _write_clean_uae(
+            self.held_root / "held-legacy.uae",
+            rom_path=self.rom_file,
+            dh0_dir=self.held_dh0,
+            dh1_dir=self.held_dh1,
+        )
+        self.held_declaration = ProtectedTargetDeclaration(
             machine_id=LEGACY_DISPOSABLE_MACHINE_ID,
             endpoint_port=LEGACY_DISPOSABLE_PORT,
-            writable_paths=(str(self.held_dh0), str(self.held_dh1)),
             authoritative_disposition_dir=str(self.held_disp_dir),
+            config_paths=(str(self.held_uae),),
+            writable_paths=(str(self.held_dh0), str(self.held_dh1)),
         )
-        self.registry = DisposableTargetRegistry(
-            self.registry_dir,
-            include_legacy_sentinel=False,
-            extra_sentinels=(self.sentinel,),
+        establish_host_authority(
+            self.registry_dir, protected_targets=(self.held_declaration,)
         )
+        self.registry = DisposableTargetRegistry()
 
     def build_registration(
         self,
@@ -212,6 +251,8 @@ class _FixtureHarness:
         extra_readonly: list[ReadOnlyMediaRef] | None = None,
         disp_dir: Path | None = None,
         cloned_from_held_target: bool = False,
+        uae_dir: Path | None = None,
+        adapters: tuple[str, ...] = ("disposable_lifecycle",),
     ) -> tuple[DisposableTargetRegistration, Path]:
         troot = self.base / "targets" / machine_id
         dh0 = dh0_dir or (troot / "DH0")
@@ -221,7 +262,8 @@ class _FixtureHarness:
         key_file = troot / "amigent.key"
         key_file.parent.mkdir(parents=True, exist_ok=True)
         key_file.write_text("test-secret-key-indep\n", encoding="utf-8")
-        uae_path = troot / f"{machine_id}.uae"
+        uae_path = (uae_dir or troot) / f"{machine_id}.uae"
+        uae_path.parent.mkdir(parents=True, exist_ok=True)
         _write_clean_uae(
             uae_path,
             rom_path=self.rom_file,
@@ -238,6 +280,7 @@ class _FixtureHarness:
                 authorised_under="ADR-0012",
                 permitted_capabilities=DEFAULT_CAPS,
                 allowed_commands=(ORACLE_COMMAND_ABSOLUTE, AVAIL_COMMAND_ABSOLUTE),
+                permitted_execute_ops=("observe_application_lifecycle",),
             ),
         )
         writable = [
@@ -281,6 +324,7 @@ class _FixtureHarness:
                 cloned_from_held_target=cloned_from_held_target,
             ),
             permitted_capabilities=DEFAULT_CAPS,
+            permitted_adapters=adapters,
             objective_grants=default_grants if grants is None else grants,
             key_path=str(key_file),
         )
@@ -612,8 +656,15 @@ def test_symlink_hardlink_and_windows_junction_aliases_refused(tmp_path: Path):
             )
         ],
     )
-    with pytest.raises(TargetAdmissionError, match="shares/aliases|identical filesystem object"):
+    with pytest.raises(TargetAdmissionError, match="hard link"):
         harness.registry.register(reg_hl)
+    # The second name also invalidates the original registration's boundary.
+    with pytest.raises(TargetAdmissionError, match="hard link"):
+        verify_prelaunch_target_admission(
+            harness.registry,
+            machine_id=reg1.machine_id,
+            objective_id="INDEPENDENT_DISPOSABLE_TARGET_ADMISSION",
+        )
 
     # Symlink alias (where OS allows unprivileged symlink creation).
     symlink_dir = tmp_path / "symlink-dh0"
@@ -627,7 +678,7 @@ def test_symlink_hardlink_and_windows_junction_aliases_refused(tmp_path: Path):
             port=_free_port(),
             dh0_dir=symlink_dir,
         )
-        with pytest.raises(TargetAdmissionError, match="protected target|shares/aliases"):
+        with pytest.raises(TargetAdmissionError, match="alias"):
             harness.registry.register(reg_sym)
 
     # Windows NTFS junction (both top-level mount AND nested junction inside DH0).
@@ -643,7 +694,7 @@ def test_symlink_hardlink_and_windows_junction_aliases_refused(tmp_path: Path):
             port=_free_port(),
             dh0_dir=junc_top,
         )
-        with pytest.raises(TargetAdmissionError, match="protected target|shares/aliases"):
+        with pytest.raises(TargetAdmissionError, match="alias"):
             harness.registry.register(reg_jtop)
 
         # Nested NTFS junction inside an otherwise fresh DH0 escaping mount root!
@@ -867,6 +918,10 @@ def test_managed_session_identity_mismatches_teardown_and_unrelated_preservation
             # Exclusive disposition lock: refused when allow_active_self_lock=False,
             # permitted for the active same-PID LifecycleRunner when allow_active_self_lock=True!
             other_store = DispositionStore(Path(reg.authoritative_disposition_dir))
+            record_file = (
+                Path(reg.authoritative_disposition_dir) / "targets" / f"{reg.machine_id}.json"
+            )
+            clean_bytes = record_file.read_bytes()
             other_run_id = other_store.begin_execution(reg.machine_id, "other-run")
             try:
                 with pytest.raises(TargetAdmissionError, match="blocked before contact"):
@@ -899,8 +954,16 @@ def test_managed_session_identity_mismatches_teardown_and_unrelated_preservation
                         machine_id=reg.machine_id,
                         allow_active_self_lock=True,
                     )
-                # Restore CLEAN for remainder of test.
-                (Path(reg.authoritative_disposition_dir) / "targets" / f"{reg.machine_id}.json").unlink()
+                # A missing record is lost state, even for the active run's own lock.
+                record_file.unlink()
+                with pytest.raises(TargetAdmissionError, match="missing"):
+                    verify_live_session_target_admission(
+                        harness.registry,
+                        machine_id=reg.machine_id,
+                        allow_active_self_lock=True,
+                    )
+                # Restore the initialised CLEAN record for the remainder of the test.
+                record_file.write_bytes(clean_bytes)
             finally:
                 other_store._release_exclusion_for_run(reg.machine_id, other_run_id)
 
@@ -1058,9 +1121,8 @@ def test_consumer_self_authorisation_and_alternative_loopback_adapters_refused(
         amigent_src=harness.amigent_stub,
         objective_authorised=True,
         require_tls=False,
-        registry_dir=harness.registry_dir,
     )
-    with pytest.raises(AdapterError, match="unknown disposable|not registered|loopback"):
+    with pytest.raises(AdapterError, match="not bound"):
         echo_adapter.capture_baseline()
 
     dos_adapter = PhysicalDosRegressionAdapter(
@@ -1071,7 +1133,7 @@ def test_consumer_self_authorisation_and_alternative_loopback_adapters_refused(
         amigent_src=harness.amigent_stub,
         objective_authorised=True,
     )
-    with pytest.raises(AdapterError, match="unknown disposable|not registered|loopback"):
+    with pytest.raises(AdapterError, match="not bound"):
         dos_adapter.capture_baseline()
 
     cov_adapter = PhysicalNativeCoverageAdapter(
@@ -1082,7 +1144,7 @@ def test_consumer_self_authorisation_and_alternative_loopback_adapters_refused(
         amigent_src=harness.amigent_stub,
         objective_authorised=True,
     )
-    with pytest.raises(AdapterError, match="unknown disposable|not registered|loopback"):
+    with pytest.raises(AdapterError, match="not bound"):
         cov_adapter.capture_baseline()
 
 
@@ -1295,3 +1357,536 @@ def test_simulated_avail_lifecycle_positive_and_wrong_expected_negative(tmp_path
     res_neg = runner.run(neg_defn)
     assert res_neg.functional == FunctionalVerdict.FAIL
     assert res_neg.infrastructure == InfrastructureOutcome.COMPLETED
+
+
+# ---------------------------------------------------------------------------
+# Correction pass regressions (PR #42 hold): authority, initialisation,
+# fail-closed protection, adapter binding.
+# ---------------------------------------------------------------------------
+
+_OBJECTIVE = "INDEPENDENT_DISPOSABLE_TARGET_ADMISSION"
+
+
+def _write_json(path: Path, data: dict) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def _lifecycle_test(tmp_path: Path) -> Path:
+    return _write_json(
+        tmp_path / "lifecycle-test.json",
+        {
+            "id": "authority-check",
+            "description": "lifecycle admission check",
+            "environment": "workbench",
+            "required_capabilities": ["lifecycle.application"],
+            "safety": {"write_scope": "ram_volatile"},
+            "execute": [{"op": "observe_application_lifecycle"}],
+            "assertions": [{"kind": "always_pass"}],
+        },
+    )
+
+
+def test_no_host_authority_refuses_admission(tmp_path: Path):
+    with pytest.raises(TargetAdmissionError, match="no authoritative host registry"):
+        DisposableTargetRegistry()
+    with pytest.raises(TargetAdmissionError, match="no authoritative host registry"):
+        DisposableTargetRegistry(tmp_path / "some-registry")
+
+
+def test_consumer_registry_roots_cannot_establish_alternative_authority(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    harness = _FixtureHarness(tmp_path)
+    reg, _ = harness.build_registration("amigaos31-root-a", port=_free_port())
+    harness.registry.register(reg)
+    DispositionStore(Path(reg.authoritative_disposition_dir)).mark_tainted(
+        reg.machine_id, reason="held for cross-root test", run_id="run-held"
+    )
+    held_file = Path(reg.authoritative_disposition_dir) / "targets" / f"{reg.machine_id}.json"
+    held_bytes = held_file.read_bytes()
+
+    # A second root holding a duplicate registration of the same machine that
+    # points at a fresh, CLEAN-looking disposition directory.
+    other_root = tmp_path / "consumer-registry"
+    fresh_disp = tmp_path / "fresh-disposition"
+    dup = {**reg.to_dict(), "authoritative_disposition_dir": str(fresh_disp)}
+    _write_json(other_root / "targets" / f"{reg.machine_id}.json", dup)
+
+    with pytest.raises(TargetAdmissionError, match="not the authoritative host registry"):
+        DisposableTargetRegistry(other_root)
+
+    monkeypatch.setenv(TARGET_REGISTRY_ENV, str(other_root))
+    with pytest.raises(TargetAdmissionError, match=TARGET_REGISTRY_ENV):
+        DisposableTargetRegistry()
+    monkeypatch.delenv(TARGET_REGISTRY_ENV)
+
+    # Session CLI refuses the alternative root before launch.
+    common = ["--target", reg.machine_id, "--objective", _OBJECTIVE, "--registry-dir", str(other_root)]
+    assert session_cli_main(["verify-prelaunch", *common]) == 1
+    assert session_cli_main(["run", *common, "--", sys.executable, "-c", "pass"]) == 2
+
+    # Consumer target configuration naming the alternative root is refused.
+    cfg = _write_json(
+        tmp_path / "alt-root-target.json",
+        {
+            "adapter": "disposable_lifecycle",
+            "registered_target": reg.machine_id,
+            "registry_dir": str(other_root),
+            "adapter_options": {"amigent_src": str(harness.amigent_stub)},
+        },
+    )
+    assert cli_main(["run", str(_lifecycle_test(tmp_path)), "--target-config", str(cfg)]) == 1
+    # registry_dir is refused even without registered_target.
+    cfg_plain = _write_json(
+        tmp_path / "alt-root-plain.json",
+        {"adapter": "simulated", "registry_dir": str(other_root)},
+    )
+    assert cli_main(["run", str(_lifecycle_test(tmp_path)), "--target-config", str(cfg_plain)]) == 1
+
+    # The authority cannot be re-anchored to the consumer root.
+    with pytest.raises(TargetAdmissionError, match="re-anchoring"):
+        establish_host_authority(other_root)
+
+    # Nothing was created for the bypass, and the held record is unchanged.
+    assert not fresh_disp.exists()
+    assert held_file.read_bytes() == held_bytes
+
+
+def test_duplicate_registration_within_authority_refused(tmp_path: Path):
+    harness = _FixtureHarness(tmp_path)
+    reg, uae = harness.build_registration("amigaos31-dup-a", port=_free_port())
+    harness.registry.register(reg)
+
+    # Same configuration under a new identity.
+    same_cfg = DisposableTargetRegistration(
+        **{**reg.__dict__, "machine_id": "amigaos31-dup-b", "endpoint_port": _free_port(),
+           "authoritative_disposition_dir": str(tmp_path / "dup-b-disp")}
+    )
+    with pytest.raises(TargetAdmissionError, match="config_path aliases|shares/aliases"):
+        harness.registry.register(same_cfg)
+
+    # Same authoritative disposition under a new identity.
+    other, _ = harness.build_registration(
+        "amigaos31-dup-c",
+        port=_free_port(),
+        disp_dir=Path(reg.authoritative_disposition_dir),
+    )
+    with pytest.raises(TargetAdmissionError, match="authoritative_disposition_dir overlaps"):
+        harness.registry.register(other)
+
+
+def test_registration_initialises_disposition_durably(tmp_path: Path):
+    harness = _FixtureHarness(tmp_path)
+    reg, _ = harness.build_registration("amigaos31-init", port=_free_port())
+    stored = harness.registry.register(reg)
+    assert stored.disposition_initialised_at
+
+    record = json.loads(
+        (Path(reg.authoritative_disposition_dir) / "targets" / f"{reg.machine_id}.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert record["disposition"] == "CLEAN"
+    binding = record["registration_binding"]
+    assert binding["machine_id"] == reg.machine_id
+    assert binding["initialised_at"] == stored.disposition_initialised_at
+    assert Path(binding["registry_root"]) == harness.registry.root
+    ok, reason, disp = inspect_registered_disposition(
+        harness.registry.load(reg.machine_id), registry_root=harness.registry.root
+    )
+    assert ok and disp == TargetDisposition.CLEAN, reason
+
+    # Binding survives later transitions written through DispositionStore.
+    DispositionStore(Path(reg.authoritative_disposition_dir)).mark_tainted(
+        reg.machine_id, reason="later taint", run_id="r1"
+    )
+    again = json.loads(
+        (Path(reg.authoritative_disposition_dir) / "targets" / f"{reg.machine_id}.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert again["registration_binding"] == binding
+
+
+def test_registration_refuses_existing_disposition_state(tmp_path: Path):
+    harness = _FixtureHarness(tmp_path)
+    disp = tmp_path / "pre-existing-disp"
+    DispositionStore(disp).mark_tainted("amigaos31-preexist", reason="old", run_id="old-run")
+    before = (disp / "targets" / "amigaos31-preexist.json").read_bytes()
+    reg, _ = harness.build_registration("amigaos31-preexist", port=_free_port(), disp_dir=disp)
+    with pytest.raises(TargetAdmissionError, match="already holds disposition state"):
+        harness.registry.register(reg)
+    assert (disp / "targets" / "amigaos31-preexist.json").read_bytes() == before
+    assert not (harness.registry_dir / "targets" / "amigaos31-preexist.json").exists()
+
+
+@pytest.mark.parametrize("damage", ["record_missing", "dir_missing", "corrupt", "unbound"])
+def test_lost_or_corrupt_established_state_never_defaults_clean(tmp_path: Path, damage: str):
+    harness = _FixtureHarness(tmp_path)
+    reg, _ = harness.build_registration("amigaos31-lost", port=_free_port())
+    harness.registry.register(reg)
+    disp = Path(reg.authoritative_disposition_dir)
+    record = disp / "targets" / f"{reg.machine_id}.json"
+    if damage == "record_missing":
+        record.unlink()
+        needle = "missing"
+    elif damage == "dir_missing":
+        import shutil
+
+        shutil.rmtree(disp)
+        needle = "missing"
+    elif damage == "corrupt":
+        record.write_text("{not json", encoding="utf-8")
+        needle = "corrupt"
+    else:
+        data = json.loads(record.read_text(encoding="utf-8"))
+        data.pop("registration_binding")
+        record.write_text(json.dumps(data), encoding="utf-8")
+        needle = "registration binding"
+
+    with pytest.raises(TargetAdmissionError, match=needle):
+        verify_prelaunch_target_admission(
+            harness.registry, machine_id=reg.machine_id, objective_id=_OBJECTIVE
+        )
+    rc = cli_main(
+        [
+            "run",
+            str(_lifecycle_test(tmp_path)),
+            "--target-config",
+            str(
+                _write_json(
+                    tmp_path / "lost-target.json",
+                    {
+                        "adapter": "disposable_lifecycle",
+                        "registered_target": reg.machine_id,
+                        "adapter_options": {"amigent_src": str(harness.amigent_stub)},
+                    },
+                )
+            ),
+        ]
+    )
+    assert rc == 1
+    # Refusal never recreates state.
+    if damage in {"record_missing", "dir_missing"}:
+        assert not record.exists()
+    if damage == "dir_missing":
+        assert not disp.exists()
+
+
+def test_relocated_or_uninitialised_registration_refused(tmp_path: Path):
+    import shutil
+
+    harness = _FixtureHarness(tmp_path)
+    reg, _ = harness.build_registration("amigaos31-moved", port=_free_port())
+    harness.registry.register(reg)
+    reg_file = harness.registry_dir / "targets" / f"{reg.machine_id}.json"
+
+    # Copy established CLEAN state elsewhere and repoint the registration at it.
+    moved = tmp_path / "moved-disposition"
+    shutil.copytree(reg.authoritative_disposition_dir, moved)
+    data = json.loads(reg_file.read_text(encoding="utf-8"))
+    original = dict(data)
+    data["authoritative_disposition_dir"] = str(moved)
+    reg_file.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(TargetAdmissionError, match="relocated"):
+        verify_prelaunch_target_admission(
+            harness.registry, machine_id=reg.machine_id, objective_id=_OBJECTIVE
+        )
+
+    # Registration written before durable initialisation (pre-correction form).
+    legacy = dict(original)
+    legacy["disposition_initialised_at"] = ""
+    reg_file.write_text(json.dumps(legacy), encoding="utf-8")
+    with pytest.raises(TargetAdmissionError, match="without durable disposition initialisation"):
+        verify_prelaunch_target_admission(
+            harness.registry, machine_id=reg.machine_id, objective_id=_OBJECTIVE
+        )
+
+
+def test_protected_boundaries_fail_closed(tmp_path: Path, _isolated_host_authority: Path):
+    held = tmp_path / "held"
+    (held / "DH0").mkdir(parents=True)
+    (held / "DH1").mkdir(parents=True)
+    rom = tmp_path / "rom.bin"
+    rom.write_bytes(b"ROM" * 100)
+    cfg = _write_clean_uae(held / "held.uae", rom_path=rom, dh0_dir=held / "DH0", dh1_dir=held / "DH1")
+    disp = held / "disposition"
+    decl = dict(
+        machine_id=LEGACY_DISPOSABLE_MACHINE_ID,
+        endpoint_port=LEGACY_DISPOSABLE_PORT,
+        authoritative_disposition_dir=str(disp),
+        config_paths=(str(cfg),),
+        writable_paths=(str(held / "DH0"), str(held / "DH1")),
+    )
+    # Historical disposition record absent: boundary unverifiable.
+    with pytest.raises(TargetAdmissionError, match="unverifiable protected storage boundary"):
+        establish_host_authority(tmp_path / "reg", protected_targets=(ProtectedTargetDeclaration(**decl),))
+    DispositionStore(disp).mark_tainted(LEGACY_DISPOSABLE_MACHINE_ID, reason="held", run_id="h1")
+
+    # Declared writable storage that does not match what the configuration mounts.
+    partial = ProtectedTargetDeclaration(**{**decl, "writable_paths": (str(held / "DH0"),)})
+    with pytest.raises(TargetAdmissionError, match="does not match configuration-mounted"):
+        establish_host_authority(tmp_path / "reg", protected_targets=(partial,))
+
+    # Configuration that includes another configuration file.
+    inc = _write_clean_uae(
+        held / "include.uae",
+        rom_path=rom,
+        dh0_dir=held / "DH0",
+        dh1_dir=held / "DH1",
+        extra_lines=[f"config_hardware_path={cfg}"],
+    )
+    with pytest.raises(TargetAdmissionError, match="config_include_refused"):
+        establish_host_authority(
+            tmp_path / "reg",
+            protected_targets=(ProtectedTargetDeclaration(**{**decl, "config_paths": (str(inc),)}),),
+        )
+    assert not _isolated_host_authority.exists()
+
+    # Once established, a later loss of the held record refuses all admission.
+    establish_host_authority(tmp_path / "reg", protected_targets=(ProtectedTargetDeclaration(**decl),))
+    DisposableTargetRegistry()
+    record = disp / "targets" / f"{LEGACY_DISPOSABLE_MACHINE_ID}.json"
+    saved = record.read_bytes()
+    record.unlink()
+    with pytest.raises(TargetAdmissionError, match="unverifiable protected storage boundary"):
+        DisposableTargetRegistry()
+    record.write_bytes(saved)
+
+
+def test_nested_hard_links_and_writable_overlap_with_records_refused(tmp_path: Path):
+    harness = _FixtureHarness(tmp_path)
+    # Target A keeps its configuration outside its own writable storage.
+    reg_a, _ = harness.build_registration(
+        "amigaos31-rec-a", port=_free_port(), uae_dir=tmp_path / "configs" / "a"
+    )
+    harness.registry.register(reg_a)
+
+    # Nested hard link inside a writable mount.
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"outside")
+    dh0_hl = tmp_path / "hl-dh0"
+    (dh0_hl / "C").mkdir(parents=True)
+    os.link(outside, dh0_hl / "C" / "Sneaky")
+    reg_hl, _ = harness.build_registration("amigaos31-rec-hl", port=_free_port(), dh0_dir=dh0_hl)
+    with pytest.raises(TargetAdmissionError, match="hard-linked file"):
+        harness.registry.register(reg_hl)
+
+    cases = [
+        ("amigaos31-rec-cfg", tmp_path / "configs" / "a", "'amigaos31-rec-a' configuration"),
+        ("amigaos31-rec-disp", Path(reg_a.authoritative_disposition_dir), "disposition"),
+        ("amigaos31-rec-reg", harness.registry_dir, "authoritative target registry"),
+        ("amigaos31-rec-held", harness.held_root, "protected target"),
+    ]
+    for mid, dh1, needle in cases:
+        reg_x, _ = harness.build_registration(mid, port=_free_port(), dh1_dir=dh1)
+        with pytest.raises(TargetAdmissionError, match=needle):
+            harness.registry.register(reg_x)
+
+    # Own configuration inside own writable storage.
+    own_dh1 = tmp_path / "own-dh1"
+    reg_own, _ = harness.build_registration(
+        "amigaos31-rec-own", port=_free_port(), dh1_dir=own_dh1, uae_dir=own_dh1
+    )
+    with pytest.raises(TargetAdmissionError, match="'amigaos31-rec-own' configuration"):
+        harness.registry.register(reg_own)
+
+    # Another target's writable storage containing the candidate's configuration.
+    reg_in, _ = harness.build_registration(
+        "amigaos31-rec-in", port=_free_port(), uae_dir=Path(reg_a.writable_storage[1].path) / "cfg"
+    )
+    with pytest.raises(TargetAdmissionError, match="lies within|shares/aliases|overlaps"):
+        harness.registry.register(reg_in)
+
+
+def test_configuration_aliases_refused(tmp_path: Path):
+    harness = _FixtureHarness(tmp_path)
+    reg, uae = harness.build_registration("amigaos31-cfg-alias", port=_free_port())
+
+    hl_cfg = tmp_path / "hardlinked.uae"
+    os.link(uae, hl_cfg)
+    with pytest.raises(TargetAdmissionError, match="hard link"):
+        harness.registry.register(DisposableTargetRegistration(**{**reg.__dict__, "config_path": str(hl_cfg)}))
+    hl_cfg.unlink()
+
+    link_dir = tmp_path / "cfg-link"
+    if sys.platform == "win32":
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link_dir), str(uae.parent)],
+            check=True,
+            capture_output=True,
+        )
+    else:
+        link_dir.symlink_to(uae.parent, target_is_directory=True)
+    aliased = DisposableTargetRegistration(**{**reg.__dict__, "config_path": str(link_dir / uae.name)})
+    with pytest.raises(TargetAdmissionError, match="alias"):
+        harness.registry.register(aliased)
+
+
+def _echo_runner(store_dir: Path, machine_id: str, port: int, stub: Path):
+    from atestframework.lifecycle.runner import LifecycleRunner
+
+    adapter = PhysicalEchoShellAdapter(
+        host="127.0.0.1",
+        port=port,
+        roster="127.0.0.1",
+        key="dummy",
+        amigent_src=stub,
+        objective_authorised=True,
+        require_tls=False,
+        expected_machine_id=machine_id,
+        authorised_objective_id=_OBJECTIVE,
+    )
+    runner = LifecycleRunner(
+        DispositionStore(store_dir), adapter, target_id=machine_id, machine_id=machine_id
+    )
+    return runner, adapter
+
+
+def _echo_defn(caps=("obs.amiga_dos_command", "sim.baseline")):
+    return load_and_validate(
+        {
+            "id": "echo-binding",
+            "description": "loopback binding check",
+            "environment": "workbench",
+            "required_capabilities": list(caps),
+            "resources": {"min_free_bytes": 0, "max_scratch_bytes": 4096},
+            "safety": {"write_scope": "ram_volatile"},
+            "execute": [{"op": "observe_amiga_dos_command", "command": ORACLE_COMMAND_ABSOLUTE}],
+            "assertions": [
+                {"kind": "output_equals", "value": ORACLE_STDOUT},
+                {"kind": "return_code_equals", "value": 0},
+            ],
+            "evidence": [{"kind": "stdout"}, {"kind": "baseline"}],
+        }
+    )
+
+
+def test_real_target_adapter_runs_bind_authoritative_disposition_and_grant(tmp_path: Path):
+    harness = _FixtureHarness(tmp_path)
+    port = _free_port()
+    grant_echo = ObjectiveAuthorisationGrant(
+        objective_id=_OBJECTIVE,
+        authorised_under="ADR-0012",
+        permitted_capabilities=DEFAULT_CAPS,
+        allowed_commands=(ORACLE_COMMAND_ABSOLUTE,),
+        permitted_execute_ops=("observe_amiga_dos_command",),
+    )
+    reg, _ = harness.build_registration(
+        "amigaos31-bind",
+        port=port,
+        grants=(grant_echo,),
+        adapters=("disposable_lifecycle", "confined_echo_shell"),
+    )
+    harness.registry.register(reg)
+    auth_dir = Path(reg.authoritative_disposition_dir)
+
+    def run(store_dir: Path, defn):
+        runner, adapter = _echo_runner(store_dir, reg.machine_id, port, harness.amigent_stub)
+        res = runner.run(defn)
+        return res, adapter
+
+    # Consumer-chosen store: refused before any contact.
+    res, adapter = run(tmp_path / "consumer-state", _echo_defn())
+    assert res.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert any("disposition bypass refused" in m for m in res.messages), res.messages
+    assert adapter._contact_count == 0
+
+    # Authoritative store but a capability outside the grant.
+    res, adapter = run(
+        auth_dir, _echo_defn(caps=("obs.amiga_dos_command", "sim.baseline", "sim.exec"))
+    )
+    assert res.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert any(re.search("not permitted|exceed", m) for m in res.messages), res.messages
+    assert adapter._contact_count == 0
+
+    # Within scope: binding succeeds, yet contact still needs a live ManagedSession.
+    res, adapter = run(auth_dir, _echo_defn())
+    assert res.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert any("managed session" in m for m in res.messages), res.messages
+    assert adapter._contact_count == 0
+
+    # Adapter not permitted for the registration.
+    reg2, _ = harness.build_registration("amigaos31-bind-2", port=_free_port())
+    harness.registry.register(reg2)
+    runner, adapter = _echo_runner(
+        Path(reg2.authoritative_disposition_dir), reg2.machine_id, reg2.endpoint_port, harness.amigent_stub
+    )
+    res = runner.run(_echo_defn())
+    assert res.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert any("not permitted for target" in m for m in res.messages), res.messages
+
+
+def test_execute_operation_outside_grant_refused(tmp_path: Path):
+    harness = _FixtureHarness(tmp_path)
+    reg, _ = harness.build_registration(
+        "amigaos31-ops", port=_free_port(), adapters=("disposable_lifecycle", "confined_echo_shell")
+    )
+    harness.registry.register(reg)
+    with pytest.raises(TargetAdmissionError, match="execute operation 'observe_amiga_dos_command'"):
+        bind_registered_loopback_run(
+            adapter_name="confined_echo_shell",
+            host="127.0.0.1",
+            port=reg.endpoint_port,
+            store=DispositionStore(Path(reg.authoritative_disposition_dir)),
+            ownership_id=reg.machine_id,
+            defn=_echo_defn(),
+            objective_id=_OBJECTIVE,
+        )
+
+
+def test_command_outside_grant_refused(tmp_path: Path):
+    harness = _FixtureHarness(tmp_path)
+    grant = ObjectiveAuthorisationGrant(
+        objective_id=_OBJECTIVE,
+        authorised_under="ADR-0012",
+        permitted_capabilities=DEFAULT_CAPS,
+        allowed_commands=(AVAIL_COMMAND_ABSOLUTE,),
+        permitted_execute_ops=("observe_amiga_dos_command",),
+    )
+    reg, _ = harness.build_registration(
+        "amigaos31-cmd",
+        port=_free_port(),
+        grants=(grant,),
+        adapters=("disposable_lifecycle", "confined_echo_shell"),
+    )
+    harness.registry.register(reg)
+    with pytest.raises(TargetAdmissionError, match="command"):
+        bind_registered_loopback_run(
+            adapter_name="confined_echo_shell",
+            host="127.0.0.1",
+            port=reg.endpoint_port,
+            store=DispositionStore(Path(reg.authoritative_disposition_dir)),
+            ownership_id=reg.machine_id,
+            defn=_echo_defn(),
+            objective_id=_OBJECTIVE,
+        )
+
+
+def test_forged_binding_and_unbound_contact_refused(tmp_path: Path):
+    harness = _FixtureHarness(tmp_path)
+    reg, _ = harness.build_registration("amigaos31-forged", port=_free_port())
+    harness.registry.register(reg)
+    adapter = PhysicalEchoShellAdapter(
+        host="127.0.0.1",
+        port=reg.endpoint_port,
+        roster="127.0.0.1",
+        key="dummy",
+        amigent_src=harness.amigent_stub,
+        objective_authorised=True,
+        require_tls=False,
+    )
+    adapter.registered_loopback_binding = RegisteredLoopbackBinding(
+        machine_id=reg.machine_id,
+        adapter_name="confined_echo_shell",
+        objective_id=_OBJECTIVE,
+        registry_root=str(harness.registry.root),
+        authoritative_disposition_dir=reg.authoritative_disposition_dir,
+        endpoint_host="127.0.0.1",
+        endpoint_port=reg.endpoint_port,
+    )
+    with pytest.raises(AdapterError, match="not bound"):
+        adapter.capture_baseline()
+    assert adapter._contact_count == 0

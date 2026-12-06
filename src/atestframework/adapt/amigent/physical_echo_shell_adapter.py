@@ -15,7 +15,7 @@ import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from atestframework.adapt.amigent.echo_shell_route_admission import (
     ORACLE_SCRIPT,
@@ -72,8 +72,12 @@ class PhysicalEchoShellAdapter:
     free_bytes: int = 0
     scratch_used_bytes: int = 0
     expected_machine_id: str | None = None
-    registry_dir: Path | None = None
     authorised_objective_id: str | None = None
+
+    # LifecycleRunner binds loopback runs of real-target transports to the
+    # registered target's authoritative disposition (ADR-0014).
+    real_target_transport: ClassVar[bool] = True
+    registered_adapter_name: ClassVar[str] = "confined_echo_shell"
 
     def _enforce_loopback_admission(self) -> None:
         from atestframework.adapt.amigent.disposable_endpoint import (
@@ -83,10 +87,8 @@ class PhysicalEchoShellAdapter:
         require_registered_disposable_for_loopback(
             host=self.host,
             port=self.port,
-            adapter_name="confined_echo_shell",
-            machine_id=self.expected_machine_id,
-            registry_dir=self.registry_dir,
-            objective_id=self.authorised_objective_id,
+            adapter_name=self.registered_adapter_name,
+            binding=getattr(self, "registered_loopback_binding", None),
             allow_active_self_lock=True,
         )
 

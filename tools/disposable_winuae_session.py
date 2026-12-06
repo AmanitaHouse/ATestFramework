@@ -346,7 +346,17 @@ def _cmd_run(args: argparse.Namespace) -> int:
         return 2
 
     # Legacy path (disposable-amigaos-a4000) MUST still obey authoritative disposition!
-    registry = DisposableTargetRegistry(getattr(args, "registry_dir", None))
+    try:
+        registry = DisposableTargetRegistry(getattr(args, "registry_dir", None))
+    except TargetAdmissionError as exc:
+        _emit(
+            {
+                "status": "refused_before_launch",
+                "target": LEGACY_DISPOSABLE_MACHINE_ID,
+                "reason": str(exc),
+            }
+        )
+        return 2
     sentinel = registry.get_sentinel(LEGACY_DISPOSABLE_MACHINE_ID)
     if sentinel is not None and sentinel.authoritative_disposition_dir:
         ok, reason, _disp = inspect_disposition_readonly(

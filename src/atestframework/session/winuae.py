@@ -65,6 +65,10 @@ _READONLY_ROM_KEYS = frozenset(
         "cart_file",
     }
 )
+# Keys that merge another configuration file into this one at load time.
+_CONFIG_INCLUDE_KEYS = frozenset(
+    {"config_hardware_path", "config_host_path", "config_all_path"}
+)
 _FLOPPY_RE = re.compile(r"^floppy([0-3])$")
 _CDIMAGE_RE = re.compile(r"^cdimage([0-3])$")
 _UAEHF_RE = re.compile(r"^uaehf(\d+)$")
@@ -158,6 +162,11 @@ def inspect_uae_configuration(config: Path) -> UaeStorageInspection:
         if key in _FORBIDDEN_AUTOMOUNT_KEYS or key.startswith("automount_"):
             if val_l in _TRUTHY:
                 issues.append(f"line_{lineno}:forbidden_host_automount:{key}")
+            continue
+
+        if key in _CONFIG_INCLUDE_KEYS:
+            if _strip_quotes(val):
+                issues.append(f"line_{lineno}:config_include_refused:{key}")
             continue
 
         if key == "filesystem2":
@@ -471,6 +480,26 @@ class WinUAEVerifier:
             readonly_paths=insp.readonly_paths,
             details=dict(insp.raw_flags),
         )
+
+    def extract_storage_boundary(self, config_path: Path) -> tuple[str, ...]:
+        """Writable storage of a protected (never launched) configuration.
+
+        Launch-policy issues are irrelevant here; anything that makes the
+        storage boundary itself unknowable refuses.
+        """
+        insp = inspect_uae_configuration(config_path)
+        policy_only = ("bsdsocket_emu_not_true", "use_gui_not_no", "use_debugger_enabled")
+        boundary_issues = [i for i in insp.issues if i not in policy_only]
+        if boundary_issues:
+            raise TargetAdmissionError(
+                f"storage boundary of WinUAE configuration {config_path} is "
+                f"unverifiable: {boundary_issues}"
+            )
+        if not insp.writable_paths:
+            raise TargetAdmissionError(
+                f"WinUAE configuration {config_path} mounts no writable storage"
+            )
+        return insp.writable_paths
 
     def verify_live_process(
         self,

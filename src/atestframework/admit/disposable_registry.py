@@ -21,7 +21,7 @@ import ipaddress
 import json
 import os
 import stat
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Protocol, Sequence
@@ -165,12 +165,17 @@ def canonicalise_host_path(
     *,
     must_exist: bool = True,
     scan_nested_links: bool = False,
+    refuse_alias: bool = False,
+    refuse_hard_links: bool = False,
 ) -> CanonicalStorageIdentity:
     """Resolve canonical path, symlink/NTFS-junction targets, and file identity.
 
     Fails closed on relative paths, NUL bytes, missing paths (when ``must_exist``
     is True), broken symlinks/junctions, or nested links inside writable mounts
-    that escape the mount root.
+    that escape the mount root. ``refuse_alias`` refuses symlinks, junctions and
+    non-canonical spellings; ``refuse_hard_links`` refuses a file with more than
+    one hard link. Scanning a directory refuses every nested hard-linked file,
+    because a second name for the same data may lie outside any known boundary.
     """
     raw = str(raw_path).strip()
     if not _is_truly_absolute(raw):
@@ -201,6 +206,13 @@ def canonicalise_host_path(
     if norm_raw != norm_key:
         was_alias = True
 
+    if refuse_alias and was_alias:
+        raise TargetAdmissionError(
+            f"host path {raw!r} is an alias (symlink, junction or non-canonical "
+            f"spelling) of {resolved!r}; registered configuration and storage "
+            "paths must be canonical"
+        )
+
     device_id = 0
     file_id = 0
     is_dir = False
@@ -214,6 +226,15 @@ def canonicalise_host_path(
         device_id = int(getattr(st, "st_dev", 0) or 0)
         file_id = int(getattr(st, "st_ino", 0) or 0)
         is_dir = stat.S_ISDIR(st.st_mode)
+        if (
+            (refuse_hard_links or scan_nested_links)
+            and not is_dir
+            and int(getattr(st, "st_nlink", 1) or 1) > 1
+        ):
+            raise TargetAdmissionError(
+                f"host file {resolved!r} has {st.st_nlink} hard links; a hard-linked "
+                "file aliases storage outside any verifiable boundary"
+            )
 
     nested: list[CanonicalStorageIdentity] = []
     if scan_nested_links and is_dir:
@@ -275,10 +296,19 @@ def _scan_directory_for_links(
             try:
                 if entry.is_dir(follow_symlinks=False):
                     stack.append(entry_path)
+                    continue
+                # DirEntry.stat() reports st_nlink as 0 on Windows; stat the path.
+                st = os.stat(entry_path, follow_symlinks=False)
             except OSError as exc:
                 raise TargetAdmissionError(
                     f"cannot inspect directory entry {entry_path}: {exc}"
                 ) from exc
+            if int(getattr(st, "st_nlink", 1) or 1) > 1:
+                raise TargetAdmissionError(
+                    f"writable directory {root_dir} contains hard-linked file "
+                    f"{entry_path} (st_nlink={st.st_nlink}); nested hard links may "
+                    "alias storage outside the mount"
+                )
     return found
 
 
@@ -419,6 +449,8 @@ class ObjectiveAuthorisationGrant:
     permitted_cleanup_ops: tuple[str, ...] = ("rmdir",)
     max_reclaim_tolerance_bytes: int = 0
     active: bool = True
+    # Execute operations the objective authorises; none unless declared.
+    permitted_execute_ops: tuple[str, ...] = ()
 
     def validate(self) -> None:
         if not self.objective_id or not self.objective_id.strip():
@@ -448,6 +480,7 @@ class ObjectiveAuthorisationGrant:
         d["allowed_commands"] = list(self.allowed_commands)
         d["permitted_prepare_ops"] = list(self.permitted_prepare_ops)
         d["permitted_cleanup_ops"] = list(self.permitted_cleanup_ops)
+        d["permitted_execute_ops"] = list(self.permitted_execute_ops)
         return d
 
     @classmethod
@@ -469,6 +502,9 @@ class ObjectiveAuthorisationGrant:
             ),
             max_reclaim_tolerance_bytes=int(data.get("max_reclaim_tolerance_bytes", 0)),
             active=bool(data.get("active", True)),
+            permitted_execute_ops=tuple(
+                str(x) for x in (data.get("permitted_execute_ops") or ())
+            ),
         )
 
 
@@ -494,6 +530,9 @@ class DisposableTargetRegistration:
     key_path: str = ""
     environment: str = "workbench"
     registered_at: str = field(default_factory=_utc_now)
+    # Set only by DisposableTargetRegistry.register after the authoritative
+    # disposition record is durably initialised; empty means never initialised.
+    disposition_initialised_at: str = ""
 
     @property
     def endpoint(self) -> Endpoint:
@@ -582,6 +621,7 @@ class DisposableTargetRegistration:
             "key_path": self.key_path,
             "environment": self.environment,
             "registered_at": self.registered_at,
+            "disposition_initialised_at": self.disposition_initialised_at,
         }
 
     @classmethod
@@ -628,6 +668,9 @@ class DisposableTargetRegistration:
                 key_path=str(data.get("key_path") or "").strip(),
                 environment=str(data.get("environment") or "workbench").strip(),
                 registered_at=str(data.get("registered_at") or _utc_now()).strip(),
+                disposition_initialised_at=str(
+                    data.get("disposition_initialised_at") or ""
+                ).strip(),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise TargetAdmissionError(
@@ -639,13 +682,17 @@ class DisposableTargetRegistration:
 
 @dataclass(frozen=True)
 class ProtectedTargetSentinel:
-    """Read-only sentinel protecting an established/held target without mutating it."""
+    """Read-only sentinel protecting an established/held target without mutating it.
+
+    Built only from a verified host-authority declaration
+    (:func:`atestframework.admit.host_authority.verify_protected_boundaries`).
+    """
 
     machine_id: str
     endpoint_port: int
-    authoritative_disposition_dir: str | None = None
-    writable_paths: tuple[str, ...] = ()
-    config_path: str | None = None
+    authoritative_disposition_dir: str
+    writable_paths: tuple[str, ...]
+    config_paths: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -689,62 +736,24 @@ def get_emulator_verifier(kind: str) -> EmulatorVerifier:
     return verifier
 
 
-def _discover_legacy_sentinel(registry_root: Path) -> ProtectedTargetSentinel:
-    """Protect ``disposable-amigaos-a4000`` and port ``16801`` without mutating its state."""
-    candidates: list[Path] = []
-    env_state = os.environ.get("ATEST_HOST_STATE_ROOT")
-    if env_state:
-        candidates.append(Path(env_state))
-    # If registry_root is inside .../.atestframework/host-state/...
-    resolved_reg = registry_root.resolve()
-    for anc in (resolved_reg, *resolved_reg.parents):
-        if anc.name == "host-state" and anc.parent.name == ".atestframework":
-            candidates.append(anc)
-            break
-    cwd_hs = Path.cwd() / ".atestframework" / "host-state"
-    if cwd_hs.is_dir():
-        candidates.append(cwd_hs)
-
-    disp_dir: str | None = None
-    writable: list[str] = []
-    cfg_path: str | None = None
-    for hs in candidates:
-        cand_disp = hs / "disposable-lifecycle-acceptance" / "disposition"
-        cand_r92 = hs / "physical-enablement" / "disposable-r92-a4000"
-        cand_uae = hs / "physical-enablement" / "A4000Test-shell-route-disposable.uae"
-        if cand_disp.is_dir() and disp_dir is None:
-            disp_dir = str(cand_disp.resolve())
-        if cand_r92.is_dir() and not writable:
-            for sub in ("DH0", "DH1"):
-                sub_p = cand_r92 / sub
-                if sub_p.exists():
-                    writable.append(str(sub_p.resolve()))
-            if not writable:
-                writable.append(str(cand_r92.resolve()))
-        if cand_uae.is_file() and cfg_path is None:
-            cfg_path = str(cand_uae.resolve())
-
-    return ProtectedTargetSentinel(
-        machine_id=LEGACY_DISPOSABLE_MACHINE_ID,
-        endpoint_port=LEGACY_DISPOSABLE_PORT,
-        authoritative_disposition_dir=disp_dir,
-        writable_paths=tuple(writable),
-        config_path=cfg_path,
-    )
-
-
 def inspect_disposition_readonly(
     disposition_dir: Path, machine_id: str
 ) -> tuple[bool, str, TargetDisposition]:
     """Check machine disposition without creating or modifying any files in ``disposition_dir``.
 
     Preserves historical ``TAINTED`` stores byte-for-byte when refusing launch.
+    A missing directory or record is never treated as ``CLEAN``: established
+    state that cannot be read refuses admission.
     """
     tid = validate_target_id(machine_id)
     root = Path(disposition_dir)
-    if not root.exists():
-        # Fresh uninitialised disposition root has CLEAN default and no active locks.
-        return True, "clean (uninitialised)", TargetDisposition.CLEAN
+    if not root.is_dir():
+        return (
+            False,
+            f"authoritative disposition directory {root} for {tid} is missing; "
+            "established disposition state is lost or relocated",
+            TargetDisposition.UNKNOWN,
+        )
 
     lock_path = root / "in_progress" / f"{tid}.lock"
     meta_path = root / "in_progress" / f"{tid}.json"
@@ -772,15 +781,26 @@ def inspect_disposition_readonly(
         )
 
     target_file = root / "targets" / f"{tid}.json"
-    if not target_file.exists():
-        return True, "clean", TargetDisposition.CLEAN
+    if not target_file.is_file():
+        return (
+            False,
+            f"authoritative disposition record {target_file} is missing; "
+            "established disposition state is lost or was never initialised",
+            TargetDisposition.UNKNOWN,
+        )
     try:
         raw = json.loads(target_file.read_text(encoding="utf-8"))
         rec = TargetRecord.from_dict(raw)
-    except (OSError, json.JSONDecodeError, CorruptStateError) as exc:
+    except (OSError, json.JSONDecodeError, CorruptStateError, ValueError, TypeError) as exc:
         return (
             False,
             f"corrupt disposition record for {tid}: {exc}",
+            TargetDisposition.UNKNOWN,
+        )
+    if rec.target_id != tid:
+        return (
+            False,
+            f"disposition record {target_file} belongs to {rec.target_id!r}, not {tid!r}",
             TargetDisposition.UNKNOWN,
         )
     if rec.disposition == TargetDisposition.CLEAN:
@@ -800,29 +820,204 @@ def inspect_disposition_readonly(
     )
 
 
-def default_registry_dir() -> Path:
-    env = os.environ.get(TARGET_REGISTRY_ENV)
-    if env and env.strip():
-        return Path(env.strip())
-    return Path.cwd() / ".atestframework" / "host-state" / "target-registry"
+def registration_binding_for(
+    registration: "DisposableTargetRegistration",
+    *,
+    registry_root: Path,
+    initialised_at: str,
+) -> dict[str, Any]:
+    disp = canonicalise_host_path(
+        registration.authoritative_disposition_dir, must_exist=False
+    )
+    return {
+        "machine_id": registration.machine_id,
+        "registry_root": str(registry_root),
+        "authoritative_disposition_dir": disp.canonical_path,
+        "registered_at": registration.registered_at,
+        "initialised_at": initialised_at,
+    }
+
+
+def inspect_registered_disposition(
+    registration: "DisposableTargetRegistration",
+    *,
+    registry_root: Path,
+    allow_active_self_lock: bool = False,
+) -> tuple[bool, str, TargetDisposition]:
+    """Strict read-only disposition check for a registered target.
+
+    Distinguishes a target initialised at registration from one whose
+    established state has been lost: a missing directory or record, a corrupt
+    record, a record without the registration binding, or a record bound to a
+    different location, registry or registration all refuse. Nothing is created
+    or modified.
+
+    ``allow_active_self_lock`` admits the current process's own in-progress
+    execution when the record is CLEAN or was tainted by that same run (Stage 8
+    post-cleanup observation).
+    """
+    tid = validate_target_id(registration.machine_id)
+    if not registration.disposition_initialised_at:
+        return (
+            False,
+            f"target {tid} was registered without durable disposition "
+            "initialisation; its disposition cannot be distinguished from lost "
+            "state and admission is refused",
+            TargetDisposition.UNKNOWN,
+        )
+    disp_id = canonicalise_host_path(
+        registration.authoritative_disposition_dir, must_exist=False
+    )
+    root = Path(disp_id.canonical_path)
+    if not root.is_dir():
+        return (
+            False,
+            f"authoritative disposition directory {root} for {tid} is missing; "
+            "established disposition state is lost or relocated",
+            TargetDisposition.UNKNOWN,
+        )
+    if disp_id.was_alias:
+        return (
+            False,
+            f"authoritative disposition directory {registration.authoritative_disposition_dir!r} "
+            f"for {tid} is an alias of {disp_id.canonical_path!r}",
+            TargetDisposition.UNKNOWN,
+        )
+
+    active_run_id = ""
+    meta_path = root / "in_progress" / f"{tid}.json"
+    lock_path = root / "in_progress" / f"{tid}.lock"
+    if lock_path.exists() or meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            pid = int(meta.get("pid") or -1)
+            marker_run = str(meta.get("run_id") or "")
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return (
+                False,
+                f"target {tid} has a corrupt or incomplete in-progress execution marker",
+                TargetDisposition.UNKNOWN,
+            )
+        if allow_active_self_lock and pid == os.getpid() and marker_run:
+            active_run_id = marker_run
+        elif _pid_alive(pid):
+            return (
+                False,
+                f"target {tid} already has an active execution in progress (pid={pid})",
+                TargetDisposition.UNKNOWN,
+            )
+        else:
+            return (
+                False,
+                f"target {tid} has an abandoned incomplete execution marker",
+                TargetDisposition.UNKNOWN,
+            )
+
+    target_file = root / "targets" / f"{tid}.json"
+    if not target_file.is_file():
+        return (
+            False,
+            f"authoritative disposition record {target_file} for {tid} is missing; "
+            "established disposition state is lost (never defaulted to CLEAN)",
+            TargetDisposition.UNKNOWN,
+        )
+    try:
+        rec = TargetRecord.from_dict(json.loads(target_file.read_text(encoding="utf-8")))
+    except (OSError, json.JSONDecodeError, CorruptStateError, ValueError, TypeError) as exc:
+        return (
+            False,
+            f"corrupt disposition record for {tid}: {exc}",
+            TargetDisposition.UNKNOWN,
+        )
+    if rec.target_id != tid:
+        return (
+            False,
+            f"disposition record {target_file} belongs to {rec.target_id!r}, not {tid!r}",
+            TargetDisposition.UNKNOWN,
+        )
+
+    admissible = rec.disposition == TargetDisposition.CLEAN or (
+        rec.disposition == TargetDisposition.PENDING_OPERATOR_CONFIRMATION
+        and rec.operator_confirmed
+    )
+    self_tainted = bool(active_run_id) and rec.taint_run_id == active_run_id
+    if not admissible and not self_tainted:
+        return (
+            False,
+            (
+                f"target {tid} blocked by authoritative disposition {rec.disposition.value}: "
+                f"{rec.reason or 'recovery/confirmation required'}"
+            ),
+            rec.disposition,
+        )
+
+    binding = rec.registration_binding or {}
+    if not binding:
+        return (
+            False,
+            f"disposition record for {tid} carries no registration binding; it was "
+            "not initialised at registration and cannot establish CLEAN",
+            TargetDisposition.UNKNOWN,
+        )
+    expected = registration_binding_for(
+        registration,
+        registry_root=registry_root,
+        initialised_at=registration.disposition_initialised_at,
+    )
+    norm = lambda p: os.path.normcase(os.path.normpath(str(p)))  # noqa: E731
+    if str(binding.get("machine_id")) != tid:
+        why = f"bound to machine {binding.get('machine_id')!r}"
+    elif norm(binding.get("authoritative_disposition_dir", "")) != norm(
+        expected["authoritative_disposition_dir"]
+    ):
+        why = (
+            "relocated: record was initialised at "
+            f"{binding.get('authoritative_disposition_dir')!r}"
+        )
+    elif norm(binding.get("registry_root", "")) != norm(registry_root):
+        why = f"bound to a different registry {binding.get('registry_root')!r}"
+    elif str(binding.get("initialised_at")) != registration.disposition_initialised_at:
+        why = "initialised for a different registration"
+    else:
+        why = ""
+    if why:
+        return (
+            False,
+            f"disposition record for {tid} does not belong to this registration: {why}",
+            TargetDisposition.UNKNOWN,
+        )
+    if self_tainted:
+        return True, f"active run {active_run_id} owns the recorded taint", rec.disposition
+    if active_run_id:
+        return True, f"active run {active_run_id} holds exclusive execution", rec.disposition
+    if rec.disposition == TargetDisposition.CLEAN:
+        return True, "clean", rec.disposition
+    return True, "operator_confirmed", rec.disposition
 
 
 class DisposableTargetRegistry:
-    """Host-side registry of verified independent disposable targets."""
+    """The host's single authoritative registry of verified disposable targets.
+
+    ``root`` is optional and is accepted only when it canonically equals the
+    root pinned by the host admission authority; protected targets come from
+    that authority's verified declarations.
+    """
 
     def __init__(
         self,
-        root: Path | None = None,
+        root: Path | str | None = None,
         *,
-        include_legacy_sentinel: bool = True,
         extra_sentinels: Sequence[ProtectedTargetSentinel] = (),
     ) -> None:
-        self.root = Path(root if root is not None else default_registry_dir()).resolve()
+        from atestframework.admit.host_authority import (
+            load_host_authority,
+            resolve_authoritative_registry_root,
+        )
+
+        self.authority = load_host_authority()
+        self.root = resolve_authoritative_registry_root(root, authority=self.authority)
         self.targets_dir = self.root / "targets"
-        sentinels = list(extra_sentinels)
-        if include_legacy_sentinel:
-            sentinels.append(_discover_legacy_sentinel(self.root))
-        self._sentinels = tuple(sentinels)
+        self._sentinels = (*self.authority.verified_sentinels(), *extra_sentinels)
 
     def _record_path(self, machine_id: str) -> Path:
         tid = validate_target_id(machine_id)
@@ -899,7 +1094,9 @@ class DisposableTargetRegistry:
         candidate.validate_structure()
 
         # 1. Emulator executable existence, verifier & SHA-256.
-        exe_id = canonicalise_host_path(candidate.emulator_exe, must_exist=True)
+        exe_id = canonicalise_host_path(
+            candidate.emulator_exe, must_exist=True, refuse_alias=True
+        )
         if exe_id.is_dir:
             raise TargetAdmissionError(
                 f"emulator_exe is a directory, not a file: {candidate.emulator_exe}"
@@ -914,10 +1111,23 @@ class DisposableTargetRegistry:
             )
 
         # 2. Emulator configuration existence, SHA-256, and structural/storage parse.
-        cfg_id = canonicalise_host_path(candidate.config_path, must_exist=True)
+        cfg_id = canonicalise_host_path(
+            candidate.config_path,
+            must_exist=True,
+            refuse_alias=True,
+            refuse_hard_links=True,
+        )
         if cfg_id.is_dir:
             raise TargetAdmissionError(
                 f"config_path is a directory, not a file: {candidate.config_path}"
+            )
+        key_id: CanonicalStorageIdentity | None = None
+        if candidate.key_path:
+            key_id = canonicalise_host_path(
+                candidate.key_path,
+                must_exist=True,
+                refuse_alias=True,
+                refuse_hard_links=True,
             )
         actual_cfg_sha = sha256_file(Path(cfg_id.canonical_path))
         if actual_cfg_sha.lower() != candidate.config_sha256.lower():
@@ -931,7 +1141,7 @@ class DisposableTargetRegistry:
         cand_writable: list[tuple[WritableStorageMount, CanonicalStorageIdentity]] = []
         for mount in candidate.writable_storage:
             ident = canonicalise_host_path(
-                mount.path, must_exist=True, scan_nested_links=True
+                mount.path, must_exist=True, scan_nested_links=True, refuse_alias=True
             )
             for prev_mount, prev_ident in cand_writable:
                 ov, why = storage_identities_overlap(ident, prev_ident)
@@ -943,7 +1153,9 @@ class DisposableTargetRegistry:
             cand_writable.append((mount, ident))
 
         cfg_writable_ids = [
-            canonicalise_host_path(p, must_exist=True, scan_nested_links=True)
+            canonicalise_host_path(
+                p, must_exist=True, scan_nested_links=True, refuse_alias=True
+            )
             for p in cfg_ver.writable_paths
         ]
         declared_norms = {ident.norm_key for _, ident in cand_writable}
@@ -959,7 +1171,7 @@ class DisposableTargetRegistry:
         # 4. Canonicalise read-only media & verify SHA-256 + no overlap with writable storage.
         cand_readonly: list[tuple[ReadOnlyMediaRef, CanonicalStorageIdentity]] = []
         for ro in candidate.readonly_storage:
-            ro_id = canonicalise_host_path(ro.path, must_exist=True)
+            ro_id = canonicalise_host_path(ro.path, must_exist=True, refuse_alias=True)
             if ro_id.is_dir:
                 raise TargetAdmissionError(
                     f"readonly_storage {ro.role!r} must be an immutable media file, got directory {ro.path}"
@@ -980,7 +1192,7 @@ class DisposableTargetRegistry:
             cand_readonly.append((ro, ro_id))
 
         cfg_ro_norms = {
-            canonicalise_host_path(p, must_exist=True).norm_key
+            canonicalise_host_path(p, must_exist=True, refuse_alias=True).norm_key
             for p in cfg_ver.readonly_paths
         }
         decl_ro_norms = {ro_id.norm_key for _, ro_id in cand_readonly}
@@ -993,7 +1205,7 @@ class DisposableTargetRegistry:
 
         # 5. Authoritative disposition directory must not overlap writable emulator storage.
         disp_id = canonicalise_host_path(
-            candidate.authoritative_disposition_dir, must_exist=False
+            candidate.authoritative_disposition_dir, must_exist=False, refuse_alias=True
         )
         for m, w_id in cand_writable:
             ov, why = storage_identities_overlap(disp_id, w_id)
@@ -1009,6 +1221,32 @@ class DisposableTargetRegistry:
                 prov_ids.append(canonicalise_host_path(sp, must_exist=True))
 
         # 7. Check protected sentinels (including held disposable-amigaos-a4000).
+        # Reserved legacy identity and port stay refused even where no held
+        # target exists on this host.
+        if candidate.machine_id == LEGACY_DISPOSABLE_MACHINE_ID:
+            raise TargetAdmissionError(
+                f"cannot register reserved/protected target identity {LEGACY_DISPOSABLE_MACHINE_ID!r}"
+            )
+        if int(candidate.endpoint_port) == LEGACY_DISPOSABLE_PORT:
+            raise TargetAdmissionError(
+                f"endpoint port {candidate.endpoint_port} conflicts with protected target "
+                f"{LEGACY_DISPOSABLE_MACHINE_ID!r}"
+            )
+        # Host records the candidate's writable storage must never reach.
+        protected_records: list[tuple[str, CanonicalStorageIdentity]] = [
+            ("the authoritative target registry", canonicalise_host_path(self.root)),
+            (
+                "the host admission authority anchor",
+                canonicalise_host_path(self.authority.anchor_path),
+            ),
+            (f"{candidate.machine_id!r} configuration", cfg_id),
+            (f"{candidate.machine_id!r} disposition records", disp_id),
+        ]
+        if key_id is not None:
+            protected_records.append((f"{candidate.machine_id!r} key", key_id))
+        # Other targets' writable storage that must never reach the candidate's records.
+        foreign_writable: list[tuple[str, CanonicalStorageIdentity]] = []
+
         for sentinel in self._sentinels:
             if candidate.machine_id == sentinel.machine_id:
                 raise TargetAdmissionError(
@@ -1019,29 +1257,33 @@ class DisposableTargetRegistry:
                     f"endpoint port {candidate.endpoint_port} conflicts with protected target "
                     f"{sentinel.machine_id!r}"
                 )
-            if sentinel.authoritative_disposition_dir and os.path.lexists(
-                sentinel.authoritative_disposition_dir
-            ):
-                sent_disp = canonicalise_host_path(
-                    sentinel.authoritative_disposition_dir, must_exist=False
+            sent_disp = canonicalise_host_path(
+                sentinel.authoritative_disposition_dir, must_exist=True
+            )
+            protected_records.append(
+                (f"protected target {sentinel.machine_id!r} disposition records", sent_disp)
+            )
+            ov, why = storage_identities_overlap(disp_id, sent_disp)
+            if ov:
+                raise TargetAdmissionError(
+                    f"authoritative_disposition_dir conflicts with protected target "
+                    f"{sentinel.machine_id!r}: {why}"
                 )
-                ov, why = storage_identities_overlap(disp_id, sent_disp)
-                if ov:
-                    raise TargetAdmissionError(
-                        f"authoritative_disposition_dir conflicts with protected target "
-                        f"{sentinel.machine_id!r}: {why}"
-                    )
-            if sentinel.config_path and os.path.lexists(sentinel.config_path):
-                sent_cfg = canonicalise_host_path(sentinel.config_path, must_exist=True)
+            for sent_cfg_path in sentinel.config_paths:
+                sent_cfg = canonicalise_host_path(sent_cfg_path, must_exist=True)
+                protected_records.append(
+                    (f"protected target {sentinel.machine_id!r} configuration", sent_cfg)
+                )
                 ov, why = storage_identities_overlap(cfg_id, sent_cfg)
                 if ov:
                     raise TargetAdmissionError(
                         f"config_path aliases protected target {sentinel.machine_id!r}: {why}"
                     )
             for wp in sentinel.writable_paths:
-                if not os.path.lexists(wp):
-                    continue
                 sent_w = canonicalise_host_path(wp, must_exist=True)
+                foreign_writable.append(
+                    (f"protected target {sentinel.machine_id!r} writable storage", sent_w)
+                )
                 for m, w_id in cand_writable:
                     ov, why = storage_identities_overlap(w_id, sent_w)
                     if ov:
@@ -1093,30 +1335,51 @@ class DisposableTargetRegistry:
             other_disp = canonicalise_host_path(
                 other.authoritative_disposition_dir, must_exist=False
             )
+            protected_records.append(
+                (f"registered target {other.machine_id!r} disposition records", other_disp)
+            )
             ov, why = storage_identities_overlap(disp_id, other_disp)
             if ov:
                 raise TargetAdmissionError(
                     f"authoritative_disposition_dir overlaps registered target "
                     f"{other.machine_id!r}: {why}"
                 )
-            if os.path.lexists(other.config_path):
+            try:
                 other_cfg = canonicalise_host_path(other.config_path, must_exist=True)
-                ov, why = storage_identities_overlap(cfg_id, other_cfg)
-                if ov:
-                    raise TargetAdmissionError(
-                        f"config_path aliases registered target {other.machine_id!r}: {why}"
+            except TargetAdmissionError as exc:
+                raise TargetAdmissionError(
+                    f"storage boundary of registered target {other.machine_id!r} is "
+                    f"unverifiable: {exc}"
+                ) from exc
+            protected_records.append(
+                (f"registered target {other.machine_id!r} configuration", other_cfg)
+            )
+            ov, why = storage_identities_overlap(cfg_id, other_cfg)
+            if ov:
+                raise TargetAdmissionError(
+                    f"config_path aliases registered target {other.machine_id!r}: {why}"
+                )
+            if other.key_path:
+                protected_records.append(
+                    (
+                        f"registered target {other.machine_id!r} key",
+                        canonicalise_host_path(other.key_path, must_exist=False),
                     )
+                )
 
             other_writable_ids: list[tuple[WritableStorageMount, CanonicalStorageIdentity]] = []
             for om in other.writable_storage:
-                if os.path.lexists(om.path):
-                    other_writable_ids.append(
-                        (om, canonicalise_host_path(om.path, must_exist=True))
-                    )
-                else:
-                    other_writable_ids.append(
-                        (om, canonicalise_host_path(om.path, must_exist=False))
-                    )
+                try:
+                    ow_id = canonicalise_host_path(om.path, must_exist=True)
+                except TargetAdmissionError as exc:
+                    raise TargetAdmissionError(
+                        f"storage boundary of registered target {other.machine_id!r} is "
+                        f"unverifiable: {exc}"
+                    ) from exc
+                other_writable_ids.append((om, ow_id))
+                foreign_writable.append(
+                    (f"registered target {other.machine_id!r} writable storage {om.role!r}", ow_id)
+                )
 
             for m, w_id in cand_writable:
                 for om, ow_id in other_writable_ids:
@@ -1154,6 +1417,30 @@ class DisposableTargetRegistry:
                             f"{om.role!r} of {other.machine_id!r}: {why}"
                         )
 
+        # 9. Writable storage must never reach configuration, key, registry,
+        # authority or disposition records (the candidate's own or anyone else's).
+        for m, w_id in cand_writable:
+            for label, rec_id in protected_records:
+                ov, why = storage_identities_overlap(w_id, rec_id)
+                if ov:
+                    raise TargetAdmissionError(
+                        f"writable storage {m.role!r} on {candidate.machine_id!r} "
+                        f"overlaps {label}: {why}"
+                    )
+        own_records = [
+            (f"{candidate.machine_id!r} configuration", cfg_id),
+            (f"{candidate.machine_id!r} disposition records", disp_id),
+        ]
+        if key_id is not None:
+            own_records.append((f"{candidate.machine_id!r} key", key_id))
+        for f_label, f_id in foreign_writable:
+            for label, rec_id in own_records:
+                ov, why = storage_identities_overlap(f_id, rec_id)
+                if ov:
+                    raise TargetAdmissionError(
+                        f"{label} lies within {f_label}: {why}"
+                    )
+
         return cfg_ver
 
     def register(
@@ -1162,12 +1449,37 @@ class DisposableTargetRegistry:
         *,
         allow_update: bool = False,
     ) -> DisposableTargetRegistration:
-        """Verify and durably persist a disposable target registration."""
+        """Verify, durably initialise disposition, then persist a registration.
+
+        A first-time registration writes the authoritative CLEAN record with its
+        registration binding before the registration itself, into a disposition
+        directory that holds no prior state. An update keeps the existing
+        initialisation and requires that state to be intact and admissible.
+        """
         self.verify_registration_integrity_and_isolation(
             registration, allow_same_machine_update=allow_update
         )
-        self.targets_dir.mkdir(parents=True, exist_ok=True)
         path = self._record_path(registration.machine_id)
+        if path.is_file():
+            existing = self.load(registration.machine_id)
+            ok, reason, _disp = inspect_registered_disposition(
+                existing, registry_root=self.root
+            )
+            if not ok:
+                raise TargetAdmissionError(
+                    f"refusing registration update for {registration.machine_id!r}: {reason}"
+                )
+            registration = replace(
+                registration,
+                registered_at=existing.registered_at,
+                disposition_initialised_at=existing.disposition_initialised_at,
+            )
+        else:
+            registration = replace(
+                registration,
+                disposition_initialised_at=self._initialise_disposition(registration),
+            )
+        self.targets_dir.mkdir(parents=True, exist_ok=True)
         try:
             atomic_write_json(path, registration.to_dict())
         except OSError as exc:
@@ -1175,6 +1487,44 @@ class DisposableTargetRegistry:
                 f"failed to persist target registration {path}: {exc}"
             ) from exc
         return registration
+
+    def _initialise_disposition(self, registration: DisposableTargetRegistration) -> str:
+        root = Path(
+            canonicalise_host_path(
+                registration.authoritative_disposition_dir,
+                must_exist=False,
+                refuse_alias=True,
+            ).canonical_path
+        )
+        if root.exists():
+            if not root.is_dir():
+                raise TargetAdmissionError(
+                    f"authoritative_disposition_dir {root} exists and is not a directory"
+                )
+            if any(root.iterdir()):
+                raise TargetAdmissionError(
+                    f"authoritative_disposition_dir {root} already holds disposition "
+                    "state; registration never adopts or resets existing state"
+                )
+        initialised_at = _utc_now()
+        record = TargetRecord(
+            target_id=registration.machine_id,
+            reason="initialised at registration",
+            registration_binding=registration_binding_for(
+                registration, registry_root=self.root, initialised_at=initialised_at
+            ),
+        )
+        try:
+            for sub in ("targets", "in_progress", "runs", "recovery"):
+                (root / sub).mkdir(parents=True, exist_ok=True)
+            target_file = root / "targets" / f"{registration.machine_id}.json"
+            atomic_write_json(target_file, record.to_dict())
+        except OSError as exc:
+            raise TargetAdmissionError(
+                f"failed to initialise authoritative disposition for "
+                f"{registration.machine_id!r} at {root}: {exc}"
+            ) from exc
+        return initialised_at
 
 
 def verify_no_state_dir_bypass(
@@ -1222,8 +1572,9 @@ def verify_prelaunch_target_admission(
     reg = registry.load(machine_id)
     auth_disp = verify_no_state_dir_bypass(reg, requested_state_dir)
 
-    # Check disposition BEFORE launch without mutating held stores.
-    ok, reason, _disp = inspect_disposition_readonly(auth_disp, reg.machine_id)
+    # Check disposition BEFORE launch without mutating held stores; strict, so
+    # missing or relocated established state is never treated as CLEAN.
+    ok, reason, _disp = inspect_registered_disposition(reg, registry_root=registry.root)
     if not ok:
         raise TargetAdmissionError(
             f"pre-launch admission refused for {reg.machine_id!r}: {reason}"
@@ -1331,40 +1682,16 @@ def verify_live_session_target_admission(
 
     # Check disposition (allowing our own current-process lock if called mid-run,
     # including Stage 8 post-cleanup final observation for the same active run_id).
-    ok, reason, disp = inspect_disposition_readonly(auth_disp, reg.machine_id)
+    # The record must exist and carry this registration's binding either way.
+    ok, reason, _disp = inspect_registered_disposition(
+        reg,
+        registry_root=registry.root,
+        allow_active_self_lock=allow_active_self_lock,
+    )
     if not ok:
-        if allow_active_self_lock and disp == TargetDisposition.UNKNOWN:
-            meta_path = auth_disp / "in_progress" / f"{reg.machine_id}.json"
-            self_locked = False
-            if meta_path.is_file():
-                try:
-                    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-                    active_run_id = str(meta.get("run_id") or "")
-                    if int(meta.get("pid") or -1) == os.getpid():
-                        target_file = auth_disp / "targets" / f"{reg.machine_id}.json"
-                        if not target_file.exists():
-                            self_locked = True
-                        else:
-                            trec = TargetRecord.from_dict(
-                                json.loads(target_file.read_text(encoding="utf-8"))
-                            )
-                            self_locked = (
-                                trec.disposition == TargetDisposition.CLEAN
-                                or (
-                                    bool(active_run_id)
-                                    and trec.taint_run_id == active_run_id
-                                )
-                            )
-                except Exception:  # noqa: BLE001
-                    self_locked = False
-            if not self_locked:
-                raise TargetAdmissionError(
-                    f"target {reg.machine_id!r} blocked before contact: {reason}"
-                )
-        else:
-            raise TargetAdmissionError(
-                f"target {reg.machine_id!r} blocked before contact: {reason}"
-            )
+        raise TargetAdmissionError(
+            f"target {reg.machine_id!r} blocked before contact: {reason}"
+        )
 
     # Re-verify digests & storage isolation (catches post-registration tampering/aliases).
     registry.verify_registration_integrity_and_isolation(

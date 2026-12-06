@@ -205,6 +205,12 @@ class LifecycleRunner:
         self._lifecycle_ownership_ledger: SessionOwnershipLedger | None = None
         validate_test_definition(defn, raw=raw)
 
+        # Real-target transports on loopback bind to the registered target's
+        # authoritative disposition and objective before anything else (ADR-0014).
+        refusal = self._bind_registered_loopback(defn)
+        if refusal is not None:
+            return self._blocked_without_adapter(defn, refusal, test_specific=False)
+
         # Adapter-specific scope / identity binding before disposition or contact (R85).
         validate_scope = getattr(self.adapter, "validate_run_scope", None)
         if callable(validate_scope):
@@ -886,6 +892,39 @@ class LifecycleRunner:
             result.infrastructure = InfrastructureOutcome.INTERRUPTED
             self._taint(result, f"runner error: {e}")
             return self._finish(result, evidence, run_id, durable_complete)
+
+    def _bind_registered_loopback(self, defn: TestDefinition) -> str | None:
+        """Bind a loopback real-target run; return a refusal reason or None."""
+        adapter = self.adapter
+        if not getattr(type(adapter), "real_target_transport", False):
+            return None
+        adapter.registered_loopback_binding = None
+        host = getattr(adapter, "host", None)
+        if not isinstance(host, str):
+            return f"real-target adapter {type(adapter).__name__} exposes no host"
+        from atestframework.admit.disposable_registry import is_loopback_host
+
+        if not is_loopback_host(host):
+            return None
+        from atestframework.admit.registered_binding import bind_registered_loopback_run
+
+        try:
+            binding = bind_registered_loopback_run(
+                adapter_name=str(
+                    getattr(adapter, "registered_adapter_name", type(adapter).__name__)
+                ),
+                host=host,
+                port=int(getattr(adapter, "port", -1)),
+                store=self.store,
+                ownership_id=self.ownership_id,
+                defn=defn,
+                machine_id=getattr(adapter, "expected_machine_id", None),
+                objective_id=getattr(adapter, "authorised_objective_id", None),
+            )
+        except Exception as e:  # noqa: BLE001 — any binding failure refuses before contact
+            return str(e)
+        adapter.registered_loopback_binding = binding
+        return None
 
     def _blocked_without_adapter(
         self, defn: TestDefinition, message: str, *, test_specific: bool,

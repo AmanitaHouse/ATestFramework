@@ -24,8 +24,7 @@ from atestframework.admit.disposable_registry import (
     TARGET_REGISTRY_ENV,
     DisposableTargetRegistry,
     TargetAdmissionError,
-    default_registry_dir,
-    inspect_disposition_readonly,
+    inspect_registered_disposition,
     verify_prelaunch_target_admission,
 )
 from atestframework.session.managed import (
@@ -51,17 +50,32 @@ def _default_session_record_dir(registry_root: Path) -> Path:
     return registry_root.parent / "sessions"
 
 
+def _authoritative_registry(args: argparse.Namespace) -> DisposableTargetRegistry | None:
+    """Return the host's authoritative registry, or emit a refusal and return None."""
+    try:
+        return DisposableTargetRegistry(args.registry_dir)
+    except TargetAdmissionError as exc:
+        _emit(
+            {
+                "status": "refused",
+                "target": getattr(args, "target", None),
+                "reason": str(exc),
+            }
+        )
+        return None
+
+
 def _cmd_inspect(args: argparse.Namespace) -> int:
-    registry = DisposableTargetRegistry(args.registry_dir)
+    registry = _authoritative_registry(args)
+    if registry is None:
+        return 1
     if args.target:
         try:
             reg = registry.load(args.target)
         except TargetAdmissionError as exc:
             _emit({"status": "refused", "target": args.target, "reason": str(exc)})
             return 1
-        ok, reason, disp = inspect_disposition_readonly(
-            Path(reg.authoritative_disposition_dir), reg.machine_id
-        )
+        ok, reason, disp = inspect_registered_disposition(reg, registry_root=registry.root)
         _emit(
             {
                 "status": "ok",
@@ -77,9 +91,7 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
 
     rows = []
     for reg in registry.list_registrations():
-        ok, reason, disp = inspect_disposition_readonly(
-            Path(reg.authoritative_disposition_dir), reg.machine_id
-        )
+        ok, reason, disp = inspect_registered_disposition(reg, registry_root=registry.root)
         rows.append(
             {
                 "machine_id": reg.machine_id,
@@ -94,7 +106,9 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
 
 
 def _cmd_verify_prelaunch(args: argparse.Namespace) -> int:
-    registry = DisposableTargetRegistry(args.registry_dir)
+    registry = _authoritative_registry(args)
+    if registry is None:
+        return 1
     try:
         receipt = verify_prelaunch_target_admission(
             registry,
@@ -129,7 +143,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
         _emit({"status": "refused", "reason": "no workload command given after --"})
         return 2
 
-    registry = DisposableTargetRegistry(args.registry_dir)
+    registry = _authoritative_registry(args)
+    if registry is None:
+        return 2
     record_dir = Path(
         args.record_dir
         if args.record_dir is not None
@@ -235,7 +251,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 
 def _cmd_reap(args: argparse.Namespace) -> int:
-    registry = DisposableTargetRegistry(args.registry_dir)
+    registry = _authoritative_registry(args)
+    if registry is None:
+        return 2
     record_dir = Path(
         args.record_dir
         if args.record_dir is not None

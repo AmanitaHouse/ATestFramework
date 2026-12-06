@@ -259,7 +259,7 @@ def provision_target(
     *,
     machine_id: str,
     target_root: Path,
-    registry_dir: Path,
+    registry_dir: Path | None,
     winuae_exe: Path,
     rom_file: Path,
     base_os_dir: Path,
@@ -356,6 +356,7 @@ def provision_target(
         allowed_commands=(ORACLE_COMMAND_ABSOLUTE, AVAIL_COMMAND_ABSOLUTE),
         permitted_prepare_ops=("mkdir",),
         permitted_cleanup_ops=("rmdir",),
+        permitted_execute_ops=("observe_application_lifecycle",),
         max_reclaim_tolerance_bytes=max_reclaim_tolerance_bytes,
         active=True,
     )
@@ -434,7 +435,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--registry-dir",
         type=Path,
-        default=ROOT / ".atestframework" / "host-state" / "target-registry",
+        default=None,
+        help="Must equal the host's authoritative registry (default: that registry)",
     )
     parser.add_argument(
         "--winuae-exe",

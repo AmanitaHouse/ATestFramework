@@ -6,7 +6,7 @@ import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from atestframework.adapt.amigent.dos_regression_shell_route import (
     DosRegressionEvidence,
@@ -43,8 +43,26 @@ class PhysicalDosRegressionAdapter:
     scratch_used_bytes: int = 0
     _contact_count: int = 0
 
+    real_target_transport: ClassVar[bool] = True
+    registered_adapter_name: ClassVar[str] = "physical_dos_regression"
+
     def physical_contact_allowed(self) -> bool:
         return bool(self.objective_authorised and self.confined_echo_shell_route)
+
+    def _enforce_loopback_admission(self) -> None:
+        from atestframework.adapt.amigent.disposable_endpoint import (
+            require_registered_disposable_for_loopback,
+        )
+
+        require_registered_disposable_for_loopback(
+            host=self.host,
+            port=self.port,
+            adapter_name=self.registered_adapter_name,
+            binding=getattr(self, "registered_loopback_binding", None),
+        )
+
+    def validate_run_scope(self, _defn: Any) -> None:
+        self._enforce_loopback_admission()
 
     def probe_capabilities(self) -> CapabilitySet:
         return CapabilitySet(
@@ -55,15 +73,7 @@ class PhysicalDosRegressionAdapter:
 
     def read_resources(self) -> ResourceSnapshot:
         """Measure free memory via AmiGent sysinfo; refuse fictional figures."""
-        from atestframework.adapt.amigent.disposable_endpoint import (
-            require_registered_disposable_for_loopback,
-        )
-
-        require_registered_disposable_for_loopback(
-            host=self.host,
-            port=self.port,
-            adapter_name="physical_dos_regression",
-        )
+        self._enforce_loopback_admission()
         self._contact_count += 1
         os.environ["AMIGENT_TESTING"] = "1"
         os.environ["AMIGENT_REQUIRE_TLS"] = "1"
@@ -107,15 +117,7 @@ class PhysicalDosRegressionAdapter:
         return snap
 
     def capture_baseline(self) -> BaselineSnapshot:
-        from atestframework.adapt.amigent.disposable_endpoint import (
-            require_registered_disposable_for_loopback,
-        )
-
-        require_registered_disposable_for_loopback(
-            host=self.host,
-            port=self.port,
-            adapter_name="physical_dos_regression",
-        )
+        self._enforce_loopback_admission()
         self._contact_count += 1
         return BaselineSnapshot(
             free_bytes=self.free_bytes,
@@ -220,6 +222,7 @@ class PhysicalDosRegressionAdapter:
         return {"ok": True}
 
     def _run(self) -> DosRegressionEvidence:
+        self._enforce_loopback_admission()
         os.environ["AMIGENT_TESTING"] = "1"
         os.environ["AMIGENT_REQUIRE_TLS"] = "1"
         os.environ["AMIGENT_TLS"] = "on"

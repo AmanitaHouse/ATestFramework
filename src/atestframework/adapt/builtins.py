@@ -183,11 +183,6 @@ def _factory_confined_echo_shell(options: Mapping[str, Any]) -> Any:
             if options.get("machine_id")
             else None
         ),
-        registry_dir=(
-            Path(str(options["registry_dir"]))
-            if options.get("registry_dir")
-            else None
-        ),
         authorised_objective_id=(
             str(options["authorised_objective_id"]).strip()
             if options.get("authorised_objective_id")
@@ -269,9 +264,6 @@ def _factory_disposable_lifecycle(options: Mapping[str, Any]) -> Any:
         require_tls = bool(require_tls)
     durable_root = options.get("durable_artefact_root")
     durable_path = Path(str(durable_root)) if durable_root else None
-    reg_dir = (
-        Path(str(options["registry_dir"])) if options.get("registry_dir") else None
-    )
     auth_obj = (
         str(options["authorised_objective_id"]).strip()
         if options.get("authorised_objective_id")
@@ -297,7 +289,6 @@ def _factory_disposable_lifecycle(options: Mapping[str, Any]) -> Any:
         durable_artefact_root=durable_path,
         expected_machine_id=machine_id,
         registration=bound_reg,
-        registry_dir=reg_dir,
         authorised_objective_id=auth_obj,
     )
 

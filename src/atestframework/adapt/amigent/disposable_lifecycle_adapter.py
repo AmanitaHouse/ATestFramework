@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from atestframework.adapt.amigent.physical_echo_shell_adapter import (
     PhysicalEchoShellAdapter,
@@ -39,9 +39,9 @@ from atestframework.admit.disposable_registry import (
     DisposableTargetRegistry,
     LiveSessionAdmissionReceipt,
     TargetAdmissionError,
-    verify_live_session_target_admission,
     verify_no_state_dir_bypass,
 )
+from atestframework.admit.registered_binding import is_genuine_binding
 from atestframework.amiga_dos_oracle import (
     AVAIL_COMMAND_ABSOLUTE,
     ORACLE_COMMAND_ABSOLUTE,
@@ -66,6 +66,7 @@ from atestframework.adapt.amigent.disposable_endpoint import (
     DISPOSABLE_MACHINE_ID,
     assert_adapter_disposable_identity,
     require_disposable_endpoint,
+    require_registered_disposable_for_loopback,
 )
 from atestframework.adapt.amigent.disposable_observations import (
     observe_filesystem_path,
@@ -157,6 +158,8 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             and self.disposable_lifecycle_observation
         )
 
+    registered_adapter_name: ClassVar[str] = "disposable_lifecycle"
+
     def _enforce_loopback_admission(self) -> None:
         self._before_contact()
 
@@ -180,32 +183,34 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 f"disposition ownership mismatch: runner ownership_id {ownership_id!r} "
                 f"must equal registered machine_id {self.expected_machine_id!r}"
             )
+        binding = getattr(self, "registered_loopback_binding", None)
+        if not is_genuine_binding(binding) or binding.machine_id != self.expected_machine_id:
+            raise TargetAdmissionError(
+                f"disposable lifecycle run for {self.expected_machine_id!r} is not "
+                "bound to its authoritative disposition"
+            )
         reg = self.registration
         if reg is None:
-            registry = DisposableTargetRegistry(self.registry_dir)
-            reg = registry.load(self.expected_machine_id)
+            reg = DisposableTargetRegistry().load(self.expected_machine_id)
             self.registration = reg
         verify_no_state_dir_bypass(reg, getattr(store, "root", None))
 
     def _before_contact(self) -> None:
         assert_adapter_disposable_identity(self)
-        registry = DisposableTargetRegistry(self.registry_dir)
-        try:
-            receipt = verify_live_session_target_admission(
-                registry,
-                machine_id=self.expected_machine_id,
-                objective_id=(
-                    self.authorised_objective_id
-                    or self.lifecycle_objective_id
-                    or None
-                ),
-                requested_host=self.host,
-                requested_port=self.port,
-                adapter_name="disposable_lifecycle",
-                allow_active_self_lock=True,
+        binding = getattr(self, "registered_loopback_binding", None)
+        if binding is not None and getattr(binding, "machine_id", None) != self.expected_machine_id:
+            raise AdapterError(
+                f"run binding for {getattr(binding, 'machine_id', None)!r} does not "
+                f"match adapter machine {self.expected_machine_id!r}"
             )
-        except TargetAdmissionError as exc:
-            raise AdapterError(str(exc)) from exc
+        receipt = require_registered_disposable_for_loopback(
+            host=self.host,
+            port=self.port,
+            adapter_name=self.registered_adapter_name,
+            binding=binding,
+            allow_active_self_lock=True,
+        )
+        assert receipt is not None
         self.registration = receipt.registration
         self.last_session_receipt = receipt
         if self.durable_artefact_root is None:
@@ -242,6 +247,20 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         session_id: str,
         max_reclaim_tolerance_bytes: int = 0,
     ) -> None:
+        binding = getattr(self, "registered_loopback_binding", None)
+        receipt = self.last_session_receipt
+        if is_genuine_binding(binding) and objective_id != binding.objective_id:
+            raise TargetAdmissionError(
+                f"lifecycle authorisation objective {objective_id!r} does not match "
+                f"the run binding objective {binding.objective_id!r}"
+            )
+        if receipt is not None and int(max_reclaim_tolerance_bytes) > int(
+            receipt.objective_grant.max_reclaim_tolerance_bytes
+        ):
+            raise TargetAdmissionError(
+                f"lifecycle reclaim tolerance {max_reclaim_tolerance_bytes} exceeds the "
+                f"registered objective's {receipt.objective_grant.max_reclaim_tolerance_bytes}"
+            )
         self.lifecycle_run_id = run_id
         self.lifecycle_objective_id = objective_id
         self.lifecycle_target_id = target_id
