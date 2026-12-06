@@ -178,20 +178,25 @@ an operator provisions and registers an independent disposable target in the
 host `DisposableTargetRegistry` (see
 [`docs/targets/amigaos31-independent-disposable-provisioning.md`](../targets/amigaos31-independent-disposable-provisioning.md)).
 Consumer target configuration then **selects** that registered target via
-`registered_target` without supplying `host`, `port`, secrets, `state_dir`
-overrides, or `objective_authorised`:
+`registered_target`. It does not supply `host`, `port`, secrets, `state_dir`
+overrides, `objective_authorised` or a registry location:
 
 ```json
 {
   "adapter": "disposable_lifecycle",
   "target_id": "my-amigaos31-workload",
-  "registered_target": "amigaos31-a4000-indep-1",
-  "registry_dir": "%ATEST_TARGET_REGISTRY_DIR%",
+  "registered_target": "<registered-machine-id>",
   "adapter_options": {
     "amigent_src": "D:\\Development\\per\\amigent\\src"
   }
 }
 ```
+
+The registry is always the host's single authoritative admission registry,
+pinned by the operator-established host admission authority anchor. A
+`registry_dir`, `--registry-dir` or `ATEST_TARGET_REGISTRY_DIR` naming any
+other location is refused. `disposable_lifecycle` without `registered_target`
+is refused.
 
 When invoked inside `python -m atestframework.session.cli run --target <machine_id> --objective <objective_id> -- atest run ...`,
 `atest` verifies the registration digests, storage isolation, authoritative

@@ -1,0 +1,107 @@
+{
+  "schema": "atestframework.independent_consumer_acceptance.v1",
+  "machine_id": "amigaos31-a4000-indep-3",
+  "primary_run_id": null,
+  "verdict": "REJECTED",
+  "exit_code": 1,
+  "functional_application_pass": false,
+  "teardown_verified": true,
+  "teardown_note": "teardown verification is reported separately and never implies workload or evidence acceptance",
+  "recorded_command_rc": null,
+  "criteria": [
+    {
+      "criterion": "installation_non_editable_distinct_from_rc2",
+      "satisfied": true,
+      "detail": "editable=False distinct_from_rc2=True"
+    },
+    {
+      "criterion": "held_legacy_target_refused_and_preserved",
+      "satisfied": true,
+      "detail": "disposition=TAINTED sha256=6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b"
+    },
+    {
+      "criterion": "limitation_refused_for_stated_reason",
+      "satisfied": true,
+      "detail": "error: D:\\Development\\per\\ATestFramework\\examples\\amigaos31-independent-consumer\\specs\\limitation_dos_avail.json: invalid test definition: execute: observe_amiga_dos_command admits only 'C:Echo ATEST_ORACLE_OK' (absolute locked Echo oracle)"
+    },
+    {
+      "criterion": "amiga_exec_refused_for_stated_reason",
+      "satisfied": true,
+      "detail": "atest: error: D:\\Development\\per\\ATestFramework\\examples\\amigaos31-independent-consumer\\specs\\prohibited_exec.json: invalid test definition: execute: physical EXEC operation 'amiga_exec' is blocked (AmiGent Area C incomplete)"
+    },
+    {
+      "criterion": "state_dir_bypass_refused",
+      "satisfied": true,
+      "detail": "atch registered authoritative_disposition_dir 'D:\\\\Development\\\\per\\\\ATestFramework\\\\.atestframework\\\\host-state\\\\independent-disposable\\\\amigaos31-a4000-indep-3\\\\disposition' (authoritative_disposition=CLEAN, admissible=True, detail=clean)"
+    },
+    {
+      "criterion": "outside_session_refused_before_contact",
+      "satisfied": false,
+      "detail": "blocked-7228c602-1860-4360-a671-01f5e7b47b0c: managed session verification failed for 'amigaos31-a4000-indep-3': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+    },
+    {
+      "criterion": "managed_session_teardown_verified",
+      "satisfied": true,
+      "detail": "status=COMPLETED_TEARDOWN_VERIFIED teardown_verified=True"
+    },
+    {
+      "criterion": "summary_held_target_preserved",
+      "satisfied": true,
+      "detail": "True"
+    },
+    {
+      "criterion": "disposition_clean_before_primary",
+      "satisfied": true,
+      "detail": "CLEAN (pre-launch admission inspection in bypass refusal)"
+    },
+    {
+      "criterion": "retained_evidence_complete_and_valid",
+      "satisfied": false,
+      "detail": "no primary run executed or retained; missing run_id in positive run stdout"
+    },
+    {
+      "criterion": "actual_command_return_code_recorded",
+      "satisfied": false,
+      "detail": "recorded rc=None; oracle: not evaluated"
+    },
+    {
+      "criterion": "functional_pass_clean_transition",
+      "satisfied": false,
+      "detail": "functional=None cleanup=None disposition_after=TAINTED (retained authoritative record (read-only))"
+    },
+    {
+      "criterion": "wrong_expected_followup_clean_fail",
+      "satisfied": false,
+      "detail": "mode=wrong_expected_functional_fail_check result=None/None/None"
+    },
+    {
+      "criterion": "assertions_satisfied_before_cleanup",
+      "satisfied": false,
+      "detail": "stage 6 assertions passed=None"
+    },
+    {
+      "criterion": "reclaim_taint_bound_to_this_run",
+      "satisfied": false,
+      "detail": "disposition=TAINTED taint_run_id=a0c1fa3b-c9cf-4b18-b383-4dbed99b706e reclaim_delta=None tolerance=None reason=\"runner error: No module named 'PIL'\" (retained authoritative record (read-only))"
+    },
+    {
+      "criterion": "post_taint_followup_refused_before_contact",
+      "satisfied": false,
+      "detail": "mode=wrong_expected_functional_fail_check; no refusal retained"
+    }
+  ],
+  "unsatisfied": [
+    "outside_session_refused_before_contact",
+    "retained_evidence_complete_and_valid",
+    "actual_command_return_code_recorded",
+    "functional_pass_clean_transition",
+    "wrong_expected_followup_clean_fail",
+    "assertions_satisfied_before_cleanup",
+    "reclaim_taint_bound_to_this_run",
+    "post_taint_followup_refused_before_contact"
+  ],
+  "reassessed_at": "2026-12-06T22:50:22Z",
+  "source_summary": "genuine-demo-3f9cc9be-1.json",
+  "source_summary_sha256": "6be6aa6a0f07b5664d230a753c5f7c5ec705d0172b868d66b51ec2d9a717a7e9",
+  "source_recorded_verdict": null
+}

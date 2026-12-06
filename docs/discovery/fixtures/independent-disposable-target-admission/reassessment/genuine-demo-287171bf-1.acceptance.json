@@ -1,0 +1,108 @@
+{
+  "schema": "atestframework.independent_consumer_acceptance.v1",
+  "machine_id": "amigaos31-a4000-indep-1",
+  "primary_run_id": null,
+  "verdict": "REJECTED",
+  "exit_code": 1,
+  "functional_application_pass": false,
+  "teardown_verified": true,
+  "teardown_note": "teardown verification is reported separately and never implies workload or evidence acceptance",
+  "recorded_command_rc": null,
+  "criteria": [
+    {
+      "criterion": "installation_non_editable_distinct_from_rc2",
+      "satisfied": true,
+      "detail": "editable=False distinct_from_rc2=True"
+    },
+    {
+      "criterion": "held_legacy_target_refused_and_preserved",
+      "satisfied": true,
+      "detail": "disposition=TAINTED sha256=6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b"
+    },
+    {
+      "criterion": "limitation_refused_for_stated_reason",
+      "satisfied": false,
+      "detail": "usage: atest [-h] [--version] {run,suite,list-adapters,list-capabilities} ...\natest: error: argument command: invalid choice: 'validate' (choose from 'run', 'suite', 'list-adapters', 'list-capabilities')"
+    },
+    {
+      "criterion": "amiga_exec_refused_for_stated_reason",
+      "satisfied": false,
+      "detail": "usage: atest [-h] [--version] {run,suite,list-adapters,list-capabilities} ...\natest: error: argument command: invalid choice: 'validate' (choose from 'run', 'suite', 'list-adapters', 'list-capabilities')"
+    },
+    {
+      "criterion": "state_dir_bypass_refused",
+      "satisfied": true,
+      "detail": "atch registered authoritative_disposition_dir 'D:\\\\Development\\\\per\\\\ATestFramework\\\\.atestframework\\\\host-state\\\\independent-disposable\\\\amigaos31-a4000-indep-1\\\\disposition' (authoritative_disposition=CLEAN, admissible=True, detail=clean)"
+    },
+    {
+      "criterion": "outside_session_refused_before_contact",
+      "satisfied": true,
+      "detail": "blocked-990302ee-4510-416a-a19d-d648c01e9b3e: managed session verification failed for 'amigaos31-a4000-indep-1': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+    },
+    {
+      "criterion": "managed_session_teardown_verified",
+      "satisfied": true,
+      "detail": "status=SESSION_FAILED teardown_verified=True"
+    },
+    {
+      "criterion": "summary_held_target_preserved",
+      "satisfied": true,
+      "detail": "True"
+    },
+    {
+      "criterion": "disposition_clean_before_primary",
+      "satisfied": true,
+      "detail": "CLEAN (pre-launch admission inspection in bypass refusal)"
+    },
+    {
+      "criterion": "retained_evidence_complete_and_valid",
+      "satisfied": false,
+      "detail": "no primary run executed or retained"
+    },
+    {
+      "criterion": "actual_command_return_code_recorded",
+      "satisfied": false,
+      "detail": "recorded rc=None; oracle: not evaluated"
+    },
+    {
+      "criterion": "functional_pass_clean_transition",
+      "satisfied": false,
+      "detail": "functional=None cleanup=None disposition_after=None (retained authoritative record (read-only))"
+    },
+    {
+      "criterion": "wrong_expected_followup_clean_fail",
+      "satisfied": false,
+      "detail": "mode=None result=None/None/None"
+    },
+    {
+      "criterion": "assertions_satisfied_before_cleanup",
+      "satisfied": false,
+      "detail": "stage 6 assertions passed=None"
+    },
+    {
+      "criterion": "reclaim_taint_bound_to_this_run",
+      "satisfied": false,
+      "detail": "disposition=None taint_run_id=None reclaim_delta=None tolerance=None reason='' (retained authoritative record (read-only))"
+    },
+    {
+      "criterion": "post_taint_followup_refused_before_contact",
+      "satisfied": false,
+      "detail": "mode=None; no refusal retained"
+    }
+  ],
+  "unsatisfied": [
+    "limitation_refused_for_stated_reason",
+    "amiga_exec_refused_for_stated_reason",
+    "retained_evidence_complete_and_valid",
+    "actual_command_return_code_recorded",
+    "functional_pass_clean_transition",
+    "wrong_expected_followup_clean_fail",
+    "assertions_satisfied_before_cleanup",
+    "reclaim_taint_bound_to_this_run",
+    "post_taint_followup_refused_before_contact"
+  ],
+  "reassessed_at": "2026-12-06T22:50:21Z",
+  "source_summary": "genuine-demo-287171bf-1.json",
+  "source_summary_sha256": "d4674c7b82929b9cf1ef1e61fe17b8abc435e80c171a5efe58190ba6ba53b4a7",
+  "source_recorded_verdict": null
+}

@@ -1,86 +1,171 @@
 # Phase 5 — Independent Disposable Target Admission and Genuine AmigaOS 3.1 Demonstration
 
-> **Status:** Returned for operator merge review under `INDEPENDENT_DISPOSABLE_TARGET_ADMISSION` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)).  
-> **Architectural decision:** [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md)  
+> **Status:** Returned for operator merge review under `INDEPENDENT_DISPOSABLE_TARGET_ADMISSION` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)) after a bounded admission-integrity and acceptance correction pass.  
+> **Architectural decision:** [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md), including admission-integrity amendments 9–13  
 > **Target provisioning guide:** [`../targets/amigaos31-independent-disposable-provisioning.md`](../targets/amigaos31-independent-disposable-provisioning.md)  
 > **Consumer workflow:** [`../../examples/amigaos31-independent-consumer/`](../../examples/amigaos31-independent-consumer/README.md)  
-> **Code revision built and executed:** `fafc378141e578ea79b583a02677c41466e625d2` (`0.1.0rc3.dev0`, wheel SHA-256 `2f2286479662006043ca17160dd716826e15b92c3c9de29932145ac47b400461`; distinct from published `0.1.0rc2` wheel SHA-256 `65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225`)  
-> **Retained acceptance fixture:** [`fixtures/independent-disposable-target-admission/genuine-demo-fafc3781.json`](fixtures/independent-disposable-target-admission/genuine-demo-fafc3781.json)
+> **Genuine execution revision:** `fafc378141e578ea79b583a02677c41466e625d2` (`0.1.0rc3.dev0`, wheel SHA-256 `2f2286479662006043ca17160dd716826e15b92c3c9de29932145ac47b400461`; distinct from published `0.1.0rc2` wheel SHA-256 `65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225`)  
+> **Retained evidence and reassessment:** [`fixtures/independent-disposable-target-admission/`](fixtures/independent-disposable-target-admission/)
 
 ---
 
-## 1. Summary of Achieved Outcome
+## 1. Outcome
 
-The single-disposable-machine architectural restriction demonstrated during `AMIGAOS_REFERENCE_CONSUMER_WORKFLOW` (`disposable-amigaos-a4000` hardcoded on `127.0.0.1:16801`) has been removed through a reusable, fail-closed host-side target registration and admission layer ([`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md)):
+**Acceptance verdict: `DEFECT_DETECTION_DEMONSTRATED`, not a functional application PASS.**
 
-1. **Host-registered target authority (`atestframework.admit.disposable_registry`):**
-   - Binds stable `machine_id`, verified emulator executable (`SHA-256`), verified emulator configuration (`SHA-256`), complete writable storage mount inventory, read-only media inventory, explicit provisioning provenance (`cloned_from_held_target == False`), fixed `authoritative_disposition_dir`, dedicated loopback endpoint, `ManagedSession` process/endpoint ownership, and explicit objective authorisation grants (`ObjectiveAuthorisationGrant`).
-   - Consumer `TargetConfig` selects `registered_target` and cannot supply its own admission authority (`objective_authorised`), loopback port overrides, or `--state-dir` disposition bypass directories.
-   - Loopback bypass guards (`require_registered_disposable_for_loopback`) close alternative real-target adapters (`confined_echo_shell`, `PhysicalDosRegressionAdapter`, `PhysicalNativeCoverageAdapter`) against unverified loopback contact.
+On the independently provisioned Commodore AmigaOS 3.1 target `amigaos31-a4000-indep-5`, run `3134c1b5-f02f-4e1f-94c0-1ecff770e535` executed `C:Avail` with an actual recorded return code of `0`. The independent `Avail` oracle and the Stage 6 assertions were satisfied, and all 9 durable artefacts were retained and digest-verified. Post-cleanup reclamation then failed: free memory was `9,556,400` bytes at baseline and `9,554,920` bytes after cleanup, a shortfall of `1,480` bytes against the unchanged 64-byte clamp. The framework tainted the target, bound the taint to this run, and refused the follow-up run before contact. That is a correct detection of a reclamation discrepancy. It is not evidence that the workload passed.
+
+Every other provisioned target's execution is `REJECTED` (section 4).
+
+The correction pass changed the admission implementation after these executions (section 2). The corrected implementation has been verified offline only, against the retained evidence and fixtures. No target was provisioned, no `Avail` execution was repeated, and no hold was cleared.
+
+---
+
+## 2. Delivered Admission Layer
+
+1. **Host-registered target authority (`atestframework.admit.disposable_registry`)** binds:
+   - a stable `machine_id`;
+   - verified emulator executable and configuration digests;
+   - the complete writable storage inventory and read-only media;
+   - explicit provisioning provenance;
+   - a fixed `authoritative_disposition_dir`;
+   - a dedicated loopback endpoint;
+   - `ManagedSession` ownership;
+   - explicit `ObjectiveAuthorisationGrant` records.
 2. **WinUAE configuration and live-process verification (`atestframework.session.winuae`, `atestframework.session.cli`):**
-   - Extracts all writable mounts (`filesystem2`, `filesystem`, `uaehf*`, `hardfile2`, `hardfile`, non-write-protected `floppy0..3`, `statefile*`, `flash_file`, `rtc_file`, `tape0`, `sd0`) and rejects host automount flags, GUI/debugger flags, relative paths, undeclared mounts, symbolic links, Windows NTFS junctions/reparse points (`FILE_ATTRIBUTE_REPARSE_POINT`), nested directory link escapes, and storage overlap against any registered target or protected sentinel.
-   - Verifies live `ManagedSession` PID, OS `creation_token`, endpoint listener ownership, and OS command-line `.uae` configuration identity before contact.
-3. **Independent AmigaOS 3.1 provisioning (`tools/provision_amigaos31_disposable_target.py`):**
-   - Provisions a dedicated disposable AmigaOS 3.1 A4000 environment (`amigaos31-a4000-indep-5` on `127.0.0.1:16806`) using standalone 64-bit WinUAE 6.0.3.0 (`D:\Program Files\WinUAE\winuae64.exe`), shared read-only Kickstart 40.68 ROM (`amiga-os-310-a4000.rom`), clean Commodore AmigaOS 3.1 system files (363 files copied from read-only `A4000Test\DH0` with workstation customisations `S/UserStartup`, `S/sasc`, and `WBStartup/StormScreenManager*` excluded), `C:amigentd`, a fresh per-target 128-bit key, and pure Amiga LF (`\n`) `S:UserStartup` (no pre-opened interactive Shell).
-4. **Genuine bounded execution, independent `Avail` oracle, 9-artefact inspection, and honest Stage-8 reclaim finding:**
-   - Executed from a **non-editable wheel installation** of exact commit `fafc378141e578ea79b583a02677c41466e625d2` (`0.1.0rc3.dev0`) with `PYTHONPATH` unset.
-   - Verified live AmigaOS 3.1 runtime (`Kickstart 40.68`, `Exec 40.10`, `graphics.library 40.24`, `bsdsocket.library 4.1`, `68040`, 2 MiB Chip + 8 MiB Fast RAM, `amigentd` capabilities `sysinfo`, `volumes`, `tasks`, `list_dir`, `screen_text`, `ui_tree`, `verified_healthy` Workbench desktop, `interactive_shell_tasks: []`).
-   - Executed bounded `C:Avail` (`avail 40.1`) through `Workbench / Execute command... -> NewShell -> C:Execute -> EndShell` (Kickstart 40.68 ROM-resident `NewShell` fallback when `C:NewShell` is absent from disk).
-   - **Stage 6 (`evaluate_assertions`):** `avail_memory_table_valid` and `output_contains` **completed and satisfied** against live `C:Avail` output (`Chip: 2,022,384 + 70,672 = 2,093,056`; `Fast: 7,429,536 + 959,072 = 8,388,608`; `Total: 9,451,920 + 1,029,744 = 10,481,664`).
-   - **Stage 7 & Stage 8 durable artefacts:** All **9 durable retained lifecycle artefacts** (`artefact_count: 9`, `verified_artefact_digests: 9`, `evidence_completeness: COMPLETE`) were persisted and independently verified (`target_health.healthy == true`, `process_termination.classification == ORDERLY`, `filesystem.presence_status == confirmed_absent` for `RAM:atest/lifecycle-disposable/`).
-   - **Stage 8 (`cleanup_and_verify`) genuine reclaim observation:** Cold-boot baseline `sysinfo.total_free` was `9,556,400` bytes; transient active-Shell `Avail` total free was `9,451,920` bytes (~104.5 KiB transient Shell/console footprint); post-`EndShell` and `RAM:` cleanup `sysinfo.total_free` returned to `9,554,920` bytes (`reclaim_delta_bytes = 1,480` bytes). Because the sealed `ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES = 64` clamp is preserved unweakened (`ADR-0013`, `ADR-0014`), Stage 8 recorded `CLEANUP_FAILED` and overall `FunctionalVerdict.FAIL`, durably tainted `amigaos31-a4000-indep-5`, and immediately blocked the subsequent invocation with `PREREQUISITE_BLOCKED` before target contact.
-   - **Verified `ManagedSession` teardown:** `winuae64.exe` (`pid=28480`) exited cleanly (`WM_CLOSE`, `exit_code=0`, `process_gone=true`, `descendants_gone=true`, `endpoint_released=true`, `TeardownReport.verified == true`).
+   - extracts all writable mounts and refuses automount, GUI and debugger flags, relative paths, undeclared mounts, aliases and nested link escapes;
+   - verifies the live session's PID, OS creation token, endpoint listener and command-line `.uae` identity before contact.
+3. **Independent AmigaOS 3.1 provisioning (`tools/provision_amigaos31_disposable_target.py`).** The tool builds a dedicated A4000 environment from:
+   - standalone WinUAE 6.0.3.0 and the shared read-only Kickstart 40.68 ROM;
+   - clean Commodore AmigaOS 3.1 system files, with workstation customisations excluded;
+   - `C:amigentd`, a fresh per-target key and an LF-only `S:UserStartup`.
+4. **Admission-integrity corrections (this pass, [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md) amendments 9–13):**
+   - **One host admission authority.** A per-user anchor pins the authoritative registry root and verified protected-target declarations. Consumer-supplied registry locations (`registry_dir`, `--registry-dir`, `ATEST_TARGET_REGISTRY_DIR`) cannot establish alternative authority. A duplicate registration under another root is refused.
+   - **Durable disposition initialisation.** Registration writes a bound `CLEAN` record and records `disposition_initialised_at`. Missing, corrupt, unbound or relocated established state refuses admission, and is never defaulted to `CLEAN` or recreated.
+   - **Fail-closed protected storage.** The following are all refused:
+     - unverifiable historical boundaries;
+     - configuration includes;
+     - aliased or hard-linked configurations and keys;
+     - hard-linked files nested inside writable storage;
+     - writable storage overlapping any target's configuration, key, registry or disposition records.
+   - **Runner-level binding.** `LifecycleRunner` binds every real-target loopback adapter run to the authoritative disposition. It enforces the registered grant before contact: adapters, capabilities, prepare, execute and cleanup operations, and commands. An endpoint verification alone never admits contact.
+   - **Evidence-derived acceptance verdict.** See section 4.
 
 ---
 
-## 2. Epistemic Distinction and Comparison with ApolloOS (`AGENTS.md` §2)
+## 3. Epistemic Distinctions (`AGENTS.md` §2)
 
-| Observation / Category | Independently Verified Measurement | Epistemic Status |
+| Observation | Measurement or statement | Status |
 | --- | --- | --- |
-| Historical held target (`disposable-amigaos-a4000`, port `16801`) | Refused before launch (`TAINTED`, run `289d6efd`, `209,728`-byte `ApolloExplorerSrv` / ApolloOS `NewShell` reclaim failure); `disposable-amigaos-a4000.json` SHA-256 `6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b` identical before and after | **Independently verified observation** |
-| Provisioning discovery (AmigaDOS LF line endings) | Initial boot check (`amigaos31-a4000-indep-1`) showed Windows CRLF (`\r\n`) in `S:UserStartup` caused AmigaDOS `ReadArgs` to reject `QUIET\r`; enforcing pure LF (`\n`) in `provision_amigaos31_disposable_target.py` brought `amigentd` up cleanly in ~3 seconds | **Independently verified observation** |
-| Bounded capability limitation vs `C:Avail` | `observe_amiga_dos_command` remains locked to `C:Echo ATEST_ORACLE_OK` (refused `C:Avail` with exit `1`); `amiga_exec` remains blocked (exit `1`); `observe_application_lifecycle` admits only `{"C:Echo ATEST_ORACLE_OK", "C:Avail"}` | **Accepted decision (`ADR-0014`) & verified observation** |
-| Commodore AmigaOS 3.1 `NewShell -> C:Avail -> EndShell` memory reclamation | Across two separate newly provisioned Commodore AmigaOS 3.1 targets (`indep-4` run `bae2f9cd` and `indep-5` run `3134c1b5`), cold-boot `baseline_free_bytes` was identically `9,556,400` and post-cleanup `final_free_bytes` was identically `9,554,920` (`Δ = 1,480` bytes; ~103.0 KiB of ~104.5 KiB transient Shell footprint reclaimed, vs `209,728`-byte per-run leak on ApolloOS R9.2) | **Independently verified observation** |
-| Cause of the 1,480-byte retention on Commodore AmigaOS 3.1 | Consistent with one-time cold-boot resident state allocated on the first `Workbench / Execute a File` or `CON:` / `NewShell` invocation since boot, vs per-invocation retention; **not** assumed to be one or the other without a separate multi-invocation diagnostic objective, and **not** masked by pre-warming or widening the 64-byte clamp | **Explicitly surfaced open diagnostic distinction (not silently resolved)** |
+| Historical held target `disposable-amigaos-a4000` | Disposable WinUAE **AmigaOS 3.1** target, `TAINTED` by ApolloExplorer run `289d6efd-47ce-4180-87c8-0d5f14abb998`: `209,728` bytes not reclaimed after `ApolloExplorerSrv` exited (baseline `9,468,088`, final `9,258,360`). Refused before launch in every invocation. Record SHA-256 `6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b`, unchanged. | Independently verified observation |
+| Separate ApolloOS finding | The `NewShell` / `EndShell` reclaim defect candidate on physical ApolloOS V4-SA (about `53,208` bytes per cycle, [`phase3-apolloos-newshell-reclaim-defect.md`](phase3-apolloos-newshell-reclaim-defect.md)) is a different finding on a different operating system. It is unrelated to both the `209,728`-byte and the `1,480`-byte failures. | Preserved record |
+| `1,480`-byte reclamation failure on Commodore AmigaOS 3.1 | `indep-4` run `bae2f9cd` and `indep-5` run `3134c1b5`, each on a newly provisioned target: baseline `9,556,400`, final `9,554,920`, `1,480` bytes not restored. The values were identical in both runs. | Independently verified observation |
+| Cause of the `1,480`-byte failure | **Not determined.** No cause is assigned. The two identical observations do not establish whether the retention is one-time or per-invocation, or which component holds it. The 64-byte clamp is unchanged, and the Shell was not pre-warmed to conceal the discrepancy. | Open question |
+| `indep-1` launch failure | The session failed to start (`SessionLaunchError`). `S:UserStartup` on that target was observed to contain CRLF line endings. Provisioning was then changed to write LF only, and later targets started. The causal link between the CRLF line endings and the launch failure is **an inference, not a verified finding**. | Assumption (unverified inference) |
+| Bounded capability limitation | `observe_amiga_dos_command` remains locked to `C:Echo ATEST_ORACLE_OK`, and `amiga_exec` remains blocked. `observe_application_lifecycle` admits only `C:Echo ATEST_ORACLE_OK` and `C:Avail`. | Accepted decision and verified observation |
 
 ---
 
-## 3. Pre-Launch Negatives and Automated Regression Coverage
+## 4. Accounting for Every Provisioned Target
 
-### 3.1 Live Consumer Workflow Pre-Launch & Post-Hold Checks (`genuine-demo-fafc3781.json`)
+Every target from `indep-1` to `indep-5` is accounted for below. Every managed session's teardown was verified: process and descendants gone, endpoint released. Teardown success says nothing about the workload or the evidence. Verdicts are re-derived offline by `workflow.py reassess` from the retained evidence, and the reports are in [`fixtures/.../reassessment/`](fixtures/independent-disposable-target-admission/reassessment/).
 
-| Check | Observed Result |
-| --- | --- |
-| Non-editable wheel verification (`0.1.0rc3.dev0` vs `0.1.0rc2`) | `editable: false`, `wheel_sha256: 2f228647...` != `65b247e7...` (`distinct_from_rc2: true`), loaded from consumer venv `site-packages` with `PYTHONPATH` unset |
-| Historical `disposable-amigaos-a4000` (`TAINTED`) | Refused pre-launch (`exit_code: 1`, `admissible: false`); file SHA-256 preserved byte-for-byte |
-| Existing `observe_amiga_dos_command` with `C:Avail` (`limitation_dos_avail.json`) | Refused (`exit_code: 1`: admits only `C:Echo ATEST_ORACLE_OK`) |
-| Prohibited general `EXEC` (`prohibited_exec.json`) | Refused (`exit_code: 1`: physical `EXEC` operation `amiga_exec` is blocked) |
-| Disposition bypass via `--state-dir` (`state_dir_bypass_attempt`) | Refused (`exit_code: 1`, `bypass_targets_created: false`) |
-| Execution outside `ManagedSession` (`outside_managed_session_attempt`) | Refused (`exit_code: 1`, `infrastructure: PREREQUISITE_BLOCKED`, `functional: NOT_EXECUTED`) |
-| Follow-up execution after Stage-8 `TAINTED` (`post_taint_prerequisite_blocked_check`) | Refused before contact (`exit_code: 1`, `infrastructure: PREREQUISITE_BLOCKED`, `functional: NOT_EXECUTED`) |
+| Target (endpoint) | Workflow summary (code revision) | Managed session | Primary run | Disposition afterwards (record SHA-256) | Verdict and principal reasons |
+| --- | --- | --- | --- | --- | --- |
+| `indep-1` (`:16802`) | `genuine-demo-287171bf-1` (`287171bf`) | `25415f9d2b4a`: `SESSION_FAILED` (`start_failed:SessionLaunchError`); PID 54132 torn down, verified | None (launch failed) | No record exists. Before the correction, this missing record was reported as `CLEAN`; that weakness is now closed (amendment 10). | `REJECTED`: no run. The limitation and `EXEC` "refusals" were argparse errors (`invalid choice: 'validate'`), **not** refusals for the stated reason (false positives). |
+| `indep-2` (`:16803`) | `genuine-demo-2c59118b-1` (`2c59118b`) | `646fc9c1e1e2`: PID 20408, verified | `62dc38c8`: `INTERRUPTED` / `NOT_EXECUTED` (registry recheck refused under the run's own execution lock, a framework defect fixed in `3f9cc9be`) | `TAINTED` (runner error), `14f717e6…a864` | `REJECTED`: no execution and no evidence |
+| `indep-3` (`:16804`), first invocation | `genuine-demo-3f9cc9be-1` (`3f9cc9be`) | `6fd304a07791`: verified | None (`adapter_options.amigent_src` was not a directory) | No run recorded by this invocation | `REJECTED`: no run. The outside-session refusal and the follow-up were **not demonstrated** (exit 1 with no result). |
+| `indep-3` (`:16804`), second invocation | `genuine-demo-3f9cc9be-2` (`3f9cc9be`) | `0e4512ffe264`: verified | `a0c1fa3b`: `INTERRUPTED` / `NOT_EXECUTED` (`No module named 'PIL'` in the consumer environment) | `TAINTED` (runner error), `8a90cb05…5776` | `REJECTED`: no execution and no evidence |
+| `indep-4` (`:16805`) | `genuine-demo-3f9cc9be-3` (`3f9cc9be`) | `b91ed15f6e26`: PID 50376, verified | `bae2f9cd`: `FAIL` / `CLEANUP_FAILED`, `1,480` bytes not restored. Post-cleanup collection was refused by the run's own admission lock (a framework defect fixed in `fafc3781`). Only 5 durable artefacts; `application_lifecycle_final` missing. | `TAINTED`, with the reason citing the lock refusal rather than reclamation; `ea93bda9…e723` | `REJECTED`: incomplete evidence, taint reason not a reclamation reason |
+| `indep-5` (`:16806`) | `genuine-demo-fafc3781` (`fafc3781`) | `3794e1914bf3`: PID 28480, verified | `3134c1b5`: actual return code `0`, oracle satisfied, Stage 6 satisfied, 9 digest-verified artefacts, `COMPLETE`; `FAIL` / `CLEANUP_FAILED`, `1,480` bytes not restored | `TAINTED`, `taint_run_id` `3134c1b5`, reclamation reason; `29f18930…c4cc9` | `DEFECT_DETECTION_DEMONSTRATED`. The follow-up was refused before contact (`blocked-f394c43f`), and the outside-session attempt was refused (`blocked-1e157d70`). |
 
-### 3.2 Automated Host Regression Suite (`tests/unit/test_independent_disposable_admission.py`)
+Every blocked-run record is preserved: `blocked-990302ee` (`indep-1`), `blocked-ce812b31` and `blocked-d0f54e3e` (`indep-2`), `blocked-7228c602` and `blocked-e9ed4642` (`indep-3`), `blocked-c610e062` and `blocked-e22b474b` (`indep-4`), and `blocked-1e157d70` and `blocked-f394c43f` (`indep-5`).
 
-15 automated tests exercise the real admission, WinUAE configuration parser, filesystem alias detector, `ManagedSession` ownership verifier, loopback adapter guards, and `Avail` oracle across:
+The fixtures contain the following, all copied read-only:
 
-1. Correctly registered independent environment (pre-launch + live session + CLI selection).
-2. Unknown, conflicting, and protected-sentinel target identities.
-3. Existing `TAINTED` target refusal before launch (`disposable-amigaos-a4000` protection).
-4. Attempted disposition bypass through `--state-dir`, consumer `TargetConfig`, `LifecycleRunner`, or workload renaming.
-5. Shared, parent/child overlapping, symbolic-linked, Windows junction/reparse-point aliased, or nested-link-escaping writable storage, plus cloned-provenance refusal (while allowing shared read-only Kickstart ROMs).
-6. Missing, modified, or unverifiable `.uae` / emulator binaries (`use_gui!=no`, `bsdsocket_emu!=true`, `automount_*=true`, `use_debugger=true`, undeclared hardfiles/floppies/savestates, relative paths).
-7. Wrong loopback host/port or occupied endpoint (refused without terminating foreign listeners).
-8. Missing, stale, dead-PID, mismatched `creation_token`, or mismatched `.uae` command-line `ManagedSession` records, plus active self-lock vs prior-taint isolation.
-9. Missing objective authorisation, consumer `objective_authorised` self-grant refusal, unpermitted capability/command refusal, and loopback bypass refusal on `confined_echo_shell`, `PhysicalDosRegressionAdapter`, and `PhysicalNativeCoverageAdapter`.
-10. Session-record and disposition persistence failures failing closed while still completing verified process teardown.
-11. Verified `ManagedSession` teardown across completion and failure while preserving unrelated processes.
-12. Deterministic `C:Avail` table conservation oracle (`parse_amigaos_avail_output`, `evaluate_avail_oracle`, `avail_memory_table_valid`).
+- the provisioning manifests;
+- the disposition records, runs and durable artefacts for all five targets;
+- all six workflow summaries.
+
+The fixtures contain no keys, disk images or emulator configurations. The authoritative records remain in place, unchanged.
+
+### 4.1 Disclosures
+
+- During the original objective, the example's `run-state` working directory was deleted. That removed the per-invocation directories (session envelopes and inner reports) for the `287171bf`, `2c59118b` and `3f9cc9be` invocations. Their inner reports survive inside the corresponding workflow summaries. Only invocation `71fac5ac98494c22ad337b98361bc352` (`fafc3781`) survives in full. The authoritative disposition records, runs and artefacts were not affected.
+- The original workflow reported success from verified teardown alone. It treated any non-zero exit as a refusal, and inferred the `Avail` return code from the presence of output rather than reading the recorded value. Those weaknesses produced the false positives listed above. They are corrected by the evidence-derived verdict in section 5.
 
 ---
 
-## 4. Preserved Assets and Governance Compliance
+## 5. Acceptance Verdict Rules
 
-- Published tags and releases `v0.1.0rc1` and `v0.1.0rc2` are untouched.
-- Historical acceptance fixtures, ApolloOS 138-case baseline, and product defect records (`phase3-apolloos-newshell-reclaim-defect.md`, ApolloExplorer run `289d6efd`) are untouched.
-- Authoritative `TAINTED` disposition for `disposable-amigaos-a4000` (`6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b`) and the newly tainted `amigaos31-a4000-indep-5` disposition record are preserved untouched without reset.
-- Zero physical target contact, zero unrestricted `EXEC`, zero parallel orchestration, and zero lingering `winuae*` processes.
+[`acceptance.py`](../../examples/amigaos31-independent-consumer/acceptance.py) derives one of three verdicts from retained evidence:
+
+- `FUNCTIONAL_PASS`, exit code 0;
+- `DEFECT_DETECTION_DEMONSTRATED`, exit code 2;
+- `REJECTED`, exit code 1.
+
+Both non-rejected verdicts require all of the following:
+
+- a non-editable installation distinct from `0.1.0rc2`;
+- each pre-launch refusal given **for its stated reason**;
+- the held target refused and preserved byte for byte;
+- the disposition was `CLEAN` before the run;
+- every evidence index item durably persisted;
+- 9 digest-verified durable artefacts;
+- `COMPLETE` evidence, with the retained `result.json` matching the reported result;
+- the **actual** return code recorded in `05_execute`, equal to 0, with the independent oracle satisfied;
+- verified teardown.
+
+`FUNCTIONAL_PASS` additionally requires the disposition to remain `CLEAN` and the wrong-expected follow-up to produce a clean functional `FAIL`.
+
+`DEFECT_DETECTION_DEMONSTRATED` additionally requires all of the following:
+
+- the Stage 6 assertions were satisfied;
+- the target moved from `CLEAN` to `TAINTED`, with `taint_run_id` equal to the run;
+- the taint reason is a reclamation reason, with the shortfall exceeding the recorded tolerance;
+- the follow-up was refused before contact, citing that taint.
+
+---
+
+## 6. Regression Coverage
+
+- `tests/unit/test_independent_disposable_admission.py` contains the original 15 tests plus focused regressions for every demonstrated weakness:
+  - cross-root and environment-variable registry bypass;
+  - re-anchoring;
+  - admission without an anchor;
+  - duplicate configuration or disposition under a new identity;
+  - durable initialisation and refusal of existing state;
+  - missing, corrupt, unbound and relocated disposition, with no recreation;
+  - pre-correction registrations;
+  - unverifiable protected boundaries and configuration includes;
+  - nested hard links;
+  - writable overlap with another target's configuration, the registry, another target's disposition, protected storage or its own configuration;
+  - configuration aliases;
+  - runner binding against a consumer store;
+  - grant capability, operation, command and adapter scope;
+  - forged bindings.
+- `tests/unit/test_independent_consumer_acceptance.py` reassesses every retained summary to its expected verdict. It also checks that each of the following is rejected:
+  - teardown-only success;
+  - argparse false positives;
+  - a missing or non-zero return code;
+  - tampered artefacts, missing evidence items and inconsistent results;
+  - a taint bound to another run;
+  - an unexpected follow-up;
+  - an outside-session refusal for the wrong reason.
+
+  It confirms that the `FUNCTIONAL_PASS` path is reachable only with a clean transition and a clean wrong-expected `FAIL`, and that `reassess` is write-once and read-only.
+
+---
+
+## 7. Preserved Assets and Governance Compliance
+
+The following are untouched:
+
+- the published tags and releases `v0.1.0rc1` and `v0.1.0rc2`;
+- historical acceptance fixtures;
+- the ApolloOS baseline;
+- product defect records.
+
+All `TAINTED` dispositions are preserved without reset, and no hold has been cleared: `disposable-amigaos-a4000` and `indep-2` to `indep-5`.
+
+The correction pass involved no target provisioning, no emulator launch, no repeated `Avail` execution, no physical target contact, no unrestricted `EXEC`, no parallel orchestration and no release publication. The 64-byte reclaim clamp is unchanged.

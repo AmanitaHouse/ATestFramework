@@ -1,0 +1,8 @@
+{
+  "run_id": "blocked-e9ed4642-51be-4731-92dc-f07a99ccf34a",
+  "target_id": "amigaos31-a4000-indep-3",
+  "test_id": "amigaos31.indep.avail_lifecycle",
+  "started_at": "2026-12-06T12:25:34.267248+00:00",
+  "status": "blocked",
+  "pid": 52560
+}

@@ -1,0 +1,105 @@
+{
+  "schema": "atestframework.independent_consumer_acceptance.v1",
+  "machine_id": "amigaos31-a4000-indep-2",
+  "primary_run_id": "62dc38c8-f92a-41f0-9f78-53651e19a457",
+  "verdict": "REJECTED",
+  "exit_code": 1,
+  "functional_application_pass": false,
+  "teardown_verified": true,
+  "teardown_note": "teardown verification is reported separately and never implies workload or evidence acceptance",
+  "recorded_command_rc": null,
+  "criteria": [
+    {
+      "criterion": "installation_non_editable_distinct_from_rc2",
+      "satisfied": true,
+      "detail": "editable=False distinct_from_rc2=True"
+    },
+    {
+      "criterion": "held_legacy_target_refused_and_preserved",
+      "satisfied": true,
+      "detail": "disposition=TAINTED sha256=6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b"
+    },
+    {
+      "criterion": "limitation_refused_for_stated_reason",
+      "satisfied": true,
+      "detail": "error: D:\\Development\\per\\ATestFramework\\examples\\amigaos31-independent-consumer\\specs\\limitation_dos_avail.json: invalid test definition: execute: observe_amiga_dos_command admits only 'C:Echo ATEST_ORACLE_OK' (absolute locked Echo oracle)"
+    },
+    {
+      "criterion": "amiga_exec_refused_for_stated_reason",
+      "satisfied": true,
+      "detail": "atest: error: D:\\Development\\per\\ATestFramework\\examples\\amigaos31-independent-consumer\\specs\\prohibited_exec.json: invalid test definition: execute: physical EXEC operation 'amiga_exec' is blocked (AmiGent Area C incomplete)"
+    },
+    {
+      "criterion": "state_dir_bypass_refused",
+      "satisfied": true,
+      "detail": "atch registered authoritative_disposition_dir 'D:\\\\Development\\\\per\\\\ATestFramework\\\\.atestframework\\\\host-state\\\\independent-disposable\\\\amigaos31-a4000-indep-2\\\\disposition' (authoritative_disposition=CLEAN, admissible=True, detail=clean)"
+    },
+    {
+      "criterion": "outside_session_refused_before_contact",
+      "satisfied": true,
+      "detail": "blocked-d0f54e3e-702e-49c6-bd22-90578679c3d0: managed session verification failed for 'amigaos31-a4000-indep-2': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+    },
+    {
+      "criterion": "managed_session_teardown_verified",
+      "satisfied": true,
+      "detail": "status=COMPLETED_TEARDOWN_VERIFIED teardown_verified=True"
+    },
+    {
+      "criterion": "summary_held_target_preserved",
+      "satisfied": true,
+      "detail": "True"
+    },
+    {
+      "criterion": "disposition_clean_before_primary",
+      "satisfied": true,
+      "detail": "CLEAN (pre-launch admission inspection in bypass refusal)"
+    },
+    {
+      "criterion": "retained_evidence_complete_and_valid",
+      "satisfied": false,
+      "detail": "evidence index items not durably persisted: ['baseline', 'prepare', 'execute', 'application_lifecycle', 'assertions', 'retrieved', 'cleanup', 'application_lifecycle_final']; actual command return code not recorded in 05_execute evidence; durable artefact reload or digest verification failed: artefact index missing: docs\\discovery\\fixtures\\independent-disposable-target-admission\\retained-evidence\\amigaos31-a4000-indep-2\\disposition\\artefacts\\62dc38c8-f92a-41f0-9f78-53651e19a457\\index.json; expected 9 verified durable artefacts, got 0; missing durable run files in D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-2\\disposition\\runs\\62dc38c8-f92a-41f0-9f78-53651e19a457"
+    },
+    {
+      "criterion": "actual_command_return_code_recorded",
+      "satisfied": false,
+      "detail": "recorded rc=None; oracle: not evaluated"
+    },
+    {
+      "criterion": "functional_pass_clean_transition",
+      "satisfied": false,
+      "detail": "functional=NOT_EXECUTED cleanup=CLEANUP_NOT_REQUIRED disposition_after=TAINTED (retained authoritative record (read-only))"
+    },
+    {
+      "criterion": "wrong_expected_followup_clean_fail",
+      "satisfied": false,
+      "detail": "mode=post_taint_prerequisite_blocked_check result=NOT_EXECUTED/PREREQUISITE_BLOCKED/CLEANUP_NOT_REQUIRED"
+    },
+    {
+      "criterion": "assertions_satisfied_before_cleanup",
+      "satisfied": false,
+      "detail": "stage 6 assertions passed=False"
+    },
+    {
+      "criterion": "reclaim_taint_bound_to_this_run",
+      "satisfied": false,
+      "detail": "disposition=TAINTED taint_run_id=62dc38c8-f92a-41f0-9f78-53651e19a457 reclaim_delta=None tolerance=None reason=\"runner error: refusing registration modification for held target 'amigaos31-a4000-indep-2': target amigaos31-a4000-indep-2 already has an active execution in progress (pid=16904)\" (retained authoritative record (read-only))"
+    },
+    {
+      "criterion": "post_taint_followup_refused_before_contact",
+      "satisfied": true,
+      "detail": "aos31-a4000-indep-2' blocked before contact: target amigaos31-a4000-indep-2 blocked by authoritative disposition TAINTED: runner error: refusing registration modification for held target 'amigaos31-a4000-indep-2': target amigaos31-a4000-indep-2 already has an active execution in progress (pid=16904)"
+    }
+  ],
+  "unsatisfied": [
+    "retained_evidence_complete_and_valid",
+    "actual_command_return_code_recorded",
+    "functional_pass_clean_transition",
+    "wrong_expected_followup_clean_fail",
+    "assertions_satisfied_before_cleanup",
+    "reclaim_taint_bound_to_this_run"
+  ],
+  "reassessed_at": "2026-12-06T22:50:22Z",
+  "source_summary": "genuine-demo-2c59118b-1.json",
+  "source_summary_sha256": "88d0709aa71ea2a3076386488d5029dc41fde711c778a6134c71f2cb7a78c653",
+  "source_recorded_verdict": null
+}

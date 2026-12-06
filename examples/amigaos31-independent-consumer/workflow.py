@@ -17,9 +17,21 @@ published ``0.1.0rc2`` wheel):
 3. Launches the independently provisioned AmigaOS 3.1 target exclusively via
    ``atestframework.session.cli run`` (``ManagedSession``), executes bounded
    ``C:Avail`` lifecycle verification through ``atest run``, evaluates an
-   independent cross-oracle against ``sysinfo`` and all 9 durable retained
-   artefacts, verifies ``RAM:`` cleanup and memory reclamation, and verifies
-   mandatory teardown (process gone + loopback port released).
+   independent cross-oracle against the actual recorded return code and all 9
+   durable retained artefacts, verifies ``RAM:`` cleanup and memory
+   reclamation, and verifies mandatory teardown (process gone + loopback port
+   released).
+4. Derives the acceptance verdict offline from retained evidence
+   (``acceptance.py``): ``FUNCTIONAL_PASS``, ``DEFECT_DETECTION_DEMONSTRATED``
+   or ``REJECTED``. Verified teardown is reported separately and never implies
+   workload or evidence acceptance.
+
+The registry is always the host's authoritative admission registry; the
+consumer selects a registered target by identity only and cannot supply a
+registry location.
+
+``reassess`` re-derives the verdict for an existing summary without contacting
+any target and writes a new, write-once acceptance report.
 """
 
 from __future__ import annotations
@@ -37,6 +49,10 @@ from urllib.parse import unquote, urlparse
 
 HERE = Path(__file__).resolve().parent
 SPECS_DIR = HERE / "specs"
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import acceptance  # noqa: E402
 
 PUBLISHED_RC2_WHEEL_SHA256 = (
     "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225"
@@ -148,151 +164,41 @@ def _run_atest(args: list[str], *, env: dict[str, str]) -> subprocess.CompletedP
     )
 
 
-def _inspect_durable_run_evidence(
-    disp_dir: Path, run_id: str
-) -> tuple[dict, list[str]]:
-    from atestframework.amiga_dos_oracle import evaluate_avail_oracle
-    from atestframework.lifecycle.durable_artefacts import (
-        DurableRetainedArtefactStore,
-        decode_observation_payload,
-    )
-
-    problems: list[str] = []
-    run_dir = disp_dir / "runs" / run_id
-    result_path = run_dir / "result.json"
-    evidence_index_path = run_dir / "evidence_index.json"
-    retrieved_path = run_dir / "evidence" / "07_retrieved.json"
-    final_lifecycle_path = run_dir / "evidence" / "08_application_lifecycle_final.json"
-    artefact_dir = disp_dir / "artefacts" / run_id
-
-    if not result_path.is_file() or not evidence_index_path.is_file():
-        problems.append(f"missing durable run files in {run_dir}")
-        return {}, problems
-
-    result_json = json.loads(result_path.read_text(encoding="utf-8"))
-    evidence_index_json = json.loads(evidence_index_path.read_text(encoding="utf-8"))
-    retrieved_json = (
-        json.loads(retrieved_path.read_text(encoding="utf-8"))
-        if retrieved_path.is_file()
-        else {}
-    )
-    final_lifecycle_json = (
-        json.loads(final_lifecycle_path.read_text(encoding="utf-8"))
-        if final_lifecycle_path.is_file()
-        else {}
-    )
-
+def _read_record(disp_dir: Path, machine_id: str) -> dict | None:
+    path = disp_dir / "targets" / f"{machine_id}.json"
     try:
-        artefact_store = DurableRetainedArtefactStore.load(artefact_dir)
-        records = sorted(
-            artefact_store._records.values(),
-            key=lambda r: int(r.captured_seq),
-        )
-    except Exception as exc:  # noqa: BLE001
-        problems.append(f"durable artefact reload failed: {exc}")
-        records = []
-
-    verified_digests = len(records)
-    artefact_summaries: list[dict] = []
-    reclaim_semantic = None
-    cleanup_semantic = None
-    termination_semantic = None
-    health_semantic = None
-
-    for rec in records:
-        payload = decode_observation_payload(rec.content)
-        binding = payload.get("binding") or {}
-        stage_name = str(binding.get("verification_stage") or "")
-        raw_sec = payload.get("raw") or {}
-        sem_sec = payload.get("semantic") or {}
-        artefact_summaries.append(
-            {
-                "captured_seq": rec.captured_seq,
-                "artefact_id": rec.artefact_id,
-                "domain": rec.domain,
-                "verification_stage": stage_name,
-                "content_digest": rec.content_digest,
-                "content_bytes": len(rec.content),
-            }
-        )
-        if stage_name == "post_cleanup":
-            if rec.domain == "resources":
-                reclaim_semantic = {
-                    **sem_sec,
-                    "reclaim_delta_bytes": raw_sec.get("reclaim_delta_bytes"),
-                }
-            elif rec.domain == "filesystem":
-                cleanup_semantic = {
-                    **sem_sec,
-                    "presence_status": raw_sec.get("presence_status"),
-                }
-            elif rec.domain == "process_termination":
-                termination_semantic = sem_sec
-            elif rec.domain == "target_health":
-                health_semantic = sem_sec
-
-    retrieved_payload = retrieved_json.get("payload") or {}
-    avail_stdout = str(retrieved_payload.get("stdout") or "")
-    avail_rc = 0 if avail_stdout.strip() else -1
-    baseline_sec = retrieved_payload.get("baseline") or {}
-    runtime_verification = baseline_sec.get("runtime_verification")
-    session_admission = baseline_sec.get("session_admission")
-
-    oracle_ok, oracle_detail, parsed = evaluate_avail_oracle(
-        avail_stdout, int(avail_rc)
-    )
-    if not oracle_ok or parsed is None:
-        problems.append(f"independent Avail oracle failed: {oracle_detail}")
-
-    if len(records) < 9:
-        problems.append(f"expected >= 9 durable lifecycle artefacts, got {len(records)}")
-
-    avail_dict = parsed.to_dict() if parsed is not None else None
-
-    # Cross-check Avail totals against expected A4000 2 MiB Chip + 8 MiB Fast configuration.
-    if parsed is not None:
-        if not (1_500_000 <= parsed.chip.maximum <= 2_200_000):
-            problems.append(f"unexpected Chip Maximum {parsed.chip.maximum} for 2 MiB A4000")
-        if not (7_500_000 <= parsed.fast.maximum <= 8_600_000):
-            problems.append(f"unexpected Fast Maximum {parsed.fast.maximum} for 8 MiB A4000")
-
-    return {
-        "run_id": run_id,
-        "evidence_index": evidence_index_json,
-        "artefact_count": len(records),
-        "verified_artefact_digests": verified_digests,
-        "artefacts": artefact_summaries,
-        "runtime_verification": runtime_verification,
-        "session_admission": session_admission,
-        "avail_oracle_ok": oracle_ok,
-        "avail_oracle_detail": oracle_detail,
-        "avail_parsed": avail_dict,
-        "avail_stdout": avail_stdout.strip(),
-        "post_cleanup_health_semantic": health_semantic,
-        "termination_semantic": termination_semantic,
-        "cleanup_semantic": cleanup_semantic,
-        "reclaim_semantic": reclaim_semantic,
-        "final_lifecycle_issues": (final_lifecycle_json.get("payload") or {}).get("issues"),
-        "result": result_json,
-    }, problems
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def _cmd_inner(args: argparse.Namespace) -> int:
+    from atestframework.admit.disposable_registry import (
+        DisposableTargetRegistry,
+        inspect_registered_disposition,
+    )
+
     env = consumer_env()
     inv_dir = Path(args.invocation_dir)
     target_cfg_path = inv_dir / "consumer-target.json"
     # Consumer selects the registered target ONLY — never supplies host, port,
-    # key, state_dir, or objective_authorised!
+    # key, state_dir, registry location or objective_authorised!
     target_cfg = {
         "adapter": "disposable_lifecycle",
         "target_id": "consumer-amigaos31-avail-workload",
         "registered_target": args.target,
-        "registry_dir": str(Path(args.registry_dir).resolve()),
         "adapter_options": {
             "amigent_src": str(Path(args.amigent).resolve()),
         },
     }
     target_cfg_path.write_text(json.dumps(target_cfg, indent=2) + "\n", encoding="utf-8")
+
+    registry = DisposableTargetRegistry()
+    reg = registry.load(args.target)
+    disp_dir = Path(reg.authoritative_disposition_dir)
+    ok_before, reason_before, disp_before = inspect_registered_disposition(
+        reg, registry_root=registry.root, allow_active_self_lock=True
+    )
 
     pos_proc = _run_atest(
         [
@@ -305,22 +211,16 @@ def _cmd_inner(args: argparse.Namespace) -> int:
     )
     pos_result = json.loads(pos_proc.stdout) if pos_proc.stdout.strip() else {}
 
-    from atestframework.admit.disposable_registry import (
-        DisposableTargetRegistry,
-        inspect_disposition_readonly,
-    )
-
-    reg = DisposableTargetRegistry(Path(args.registry_dir)).load(args.target)
-    disp_dir = Path(reg.authoritative_disposition_dir)
     inspection, insp_problems = (
-        _inspect_durable_run_evidence(disp_dir, str(pos_result.get("run_id") or ""))
+        acceptance.inspect_run_evidence(disp_dir, str(pos_result.get("run_id") or ""))
         if pos_result.get("run_id")
         else ({}, ["missing run_id in positive run stdout"])
     )
 
-    ok_after_pos, disp_reason, disp_after_pos = inspect_disposition_readonly(
-        disp_dir, reg.machine_id
+    ok_after_pos, disp_reason, disp_after_pos = inspect_registered_disposition(
+        reg, registry_root=registry.root, allow_active_self_lock=True
     )
+    record_after_pos = _read_record(disp_dir, reg.machine_id)
 
     followup: dict = {}
     if ok_after_pos:
@@ -335,7 +235,9 @@ def _cmd_inner(args: argparse.Namespace) -> int:
             env=env,
         )
         neg_result = json.loads(neg_proc.stdout) if neg_proc.stdout.strip() else {}
-        _, _, disp_final = inspect_disposition_readonly(disp_dir, reg.machine_id)
+        _, _, disp_final = inspect_registered_disposition(
+            reg, registry_root=registry.root, allow_active_self_lock=True
+        )
         followup = {
             "mode": "wrong_expected_functional_fail_check",
             "exit_code": neg_proc.returncode,
@@ -369,7 +271,11 @@ def _cmd_inner(args: argparse.Namespace) -> int:
         "positive_run_result": pos_result,
         "evidence_inspection": inspection,
         "evidence_problems": insp_problems,
+        "disposition_before_primary": disp_before.value,
+        "disposition_before_admissible": ok_before,
+        "disposition_before_reason": reason_before,
         "disposition_after_primary": disp_after_pos.value,
+        "disposition_record_after_primary": record_after_pos,
         "followup_check": followup,
     }
     (inv_dir / "inner-session-report.json").write_text(
@@ -407,8 +313,7 @@ def _cmd_outer(args: argparse.Namespace) -> int:
     )
     from atestframework.session import _platform as session_plat
 
-    registry_dir = Path(args.registry_dir).resolve()
-    registry = DisposableTargetRegistry(registry_dir)
+    registry = DisposableTargetRegistry()
     reg = registry.load(args.target)
 
     # 1. Verify historical held target remains TAINTED and is refused before launch!
@@ -435,8 +340,6 @@ def _cmd_outer(args: argparse.Namespace) -> int:
                     LEGACY_DISPOSABLE_MACHINE_ID,
                     "--objective",
                     args.objective,
-                    "--registry-dir",
-                    str(registry_dir),
                 ],
                 env=env,
                 text=True,
@@ -449,6 +352,7 @@ def _cmd_outer(args: argparse.Namespace) -> int:
                 "admissible": ok_h,
                 "reason": reason_h,
                 "prelaunch_exit_code": pre_held.returncode,
+                "prelaunch_stderr": pre_held.stderr.strip(),
                 "sha256_before": held_before_sha,
             }
 
@@ -467,7 +371,6 @@ def _cmd_outer(args: argparse.Namespace) -> int:
             {
                 "adapter": "disposable_lifecycle",
                 "registered_target": args.target,
-                "registry_dir": str(registry_dir),
                 "adapter_options": {"amigent_src": str(Path(args.amigent).resolve())},
             },
             indent=2,
@@ -496,28 +399,37 @@ def _cmd_outer(args: argparse.Namespace) -> int:
     )
     nosess_json = json.loads(nosess_proc.stdout) if nosess_proc.stdout.strip() else {}
 
+    lim_stderr = lim_proc.stderr.strip()
+    exec_stderr = exec_proc.stderr.strip()
+    bypass_stderr = bypass_proc.stderr.strip()
     prelaunch_negatives = {
         "held_legacy_target": held_check,
         "limitation_observe_amiga_dos_command_avail": {
             "exit_code": lim_proc.returncode,
-            "refused": lim_proc.returncode != 0,
-            "stderr": lim_proc.stderr.strip(),
+            "refused_for_stated_reason": lim_proc.returncode != 0
+            and acceptance.LIMITATION_REFUSAL in lim_stderr,
+            "stderr": lim_stderr,
         },
         "prohibited_amiga_exec": {
             "exit_code": exec_proc.returncode,
-            "refused": exec_proc.returncode != 0,
-            "stderr": exec_proc.stderr.strip(),
+            "refused_for_stated_reason": exec_proc.returncode != 0
+            and acceptance.EXEC_REFUSAL in exec_stderr,
+            "stderr": exec_stderr,
         },
         "state_dir_bypass_attempt": {
             "exit_code": bypass_proc.returncode,
-            "refused": bypass_proc.returncode != 0,
+            "refused_for_stated_reason": bypass_proc.returncode != 0
+            and acceptance.BYPASS_REFUSAL in bypass_stderr,
             "bypass_targets_created": (bypass_state_dir / "targets").exists(),
-            "stderr": bypass_proc.stderr.strip(),
+            "stderr": bypass_stderr,
         },
         "outside_managed_session_attempt": {
             "exit_code": nosess_proc.returncode,
+            "run_id": nosess_json.get("run_id"),
             "infrastructure": nosess_json.get("infrastructure"),
             "functional": nosess_json.get("functional"),
+            "messages": nosess_json.get("messages") or [],
+            "stderr": nosess_proc.stderr.strip(),
         },
     }
 
@@ -533,8 +445,6 @@ def _cmd_outer(args: argparse.Namespace) -> int:
             args.target,
             "--objective",
             args.objective,
-            "--registry-dir",
-            str(registry_dir),
             "--max-duration",
             "240",
             "--summary-out",
@@ -545,8 +455,6 @@ def _cmd_outer(args: argparse.Namespace) -> int:
             "_inner",
             "--target",
             args.target,
-            "--registry-dir",
-            str(registry_dir),
             "--amigent",
             str(Path(args.amigent).resolve()),
             "--invocation-dir",
@@ -618,10 +526,44 @@ def _cmd_outer(args: argparse.Namespace) -> int:
         "genuine_execution": inner_report,
         "held_target_preserved": held_unchanged,
     }
+    verdict = acceptance.assess(summary)
+    summary["acceptance"] = verdict
     summary_path.parent.mkdir(parents=True, exist_ok=True)
     summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"summary_written": str(summary_path), "teardown_verified": teardown_verified}, indent=2))
-    return 0 if teardown_verified else 3
+    print(
+        json.dumps(
+            {
+                "summary_written": str(summary_path),
+                "verdict": verdict["verdict"],
+                "unsatisfied": verdict["unsatisfied"],
+                "teardown_verified": teardown_verified,
+            },
+            indent=2,
+        )
+    )
+    return int(verdict["exit_code"])
+
+
+def _cmd_reassess(args: argparse.Namespace) -> int:
+    out_path = Path(args.out)
+    if out_path.exists():
+        raise SystemExit(f"refusing to overwrite existing acceptance report {out_path}")
+    summary_path = Path(args.summary)
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    disp_dir = Path(args.disposition_dir) if args.disposition_dir else None
+    verdict = acceptance.assess(summary, disposition_dir=disp_dir)
+    report = {
+        **verdict,
+        "reassessed_at": _utc_now(),
+        "source_summary": summary_path.name,
+        "source_summary_sha256": _sha256_file(summary_path),
+        "source_recorded_verdict": (summary.get("acceptance") or {}).get("verdict"),
+    }
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("x", encoding="utf-8") as fh:
+        fh.write(json.dumps(report, indent=2) + "\n")
+    print(json.dumps({"report_written": str(out_path), "verdict": verdict["verdict"]}, indent=2))
+    return int(verdict["exit_code"])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -630,20 +572,33 @@ def main(argv: list[str] | None = None) -> int:
         inner = argparse.ArgumentParser()
         inner.add_argument("_mode")
         inner.add_argument("--target", required=True)
-        inner.add_argument("--registry-dir", required=True)
         inner.add_argument("--amigent", required=True)
         inner.add_argument("--invocation-dir", required=True)
         return _cmd_inner(inner.parse_args(argv_list))
 
-    outer = argparse.ArgumentParser(description=__doc__)
-    outer.add_argument("--wheel", required=True, help="Exact built development wheel (.whl)")
-    outer.add_argument("--expected-commit", required=True, help="40-hex Git commit SHA of built wheel")
-    outer.add_argument("--target", default="amigaos31-a4000-indep-1")
-    outer.add_argument("--objective", default="INDEPENDENT_DISPOSABLE_TARGET_ADMISSION")
-    outer.add_argument("--registry-dir", required=True)
-    outer.add_argument("--amigent", required=True)
-    outer.add_argument("--summary", required=True, help="New write-once JSON summary path")
-    return _cmd_outer(outer.parse_args(argv_list))
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("run", help="Execute the genuine workflow inside a ManagedSession")
+    run.add_argument("--wheel", required=True, help="Exact built development wheel (.whl)")
+    run.add_argument("--expected-commit", required=True, help="40-hex Git commit SHA of built wheel")
+    run.add_argument("--target", required=True, help="Registered machine identity")
+    run.add_argument("--objective", default="INDEPENDENT_DISPOSABLE_TARGET_ADMISSION")
+    run.add_argument("--amigent", required=True)
+    run.add_argument("--summary", required=True, help="New write-once JSON summary path")
+    reassess = sub.add_parser(
+        "reassess", help="Re-derive the acceptance verdict offline from retained evidence"
+    )
+    reassess.add_argument("--summary", required=True, help="Existing workflow summary JSON")
+    reassess.add_argument("--out", required=True, help="New write-once acceptance report path")
+    reassess.add_argument(
+        "--disposition-dir",
+        help="Retained disposition evidence directory (default: the summary's recorded "
+        "authoritative_disposition_dir); read only",
+    )
+    args = parser.parse_args(argv_list)
+    if args.command == "reassess":
+        return _cmd_reassess(args)
+    return _cmd_outer(args)
 
 
 if __name__ == "__main__":

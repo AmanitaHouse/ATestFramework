@@ -48,9 +48,12 @@ inputs, none of which is modified during provisioning or execution:
 ### Clean `S:UserStartup` (No Pre-Opened Interactive Shell)
 
 Provisioned targets write `DH0:S/amigent.key` and a minimal `DH0:S/UserStartup`
-using **pure Amiga LF (`\n`) line endings** (never Windows CRLF `\r\n`, which
-causes AmigaDOS `ReadArgs` to reject `QUIET\r`) so that boot starts **only**
-`C:amigentd` on the target's dedicated loopback port:
+using **pure Amiga LF (`\n`) line endings** so that boot starts **only**
+`C:amigentd` on the target's dedicated loopback port. The first provisioned
+target (`amigaos31-a4000-indep-1`) had CRLF line endings in `S:UserStartup`,
+and its session failed to start. LF-only output was enforced afterwards, and
+later targets started. The causal link between the line endings and the
+launch failure is an inference that has not been verified.
 
 ```text
 FailAt 21
@@ -67,31 +70,77 @@ that same Shell via `EndShell`, and removes `RAM:` staging cleanly.
 
 ---
 
-## 3. Provisioning and Registration Command
+## 3. Host Admission Authority (One-Time, Operator)
 
-From a framework checkout:
+Disposable admission has exactly one authority per host user: an anchor file
+(`host-admission-authority.json`) in the operating system's per-user local
+application data location. On Windows this is the `LocalAppData` known folder
+under `ATestFramework\`. On POSIX it is `~/.local/state/atestframework/`. The
+anchor pins:
+
+- the authoritative registry root;
+- the explicitly declared protected targets.
+
+Neither environment variables nor consumer configuration can relocate it.
+Until it exists, every disposable admission is refused.
+
+The operator establishes it once:
+
+```bash
+python tools/establish_host_admission_authority.py \
+  --registry-root <absolute-registry-root> \
+  --protected-declarations <protected-targets.json>
+```
+
+`protected-targets.json` is a JSON list. Each held target is declared with its
+`machine_id`, `endpoint_port` and `authoritative_disposition_dir`, every
+emulator configuration in `config_paths`, and every writable path those
+configurations mount in `writable_paths`. Establishment verifies each
+declaration and refuses any of the following:
+
+- a missing disposition record;
+- an unparseable configuration or a configuration include;
+- an aliased or hard-linked configuration;
+- declared writable storage that differs from the storage the configurations
+  actually mount.
+
+The anchor is written once and exclusively. Re-anchoring to another root, and
+adding declarations later, are both refused.
+
+A consumer-supplied registry location is refused unless it is canonically the
+anchored root. This covers target configuration `registry_dir`,
+`--registry-dir` and `ATEST_TARGET_REGISTRY_DIR`.
+
+## 4. Provisioning and Registration Command
+
+From a framework checkout, with the host admission authority established:
 
 ```bash
 python tools/provision_amigaos31_disposable_target.py \
-  --machine-id amigaos31-a4000-indep-1 \
-  --target-root .atestframework/host-state/independent-disposable/amigaos31-a4000-indep-1 \
-  --registry-dir .atestframework/host-state/target-registry \
+  --machine-id <new-machine-id> \
+  --target-root .atestframework/host-state/independent-disposable/<new-machine-id> \
   --winuae-exe "D:\Program Files\WinUAE\winuae64.exe" \
   --rom-file "D:\Development\per\amiga\amiga-os-310-a4000.rom" \
   --base-os-dir "D:\Development\per\amiga\A4000Test\DH0" \
   --amigentd-bin "D:\Development\per\amigent\src\amigent\amiga\bin\amigentd" \
-  --port 16802 \
+  --port <unused-loopback-port> \
   --objective-id INDEPENDENT_DISPOSABLE_TARGET_ADMISSION \
   --authorised-under ADR-0012
 ```
 
-Provisioning is **write-once** (`--target-root` must not already exist) and
-immediately executes `verify_prelaunch_target_admission` before reporting
-`provisioned_and_verified`.
+Provisioning is **write-once**: `--target-root` must not already exist. The
+target is registered in the authoritative registry. Registration durably
+initialises the target's authoritative disposition as a `CLEAN` record bound
+to the registration, and it refuses a disposition directory that already
+holds state. Provisioning then executes `verify_prelaunch_target_admission`
+before reporting `provisioned_and_verified`.
+
+Registrations created before durable initialisation existed are refused and
+are not migrated. This covers `amigaos31-a4000-indep-1` to `indep-5`.
 
 ---
 
-## 4. Storage Isolation, Disposition Binding, and Threat Model
+## 5. Storage Isolation, Disposition Binding, and Threat Model
 
 During registration, pre-launch admission, and live session verification,
 `DisposableTargetRegistry` and `WinUAEVerifier` enforce:
@@ -109,16 +158,36 @@ During registration, pre-launch admission, and live session verification,
   directory link scans (rejecting any nested link or junction escaping its
   mount root). Overlapping any other registered target or protected sentinel is
   refused.
+- **Fail-closed protected storage:** The following are refused:
+  - configuration include keys (`config_hardware_path`, `config_host_path`,
+    `config_all_path`);
+  - aliased or hard-linked configurations and keys;
+  - hard-linked files nested inside writable storage;
+  - writable storage that contains or overlaps the registry root, the anchor,
+    or any target's configuration, key or disposition records, including its
+    own.
+
+  Every other registered or protected target's storage boundary must remain
+  verifiable; otherwise admission is refused.
 - **Authoritative disposition binding:** Each registered machine owns a fixed
-  `authoritative_disposition_dir`. Passing a different `--state-dir`, consumer
-  workspace, or `target_id` workload alias cannot bypass a `TAINTED`, `UNKNOWN`,
-  or unconfirmed hold.
-- **ManagedSession & loopback bypass closure:** All loopback real-target entry
-  points (`disposable_lifecycle`, `confined_echo_shell`,
-  `PhysicalDosRegressionAdapter`, `PhysicalNativeCoverageAdapter`, and
-  `tools/disposable_winuae_session.py`) verify registration, authoritative
-  disposition, and live `ManagedSession` process/endpoint ownership before TCP
-  contact.
+  `authoritative_disposition_dir`, initialised at registration. Passing a
+  different `--state-dir`, consumer workspace or `target_id` workload alias
+  cannot bypass a `TAINTED`, `UNKNOWN` or unconfirmed hold. A missing, corrupt,
+  unbound or relocated record refuses admission. It is never treated as
+  `CLEAN`, and it is never recreated.
+- **ManagedSession and loopback bypass closure:** `LifecycleRunner` binds every
+  real-target loopback adapter run to the registered target before contact.
+  This covers `disposable_lifecycle`, `confined_echo_shell`,
+  `PhysicalDosRegressionAdapter` and `PhysicalNativeCoverageAdapter`. The
+  binding requires:
+  - the authoritative disposition store and the registered `machine_id`;
+  - an admissible disposition;
+  - the registered objective grant: adapter, capabilities, prepare, execute
+    and cleanup operations, and commands.
+
+  Each contact then requires that genuine binding plus live `ManagedSession`
+  process and endpoint ownership. `tools/disposable_winuae_session.py` and the
+  session CLI use the same authority.
 - **Threat model:** Protects against accidental bypass, configuration drift,
   filesystem aliasing, and unverified admission. Host-side registration and
   trusted Python extensions are not claimed to be a security sandbox against

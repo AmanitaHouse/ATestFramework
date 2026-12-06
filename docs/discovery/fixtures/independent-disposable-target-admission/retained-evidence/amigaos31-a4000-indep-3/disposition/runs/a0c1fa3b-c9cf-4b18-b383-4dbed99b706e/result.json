@@ -1,0 +1,35 @@
+{
+  "run_id": "a0c1fa3b-c9cf-4b18-b383-4dbed99b706e",
+  "test_id": "amigaos31.indep.avail_lifecycle",
+  "target_id": "consumer-amigaos31-avail-workload",
+  "functional": "NOT_EXECUTED",
+  "infrastructure": "INTERRUPTED",
+  "cleanup": "CLEANUP_NOT_REQUIRED",
+  "evidence_completeness": "NONE",
+  "stages": [
+    {
+      "stage": 1,
+      "name": "capability_and_prerequisite_checks",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 2,
+      "name": "resource_and_safety_checks",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 9,
+      "name": "record_result",
+      "status": "completed",
+      "detail": ""
+    }
+  ],
+  "messages": [
+    "runner error: No module named 'PIL'"
+  ],
+  "tainted": true,
+  "taint_reason": "runner error: No module named 'PIL'",
+  "disposition_persist_failed": false
+}

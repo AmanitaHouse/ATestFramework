@@ -1,0 +1,35 @@
+{
+  "artefacts": [
+    {
+      "artefact_id": "art-filesystem-bec139c5ab59c475",
+      "captured_seq": 1,
+      "content_digest": "116a7e478784db2f3d08333e51701138dba44b43c0b567b51ed6b3bc4fef2d4a",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-target_health-6a3374178a500882",
+      "captured_seq": 2,
+      "content_digest": "bf27a3afa813811e3951f3eeadcf83ceabdd3295a8d2e90d9f3dd66fe1529fda",
+      "domain": "target_health"
+    },
+    {
+      "artefact_id": "art-process_termination-7a12d5ab80cafbc8",
+      "captured_seq": 3,
+      "content_digest": "7a9c4d606aee43d9a1560f69457f5ca9077edb6dfa69e81f67c02afd41615907",
+      "domain": "process_termination"
+    },
+    {
+      "artefact_id": "art-filesystem-4374de98bbb103b2",
+      "captured_seq": 4,
+      "content_digest": "92b2fa173066754d93861236115231a83647816fcac2ced64e44bcac66f92e33",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-resources-7c3276ce221dcd78",
+      "captured_seq": 5,
+      "content_digest": "10c3e34c7d11262e6d7d44d1c8494e63ad944739e2fea888929b189b4206a550",
+      "domain": "resources"
+    }
+  ],
+  "current_seq": 5
+}

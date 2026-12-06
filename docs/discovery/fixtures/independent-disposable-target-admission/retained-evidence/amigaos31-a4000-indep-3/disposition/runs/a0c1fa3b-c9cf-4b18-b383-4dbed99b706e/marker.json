@@ -1,0 +1,10 @@
+{
+  "run_id": "a0c1fa3b-c9cf-4b18-b383-4dbed99b706e",
+  "target_id": "amigaos31-a4000-indep-3",
+  "test_id": "amigaos31.indep.avail_lifecycle",
+  "started_at": "2026-12-06T12:25:27.678794+00:00",
+  "status": "completed",
+  "pid": 58316,
+  "holder": "active",
+  "completed_at": "2026-12-06T12:25:33.583684+00:00"
+}

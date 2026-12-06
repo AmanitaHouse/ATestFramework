@@ -8,7 +8,7 @@
 
 ## Context
 
-Prior disposable-target execution (`GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION`, `APOLLOEXPLORER_DISPOSABLE_LIFECYCLE_ADOPTION`) hardcoded a single machine identity (`disposable-amigaos-a4000`) and a single loopback endpoint (`127.0.0.1:16801`) in `atestframework.adapt.amigent.disposable_endpoint` and `atestframework.session.winuae`. When ApolloExplorer lifecycle run `289d6efd-75cd-4106-8347-935935f17f9e` detected an unreclaimed `209,728`-byte allocation and left `disposable-amigaos-a4000` `TAINTED`, the offline AmigaOS 3.1 reference increment (`AMIGAOS_REFERENCE_CONSUMER_WORKFLOW`, PR #41) demonstrated that Phase 5 multi-target expansion was architecturally blocked:
+Prior disposable-target execution (`GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION`, `APOLLOEXPLORER_DISPOSABLE_LIFECYCLE_ADOPTION`) hardcoded a single machine identity (`disposable-amigaos-a4000`) and a single loopback endpoint (`127.0.0.1:16801`) in `atestframework.adapt.amigent.disposable_endpoint` and `atestframework.session.winuae`. When ApolloExplorer lifecycle run `289d6efd-47ce-4180-87c8-0d5f14abb998` on the disposable WinUAE **AmigaOS 3.1** target detected `209,728` bytes not reclaimed after `ApolloExplorerSrv` exited and left `disposable-amigaos-a4000` `TAINTED`, the offline AmigaOS 3.1 reference increment (`AMIGAOS_REFERENCE_CONSUMER_WORKFLOW`, PR #41) demonstrated that Phase 5 multi-target expansion was architecturally blocked:
 
 1. Replacing the hardcoded `machine_id` and `port` with caller-supplied values would allow a consumer configuration to rename a held environment, point a fresh `--state-dir` at shared disks, or attach to an unverified process.
 2. Existing loopback-capable entry points (`confined_echo_shell` / `PhysicalEchoShellAdapter`, `disposable_lifecycle` / `DisposableLifecycleAdapter`, and `tools/disposable_winuae_session.py`) did not uniformly bind target registration, full writable-storage isolation, authoritative disposition, objective authorisation, and live `ManagedSession` process ownership before launch and before target contact.
@@ -30,7 +30,7 @@ Prior disposable-target execution (`GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION`, `
    - permitted capabilities, permitted adapters, and explicit host-side `ObjectiveAuthorisationGrant` records.
 
 2. **Consumer configuration selects; host registration authorises:**
-   Consumer `TargetConfig` selects a registered target via `registered_target` (with optional `registry_dir` locating the host registry). Consumer configuration cannot invent admission authority, override the registered endpoint or machine identity, substitute a fresh `--state-dir` to evade a hold, or self-authorise objectives or capabilities.
+   Consumer `TargetConfig` selects a registered target via `registered_target`. The registry is always the host's single authoritative admission registry (requirement 9); a consumer-supplied `registry_dir`, `--registry-dir` or `ATEST_TARGET_REGISTRY_DIR` naming any other location is refused. Consumer configuration cannot invent admission authority, override the registered endpoint or machine identity, substitute a fresh `--state-dir` to evade a hold, or self-authorise objectives or capabilities.
 
 3. **Transport-independent core with WinUAE integration layer:**
    Keep target registration, path canonicalisation, alias/overlap algebra, disposition binding, and session-binding verification transport- and emulator-independent in `atestframework.admit.disposable_registry`. Confine `.uae` configuration parsing (`use_gui=no`, `bsdsocket_emu=true`, debugger/automount prohibition, extraction of `filesystem2`, `filesystem`, `uaehf*`, `hardfile*`, `floppy*`, `statefile*`, `flash_file`, `rtc_file`, `cart_file`, `cdimage*`, `tape*`, `sd*`, and `kickstart_*rom_file`) and live WinUAE OS command-line inspection (`winuae.exe` and `winuae64.exe`) to `atestframework.session.winuae`.
@@ -42,7 +42,7 @@ Prior disposable-target execution (`GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION`, `
 
 5. **Machine-bound disposition and preservation of `disposable-amigaos-a4000`:**
    - Bind `DispositionStore` and exclusive `in_progress` locking to `registration.authoritative_disposition_dir` under `registration.machine_id`. Changing workload `target_id`, consumer working directory, endpoint, or `--state-dir` cannot bypass a hold; mismatched `--state-dir` or `DispositionStore` roots are refused before launch and before target contact.
-   - Preserve `disposable-amigaos-a4000` (`127.0.0.1:16801`, writable trees under `disposable-r92-a4000`, authoritative `TAINTED` record bound to `289d6efd-75cd-4106-8347-935935f17f9e`) as a protected sentinel without migrating, modifying, or clearing its state. Any attempt to launch `disposable-amigaos-a4000` or alias its storage or port fails closed before emulator launch.
+   - Preserve `disposable-amigaos-a4000` (disposable WinUAE AmigaOS 3.1, `127.0.0.1:16801`, writable trees under the historically named `disposable-r92-a4000` directory, authoritative `TAINTED` record bound to `289d6efd-47ce-4180-87c8-0d5f14abb998`) as a protected sentinel without migrating, modifying, or clearing its state. Any attempt to launch `disposable-amigaos-a4000` or alias its storage or port fails closed before emulator launch.
 
 6. **Closing legacy and alternative real-target loopback bypasses:**
    - Require every real-target AmiGent adapter (`DisposableLifecycleAdapter`, `PhysicalEchoShellAdapter`, `PhysicalDosRegressionAdapter`, `PhysicalNativeCoverageAdapter`, `PhysicalFormalObservationAdapter`) targeting a loopback address (`127.0.0.0/8`, `::1`, `localhost`) to pass registered disposable target admission, authoritative disposition verification, and live `ManagedSession` ownership verification before any channel contact.
@@ -54,6 +54,33 @@ Prior disposable-target execution (`GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION`, `
 
 8. **Threat model:**
    These controls protect against accidental bypass, stale or mismatched sessions, configuration drift, filesystem aliasing, and unverified target admission. They do not claim host-OS sandboxing against arbitrary trusted Python code running with the operator's credentials.
+
+### Admission-integrity amendments (PR #42 correction pass)
+
+The following requirements correct weaknesses demonstrated during review of the first implementation. They take precedence over any earlier wording above.
+
+9. **Single host admission authority:**
+   - One per-user host admission authority anchor (`host-admission-authority.json`) pins the authoritative registry root and the verified protected-target declarations. It is located through the operating system's per-user local application data location (Windows known-folder `LocalAppData`; on POSIX, `~/.local/state/atestframework/` resolved from the password database) and is not overridable by environment variables or consumer configuration.
+   - The anchor is created once, exclusively, by the operator through `tools/establish_host_admission_authority.py`. Re-anchoring to a different root, or adding protected declarations after establishment, is refused.
+   - Without an anchor, all disposable admission is refused. A requested registry location that is not canonically identical to the anchored root is refused, so a duplicate registration under another root cannot bypass a hold.
+
+10. **Durable disposition initialisation at registration:**
+    - Registering a new target initialises its authoritative disposition durably: the directory structure is created and a `CLEAN` record is written carrying a `registration_binding` (`machine_id`, registry root, authoritative disposition directory, `registered_at`, `initialised_at`). The registration records `disposition_initialised_at`.
+    - Registration refuses a disposition directory that already holds state; it never adopts or resets existing state.
+    - Thereafter a missing, corrupt, unbound or relocated record, a missing directory, or a registration lacking durable initialisation refuses admission. Lost state is never defaulted to `CLEAN` and is never recreated by a refusal.
+
+11. **Fail-closed protected storage:**
+    - Protected targets are declared explicitly in the anchor with their configurations, writable storage and disposition directory. A declaration whose disposition record is missing, whose configurations cannot be parsed, or whose declared writable storage does not match the storage its configurations mount is an unverifiable boundary and refuses admission.
+    - Configuration include keys (`config_hardware_path`, `config_host_path`, `config_all_path`), aliased paths (symbolic links, junctions, non-canonical spellings), hard-linked configurations or keys, and hard-linked files nested inside writable storage are refused.
+    - A candidate's writable storage must not contain or overlap the registry root, the anchor, or any target's configuration, key or disposition records, including its own. Every other registered target's storage boundary must remain verifiable.
+
+12. **Runner-level binding and objective scope enforcement:**
+    - `LifecycleRunner` binds every real-target loopback adapter run to the registered target before scope validation, disposition handling and contact: the disposition store must be the registration's authoritative directory, ownership must be the registered `machine_id`, and the strict disposition must be admissible.
+    - The registered objective grant is enforced in full: permitted adapters, capabilities, prepare, execute (`permitted_execute_ops`, none unless declared) and cleanup operations, and allowed commands. An endpoint or session verification alone never admits contact.
+    - Each contact requires a genuine binding issued by the framework and live `ManagedSession` admission. `disposable_lifecycle` without `registered_target` is refused.
+
+13. **Acceptance verdict independent of teardown:**
+    Consumer acceptance is derived from complete, valid retained evidence: the actual recorded command return code, every evidence index item durably persisted, digest-verified durable artefacts, the expected disposition transition and the expected follow-up outcome. Verified teardown is reported separately and never implies workload or evidence acceptance. Demonstrated defect detection (`DEFECT_DETECTION_DEMONSTRATED`) is distinct from a functional application PASS.
 
 ## Rationale
 
@@ -72,6 +99,8 @@ Prior disposable-target execution (`GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION`, `
 
 - Provisioning a new disposable target requires explicit host-side registration and objective grant metadata before `atest` or `ManagedSession` will admit it.
 - Writable directory mounts containing symlinks or Windows junctions pointing outside the mount root or into another target's storage are refused rather than silently followed.
+- Each host requires a one-time, operator-established admission authority anchor before any disposable target is admitted.
+- Registrations created before requirement 10 (`amigaos31-a4000-indep-1` to `indep-5`) lack durable initialisation and are refused. They are held or uninitialised in any case and are preserved unchanged; they are not migrated.
 
 ### Operational Implications
 
@@ -86,6 +115,7 @@ Prior disposable-target execution (`GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION`, `
 ## Unresolved Matters
 
 - Reclaim-verified recovery of the held `disposable-amigaos-a4000` target remains deferred to a separately authorised objective.
+- The `1,480`-byte reclamation failure observed on Commodore AmigaOS 3.1 (`indep-4` run `bae2f9cd`, `indep-5` run `3134c1b5`) has no verified cause. It is retained as observed, with no cause assigned, the 64-byte clamp unchanged and no Shell pre-warming.
 - Non-WinUAE emulator backends (for example FS-UAE or Amiberry) can register configurations once dedicated configuration/process verifiers are added, which are out of scope for this objective.
 - Parallel execution across multiple simultaneously running disposable sessions remains deferred under [`ADR-0007`](0007-sequential-test-execution-default.md).
 

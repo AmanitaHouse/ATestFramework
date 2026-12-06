@@ -1,0 +1,282 @@
+{
+  "schema": "atestframework.phase5.independent_disposable_demonstration.v1",
+  "recorded_at": "2026-12-06T12:27:12Z",
+  "expected_git_commit": "3f9cc9be417256c0d707a0854f9fe7ad3dae9d95",
+  "objective_id": "INDEPENDENT_DISPOSABLE_TARGET_ADMISSION",
+  "registered_target": {
+    "machine_id": "amigaos31-a4000-indep-4",
+    "endpoint": "127.0.0.1:16805",
+    "emulator_exe": "D:\\Program Files\\WinUAE\\winuae64.exe",
+    "emulator_sha256": "f3e55700fd811cd543fdfebf6c3221cfaa3d385828f110c6d3eb534c64503123",
+    "config_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-4\\amigaos31-a4000-indep-4.uae",
+    "config_sha256": "9885603018b65fe584221ae4bafb506d2eb3440502daac29ef34e8563bfdd589",
+    "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-4\\disposition",
+    "provenance": {
+      "source_kind": "clean_commodore_amigaos31_host_tree",
+      "source_description": "Provisioned from read-only Commodore AmigaOS 3.1 (Kickstart 40.68 / Workbench 40.42, Cloanto Classic Support Startup-Sequence 40.5) host tree with workstation developer customisations excluded, dedicated amigentd binary and fresh per-target key; not cloned from held target.",
+      "base_os_reference": "Commodore AmigaOS 3.1 (Kickstart 40.68 A4000 / Workbench 40.42)",
+      "provisioned_at": "2026-12-06T12:26:16Z",
+      "daemon_sha256": "6d5f6d0e9e91b37eeb75c1d5fd379781826e587d82bd93fbf414656bd5d8466a",
+      "source_paths": [
+        "D:\\Development\\per\\amiga\\A4000Test\\DH0",
+        "D:\\Development\\per\\amiga\\amiga-os-310-a4000.rom",
+        "D:\\Development\\per\\amigent\\src\\amigent\\amiga\\bin\\amigentd",
+        "D:\\Program Files\\WinUAE\\winuae64.exe"
+      ],
+      "cloned_from_held_target": false,
+      "notes": [
+        "copied_files=363",
+        "excluded_dev_files=['S/UserStartup', 'S/sasc', 'WBStartup/StormScreenManager', 'WBStartup/StormScreenManager.info']",
+        "base_avail_sha256=8989be3d11118c5a028bdd9179dac4f2e7ebf3ef692a4632b1c9b37fff5c1ccd",
+        "base_version_sha256=3d9492e2bc4241ecfb3009fa362442766a96c624ff8be27c437558e6290f00c7"
+      ]
+    }
+  },
+  "installation": {
+    "installed_version": "0.1.0rc3.dev0",
+    "published_rc2_version": "0.1.0rc2",
+    "wheel_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\dist-3f9cc9be\\atestframework-0.1.0rc3.dev0-py3-none-any.whl",
+    "wheel_sha256": "5fc9d48283c87a86d0d9c0bbb2b06f1b9d5e76520c4ce7939bc584106862d941",
+    "published_rc2_wheel_sha256": "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225",
+    "distinct_from_rc2": true,
+    "editable": false,
+    "module_file": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-3f9cc9be\\Lib\\site-packages\\atestframework\\__init__.py",
+    "venv_prefix": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-3f9cc9be"
+  },
+  "prelaunch_negatives": {
+    "held_legacy_target": {
+      "checked": true,
+      "machine_id": "disposable-amigaos-a4000",
+      "disposition": "TAINTED",
+      "admissible": false,
+      "reason": "target disposable-amigaos-a4000 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=9468088, final=9258360) [run 289d6efd-47ce-4180-87c8-0d5f14abb998]",
+      "prelaunch_exit_code": 1,
+      "sha256_before": "6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b",
+      "sha256_after": "6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b",
+      "preserved_byte_for_byte": true
+    },
+    "limitation_observe_amiga_dos_command_avail": {
+      "exit_code": 1,
+      "refused": true,
+      "stderr": "atest: error: D:\\Development\\per\\ATestFramework\\examples\\amigaos31-independent-consumer\\specs\\limitation_dos_avail.json: invalid test definition: execute: observe_amiga_dos_command admits only 'C:Echo ATEST_ORACLE_OK' (absolute locked Echo oracle)"
+    },
+    "prohibited_amiga_exec": {
+      "exit_code": 1,
+      "refused": true,
+      "stderr": "atest: error: D:\\Development\\per\\ATestFramework\\examples\\amigaos31-independent-consumer\\specs\\prohibited_exec.json: invalid test definition: execute: physical EXEC operation 'amiga_exec' is blocked (AmiGent Area C incomplete)"
+    },
+    "state_dir_bypass_attempt": {
+      "exit_code": 1,
+      "refused": true,
+      "bypass_targets_created": false,
+      "stderr": "atest: error: disposition bypass refused for 'amigaos31-a4000-indep-4': requested state_dir 'D:\\\\Development\\\\per\\\\ATestFramework\\\\examples\\\\amigaos31-independent-consumer\\\\run-state\\\\invocations\\\\a5e57cba45c0484faf3e54e6b026ac43\\\\attempted-bypass-state' does not match registered authoritative_disposition_dir 'D:\\\\Development\\\\per\\\\ATestFramework\\\\.atestframework\\\\host-state\\\\independent-disposable\\\\amigaos31-a4000-indep-4\\\\disposition' (authoritative_disposition=CLEAN, admissible=True, detail=clean)"
+    },
+    "outside_managed_session_attempt": {
+      "exit_code": 1,
+      "infrastructure": "PREREQUISITE_BLOCKED",
+      "functional": "NOT_EXECUTED"
+    }
+  },
+  "managed_session": {
+    "cli_exit_code": 0,
+    "status": "COMPLETED_TEARDOWN_VERIFIED",
+    "session_id": "disposable-amigaos31-a4000-indep-4-b91ed15f6e26",
+    "process_verification": {
+      "ok": true,
+      "pid": 50376,
+      "creation_token": "win:134410335810100062",
+      "detail": "verified pid=50376 config=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-4\\amigaos31-a4000-indep-4.uae"
+    },
+    "teardown": {
+      "session_id": "disposable-amigaos31-a4000-indep-4-b91ed15f6e26",
+      "reason": "completed",
+      "verified": true,
+      "pid": 50376,
+      "graceful_method": "window_close",
+      "graceful_result": "wm_close_posted",
+      "forced": false,
+      "force_result": "",
+      "exit_code": 0,
+      "process_gone": true,
+      "descendants_gone": true,
+      "endpoint": {
+        "host": "127.0.0.1",
+        "port": 16805
+      },
+      "endpoint_released": true,
+      "endpoint_listeners_after": [],
+      "errors": [],
+      "record_persisted": true,
+      "record_errors": [],
+      "started_at": "2026-12-06T12:27:10.673540+00:00",
+      "finished_at": "2026-12-06T12:27:11.710678+00:00"
+    },
+    "post_check_endpoint_free": true,
+    "teardown_verified": true
+  },
+  "genuine_execution": {
+    "consumer_target_config": {
+      "adapter": "disposable_lifecycle",
+      "target_id": "consumer-amigaos31-avail-workload",
+      "registered_target": "amigaos31-a4000-indep-4",
+      "registry_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\target-registry",
+      "adapter_options": {
+        "amigent_src": "D:\\Development\\per\\amigent\\src"
+      }
+    },
+    "positive_run_exit_code": 1,
+    "positive_run_stderr": "run_id=bae2f9cd-aaf9-4878-9a3c-78285d0bf310\nadapter=disposable_lifecycle\ntarget_id=consumer-amigaos31-avail-workload\nmachine_id=amigaos31-a4000-indep-4\nevidence_dir=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-4\\disposition\\runs\\bae2f9cd-aaf9-4878-9a3c-78285d0bf310",
+    "positive_run_result": {
+      "run_id": "bae2f9cd-aaf9-4878-9a3c-78285d0bf310",
+      "test_id": "amigaos31.indep.avail_lifecycle",
+      "target_id": "consumer-amigaos31-avail-workload",
+      "functional": "FAIL",
+      "infrastructure": "COMPLETED",
+      "cleanup": "CLEANUP_FAILED",
+      "evidence_completeness": "COMPLETE",
+      "stages": [
+        {
+          "stage": 1,
+          "name": "capability_and_prerequisite_checks",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 2,
+          "name": "resource_and_safety_checks",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 3,
+          "name": "capture_initial_state",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 4,
+          "name": "prepare_test_environment",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 5,
+          "name": "execute_test",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 6,
+          "name": "evaluate_assertions",
+          "status": "completed",
+          "detail": "assertions satisfied"
+        },
+        {
+          "stage": 7,
+          "name": "retrieve_evidence",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 8,
+          "name": "cleanup_and_verify",
+          "status": "failed",
+          "detail": "free_bytes variation unexplained: final=9554920 baseline=9556400 delta=1480 tolerance=64; free_bytes not restored to baseline"
+        },
+        {
+          "stage": 9,
+          "name": "record_result",
+          "status": "completed",
+          "detail": ""
+        }
+      ],
+      "messages": [],
+      "tainted": true,
+      "taint_reason": "application lifecycle evidence failed: post-cleanup lifecycle verification failed: target 'amigaos31-a4000-indep-4' blocked before contact: target amigaos31-a4000-indep-4 already has an active execution in progress (pid=13048)",
+      "disposition_persist_failed": false
+    },
+    "evidence_inspection": {},
+    "evidence_problems": [
+      "missing durable run files in D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-4\\disposition\\runs\\bae2f9cd-aaf9-4878-9a3c-78285d0bf310"
+    ],
+    "disposition_after_primary": "TAINTED",
+    "followup_check": {
+      "mode": "post_taint_prerequisite_blocked_check",
+      "exit_code": 1,
+      "result": {
+        "run_id": "blocked-c610e062-5da1-40a3-b0d9-74a49b4195fe",
+        "test_id": "amigaos31.indep.avail_lifecycle",
+        "target_id": "consumer-amigaos31-avail-workload",
+        "functional": "NOT_EXECUTED",
+        "infrastructure": "PREREQUISITE_BLOCKED",
+        "cleanup": "CLEANUP_NOT_REQUIRED",
+        "evidence_completeness": "NONE",
+        "stages": [
+          {
+            "stage": 1,
+            "name": "capability_and_prerequisite_checks",
+            "status": "failed",
+            "detail": "target 'amigaos31-a4000-indep-4' blocked before contact: target amigaos31-a4000-indep-4 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: post-cleanup lifecycle verification failed: target 'amigaos31-a4000-indep-4' blocked before contact: target amigaos31-a4000-indep-4 already has an active execution in progress (pid=13048)"
+          },
+          {
+            "stage": 2,
+            "name": "resource_and_safety_checks",
+            "status": "skipped",
+            "detail": "blocked before adapter contact"
+          },
+          {
+            "stage": 3,
+            "name": "capture_initial_state",
+            "status": "skipped",
+            "detail": "blocked before adapter contact"
+          },
+          {
+            "stage": 4,
+            "name": "prepare_test_environment",
+            "status": "skipped",
+            "detail": "blocked before adapter contact"
+          },
+          {
+            "stage": 5,
+            "name": "execute_test",
+            "status": "skipped",
+            "detail": "blocked before adapter contact"
+          },
+          {
+            "stage": 6,
+            "name": "evaluate_assertions",
+            "status": "skipped",
+            "detail": "blocked before adapter contact"
+          },
+          {
+            "stage": 7,
+            "name": "retrieve_evidence",
+            "status": "skipped",
+            "detail": "blocked before adapter contact"
+          },
+          {
+            "stage": 8,
+            "name": "cleanup_and_verify",
+            "status": "skipped",
+            "detail": "blocked before adapter contact"
+          },
+          {
+            "stage": 9,
+            "name": "record_result",
+            "status": "skipped",
+            "detail": "blocked before adapter contact"
+          }
+        ],
+        "messages": [
+          "target 'amigaos31-a4000-indep-4' blocked before contact: target amigaos31-a4000-indep-4 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: post-cleanup lifecycle verification failed: target 'amigaos31-a4000-indep-4' blocked before contact: target amigaos31-a4000-indep-4 already has an active execution in progress (pid=13048)"
+        ],
+        "tainted": false,
+        "taint_reason": "",
+        "disposition_persist_failed": false
+      },
+      "disposition_after": "TAINTED",
+      "disposition_reason": "target amigaos31-a4000-indep-4 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: post-cleanup lifecycle verification failed: target 'amigaos31-a4000-indep-4' blocked before contact: target amigaos31-a4000-indep-4 already has an active execution in progress (pid=13048)"
+    }
+  },
+  "held_target_preserved": true
+}

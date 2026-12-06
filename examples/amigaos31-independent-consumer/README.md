@@ -39,15 +39,17 @@ that `atestframework` loads from inside the virtual environment prefix.
 ## Consumer target selection (`consumer-target.json`)
 
 Consumer target configuration selects a host-registered disposable target by
-`registered_target`; it never supplies admission authority (`objective_authorised`),
-loopback port overrides, secrets, or disposition bypass directories:
+`registered_target` only. It never supplies admission authority
+(`objective_authorised`), a registry location, loopback port overrides,
+secrets, or disposition bypass directories. The registry is always the host's
+authoritative admission registry, pinned by the host admission authority
+anchor; a `registry_dir` naming any other location is refused:
 
 ```json
 {
   "adapter": "disposable_lifecycle",
   "target_id": "consumer-amigaos31-avail-workload",
-  "registered_target": "amigaos31-a4000-indep-1",
-  "registry_dir": "%ATEST_TARGET_REGISTRY_DIR%",
+  "registered_target": "<registered-machine-id>",
   "adapter_options": {
     "amigent_src": "D:\\Development\\per\\amigent\\src"
   }
@@ -56,16 +58,15 @@ loopback port overrides, secrets, or disposition bypass directories:
 
 ## Run the genuine workflow
 
-With the target provisioned and registered via
-`tools/provision_amigaos31_disposable_target.py` (see
+With the target provisioned and registered in the authoritative host registry
+via `tools/provision_amigaos31_disposable_target.py` (see
 [`docs/targets/amigaos31-independent-disposable-provisioning.md`](../../docs/targets/amigaos31-independent-disposable-provisioning.md)):
 
 ```bash
-python workflow.py \
+python workflow.py run \
   --wheel <path-to-0.1.0rc3.dev0-wheel> \
   --expected-commit <40-hex-commit-sha> \
-  --target amigaos31-a4000-indep-1 \
-  --registry-dir <host-target-registry-dir> \
+  --target <registered-machine-id> \
   --amigent <path-to-amigent-src> \
   --summary <new-summary-file.json>
 ```
@@ -73,3 +74,42 @@ python workflow.py \
 `--summary` is write-once and refuses to overwrite an existing file. Every
 emulator launch runs inside `python -m atestframework.session.cli run`
 (`ManagedSession`) with mandatory verified teardown.
+
+## Acceptance verdict
+
+The verdict is derived from retained evidence by
+[`acceptance.py`](acceptance.py), never from emulator teardown. Verified
+teardown is reported separately; it is necessary but never sufficient.
+
+| Verdict | Exit code | Meaning |
+| --- | --- | --- |
+| `FUNCTIONAL_PASS` | 0 | Workload passed, disposition stayed `CLEAN`, and the wrong-expected follow-up produced a clean functional `FAIL`. |
+| `DEFECT_DETECTION_DEMONSTRATED` | 2 | Assertions were satisfied, but post-cleanup reclamation failed beyond tolerance; the target was tainted with this run's identifier and the follow-up was refused before contact. This is **not** a functional application PASS. |
+| `REJECTED` | 1 | Any required criterion is unmet or unverifiable. |
+
+Every verdict other than `REJECTED` requires all of the following:
+
+- each pre-launch refusal is for its stated reason, not merely a non-zero exit;
+- the held legacy target is refused and preserved byte for byte;
+- every evidence index item is durably persisted;
+- all 9 durable artefacts reload with verified digests;
+- evidence completeness is `COMPLETE`, and the retained `result.json` matches the reported result;
+- the **actual** command return code recorded in `05_execute` evidence is 0, and the independent `C:Avail` oracle is satisfied;
+- the disposition was `CLEAN` before the run.
+
+## Offline reassessment
+
+`reassess` re-derives the verdict for an existing summary without contacting
+any target. It reads retained evidence only and writes a new, write-once
+report:
+
+```bash
+python workflow.py reassess \
+  --summary <existing-summary.json> \
+  --disposition-dir <retained-disposition-dir> \
+  --out <new-acceptance-report.json>
+```
+
+The retained summaries and evidence for every provisioned target (indep-1 to
+indep-5) and their reassessment reports are in
+[`docs/discovery/fixtures/independent-disposable-target-admission/`](../../docs/discovery/fixtures/independent-disposable-target-admission/).

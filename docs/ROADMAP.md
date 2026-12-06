@@ -17,7 +17,8 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > as successful independent framework adoption and genuine defect detection
 > ([`discovery/apolloexplorer-disposable-lifecycle-adoption-acceptance.md`](discovery/apolloexplorer-disposable-lifecycle-adoption-acceptance.md);
 > framework PR #36 `36c762a`, consumer PR #2 `d6b8583`). The accepted outcome
-> is the detected `209,728`-byte `ApolloExplorerSrv` reclaim failure. The
+> is the detected `209,728`-byte `ApolloExplorerSrv` reclaim failure on the
+> disposable AmigaOS 3.1 target (run `289d6efd-47ce-4180-87c8-0d5f14abb998`). The
 > disposable target remains **TAINTED**, and no successor lifecycle objective is yet
 > authorised. **Developer usability and distribution readiness** makes the existing
 > capabilities usable by independent Amiga developers: verified wheel and sdist,
@@ -34,16 +35,18 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > ([`ADR-0014`](adr/0014-independent-disposable-target-registration-and-admission.md),
 > [`targets/amigaos31-independent-disposable-provisioning.md`](targets/amigaos31-independent-disposable-provisioning.md),
 > [`discovery/independent-disposable-target-admission-acceptance.md`](discovery/independent-disposable-target-admission-acceptance.md)):
-> the single-machine `disposable-amigaos-a4000` / `16801` restriction is removed,
-> an independent Commodore AmigaOS 3.1 A4000 target (`WinUAE 6.0.3.0`, port
-> `16806`) was provisioned and genuinely booted inside `ManagedSession` from a
-> non-editable `0.1.0rc3.dev0` wheel (`fafc3781`), bounded `C:Avail` executed
-> and satisfied the independent memory-pool conservation oracle with all 9
-> durable lifecycle artefacts verified, and Stage 8 recorded a genuine
-> deterministic `1,480`-byte cold-boot reclaim delta against the unchanged
-> 64-byte clamp (durably tainting that target and refusing follow-up runs with
-> `PREREQUISITE_BLOCKED`, while preserving `disposable-amigaos-a4000` `TAINTED`
-> untouched). Multi-target compatibility suites and long-running AmigaOS
+> the single-machine `disposable-amigaos-a4000` / `16801` restriction is removed
+> behind one host admission authority with durable disposition initialisation,
+> fail-closed protected storage and runner-level adapter binding. Five
+> independent Commodore AmigaOS 3.1 A4000 targets (`indep-1` to `indep-5`) were
+> provisioned and every one is accounted for. On `indep-5` (`fafc3781`, port
+> `16806`) bounded `C:Avail` returned `0` and satisfied the independent oracle
+> with all 9 durable artefacts verified. Stage 8 then detected `1,480` bytes not
+> reclaimed against the unchanged 64-byte clamp, with no cause assigned; it
+> tainted the target and refused the follow-up run before contact. The
+> evidence-derived verdict is `DEFECT_DETECTION_DEMONSTRATED`, **not** a
+> functional application PASS, and every other target's run is `REJECTED`.
+> `disposable-amigaos-a4000` remains `TAINTED` and untouched. Multi-target compatibility suites and long-running AmigaOS
 > GUI/application campaigns remain open Phase 5 work. Area C / general
 > physical EXEC remains gated. Verified operational baseline for the physical
 > target is **not** claimed solely from catalogue PASS counts.
@@ -62,11 +65,11 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Preview** | Developer-preview RC `0.1.0rc1` | **Published / preserved** | Release-readiness notes ([`releases/0.1.0rc1-developer-preview.md`](releases/0.1.0rc1-developer-preview.md)); tag unmoved |
 | **Lifecycle** | Offline application-lifecycle foundation | **Accepted** | ADR-0013 offline contract + reference evidence chain (PR #33); non-fictional genuine-target path still disabled |
 | **Lifecycle next** | Genuine disposable-target lifecycle observation | **Accepted / closed** | `ba06198e` (Δ=0); PR #35 `991766d`; admission hold at close-out |
-| **Lifecycle AE** | ApolloExplorer disposable lifecycle adoption | **Accepted / closed** | Independent consumer adoption (`36c762a` / AE `d6b8583`); genuine reclaim defect detected (`289d6efd`, Δ 209,728); target TAINTED |
+| **Lifecycle AE** | ApolloExplorer disposable lifecycle adoption | **Accepted / closed** | Independent consumer adoption (`36c762a` / AE `d6b8583`); genuine reclaim defect detected on disposable AmigaOS 3.1 (`289d6efd`, Δ 209,728); target TAINTED |
 | **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
 | **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
-| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — independent disposable admission & genuine bounded AmigaOS 3.1 demo delivered** | Offline `0.1.0rc2` profile + ADR-0014 host-registered disposable admission, WinUAE 6.0.3.0 / AmigaOS 3.1 provisioning, genuine `C:Avail` + 9-artefact verification, honest 1,480-byte cold-boot reclaim hold (`fafc3781`) |
+| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — independent disposable admission & genuine bounded AmigaOS 3.1 demo delivered** | Offline `0.1.0rc2` profile + ADR-0014 host-registered disposable admission, WinUAE 6.0.3.0 / AmigaOS 3.1 provisioning, genuine `C:Avail` + 9-artefact verification; verdict `DEFECT_DETECTION_DEMONSTRATED` (1,480 bytes not reclaimed, cause not determined; `fafc3781`) |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
 
 ---
@@ -319,12 +322,22 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
     durable lifecycle artefacts** persisted and SHA-256 verified
     (`target_health=healthy`, `process_termination=ORDERLY`,
     `RAM:atest/lifecycle-disposable/` `confirmed_absent`).
-  - Stage 8 honestly detected a deterministic `1,480`-byte post-cleanup memory
-    retention (`baseline=9,556,400`, `final=9,554,920` vs unchanged 64-byte
-    clamp; contrasted with the `209,728`-byte ApolloOS `NewShell` leak),
-    durably tainted `amigaos31-a4000-indep-5`, refused the follow-up run with
-    `PREREQUISITE_BLOCKED`, and completed verified `ManagedSession` teardown
-    (`TeardownReport.verified == true`).
+  - Stage 8 detected `1,480` bytes not reclaimed after cleanup
+    (`baseline=9,556,400`, `final=9,554,920`, unchanged 64-byte clamp; the
+    same values were observed on `indep-4`; no cause assigned), durably
+    tainted `amigaos31-a4000-indep-5` bound to run `3134c1b5`, and refused the
+    follow-up run with `PREREQUISITE_BLOCKED`. `ManagedSession` teardown was
+    verified separately.
+  - Evidence-derived acceptance verdict: `DEFECT_DETECTION_DEMONSTRATED`
+    (defect detection, **not** a functional application PASS). The runs on
+    `indep-1` to `indep-4` are `REJECTED`; every provisioned target is
+    accounted for, and its records are preserved.
+- Admission-integrity correction pass (ADR-0014 amendments 9–13): one host
+  admission authority; durable disposition initialisation at registration;
+  fail-closed protected storage; runner-level binding of every real-target
+  adapter to the authoritative disposition and registered grant; acceptance
+  verdict independent of teardown. Verified offline against retained evidence;
+  no target provisioned or contacted.
   - Historical `disposable-amigaos-a4000` (`TAINTED`), `v0.1.0rc1`, and
     `v0.1.0rc2` preserved untouched.
   - Acceptance record:
@@ -332,10 +345,10 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
 
 **Remaining in Phase 5:**
 
-- Diagnostic separation of one-time cold-boot AmigaOS 3.1 console/requester
-  resident allocation (`1,480` bytes) vs per-invocation retention, and clean-pass
-  application lifecycle acceptance on AmigaOS 3.1 without weakening the 64-byte
-  reclamation gate.
+- Separately authorised diagnosis of the `1,480`-byte reclamation failure on
+  Commodore AmigaOS 3.1 (cause not determined), and functional-pass
+  application lifecycle acceptance on AmigaOS 3.1 without weakening the
+  64-byte reclamation gate or pre-warming the Shell.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.
