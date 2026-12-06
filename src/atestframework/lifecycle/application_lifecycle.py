@@ -52,7 +52,7 @@ class LifecyclePhase(str, Enum):
 
 @dataclass(frozen=True)
 class PermittedOperation:
-    """One execute operation admitted under a sealed lifecycle objective."""
+    """One operation admitted under a sealed lifecycle objective (by stage)."""
 
     op: str
     # Every listed arg must match exactly; extra args on the test op are refused.
@@ -65,19 +65,39 @@ class PermittedOperation:
             raise PermissionError("permitted operation args must be a mapping")
 
 
+def _coerce_permitted_ops(
+    items: Sequence[PermittedOperation | Mapping[str, Any]] | None,
+) -> tuple[PermittedOperation, ...]:
+    ops: list[PermittedOperation] = []
+    for item in items or ():
+        if isinstance(item, PermittedOperation):
+            ops.append(item)
+        else:
+            ops.append(
+                PermittedOperation(
+                    op=str(item["op"]),
+                    args=dict(item.get("args") or {}),
+                )
+            )
+    return tuple(ops)
+
+
 @dataclass(frozen=True)
 class LifecycleObjectiveAuthorisation:
     """Sealed objective binding: target, session, test and permitted ops/args.
 
     Adapter opt-in flags alone cannot mint this object. Construction requires
-    ``seal_lifecycle_objective_authorisation``.
+    ``seal_lifecycle_objective_authorisation``. Non-fictional runs must receive
+    this object from an external caller — adapters must not authorise themselves.
     """
 
     objective_id: str
     target_id: str
     session_id: str
     test_id: str
-    permitted_operations: tuple[PermittedOperation, ...]
+    permitted_execute: tuple[PermittedOperation, ...]
+    permitted_prepare: tuple[PermittedOperation, ...] = ()
+    permitted_cleanup: tuple[PermittedOperation, ...] = ()
     max_reclaim_tolerance_bytes: int = 0
     fictional: bool = True
     _seal: object = field(default=None, repr=False, compare=False)
@@ -105,8 +125,10 @@ class LifecycleObjectiveAuthorisation:
                 "max_reclaim_tolerance_bytes out of admitted range "
                 f"[0, {ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES}]"
             )
-        if not self.permitted_operations:
-            raise PermissionError("lifecycle authorisation requires permitted operations")
+        if not self.permitted_execute:
+            raise PermissionError(
+                "lifecycle authorisation requires permitted execute operations"
+            )
 
     def is_genuine(self) -> bool:
         return self._seal is _AUTH_SEAL
@@ -123,18 +145,31 @@ class LifecycleObjectiveAuthorisation:
             raise PermissionError("lifecycle authorisation already bound to a run")
         self._state["run_id"] = run_id
 
-    def permits(self, op_name: str, args: Mapping[str, Any]) -> bool:
+    def permits(
+        self, op_name: str, args: Mapping[str, Any], *, stage: str,
+    ) -> bool:
+        stage_key = stage.strip().lower()
+        if stage_key == "prepare":
+            bucket = self.permitted_prepare
+        elif stage_key == "execute":
+            bucket = self.permitted_execute
+        elif stage_key == "cleanup":
+            bucket = self.permitted_cleanup
+        else:
+            return False
         key = op_name.strip().lower()
-        for permitted in self.permitted_operations:
+        for permitted in bucket:
             if permitted.op.strip().lower() != key:
                 continue
-            # Exact arg set: test may not add undeclared arguments.
             if set(args.keys()) != set(permitted.args.keys()):
                 return False
             return all(args.get(k) == v for k, v in permitted.args.items())
         return False
 
     def to_public_dict(self) -> dict[str, Any]:
+        def _ops(items: tuple[PermittedOperation, ...]) -> list[dict[str, Any]]:
+            return [{"op": p.op, "args": dict(p.args)} for p in items]
+
         return {
             "objective_id": self.objective_id,
             "target_id": self.target_id,
@@ -143,9 +178,9 @@ class LifecycleObjectiveAuthorisation:
             "run_id": self.run_id,
             "fictional": self.fictional,
             "max_reclaim_tolerance_bytes": self.max_reclaim_tolerance_bytes,
-            "permitted_operations": [
-                {"op": p.op, "args": dict(p.args)} for p in self.permitted_operations
-            ],
+            "permitted_prepare": _ops(self.permitted_prepare),
+            "permitted_execute": _ops(self.permitted_execute),
+            "permitted_cleanup": _ops(self.permitted_cleanup),
         }
 
 
@@ -155,31 +190,76 @@ def seal_lifecycle_objective_authorisation(
     target_id: str,
     session_id: str,
     test_id: str,
-    permitted_operations: Sequence[PermittedOperation | Mapping[str, Any]],
+    permitted_execute: Sequence[PermittedOperation | Mapping[str, Any]] | None = None,
+    permitted_prepare: Sequence[PermittedOperation | Mapping[str, Any]] | None = None,
+    permitted_cleanup: Sequence[PermittedOperation | Mapping[str, Any]] | None = None,
+    # Back-compat alias for permitted_execute.
+    permitted_operations: Sequence[PermittedOperation | Mapping[str, Any]] | None = None,
     max_reclaim_tolerance_bytes: int = 0,
     fictional: bool = True,
 ) -> LifecycleObjectiveAuthorisation:
-    ops: list[PermittedOperation] = []
-    for item in permitted_operations:
-        if isinstance(item, PermittedOperation):
-            ops.append(item)
-        else:
-            ops.append(
-                PermittedOperation(
-                    op=str(item["op"]),
-                    args=dict(item.get("args") or {}),
-                )
-            )
+    execute = _coerce_permitted_ops(permitted_execute or permitted_operations)
     return LifecycleObjectiveAuthorisation(
         objective_id=objective_id,
         target_id=target_id,
         session_id=session_id,
         test_id=test_id,
-        permitted_operations=tuple(ops),
+        permitted_execute=execute,
+        permitted_prepare=_coerce_permitted_ops(permitted_prepare),
+        permitted_cleanup=_coerce_permitted_ops(permitted_cleanup),
         max_reclaim_tolerance_bytes=max_reclaim_tolerance_bytes,
         fictional=fictional,
         _seal=_AUTH_SEAL,
     )
+
+
+@dataclass
+class SessionOwnershipLedger:
+    """Runner-controlled session ownership; independent of submitted evidence."""
+
+    session_id: str
+    run_id: str
+    _owned: set[str] = field(default_factory=set)
+
+    def record(self, paths: Sequence[str]) -> None:
+        for path in paths:
+            if type(path) is not str or not path.strip():  # noqa: E721
+                continue
+            self._owned.add(path)
+
+    @property
+    def owned_paths(self) -> tuple[str, ...]:
+        return tuple(sorted(self._owned))
+
+
+REQUIRED_OBSERVED_ARTEFACT_DOMAINS = frozenset({
+    "target_health",
+    "process_termination",
+    "filesystem",
+    "resources",
+})
+
+
+@dataclass(frozen=True)
+class ObservationArtefact:
+    """Concrete observation artefact supporting an OBSERVED evidence domain.
+
+    Matching identifiers and a provenance label alone are insufficient for
+    genuine target evidence.
+    """
+
+    domain: str
+    artefact_id: str
+    content_digest: str
+
+    def __post_init__(self) -> None:
+        if type(self.domain) is not str or not self.domain.strip():  # noqa: E721
+            raise ValueError("observation artefact domain must be non-empty str")
+        if type(self.artefact_id) is not str or not self.artefact_id.strip():  # noqa: E721
+            raise ValueError("observation artefact_id must be non-empty str")
+        if type(self.content_digest) is not str or not self.content_digest.strip():  # noqa: E721
+            raise ValueError("observation artefact content_digest must be non-empty str")
+
 
 
 def is_genuine_lifecycle_authorisation(auth: Any) -> bool:
@@ -287,6 +367,7 @@ class ApplicationLifecycleEvidence:
     target_id: str = ""
     session_id: str = ""
     session_owned_paths: tuple[str, ...] = ()
+    observation_artefacts: tuple[ObservationArtefact, ...] = ()
     adapter_declared_success: bool = False
     notes: str = ""
 
@@ -300,6 +381,14 @@ class ApplicationLifecycleEvidence:
             if isinstance(classification, TerminationClass)
             else str(classification)
         )
+        data["observation_artefacts"] = [
+            {
+                "domain": a.domain,
+                "artefact_id": a.artefact_id,
+                "content_digest": a.content_digest,
+            }
+            for a in self.observation_artefacts
+        ]
         return data
 
 
@@ -388,6 +477,13 @@ def validate_application_lifecycle_evidence(
     else:
         issues.append("lifecycle evidence binding missing")
 
+    if evidence.provenance == EvidenceProvenance.OBSERVED:
+        issues.extend(_validate_observation_artefacts(evidence.observation_artefacts))
+    elif evidence.observation_artefacts:
+        issues.append(
+            "observation artefacts present under non-observed provenance"
+        )
+
     if evidence.adapter_declared_success and not (
         evidence.startup.completed
         and evidence.readiness.completed
@@ -470,16 +566,26 @@ def validate_application_lifecycle_evidence(
     )
 
     fs = evidence.filesystem
+    # Authoritative ownership comes from the runner ledger, not evidence claims.
     auth_paths = tuple(authoritative_owned_paths or ())
     if authoritative_owned_paths is not None:
-        claimed = set(fs.owned_paths) | set(evidence.session_owned_paths)
+        claimed = set(fs.owned_paths)
         missing = [p for p in auth_paths if p not in claimed]
         if missing:
             issues.append(
                 "session-owned paths omitted from lifecycle evidence: "
                 + ", ".join(missing)
             )
-        # Contradictory: evidence lists foreign paths not in authoritative set.
+        # Evidence may also list session_owned_paths; those cannot substitute for
+        # filesystem.owned_paths reconciliation against the runner ledger.
+        ledger_missing_from_session_claim = [
+            p for p in auth_paths if p not in set(evidence.session_owned_paths)
+        ]
+        if ledger_missing_from_session_claim:
+            issues.append(
+                "session-owned paths omitted from evidence session_owned_paths: "
+                + ", ".join(ledger_missing_from_session_claim)
+            )
         extra = sorted(p for p in fs.owned_paths if p not in set(auth_paths))
         if extra and stage == VerificationStage.POST_CLEANUP:
             issues.append(
@@ -527,6 +633,33 @@ def validate_application_lifecycle_evidence(
     return issues
 
 
+def _validate_observation_artefacts(
+    artefacts: Sequence[ObservationArtefact],
+) -> list[str]:
+    issues: list[str] = []
+    if not artefacts:
+        return [
+            "observed provenance requires observation artefacts for target health, "
+            "process termination, filesystem and resources"
+        ]
+    domains = {a.domain for a in artefacts}
+    missing = sorted(REQUIRED_OBSERVED_ARTEFACT_DOMAINS - domains)
+    if missing:
+        issues.append(
+            "observed provenance missing artefacts for domains: " + ", ".join(missing)
+        )
+    for artefact in artefacts:
+        if artefact.domain not in REQUIRED_OBSERVED_ARTEFACT_DOMAINS:
+            issues.append(
+                f"unsupported observation artefact domain: {artefact.domain!r}"
+            )
+        if not artefact.artefact_id.strip() or not artefact.content_digest.strip():
+            issues.append(
+                f"observation artefact for {artefact.domain!r} missing id or digest"
+            )
+    return issues
+
+
 def _from_mapping(data: Mapping[str, Any]) -> ApplicationLifecycleEvidence:
     unknown = set(data.keys()) - {
         "startup",
@@ -545,6 +678,7 @@ def _from_mapping(data: Mapping[str, Any]) -> ApplicationLifecycleEvidence:
         "target_id",
         "session_id",
         "session_owned_paths",
+        "observation_artefacts",
         "adapter_declared_success",
         "notes",
     }
@@ -623,6 +757,23 @@ def _from_mapping(data: Mapping[str, Any]) -> ApplicationLifecycleEvidence:
         _require_str(p, "session_owned_paths[]")
         for p in (data.get("session_owned_paths") or ())
     )
+    raw_artefacts = data.get("observation_artefacts") or ()
+    artefacts: list[ObservationArtefact] = []
+    for idx, raw in enumerate(raw_artefacts):
+        if not isinstance(raw, Mapping):
+            raise TypeError(f"observation_artefacts[{idx}] must be an object")
+        artefacts.append(
+            ObservationArtefact(
+                domain=_require_str(raw["domain"], f"observation_artefacts[{idx}].domain"),
+                artefact_id=_require_str(
+                    raw["artefact_id"], f"observation_artefacts[{idx}].artefact_id"
+                ),
+                content_digest=_require_str(
+                    raw["content_digest"],
+                    f"observation_artefacts[{idx}].content_digest",
+                ),
+            )
+        )
 
     return ApplicationLifecycleEvidence(
         startup=phase_strict("startup"),
@@ -688,6 +839,7 @@ def _from_mapping(data: Mapping[str, Any]) -> ApplicationLifecycleEvidence:
             data.get("session_id", ""), "session_id", allow_empty=True
         ),
         session_owned_paths=session_paths,
+        observation_artefacts=tuple(artefacts),
         adapter_declared_success=_require_bool(
             data.get("adapter_declared_success", False), "adapter_declared_success"
         ),
@@ -728,6 +880,18 @@ def disposition_for_lifecycle_issues(issues: list[str]) -> str:
     return "TAINTED"
 
 
+def default_observed_artefacts(*, prefix: str = "art") -> tuple[ObservationArtefact, ...]:
+    """Helper for tests / harnesses emitting OBSERVED provenance."""
+    return tuple(
+        ObservationArtefact(
+            domain=domain,
+            artefact_id=f"{prefix}.{domain}",
+            content_digest=f"digest-{domain}",
+        )
+        for domain in sorted(REQUIRED_OBSERVED_ARTEFACT_DOMAINS)
+    )
+
+
 def build_orderly_lifecycle_evidence(
     *,
     observer: str,
@@ -745,9 +909,17 @@ def build_orderly_lifecycle_evidence(
     shutdown_completed: bool = True,
     reclamation_completed: bool = True,
     tolerance_bytes: int = 0,
+    observation_artefacts: tuple[ObservationArtefact, ...] | None = None,
 ) -> ApplicationLifecycleEvidence:
     """Evidence bundle helper (still subject to independent validation)."""
     final = baseline_free_bytes if final_free_bytes is None else final_free_bytes
+    artefacts = observation_artefacts
+    if artefacts is None:
+        artefacts = (
+            default_observed_artefacts()
+            if provenance == EvidenceProvenance.OBSERVED
+            else ()
+        )
     return ApplicationLifecycleEvidence(
         startup=ok_phase(observer, "started"),
         readiness=ok_phase(observer, "ready"),
@@ -791,6 +963,7 @@ def build_orderly_lifecycle_evidence(
         target_id=target_id,
         session_id=session_id,
         session_owned_paths=owned_paths,
+        observation_artefacts=artefacts,
         adapter_declared_success=adapter_declared_success,
     )
 

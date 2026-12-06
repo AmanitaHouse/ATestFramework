@@ -28,29 +28,34 @@ that a functional PASS was recorded despite a Software Failure requester
    **generic** application-lifecycle acceptance contract.
 2. Bind lifecycle admission to a **sealed** `LifecycleObjectiveAuthorisation`
    covering objective id, target identity, session id, test id, and permitted
-   operations/arguments. Adapter opt-in flags
-   (`application_lifecycle_contract`) are necessary but **never sufficient**.
+   **prepare / execute / cleanup** operations and arguments. Adapter opt-in
+   flags are necessary but **never sufficient**. Non-fictional runs require
+   **externally supplied** authorisation — adapters must not authorise
+   themselves (fictional harness seal helpers remain offline-only).
 3. Bind lifecycle evidence to the current `run_id` / objective / target /
    session. Distinguish `simulated` harness builders from `observed` target
-   evidence; refuse cross-provenance and unbound or fabricated success bundles.
-4. Reconcile filesystem reclamation against authoritative session-owned paths
-   and resource measurements against the **framework-captured** baseline, with
+   evidence. `observed` provenance requires concrete observation artefacts for
+   target health, process termination, filesystem and resources — matching
+   identifiers and provenance labels alone are insufficient.
+4. Maintain a **runner-controlled** `SessionOwnershipLedger` independent of
+   submitted evidence. Reconcile filesystem claims against that ledger and
+   resource measurements against the **framework-captured** baseline, with
    reclaim tolerance clamped by the sealed authorisation.
 5. Require **post-cleanup** final verification of target-health, termination and
-   reclamation before overall success is recorded (execute-stage checks detect
-   mid-run crash/Software Failure earlier).
+   reclamation before overall success is recorded. Mandatory final evidence
+   must be **durably persisted**; persistence failure refuses overall success.
 6. Strictly validate evidence types, completeness and consistency. Malformed,
    stale, contradictory or unbound evidence fails closed.
 7. Preserve separation of functional verdict, infrastructure outcome, cleanup
    disposition and durable target disposition.
 8. Treat stateful lifecycle workloads as mutated even when declarative cleanup
-   lists are empty; the runner must still attempt cleanup verification.
+   lists are empty; the runner may synthesise session-ledger reclaim ops.
 9. Keep ApolloExplorer protocol and application knowledge in the consumer
    repository. Preserve the published `v0.1.0rc1` tag, the 138-case catalogue,
    and rejected-run evidence.
 10. Trusted consumer extensions (`register_operation` /
     `register_assertion`) remain **outside any sandbox guarantee** — registration
-    is a trust boundary, not isolation.
+    is a trust boundary, not a general-purpose security sandbox.
 
 ## Rationale
 

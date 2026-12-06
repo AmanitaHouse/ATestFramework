@@ -127,13 +127,18 @@ def verify_lifecycle_objective_authorisation(
             "fictional capability set refused non-fictional lifecycle authorisation",
             test_specific=False,
         )
-    for op in defn.execute:
-        if not authorisation.permits(op.op, op.args):
-            raise AdmissionError(
-                f"operation {op.op!r} args {dict(op.args)!r} not permitted by "
-                "lifecycle objective authorisation",
-                test_specific=True,
-            )
+    for stage_name, ops in (
+        ("prepare", defn.prepare),
+        ("execute", defn.execute),
+        ("cleanup", defn.cleanup),
+    ):
+        for op in ops:
+            if not authorisation.permits(op.op, op.args, stage=stage_name):
+                raise AdmissionError(
+                    f"{stage_name} operation {op.op!r} args {dict(op.args)!r} "
+                    "not permitted by lifecycle objective authorisation",
+                    test_specific=True,
+                )
     # Opt-in remains necessary but never sufficient without the sealed binding.
     if getattr(adapter, "application_lifecycle_contract", False) is not True:
         raise AdmissionError(
@@ -141,6 +146,11 @@ def verify_lifecycle_objective_authorisation(
             test_specific=False,
         )
     if not caps_fictional:
+        if authorisation.fictional:
+            raise AdmissionError(
+                "non-fictional lifecycle contact refused under fictional authorisation",
+                test_specific=False,
+            )
         allowed = getattr(adapter, "physical_contact_allowed", None)
         if not callable(allowed) or allowed() is not True:
             raise AdmissionError(
@@ -158,12 +168,19 @@ def _verified_application_lifecycle_ownership(
     target_id: str | None = None,
     caps_fictional: bool = False,
 ) -> bool:
-    """Generic application-lifecycle ownership via sealed objective authorisation."""
+    """Generic application-lifecycle ownership via sealed objective authorisation.
+
+    Non-fictional admission requires an *externally supplied* sealed
+    authorisation (adapters must not authorise themselves). Formal observation
+    lease remains an additional ownership path when present.
+    """
     from atestframework.lifecycle.application_lifecycle import lifecycle_required
 
     if adapter is None or not lifecycle_required(defn):
         return False
     if target_id is None or lifecycle_authorisation is None:
+        return False
+    if caps_fictional:
         return False
     try:
         verify_lifecycle_objective_authorisation(
@@ -177,9 +194,8 @@ def _verified_application_lifecycle_ownership(
         return False
     if _verified_formal_observation_ownership(defn, adapter, execution_lease):
         return True
-    # Non-fictional path without formal observation lease still requires the
-    # sealed lifecycle authorisation verified above (not opt-in alone).
-    return not caps_fictional and getattr(adapter, "objective_authorised", False) is True
+    # Externally sealed non-fictional authorisation + physical ownership is enough.
+    return True
 
 
 def admit_capabilities(

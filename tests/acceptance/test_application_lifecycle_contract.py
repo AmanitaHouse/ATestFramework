@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from pathlib import Path
+
 import pytest
 
 from atestframework.adapt.simulated import (
@@ -226,7 +229,6 @@ def test_incorrect_baseline_and_excessive_tolerance(store):
     runner2 = LifecycleRunner(store, adapter2)
     # Fresh store target already tainted from prior run — use new store via fixture pattern.
     from atestframework.disposition.store import DispositionStore
-    from pathlib import Path
 
     store2 = DispositionStore(Path(store.root).parent / "life-tol")
     runner2 = LifecycleRunner(store2, adapter2)
@@ -419,3 +421,151 @@ def test_empty_cleanup_list_still_runs_for_stateful_lifecycle(store):
     result = runner.run(_lifecycle_def(cleanup=[], cleanup_verify=[]))
     assert any(s.stage == 8 and s.status == "completed" for s in result.stages)
     assert result.cleanup == CleanupDisposition.CLEAN
+
+
+@dataclass
+class _NonFictionalLifecycleAdapter(SimulatedAdapter):
+    """Harness double for non-fictional lifecycle admission regressions."""
+
+    def probe_capabilities(self):
+        from atestframework.adapt.protocol import CapabilitySet
+
+        base = super().probe_capabilities()
+        return CapabilitySet(
+            capabilities=base.capabilities,
+            environment=base.environment,
+            fictional=False,
+        )
+
+    def physical_contact_allowed(self) -> bool:
+        return True
+
+    def read_resources(self):
+        snap = super().read_resources()
+        snap.verified = True
+        return snap
+
+
+def test_non_fictional_requires_external_authorisation(store):
+    adapter = _NonFictionalLifecycleAdapter(lifecycle_observed_provenance=True)
+    runner = LifecycleRunner(store, adapter)
+    blocked = runner.run(_lifecycle_def())
+    assert blocked.functional == FunctionalVerdict.NOT_EXECUTED
+    assert blocked.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert "externally supplied" in _haystack(blocked)
+
+    auth = seal_lifecycle_objective_authorisation(
+        objective_id="objective.lifecycle.live",
+        target_id="sim-target",
+        session_id="session.lifecycle.live",
+        test_id="lifecycle.contract.sample",
+        permitted_execute=[
+            {
+                "op": "observe_application_lifecycle",
+                "args": {"scenario": LIFECYCLE_SCENARIO_OK},
+            }
+        ],
+        fictional=False,
+    )
+    from atestframework.disposition.store import DispositionStore
+
+    store2 = DispositionStore(Path(store.root).parent / "life-nf")
+    adapter2 = _NonFictionalLifecycleAdapter(lifecycle_observed_provenance=True)
+    runner2 = LifecycleRunner(store2, adapter2)
+    ok = runner2.run(_lifecycle_def(), lifecycle_authorisation=auth)
+    assert ok.functional == FunctionalVerdict.PASS
+    assert not ok.tainted
+
+
+def test_omitted_paths_fail_in_execute_and_final_bundles(store):
+    adapter = SimulatedAdapter(lifecycle_scenario=LIFECYCLE_SCENARIO_OMIT_OWNED_PATHS)
+    runner = LifecycleRunner(store, adapter)
+    result = runner.run(
+        _lifecycle_def(
+            execute=[
+                {
+                    "op": "observe_application_lifecycle",
+                    "scenario": LIFECYCLE_SCENARIO_OMIT_OWNED_PATHS,
+                }
+            ],
+        )
+    )
+    assert result.functional == FunctionalVerdict.FAIL
+    assert "omitted" in _haystack(result)
+
+
+def test_unsupported_observed_provenance_without_artefacts(store):
+    # Fictional authorisation must refuse OBSERVED provenance claims.
+    adapter = SimulatedAdapter(lifecycle_observed_provenance=True)
+    runner = LifecycleRunner(store, adapter)
+    result = runner.run(_lifecycle_def())
+    assert result.functional == FunctionalVerdict.FAIL
+    assert "observed provenance" in _haystack(result)
+
+    issues = validate_application_lifecycle_evidence(
+        {
+            "startup": {"completed": True, "observer": "x"},
+            "readiness": {"completed": True, "observer": "x"},
+            "execution": {"completed": True, "observer": "x"},
+            "shutdown": {"completed": True, "observer": "x"},
+            "reclamation": {"completed": True, "observer": "x"},
+            "target_health": {
+                "observed": True,
+                "healthy": True,
+                "software_failure_detected": False,
+                "observer": "x",
+            },
+            "termination": {
+                "observed": True,
+                "classification": "ORDERLY",
+                "orderly_shutdown_acknowledged": True,
+                "listen_port_open": False,
+                "observer": "x",
+            },
+            "filesystem": {
+                "observed": True,
+                "owned_paths": ["RAM:atest/lifecycle-session/"],
+                "still_present": [],
+                "observer": "x",
+            },
+            "resources": {
+                "observed": True,
+                "baseline_free_bytes": 1,
+                "final_free_bytes": 1,
+                "tolerance_bytes": 0,
+                "observer": "x",
+            },
+            "provenance": EvidenceProvenance.OBSERVED.value,
+            "verification_stage": VerificationStage.EXECUTE.value,
+            "run_id": "r",
+            "objective_id": "o",
+            "target_id": "t",
+            "session_id": "s",
+            "session_owned_paths": ["RAM:atest/lifecycle-session/"],
+            "observation_artefacts": [],
+        },
+        binding=LifecycleEvidenceBinding(
+            run_id="r",
+            objective_id="o",
+            target_id="t",
+            session_id="s",
+            allow_simulated=False,
+        ),
+        authoritative_owned_paths=["RAM:atest/lifecycle-session/"],
+        framework_baseline_free_bytes=1,
+    )
+    assert any("artefact" in i for i in issues)
+
+
+def test_failed_final_evidence_persistence_refuses_success(store):
+    adapter = SimulatedAdapter(lifecycle_block_final_persist=True)
+    runner = LifecycleRunner(store, adapter)
+    result = runner.run(_lifecycle_def())
+    assert result.functional == FunctionalVerdict.FAIL
+    assert result.tainted
+    assert "not durably persisted" in _haystack(result)
+    assert result.infrastructure in {
+        InfrastructureOutcome.EVIDENCE_TRANSFER_FAILED,
+        InfrastructureOutcome.HOST_PERSISTENCE_FAILED,
+        InfrastructureOutcome.COMPLETED,
+    }
