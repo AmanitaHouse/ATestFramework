@@ -41,7 +41,8 @@
 
 Manufactured recovery utilities were refused and removed. Successor objective
 `APOLLOEXPLORER_DISPOSABLE_LIFECYCLE_ADOPTION` must establish **verified**
-recovery before re-admission.
+recovery before re-admission. It has since closed; see
+[`apolloexplorer-disposable-lifecycle-adoption-acceptance.md`](apolloexplorer-disposable-lifecycle-adoption-acceptance.md).
 
 ## Shell task-termination capability
 

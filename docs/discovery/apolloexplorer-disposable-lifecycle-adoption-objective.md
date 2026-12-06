@@ -1,6 +1,8 @@
 # Objective — ApolloExplorer disposable lifecycle adoption
 
-> **Status:** Authorised (ADR-0012)  
+> **Status:** **Closed**: successful independent framework adoption and genuine
+> defect detection
+> ([acceptance](apolloexplorer-disposable-lifecycle-adoption-acceptance.md))  
 > **Objective id:** `APOLLOEXPLORER_DISPOSABLE_LIFECYCLE_ADOPTION`  
 > **Date:** 2026-12-06  
 > **Predecessor:** `GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION` (**accepted**; PR #35)  
@@ -54,5 +56,9 @@ oracle tokens.
 
 ## Acceptance posture
 
-Implementation and acceptance evidence are prepared for review. **Final merges
-into `main` remain reserved** for explicit operator authorisation.
+Closed on 2026-12-06. Framework PR #36 (`36c762a`) and ApolloExplorer PR #2
+(`d6b8583`) were squash-merged by the operator. Run `289d6efd` failed honestly
+on memory reclaim (`209,728` bytes against the 64-byte clamp). The operator
+accepted this as a valid defect-detection outcome. `disposable-amigaos-a4000`
+remains **TAINTED**. See
+[`apolloexplorer-disposable-lifecycle-adoption-acceptance.md`](apolloexplorer-disposable-lifecycle-adoption-acceptance.md).
