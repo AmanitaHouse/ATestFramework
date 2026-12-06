@@ -25,7 +25,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CONSUMER = Path(os.environ.get("ATEST_CONSUMER_DIR", str(ROOT.parent / "atest-consumer-demo")))
 PHYS_EN = ROOT / ".atestframework" / "host-state" / "physical-enablement"
-WINUAE_SCRIPT = PHYS_EN / "_relaunch_winuae_shellroute.ps1"
 DISPOSABLE_KEY = (
     PHYS_EN
     / "disposable-r92-a4000"
@@ -59,76 +58,28 @@ def _wait_port(host: str, port: int, timeout: float = 120.0) -> bool:
     return False
 
 
-def _quit_winuae() -> dict:
-    """Ask disposable UAE to exit; force-stop if still running (saves host CPU)."""
-    quitf = HARNESS / "quit.txt"
-    try:
-        quitf.write_text("1", encoding="ascii")
-    except OSError as exc:
-        return {"status": "quit_write_failed", "reason": str(exc)}
-    deadline = time.monotonic() + 20.0
-    while time.monotonic() < deadline:
-        try:
-            with socket.create_connection(("127.0.0.1", 16801), timeout=1.0):
-                time.sleep(1.0)
-                continue
-        except OSError:
-            break
-    # Force-stop leftover WinUAE processes on Windows (CPU hog if left running).
-    stop = _run(
-        [
-            "powershell.exe",
-            "-NoProfile",
-            "-Command",
-            "$p = Get-Process winuae -ErrorAction SilentlyContinue; "
-            "if ($p) { $p | Stop-Process -Force; Start-Sleep -Seconds 2 }; "
-            "$p2 = Get-Process winuae -ErrorAction SilentlyContinue; "
-            "if ($p2) { $p2 | Stop-Process -Force; Start-Sleep -Seconds 1 }; "
-            "if (Get-Process winuae -ErrorAction SilentlyContinue) { 'STILL_RUNNING' } "
-            "else { 'STOPPED' }",
-        ],
-        cwd=ROOT,
-    )
-    return {
-        "status": "stopped" if "STOPPED" in (stop.stdout or "") else "force_attempted",
-        "stdout": (stop.stdout or "").strip(),
-    }
-
-
 def _restore_winuae() -> dict:
-    ready = HARNESS / "daemon-ready.txt"
-    quitf = HARNESS / "quit.txt"
-    ready.unlink(missing_ok=True)
-    quitf.unlink(missing_ok=True)
-    if not WINUAE_SCRIPT.is_file():
-        return {"status": "failed", "reason": "missing relaunch script"}
-    ps = _run(
-        [
-            "powershell.exe",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(WINUAE_SCRIPT),
-        ],
-        cwd=ROOT,
-    )
-    if ps.returncode != 0:
-        return {
-            "status": "failed",
-            "reason": "winuae relaunch failed",
-            "stdout": ps.stdout[-400:],
-            "stderr": ps.stderr[-400:],
-        }
-    # Wait for daemon-ready marker then TCP.
-    deadline = time.monotonic() + 120.0
-    while time.monotonic() < deadline and not ready.is_file():
-        time.sleep(2.0)
-    if not ready.is_file():
-        return {"status": "failed", "reason": "daemon-ready.txt not created"}
+    """Require a managed disposable WinUAE session; never launch or stop WinUAE here.
+
+    Run this tool as ``tools/disposable_winuae_session.py run -- python
+    tools/bootstrap_live_consumer_portability.py`` so the session wrapper owns
+    mandatory teardown.
+    """
+    sys.path.insert(0, str(ROOT / "tools"))
+    from disposable_winuae_session import managed_session_gate
+
+    gate = managed_session_gate()
+    if gate.get("status") != "ready":
+        return {"status": "failed", "reason": gate.get("reason") or gate.get("status")}
     if not _wait_port("127.0.0.1", 16801, timeout=60.0):
         return {"status": "failed", "reason": "port 16801 not accepting"}
-    return {"status": "live", "ready": True, "port": 16801}
+    return {
+        "status": "live",
+        "ready": True,
+        "port": 16801,
+        "session_id": gate.get("session_id"),
+        "session_pid": gate.get("session_pid"),
+    }
 
 
 def _write_consumer(dest: Path, demo_app: Path) -> None:
@@ -254,14 +205,8 @@ def main() -> int:
         "inline_keys": False,
     }
     started = {"winuae": False}
-    try:
-        return _main_impl(report, started)
-    finally:
-        # Always stop disposable UAE if it is (or was) running — saves host CPU.
-        if started["winuae"] or _wait_port("127.0.0.1", 16801, timeout=1.0):
-            report["winuae_shutdown"] = _quit_winuae()
-            _write_report(report)
-            print("winuae_shutdown", report["winuae_shutdown"], flush=True)
+    report["winuae_shutdown"] = "owned by the managed session wrapper (verified teardown)"
+    return _main_impl(report, started)
 
 
 def _main_impl(report: dict, started: dict) -> int:

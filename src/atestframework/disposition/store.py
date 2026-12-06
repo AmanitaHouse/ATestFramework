@@ -71,6 +71,7 @@ class TargetRecord:
     operator_confirmed: bool = False
     recovery_evidence_path: str = ""
     incomplete_run_ids: list[str] = field(default_factory=list)
+    recovery_requirements: list[str] = field(default_factory=list)
     updated_at: str = field(default_factory=_now)
 
     def to_dict(self) -> dict[str, Any]:
@@ -90,6 +91,7 @@ class TargetRecord:
             operator_confirmed=bool(data.get("operator_confirmed")),
             recovery_evidence_path=str(data.get("recovery_evidence_path") or ""),
             incomplete_run_ids=list(data.get("incomplete_run_ids") or []),
+            recovery_requirements=list(data.get("recovery_requirements") or []),
             updated_at=str(data.get("updated_at") or _now()),
         )
 
@@ -502,14 +504,18 @@ class DispositionStore:
             "missing_fields": missing,
             "recorded_at": _now(),
         }
-        atomic_write_json(path, payload)
         rec = self.load_target(target_id)
+        unmet = [k for k in rec.recovery_requirements if evidence.get(k) is not True]
+        payload["recovery_requirements"] = list(rec.recovery_requirements)
+        payload["unmet_requirements"] = unmet
+        atomic_write_json(path, payload)
         operational = evidence.get("operational_ok")
         infra = evidence.get("infrastructure_restored")
         complete = evidence.get("verification_complete") is True and not missing
         rec.recovery_verified = bool(
             verified
             and complete
+            and not unmet
             and operational is True
             and infra is True
             and evidence.get("ok") is True
@@ -517,14 +523,43 @@ class DispositionStore:
             and evidence.get("reserve_ok") is True
         )
         rec.recovery_evidence_path = str(path)
-        if note:
-            rec.reason = note
-        if missing:
-            rec.reason = (
-                f"recovery evidence missing required fields: {missing}"
-            )
+        # The taint reason is authoritative until taint is cleared; recovery notes
+        # live in the recovery evidence payload.
+        if rec.disposition == TargetDisposition.CLEAN:
+            if note:
+                rec.reason = note
+            if missing:
+                rec.reason = (
+                    f"recovery evidence missing required fields: {missing}"
+                )
         self.save_target(rec)
         return path
+
+    def require_recovery_evidence(self, target_id: str, keys: list[str]) -> None:
+        """Require ``evidence[key] is True`` for every key before taint may be cleared.
+
+        Invalidates any prior recovery verification that does not satisfy the
+        requirements. Requirements persist until taint is cleared.
+        """
+        rec = self.load_target(target_id)
+        for key in keys:
+            if key not in rec.recovery_requirements:
+                rec.recovery_requirements.append(key)
+        if rec.recovery_verified and not self._evidence_meets_requirements(rec):
+            rec.recovery_verified = False
+        self.save_target(rec)
+
+    def _evidence_meets_requirements(self, rec: TargetRecord) -> bool:
+        if not rec.recovery_evidence_path:
+            return False
+        try:
+            payload = json.loads(Path(rec.recovery_evidence_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        evidence = payload.get("evidence") or {}
+        return payload.get("verified") is True and all(
+            evidence.get(k) is True for k in rec.recovery_requirements
+        )
 
     def record_operator_confirmation(self, target_id: str, confirmed: bool) -> None:
         rec = self.load_target(target_id)
@@ -657,11 +692,17 @@ class DispositionStore:
             )
         if not rec.recovery_evidence_path:
             raise PermissionError("recovery evidence path missing")
+        if rec.recovery_requirements and not self._evidence_meets_requirements(rec):
+            raise PermissionError(
+                "recovery evidence does not satisfy recorded requirements "
+                f"{rec.recovery_requirements}"
+            )
         history = list(rec.incomplete_run_ids)
         rec.disposition = TargetDisposition.CLEAN
         rec.reason = f"cleared; prior incomplete runs retained: {history}"
         rec.recovery_verified = False
         rec.operator_confirmed = False
+        rec.recovery_requirements = []
         # Remove abandoned exclusion only (never incomplete_metadata / active).
         meta = self._meta_path(target_id)
         if meta.exists():

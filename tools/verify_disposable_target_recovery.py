@@ -5,7 +5,12 @@ Reuses the established fail-closed observation mechanisms (``measure_via_channel
 ``observe_screen_health``, ``observe_filesystem_paths_absent``, and
 ``observe_tasks_state``) on a session-owned disposable WinUAE endpoint.
 Does **not** manufacture recovery fields. Does **not** contact physical ApolloOS.
-Does **not** use a sibling disposition store.
+Does **not** use a sibling disposition store. Must run inside a managed session
+(``tools/disposable_winuae_session.py run -- python tools/verify_disposable_target_recovery.py``).
+
+Application exit and absent RAM paths are not recovery: free memory must return
+to the tainting run's pre-run baseline within the 64-byte clamp
+(``reclaim_verified``), recorded as a store requirement before taint may clear.
 
 Clearing taint requires both successful measured recovery verification and
 explicit operator confirmation under an authorised objective (ADR-0005 / 0012).
@@ -64,6 +69,10 @@ RESIDUE_PATHS = (
 )
 
 
+RECLAIM_TOLERANCE_BYTES = 64
+RECLAIM_REQUIREMENT = "reclaim_verified"
+
+
 def _verify_session_ownership() -> dict[str, Any]:
     path = ROOT / "tools" / "disposable_winuae_session.py"
     spec = importlib.util.spec_from_file_location("disposable_winuae_session", path)
@@ -72,7 +81,39 @@ def _verify_session_ownership() -> dict[str, Any]:
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
-    return mod.verify_session_ownership()
+    return mod.managed_session_gate()
+
+
+def _latest_tainted_run(store: DispositionStore) -> str | None:
+    latest: tuple[str, str] | None = None
+    for run_dir in store.runs.iterdir():
+        result_path = run_dir / "result.json"
+        marker_path = run_dir / "marker.json"
+        if not result_path.is_file() or not marker_path.is_file():
+            continue
+        try:
+            result = json.loads(result_path.read_text(encoding="utf-8"))
+            marker = json.loads(marker_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if result.get("tainted") is not True:
+            continue
+        stamp = str(marker.get("completed_at") or marker.get("started_at") or "")
+        if latest is None or stamp > latest[0]:
+            latest = (stamp, run_dir.name)
+    return latest[1] if latest else None
+
+
+def _reclaim_baseline(store: DispositionStore, run_id: str) -> dict[str, Any]:
+    """Pre-run free memory recorded by the tainting run (stage 3 baseline evidence)."""
+    path = store.runs / run_id / "evidence" / "03_baseline.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        "source_run_id": run_id,
+        "source_path": str(path),
+        "baseline_free_bytes": (data.get("payload") or {}).get("free_bytes"),
+        "tolerance_bytes": RECLAIM_TOLERANCE_BYTES,
+    }
 
 
 def _load_key(path: Path) -> str:
@@ -173,6 +214,12 @@ def main() -> int:
         "--objective-id",
         default="APOLLOEXPLORER_DISPOSABLE_LIFECYCLE_ADOPTION",
     )
+    parser.add_argument(
+        "--taint-run-id",
+        default=None,
+        help="Run whose pre-run baseline free memory recovery must restore "
+        "(default: most recent tainted run in the store).",
+    )
     args = parser.parse_args()
 
     report: dict[str, Any] = {
@@ -182,9 +229,9 @@ def main() -> int:
         "sibling_store_used": False,
     }
 
-    ownership = _verify_session_ownership()
-    report["session_ownership"] = ownership
-    if ownership.get("status") != "owned":
+    gate = _verify_session_ownership()
+    report["session_ownership"] = gate
+    if gate.get("status") != "ready":
         report["status"] = "refused_session_ownership"
         print(json.dumps(report, indent=2))
         return 2
@@ -195,6 +242,19 @@ def main() -> int:
     if HISTORIC_DISPOSABLE_TAINTED_RUN not in before.incomplete_run_ids:
         before.incomplete_run_ids.append(HISTORIC_DISPOSABLE_TAINTED_RUN)
         store.save_target(before)
+    store.require_recovery_evidence(DISPOSABLE_MACHINE_ID, [RECLAIM_REQUIREMENT])
+
+    taint_run = args.taint_run_id or _latest_tainted_run(store)
+    try:
+        reclaim_baseline = _reclaim_baseline(store, taint_run) if taint_run else None
+    except (OSError, json.JSONDecodeError) as exc:
+        reclaim_baseline = None
+        report["reclaim_baseline_error"] = str(exc)
+    report["reclaim_baseline"] = reclaim_baseline
+    if reclaim_baseline is None:
+        report["status"] = "refused_reclaim_baseline_unavailable"
+        print(json.dumps(report, indent=2))
+        return 2
 
     if not args.key_path.is_file():
         report["status"] = "missing_key"
@@ -202,7 +262,7 @@ def main() -> int:
         return 2
 
     measured = _measure(args.host, args.port, args.roster, _load_key(args.key_path))
-    evidence, ok = build_recovery_evidence(measured)
+    evidence, ok = build_recovery_evidence(measured, reclaim_baseline=reclaim_baseline)
     report["measured_ok"] = ok
     path = store.record_recovery_verification(
         DISPOSABLE_MACHINE_ID,

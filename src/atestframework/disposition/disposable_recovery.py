@@ -185,13 +185,52 @@ def _assess_resources(
     return True, reserve_ok, free_bytes, reserve_bytes, scratch_used, issues
 
 
+def _assess_reclaim(
+    free_bytes: int,
+    resources_complete: bool,
+    reclaim_baseline: Mapping[str, Any] | None,
+) -> tuple[bool, dict[str, Any], list[str]]:
+    """Return (reclaim_verified, detail, issues) against the tainting run's pre-run baseline.
+
+    Application exit and absent RAM paths are not recovery: free memory must
+    return to the baseline recorded before the tainting run, within its clamp.
+    """
+    if not isinstance(reclaim_baseline, Mapping):
+        return False, {}, ["reclaim_baseline_missing"]
+    baseline = reclaim_baseline.get("baseline_free_bytes")
+    tolerance = reclaim_baseline.get("tolerance_bytes")
+    detail: dict[str, Any] = {
+        "source_run_id": reclaim_baseline.get("source_run_id"),
+        "baseline_free_bytes": baseline,
+        "tolerance_bytes": tolerance,
+        "measured_free_bytes": free_bytes if resources_complete else None,
+    }
+    if not _is_int(baseline) or baseline <= 0 or not _is_int(tolerance) or tolerance < 0:
+        return False, detail, ["reclaim_baseline_invalid"]
+    if not resources_complete:
+        return False, detail, ["reclaim_unmeasured"]
+    delta = baseline - free_bytes
+    detail["delta_bytes"] = delta
+    if abs(delta) > tolerance:
+        return False, detail, [
+            f"reclaim_not_restored:baseline={baseline},free={free_bytes},"
+            f"delta={delta},tolerance={tolerance}"
+        ]
+    return True, detail, []
+
+
 def build_recovery_evidence(
     measured: Mapping[str, Any],
+    *,
+    reclaim_baseline: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Return (evidence_dict, measured_ok) for DispositionStore.record_recovery_verification.
 
     Fails closed when any of task, health, filesystem, or resource
-    observations is missing, incomplete, unverified, or failed.
+    observations is missing, incomplete, unverified, or failed, and when free
+    memory is not restored to ``reclaim_baseline`` (``source_run_id``,
+    ``baseline_free_bytes``, ``tolerance_bytes``) — including when no baseline
+    is supplied.
     """
     if not isinstance(measured, Mapping):
         measured = {}
@@ -207,8 +246,11 @@ def build_recovery_evidence(
         scratch_used,
         res_issues,
     ) = _assess_resources(measured)
+    reclaim_verified, reclaim_detail, reclaim_issues = _assess_reclaim(
+        free_bytes, res_complete, reclaim_baseline
+    )
 
-    all_issues = task_issues + health_issues + fs_issues + res_issues
+    all_issues = task_issues + health_issues + fs_issues + res_issues + reclaim_issues
     verification_complete = bool(
         tasks_complete and health_complete and fs_complete and res_complete
     )
@@ -220,6 +262,7 @@ def build_recovery_evidence(
         and not soft_fail
         and fs_ok
         and reserve_ok
+        and reclaim_verified
         and scratch_used == 0
     )
     infrastructure_restored = bool(
@@ -247,6 +290,8 @@ def build_recovery_evidence(
         "fictional": False,
         "comms_clear": comms_clear,
         "reserve_ok": reserve_ok,
+        "reclaim_verified": reclaim_verified,
+        "reclaim": reclaim_detail,
         "verification_complete": verification_complete,
         "domain_status": {
             "tasks": {"complete": tasks_complete, "ok": tasks_ok},
@@ -256,7 +301,11 @@ def build_recovery_evidence(
                 "software_failure": soft_fail,
             },
             "filesystem": {"complete": fs_complete, "ok": fs_ok},
-            "resources": {"complete": res_complete, "ok": reserve_ok},
+            "resources": {
+                "complete": res_complete,
+                "ok": reserve_ok,
+                "reclaim_verified": reclaim_verified,
+            },
         },
         "issues": all_issues,
         "measured": dict(measured),
