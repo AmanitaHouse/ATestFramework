@@ -52,6 +52,10 @@ from atestframework.adapt.amigent.disposable_endpoint import (
     assert_adapter_disposable_identity,
     require_disposable_endpoint,
 )
+from atestframework.adapt.amigent.disposable_observations import (
+    observe_filesystem_path,
+    observe_screen_health,
+)
 from atestframework.lifecycle.durable_artefacts import DurableRetainedArtefactStore
 from atestframework.model.types import Operation
 
@@ -641,67 +645,10 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         self, helpers: dict[str, Any]
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Return raw + observation dict; never treat empty/failed as healthy."""
-        try:
-            text = helpers["screen_text"]()
-        except Exception as exc:  # noqa: BLE001
-            raw = {
-                "observer": "disposable.screen_text",
-                "observed_at": _utc_now(),
-                "observation_quality": "failed",
-                "error": str(exc),
-                "screen_text_excerpt": "",
-                "software_failure_tokens_present": False,
-            }
-            return raw, {
-                "observed": False,
-                "healthy": False,
-                "software_failure_detected": False,
-                "quality": "failed",
-            }
-        if text is None or not str(text).strip():
-            raw = {
-                "observer": "disposable.screen_text",
-                "observed_at": _utc_now(),
-                "observation_quality": "empty",
-                "screen_text_excerpt": "",
-                "software_failure_tokens_present": False,
-            }
-            return raw, {
-                "observed": False,
-                "healthy": False,
-                "software_failure_detected": False,
-                "quality": "empty",
-            }
-        excerpt = str(text)[:4000]
-        lowered = excerpt.lower()
-        sf = "software failure" in lowered or "guru meditation" in lowered
-        if sf:
-            raw = {
-                "observer": "disposable.screen_text",
-                "observed_at": _utc_now(),
-                "observation_quality": "software_failure",
-                "screen_text_excerpt": excerpt,
-                "software_failure_tokens_present": True,
-            }
-            return raw, {
-                "observed": True,
-                "healthy": False,
-                "software_failure_detected": True,
-                "quality": "software_failure",
-            }
-        raw = {
-            "observer": "disposable.screen_text",
-            "observed_at": _utc_now(),
-            "observation_quality": "verified_healthy",
-            "screen_text_excerpt": excerpt,
-            "software_failure_tokens_present": False,
-        }
-        return raw, {
-            "observed": True,
-            "healthy": True,
-            "software_failure_detected": False,
-            "quality": "verified_healthy",
-        }
+        return observe_screen_health(
+            helpers["screen_text"],
+            observer="disposable.screen_text",
+        )
 
     def _observe_filesystem(
         self,
@@ -711,69 +658,12 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         expect_present: bool,
     ) -> tuple[dict[str, Any], tuple[str, ...]]:
         """Distinguish present / confirmed_absent / empty / communication failure."""
-        try:
-            listing = helpers["list_dir"](path.rstrip("/"))
-        except Exception as exc:  # noqa: BLE001
-            err = str(exc).lower()
-            # AmigaDOS object-not-found style → confirmed absence.
-            if any(
-                tok in err
-                for tok in (
-                    "object not found",
-                    "not found",
-                    "no such",
-                    "couldn't find",
-                    "could not find",
-                )
-            ):
-                raw = {
-                    "observer": "disposable.amiga_list",
-                    "observed_at": _utc_now(),
-                    "path": path,
-                    "presence_status": "confirmed_absent",
-                    "listing": None,
-                    "error": str(exc),
-                }
-                return raw, ()
-            raw = {
-                "observer": "disposable.amiga_list",
-                "observed_at": _utc_now(),
-                "path": path,
-                "presence_status": "list_failed",
-                "listing": None,
-                "error": str(exc),
-            }
-            # Communication / unexpected errors: do not claim absence or presence.
-            return raw, (path,) if expect_present else (path,)
-
-        # Successful list.
-        entries: list[Any]
-        if listing is None:
-            entries = []
-        elif isinstance(listing, list):
-            entries = listing
-        else:
-            entries = [listing]
-        if entries:
-            raw = {
-                "observer": "disposable.amiga_list",
-                "observed_at": _utc_now(),
-                "path": path,
-                "presence_status": "present",
-                "listing": listing,
-                "entry_count": len(entries),
-            }
-            return raw, (path,)
-        # Empty listing of an existing drawer is ambiguous — not confirmed absent.
-        raw = {
-            "observer": "disposable.amiga_list",
-            "observed_at": _utc_now(),
-            "path": path,
-            "presence_status": "empty_listing_ambiguous",
-            "listing": listing,
-            "entry_count": 0,
-        }
-        return raw, (path,) if expect_present else (path,)
+        return observe_filesystem_path(
+            helpers["list_dir"],
+            path,
+            expect_present=expect_present,
+            observer="disposable.amiga_list",
+        )
 
     def _observe_termination(
         self,

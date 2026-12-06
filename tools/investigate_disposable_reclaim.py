@@ -587,6 +587,8 @@ def phase_shell_cycle(open_ch: Callable[[], Any], key: str) -> dict[str, Any]:
                     shell=pre,
                     click=helpers.get("click"),
                     settle_after_return=1.0,
+                    tasks=_tasks_fn(open_ch),
+                    allow_window_close=True,
                 )
                 time.sleep(0.5)
             except ShellCommandDeliveryError as exc:
@@ -627,6 +629,8 @@ def phase_shell_cycle(open_ch: Callable[[], Any], key: str) -> dict[str, Any]:
             shell=shell,
             click=helpers.get("click"),
             settle_after_return=1.0,
+            tasks=_tasks_fn(open_ch),
+            allow_window_close=True,
         )
         time.sleep(0.5)
         term = confirm_shell_terminated(
@@ -726,6 +730,7 @@ def phase_echo_in_shell(open_ch: Callable[[], Any], key: str) -> dict[str, Any]:
             shell=shell,
             click=helpers.get("click"),
             settle_after_return=1.0,
+            tasks=_tasks_fn(open_ch),
         )
         after_echo = _sysinfo_free(open_ch)
         text_after = helpers["screen_text"]()
@@ -788,6 +793,8 @@ def phase_echo_in_shell(open_ch: Callable[[], Any], key: str) -> dict[str, Any]:
             shell=shell,
             click=helpers.get("click"),
             settle_after_return=1.0,
+            tasks=_tasks_fn(open_ch),
+            allow_window_close=True,
         )
         time.sleep(0.5)
         term = confirm_shell_terminated(

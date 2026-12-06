@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Verify disposable-target recovery against the authoritative disposition store.
 
-Performs live measurements on a session-owned disposable WinUAE endpoint.
+Reuses the established fail-closed observation mechanisms (``measure_via_channel``,
+``observe_screen_health``, ``observe_filesystem_paths_absent``, and
+``observe_tasks_state``) on a session-owned disposable WinUAE endpoint.
 Does **not** manufacture recovery fields. Does **not** contact physical ApolloOS.
 Does **not** use a sibling disposition store.
 
@@ -15,6 +17,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -25,6 +28,14 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from atestframework.adapt.amigent.disposable_endpoint import (  # noqa: E402
     DISPOSABLE_MACHINE_ID,
+)
+from atestframework.adapt.amigent.disposable_observations import (  # noqa: E402
+    DEFAULT_RESERVE_BYTES,
+    observe_filesystem_paths_absent,
+    observe_resources_state,
+    observe_screen_health,
+    observe_tasks_state,
+    utc_now_iso,
 )
 from atestframework.disposition.disposable_recovery import (  # noqa: E402
     HISTORIC_DISPOSABLE_TAINTED_RUN,
@@ -46,6 +57,7 @@ DEFAULT_KEY = (
 )
 RESIDUE_PATHS = (
     "RAM:atest/lifecycle-disposable",
+    "RAM:atest/ae-lifecycle",
     "RAM:atest-ae",
     "RAM:AEFixture",
     "RAM:atest-apollo-behav",
@@ -68,10 +80,9 @@ def _load_key(path: Path) -> str:
 
 
 def _measure(host: str, port: int, roster: str, key: str) -> dict[str, Any]:
-    import os
-
-    amigent_src = Path(os.environ.get("AMIGENT_SRC", r"D:\Development\per\amigent"))
-    sys.path.insert(0, str(amigent_src))
+    amigent_src = Path(os.environ.get("AMIGENT_SRC", r"D:\Development\per\amigent\src"))
+    if amigent_src.is_dir() and str(amigent_src) not in sys.path:
+        sys.path.insert(0, str(amigent_src))
     os.environ["AMIGENT_TESTING"] = "1"
     os.environ["AMIGENT_TLS"] = "off"
     os.environ["AMIGENT_HOST"] = roster
@@ -82,77 +93,65 @@ def _measure(host: str, port: int, roster: str, key: str) -> dict[str, Any]:
 
     safety.resume(host)
     time.sleep(0.3)
-    chn = AmigaChannel(roster, port, timeout=30.0, key=key, address=host)
-    chn.connect()
-    try:
-        info = chn.sysinfo() or {}
-        free_bytes = int(info.get("free_bytes") or info.get("chip_free") or 0)
-        path_status: dict[str, Any] = {}
-        list_errors: list[str] = []
-        for path in RESIDUE_PATHS:
-            try:
-                entries = chn.list_dir(path, recursive=False)
-                present = bool(entries)
-                path_status[path] = {
-                    "present": present,
-                    "entries": len(entries or []),
-                }
-            except Exception as exc:  # noqa: BLE001
-                msg = str(exc).lower()
-                # AmigaDOS "object not found" means the residue path is absent.
-                if "object not found" in msg or "not found" in msg:
-                    path_status[path] = {
-                        "present": False,
-                        "entries": 0,
-                        "absent_reason": str(exc),
-                    }
-                else:
-                    # Fail closed: unreadable residue path is not "absent".
-                    list_errors.append(f"{path}:{exc}")
-                    path_status[path] = {
-                        "present": None,
-                        "error": str(exc),
-                        "fail_closed": True,
-                    }
-        tasks = []
-        try:
-            tasks = [str(t) for t in (chn.tasks() or [])]
-        except Exception as exc:  # noqa: BLE001
-            tasks = [f"tasks_error:{exc}"]
-        try:
-            text = screentext.render(
-                screentext.parse(chn.screen_text()), "", "", None, False
-            )
-        except Exception as exc:  # noqa: BLE001
-            text = f"screen_text_error:{exc}"
-    finally:
-        try:
-            chn.close()
-        except Exception:  # noqa: BLE001
-            pass
 
-    soft_fail = any(
-        token in text.upper()
-        for token in ("SOFTWARE FAILURE", "ALERT", "#80000008", "GURU")
+    def open_channel() -> AmigaChannel:
+        safety.resume(host)
+        ch = AmigaChannel(roster, port, timeout=30.0, key=key, address=host)
+        ch.connect()
+        return ch
+
+    def list_dir(path: str) -> Any:
+        ch = open_channel()
+        try:
+            return ch.list_dir(path, recursive=False)
+        finally:
+            ch.close()
+
+    def read_tasks() -> list[str]:
+        ch = open_channel()
+        try:
+            rows = ch.tasks()
+            if not isinstance(rows, list):
+                raise RuntimeError("tasks() did not return a list")
+            return [str(r) for r in rows]
+        finally:
+            ch.close()
+
+    def read_screen_text() -> str:
+        ch = open_channel()
+        try:
+            return screentext.render(
+                screentext.parse(ch.screen_text()), "", "", None, False
+            )
+        finally:
+            ch.close()
+
+    resources = observe_resources_state(
+        open_channel,
+        reserve_bytes=DEFAULT_RESERVE_BYTES,
+        scratch_used_bytes=0,
+        observer="disposable.recovery.sysinfo",
     )
-    residue_present = [
-        p for p, st in path_status.items() if st.get("present") is True
-    ]
-    residue_unknown = [
-        p for p, st in path_status.items() if st.get("present") is None
-    ]
-    ae_task = any("apolloexplorer" in t.lower() for t in tasks)
+    filesystem = observe_filesystem_paths_absent(
+        list_dir,
+        RESIDUE_PATHS,
+        observer="disposable.recovery.amiga_list",
+    )
+    tasks = observe_tasks_state(
+        read_tasks,
+        observer="disposable.recovery.tasks",
+    )
+    health_raw, health = observe_screen_health(
+        read_screen_text,
+        observer="disposable.recovery.screen_text",
+    )
     return {
-        "free_bytes": free_bytes,
-        "path_status": path_status,
-        "residue_present": residue_present,
-        "residue_unknown": residue_unknown,
-        "list_errors": list_errors,
+        "observed_at": utc_now_iso(),
+        "resources": resources,
+        "filesystem": filesystem,
         "tasks": tasks,
-        "ae_task_observed": ae_task,
-        "screen_text_len": len(text),
-        "software_failure_tokens": soft_fail,
-        "screen_excerpt": text[:400],
+        "health": health,
+        "health_raw": health_raw,
     }
 
 

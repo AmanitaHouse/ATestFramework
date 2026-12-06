@@ -30,6 +30,8 @@ from atestframework.adapt.amigent.shell_command_delivery import (
     command_visible_as_typed,
     confirm_shell_terminated,
     deliver_shell_command,
+    interactive_shell_active_commands,
+    is_command_line_empty,
     looks_concatenated,
     pending_command_body,
 )
@@ -295,6 +297,29 @@ def run_echo_shell_route(
         shell = _find_shell(ui_tree())
         _require("I1_type_execute_no_return", "amiga_type", {"text": INVOKE_EXECUTE})
         _require("I3_key_return_once", "amiga_key", {"combo": "return"})
+
+        def _observe_execute_state() -> str:
+            _require(
+                "O1_wait_results",
+                "amiga_list",
+                {"path": STAGING_DIR, "recursive": False},
+            )
+            try:
+                names_now = _entry_names(list_dir(STAGING_DIR))
+            except Exception:  # noqa: BLE001
+                names_now = set()
+            if STDOUT_NAME_OK(names_now) and RC_NAME_OK(names_now):
+                return "completed"
+            if STDOUT_NAME_OK(names_now):
+                return "active"
+            if tasks is not None:
+                try:
+                    if interactive_shell_active_commands(list(tasks())):
+                        return "active"
+                except Exception:  # noqa: BLE001
+                    pass
+            return "pending"
+
         try:
             delivery = deliver_shell_command(
                 command=INVOKE_EXECUTE,
@@ -304,6 +329,9 @@ def run_echo_shell_route(
                 shell=shell,
                 click=click,
                 settle_after_return=0.8,
+                post_submit_poll_seconds=1.5,
+                observe_execution_state=_observe_execute_state,
+                tasks=tasks,
             )
         except ShellCommandDeliveryError as exc:
             raise EchoShellRouteHalt(
@@ -314,7 +342,11 @@ def run_echo_shell_route(
         note(
             "I2_verify_execute_on_screen",
             "amiga_screen_text",
-            (delivery.screen_after_return or "")[:500],
+            (
+                f"state={delivery.submission_state.value}; "
+                f"notes={delivery.notes}; "
+                + (delivery.screen_after_return or "")[:400]
+            ),
         )
 
         deadline = time.monotonic() + poll_seconds
@@ -403,6 +435,18 @@ def run_echo_shell_route(
                 return []
             return list(tasks())
 
+        # Wait briefly for Execute's ENDIF / prompt redraw before typing EndShell
+        # so an unredrawn previous prompt line is not mistaken for pending input.
+        settle_deadline = time.monotonic() + 5.0
+        while time.monotonic() < settle_deadline:
+            if _find_shell(ui_tree()) is None:
+                break
+            if is_command_line_empty(screen_text()) and (
+                tasks is None or not interactive_shell_active_commands(_tasks_rows())
+            ):
+                break
+            time.sleep(0.25)
+
         terminated = False
         for attempt in (1, 2):
             shell = _find_shell(ui_tree())
@@ -444,6 +488,8 @@ def run_echo_shell_route(
                     shell=shell,
                     click=click,
                     settle_after_return=1.0,
+                    tasks=tasks,
+                    allow_window_close=True,
                 )
             except ShellCommandDeliveryError as exc:
                 raise EchoShellRouteHalt(

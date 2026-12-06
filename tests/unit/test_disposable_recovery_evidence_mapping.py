@@ -1,63 +1,253 @@
-"""Offline mapping from measured disposable state to recovery evidence."""
+"""Offline mapping from measured disposable state to fail-closed recovery evidence."""
 
 from __future__ import annotations
 
-from atestframework.disposition.disposable_recovery import build_recovery_evidence
+from pathlib import Path
+
+from atestframework.adapt.amigent.disposable_observations import (
+    observe_filesystem_paths_absent,
+    observe_resources_state,
+    observe_screen_health,
+    observe_tasks_state,
+)
+from atestframework.disposition.disposable_recovery import (
+    HISTORIC_DISPOSABLE_TAINTED_RUN,
+    build_recovery_evidence,
+)
+from atestframework.disposition.store import DispositionStore
 
 
-def test_build_recovery_evidence_fails_closed_on_residue():
-    evidence, ok = build_recovery_evidence(
-        {
-            "free_bytes": 9_000_000,
-            "residue_present": ["RAM:atest-ae"],
-            "software_failure_tokens": False,
-            "ae_task_observed": False,
-        }
-    )
-    assert ok is False
-    assert evidence["ok"] is False
-    assert evidence["owned_remaining"] == ["RAM:atest-ae"]
-    assert evidence["source"] == "live_disposable_recovery_measurement"
-
-
-def test_build_recovery_evidence_fails_on_soft_failure_tokens():
-    evidence, ok = build_recovery_evidence(
-        {
-            "free_bytes": 9_000_000,
+def _clean_measured() -> dict:
+    return {
+        "tasks": {
+            "observed": True,
+            "tasks_observation_ok": True,
+            "task_count": 3,
+            "tasks_error": "",
+            "forbidden_tasks_observed": [],
+            "active_shell_commands": [],
+            "interactive_shell_tasks": ["T\t078d\tShell Process\t\tprocess\t0\twait"],
+            "tasks_snapshot": ["T\t078d\tShell Process\t\tprocess\t0\twait"],
+        },
+        "health": {
+            "observed": True,
+            "healthy": True,
+            "software_failure_detected": False,
+            "quality": "verified_healthy",
+        },
+        "health_raw": {
+            "observer": "disposable.recovery.screen_text",
+            "observation_quality": "verified_healthy",
+            "screen_text_excerpt": "window 'ATEST' 07839fec (0,11 640x100)\n  (4,30) 3.System:>",
+            "software_failure_tokens_present": False,
+        },
+        "filesystem": {
+            "observed": True,
+            "presence_status": "confirmed_absent",
+            "paths": {
+                "RAM:atest-ae": {"presence_status": "confirmed_absent"},
+                "RAM:AEFixture": {"presence_status": "confirmed_absent"},
+            },
+            "still_present": [],
             "residue_present": [],
-            "software_failure_tokens": True,
-            "ae_task_observed": False,
-        }
-    )
-    assert ok is False
-    assert evidence["operational_ok"] is False
+            "residue_ambiguous": [],
+            "errors": {},
+        },
+        "resources": {
+            "observed": True,
+            "verified": True,
+            "free_bytes": 9_351_264,
+            "reserve_bytes": 1_048_576,
+            "reserve_ok": True,
+            "scratch_used_bytes": 0,
+            "error": "",
+        },
+    }
 
 
-def test_build_recovery_evidence_fails_closed_on_unknown_residue():
-    evidence, ok = build_recovery_evidence(
-        {
-            "free_bytes": 9_000_000,
-            "residue_present": [],
-            "residue_unknown": ["RAM:atest-ae"],
-            "software_failure_tokens": False,
-            "ae_task_observed": False,
-        }
-    )
-    assert ok is False
-    assert "RAM:atest-ae" in evidence["owned_remaining"]
-
-
-def test_build_recovery_evidence_passes_clean_measurement():
-    evidence, ok = build_recovery_evidence(
-        {
-            "free_bytes": 9_467_992,
-            "residue_present": [],
-            "residue_unknown": [],
-            "software_failure_tokens": False,
-            "ae_task_observed": False,
-        }
-    )
+def test_build_recovery_evidence_passes_complete_verified_clean():
+    evidence, ok = build_recovery_evidence(_clean_measured())
     assert ok is True
     assert evidence["ok"] is True
+    assert evidence["verification_complete"] is True
     assert evidence["comms_clear"] is True
+    assert evidence["reserve_ok"] is True
+    assert evidence["operational_ok"] is True
+    assert evidence["infrastructure_restored"] is True
+    assert evidence["foreign_intact"] is True
     assert evidence["fictional"] is False
+    assert evidence["issues"] == []
+
+
+def test_build_recovery_evidence_refuses_failed_or_missing_tasks():
+    m = _clean_measured()
+    m["tasks"]["tasks_observation_ok"] = False
+    m["tasks"]["observed"] = False
+    m["tasks"]["tasks_error"] = "channel timeout"
+    evidence, ok = build_recovery_evidence(m)
+    assert ok is False
+    assert evidence["verification_complete"] is False
+    assert evidence["comms_clear"] is False
+    assert evidence["infrastructure_restored"] is False
+
+    m2 = _clean_measured()
+    del m2["tasks"]
+    ev2, ok2 = build_recovery_evidence(m2)
+    assert ok2 is False
+    assert ev2["verification_complete"] is False
+
+    m3 = _clean_measured()
+    m3["tasks"]["task_count"] = 0
+    ev3, ok3 = build_recovery_evidence(m3)
+    assert ok3 is False
+    assert ev3["verification_complete"] is False
+
+
+def test_build_recovery_evidence_refuses_forbidden_or_active_tasks():
+    m = _clean_measured()
+    m["tasks"]["forbidden_tasks_observed"] = ["T\t078f\tBackground CLI\tRAM:atest-ae/ApolloExplorerSrv"]
+    ev, ok = build_recovery_evidence(m)
+    assert ok is False
+    assert ev["infrastructure_restored"] is False
+
+    m2 = _clean_measured()
+    m2["tasks"]["active_shell_commands"] = ["C:Wait"]
+    ev2, ok2 = build_recovery_evidence(m2)
+    assert ok2 is False
+    assert ev2["operational_ok"] is False
+
+
+def test_build_recovery_evidence_refuses_incomplete_or_failed_health():
+    for quality, observed in (("failed", False), ("empty", False), ("no_recording", False)):
+        m = _clean_measured()
+        m["health"]["observed"] = observed
+        m["health"]["healthy"] = False
+        m["health"]["quality"] = quality
+        m["health_raw"]["observation_quality"] = quality
+        m["health_raw"]["screen_text_excerpt"] = ""
+        ev, ok = build_recovery_evidence(m)
+        assert ok is False
+        assert ev["verification_complete"] is False
+        assert ev["comms_clear"] is False
+        assert ev["operational_ok"] is False
+
+    m_sf = _clean_measured()
+    m_sf["health"]["healthy"] = False
+    m_sf["health"]["software_failure_detected"] = True
+    m_sf["health"]["quality"] = "software_failure"
+    m_sf["health_raw"]["observation_quality"] = "software_failure"
+    m_sf["health_raw"]["software_failure_tokens_present"] = True
+    ev_sf, ok_sf = build_recovery_evidence(m_sf)
+    assert ok_sf is False
+    assert ev_sf["operational_ok"] is False
+
+
+def test_build_recovery_evidence_refuses_incomplete_or_present_filesystem():
+    m_fail = _clean_measured()
+    m_fail["filesystem"]["observed"] = False
+    m_fail["filesystem"]["presence_status"] = "list_failed"
+    m_fail["filesystem"]["errors"] = {"RAM:atest-ae": "timeout"}
+    m_fail["filesystem"]["still_present"] = ["RAM:atest-ae"]
+    m_fail["filesystem"]["paths"]["RAM:atest-ae"] = {"presence_status": "list_failed"}
+    ev, ok = build_recovery_evidence(m_fail)
+    assert ok is False
+    assert ev["verification_complete"] is False
+    assert ev["comms_clear"] is False
+
+    m_amb = _clean_measured()
+    m_amb["filesystem"]["presence_status"] = "empty_listing_ambiguous"
+    m_amb["filesystem"]["residue_ambiguous"] = ["RAM:atest-ae"]
+    m_amb["filesystem"]["still_present"] = ["RAM:atest-ae"]
+    m_amb["filesystem"]["paths"]["RAM:atest-ae"] = {"presence_status": "empty_listing_ambiguous"}
+    ev_amb, ok_amb = build_recovery_evidence(m_amb)
+    assert ok_amb is False
+    assert "RAM:atest-ae" in ev_amb["owned_remaining"]
+
+    m_pres = _clean_measured()
+    m_pres["filesystem"]["presence_status"] = "present"
+    m_pres["filesystem"]["residue_present"] = ["RAM:atest-ae"]
+    m_pres["filesystem"]["still_present"] = ["RAM:atest-ae"]
+    m_pres["filesystem"]["paths"]["RAM:atest-ae"] = {"presence_status": "present"}
+    ev_pres, ok_pres = build_recovery_evidence(m_pres)
+    assert ok_pres is False
+    assert ev_pres["owned_remaining"] == ["RAM:atest-ae"]
+
+
+def test_build_recovery_evidence_refuses_incomplete_or_insufficient_resources():
+    m_fail = _clean_measured()
+    m_fail["resources"]["observed"] = False
+    m_fail["resources"]["verified"] = False
+    m_fail["resources"]["free_bytes"] = 0
+    m_fail["resources"]["reserve_ok"] = False
+    m_fail["resources"]["error"] = "sysinfo failed"
+    ev, ok = build_recovery_evidence(m_fail)
+    assert ok is False
+    assert ev["verification_complete"] is False
+    assert ev["reserve_ok"] is False
+    assert ev["comms_clear"] is False
+
+    m_low = _clean_measured()
+    m_low["resources"]["free_bytes"] = 512_000
+    m_low["resources"]["reserve_bytes"] = 1_048_576
+    m_low["resources"]["reserve_ok"] = False
+    ev_low, ok_low = build_recovery_evidence(m_low)
+    assert ok_low is False
+    assert ev_low["reserve_ok"] is False
+    assert ev_low["operational_ok"] is False
+
+
+def test_shared_observation_primitives_end_to_end_fail_closed(tmp_path: Path):
+    """Shared primitives feed build_recovery_evidence and DispositionStore cleanly."""
+    class _FakeChannel:
+        def sysinfo(self):
+            return {"total_free": "9000000", "chip_free": "2000000", "fast_free": "7000000"}
+
+        def volumes(self):
+            return [{"name": "Ram Disk:", "free": 0}]
+
+        def close(self):
+            pass
+
+    def _absent(path: str):
+        raise RuntimeError(f"{path}: object not found")
+
+    measured = {
+        "resources": observe_resources_state(_FakeChannel),
+        "filesystem": observe_filesystem_paths_absent(_absent, ("RAM:atest-ae", "RAM:AEFixture")),
+        "tasks": observe_tasks_state(lambda: ["T\t078d\tShell Process\t\tprocess\t0\twait"]),
+    }
+    raw_h, h = observe_screen_health(lambda: "window 'ATEST' 1 (0,11 640x100)\n  (4,30) 3.System:>")
+    measured["health_raw"] = raw_h
+    measured["health"] = h
+
+    ev, ok = build_recovery_evidence(measured)
+    assert ok is True
+
+    store = DispositionStore(tmp_path / "disp")
+    store.record_recovery_verification("disposable-amigaos-a4000", ev, verified=ok)
+    rec = store.load_target("disposable-amigaos-a4000")
+    assert rec.recovery_verified is True
+
+    # Empty existing directory must NOT pass as confirmed_absent.
+    measured["filesystem"] = observe_filesystem_paths_absent(lambda p: [], ("RAM:atest-ae",))
+    ev_empty, ok_empty = build_recovery_evidence(measured)
+    assert ok_empty is False
+    assert ev_empty["ok"] is False
+
+    # Failed resource sysinfo must NOT pass.
+    class _BadChannel:
+        def sysinfo(self):
+            return {"uptime": "1"}
+
+        def volumes(self):
+            return []
+
+        def close(self):
+            pass
+
+    measured["filesystem"] = observe_filesystem_paths_absent(_absent, ("RAM:atest-ae",))
+    measured["resources"] = observe_resources_state(_BadChannel)
+    ev_badres, ok_badres = build_recovery_evidence(measured)
+    assert ok_badres is False
+    assert ev_badres["verification_complete"] is False
+    assert HISTORIC_DISPOSABLE_TAINTED_RUN == ev_badres["historic_tainted_run_id"]
