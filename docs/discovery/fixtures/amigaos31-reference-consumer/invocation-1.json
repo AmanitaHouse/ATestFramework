@@ -1,0 +1,99 @@
+{
+  "increment": "offline_reference_consumer",
+  "genuine_application_testing": "not_accepted",
+  "evidence_classes": {
+    "static_inspection": "host-side read of embedded $VER strings and the C: file count",
+    "simulated_replay": "amigaos31_reference_sim replays those recorded facts; this is not functional execution of C:Avail",
+    "genuine_execution": "not performed"
+  },
+  "invocation_dir": "run-state/invocations/16a84460d20d44eab80d0990329ccb21",
+  "installed_version": "atest 0.1.0rc2",
+  "wheel_sha256": "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225",
+  "installed_archive_sha256": "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225",
+  "module_file_inside_prefix": true,
+  "suite_first_exit": 0,
+  "suite_second_exit": 0,
+  "suite_first": {
+    "suite_id": "amigaos31.reference.simulated",
+    "adapter": "amigaos31_reference_sim",
+    "target_id": "amigaos31-reference-sim",
+    "queue_state": "idle",
+    "results": [
+      {
+        "test_id": "amigaos31.avail_identity",
+        "functional": "PASS",
+        "infrastructure": "COMPLETED",
+        "cleanup": "CLEAN",
+        "tainted": false,
+        "run_id": "8f15a551-f982-4b96-a0ff-acffa0e371db"
+      },
+      {
+        "test_id": "amigaos31.sys_c_listing",
+        "functional": "PASS",
+        "infrastructure": "COMPLETED",
+        "cleanup": "CLEANUP_NOT_REQUIRED",
+        "tainted": false,
+        "run_id": "f82dba20-7021-41c8-8972-24b218e39f66"
+      },
+      {
+        "test_id": "amigaos31.lifecycle_reclaim",
+        "functional": "PASS",
+        "infrastructure": "COMPLETED",
+        "cleanup": "CLEAN",
+        "tainted": false,
+        "run_id": "89c4fa17-17d3-4d09-946a-df23796dbace"
+      }
+    ],
+    "state_dir": "run-state/invocations/16a84460d20d44eab80d0990329ccb21/suite-a",
+    "not_executed": [],
+    "mismatches": [],
+    "accounting": {
+      "total": 3,
+      "functional_pass": 3,
+      "functional_fail": 0,
+      "functional_other": 0,
+      "infrastructure_completed": 3,
+      "cleanup_clean": 3,
+      "tainted": 0,
+      "contract_mismatches": 0,
+      "not_executed": 0,
+      "label": "SUITE_PASS",
+      "exit_code": 0
+    },
+    "label": "SUITE_PASS",
+    "exit_code": 0
+  },
+  "suite_repeatable_within_invocation": true,
+  "wrong_version_exit": 2,
+  "wrong_version": {
+    "classification": "simulated_replay",
+    "functional": "FAIL",
+    "infrastructure": "COMPLETED",
+    "cleanup": "CLEAN"
+  },
+  "comms_exit": 1,
+  "held_exit": 1,
+  "comms": {
+    "functional": "NOT_EXECUTED",
+    "infrastructure": "COMMUNICATIONS_LOST",
+    "tainted": true
+  },
+  "held": {
+    "functional": "NOT_EXECUTED",
+    "infrastructure": "PREREQUISITE_BLOCKED"
+  },
+  "architectural_blocker": {
+    "phase": 5,
+    "kind": "hardcoded_disposable_identity_and_endpoint",
+    "admitted_machine_id": "disposable-amigaos-a4000",
+    "admitted_port": 16801,
+    "identity_exit": 1,
+    "identity_stderr": "atest: error: disposable lifecycle contact refused: machine_id 'amigaos31-winuae-reference' does not match 'disposable-amigaos-a4000'",
+    "endpoint_exit": 1,
+    "endpoint_stderr": "atest: error: disposable lifecycle contact refused: port 16802 is not 16801",
+    "classification": "pre_contact_refusal",
+    "genuine_execution": "not performed"
+  },
+  "problems": [],
+  "result": "PASS"
+}

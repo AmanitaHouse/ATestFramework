@@ -28,9 +28,11 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > ([release](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc2),
 > tag `v0.1.0rc2` → `468cf49`). A later documentation correction on `main`
 > (`0fe4c7c`) attributes ApolloExplorer run `289d6efd` to framework `efae401`;
-> the tag and the release assets are unchanged. **Phase 5** has started: an
-> AmigaOS 3.1 / WinUAE profile and a simulated consumer workflow on that wheel.
-> Genuine execution was not admitted
+> the tag and the release assets are unchanged. **Phase 5** has an offline
+> reference-consumer increment: a file-inspected AmigaOS 3.1 / WinUAE profile
+> and a simulated replay on that wheel. Genuine AmigaOS application testing is
+> not accepted. Disposable admission is hardcoded to one identity and one
+> endpoint
 > ([`targets/amigaos31-winuae-reference-profile.md`](targets/amigaos31-winuae-reference-profile.md)).
 > Area C / general
 > physical EXEC remains gated. Verified operational baseline for the physical
@@ -54,7 +56,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
 | **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
-| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **Started** | AmigaOS 3.1 / WinUAE profile documented from files; simulated consumer workflow on published `0.1.0rc2`; genuine admission blocked by the held disposable identity |
+| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **Started — offline increment** | File-inspected AmigaOS 3.1 profile; simulated replay on published `0.1.0rc2`. Genuine application testing is not accepted: disposable identity and endpoint are hardcoded |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
 
 ---
@@ -250,30 +252,35 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
 
 ---
 
-## Phase 5: Multi-Target Support — AmigaOS and Compatibility Expansion (Started)
+## Phase 5: Multi-Target Support — AmigaOS and Compatibility Expansion (Started — offline increment)
 
 **Achieved under `AMIGAOS_REFERENCE_CONSUMER_WORKFLOW`:**
 
 - AmigaOS 3.1 / WinUAE reference profile from the existing disposable
   configuration and system volume, without booting it
   ([`targets/amigaos31-winuae-reference-profile.md`](targets/amigaos31-winuae-reference-profile.md)).
-  Kickstart identity, 68040 / AGA configuration and recorded `C:Avail` version
-  are file observations. The WinUAE 5 binary named by `config_version` 5.3.1
-  was not found.
+  Kickstart identity, 68040 / AGA configuration and the embedded `C:Avail`
+  version string are file observations. The WinUAE 5 binary named by
+  `config_version` 5.3.1 was not found.
 - Capability comparison against the preserved ApolloOS session (Kickstart
   51.51, 68080). Differences that were not measured are stated as such.
-- Independent consumer of the published `0.1.0rc2` wheel
-  ([`examples/amigaos31-reference-consumer/`](../examples/amigaos31-reference-consumer/README.md)):
-  simulated `C:Avail` identity, wrong expected version, `SYS:C` file count,
-  lifecycle reclaim, communications-loss hold, and a repeated suite.
-- Genuine execution was refused before contact. The disposable adapter admits
-  only `disposable-amigaos-a4000`, which stays `TAINTED`. Admission was not
-  weakened, and no framework code change was required to record that limit.
+- Offline reference consumer of the published `0.1.0rc2` wheel
+  ([`examples/amigaos31-reference-consumer/`](../examples/amigaos31-reference-consumer/README.md)).
+  Static inspection, simulated replay and genuine execution stay distinct. The
+  replay of the embedded `C:Avail` version string is not execution of Avail.
+  Each workflow invocation has its own state directory. The published wheel
+  checksum is required, and the running non-editable install is checked against
+  that exact wheel. Two consecutive invocations each record
+  `COMMUNICATIONS_LOST` and then `PREREQUISITE_BLOCKED`.
+- The hardcoded disposable identity `disposable-amigaos-a4000` and endpoint
+  loopback port `16801` are recorded as a demonstrated Phase 5 architectural
+  blocker. Admission was not widened. That id stays `TAINTED`.
 
 **Not achieved:**
 
-- A booted AmigaOS 3.1 session, an Avail memory report, or a compatibility
-  suite that runs on both this profile and ApolloOS.
+- Genuine AmigaOS application-testing acceptance. This increment does not
+  claim a booted AmigaOS 3.1 session, an Avail memory report, or a
+  compatibility suite that runs on both this profile and ApolloOS.
 - An independent disposable environment. A different target id is not one, and
   the held disk and endpoint were not reused.
 

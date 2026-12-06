@@ -1,73 +1,93 @@
-# Acceptance — AmigaOS 3.1 reference consumer workflow
+# Offline increment — AmigaOS 3.1 reference consumer
 
-> **Status:** Delivered for operator review. Genuine execution was not admitted.  
+> **Status:** Returned for merge review as an offline reference-consumer increment. Genuine AmigaOS application-testing acceptance is not claimed.  
 > **Objective:** `AMIGAOS_REFERENCE_CONSUMER_WORKFLOW` under
 > [ADR-0012](../adr/0012-objective-level-operator-authorisation.md)  
-> **Framework used:** published `0.1.0rc2` wheel, not an editable checkout.  
+> **Framework used:** published `0.1.0rc2` wheel, non-editable, bound to that wheel's SHA-256.  
 > **Profile:** [`../targets/amigaos31-winuae-reference-profile.md`](../targets/amigaos31-winuae-reference-profile.md)  
 > **Consumer:** [`../../examples/amigaos31-reference-consumer/`](../../examples/amigaos31-reference-consumer/README.md)  
-> **Evidence:** [`fixtures/amigaos31-reference-consumer/workflow-summary.json`](fixtures/amigaos31-reference-consumer/workflow-summary.json)
+> **This correction:** [`fixtures/amigaos31-reference-consumer/invocation-1.json`](fixtures/amigaos31-reference-consumer/invocation-1.json), [`invocation-2.json`](fixtures/amigaos31-reference-consumer/invocation-2.json)  
+> **Earlier evidence, retained:** [`fixtures/amigaos31-reference-consumer/workflow-summary.json`](fixtures/amigaos31-reference-consumer/workflow-summary.json)
 
-No framework code was changed. The published adapter already refuses a disposable
-machine id other than `disposable-amigaos-a4000`, and that id stays `TAINTED`.
-Weakening admission to make a boot possible would have hidden the finding.
+No framework admission code was changed. The published adapter still admits only
+machine id `disposable-amigaos-a4000` and only loopback port `16801`. That id
+stays `TAINTED`. Widening admission to make a boot possible would have hidden
+the blocker.
+
+## Evidence classes
+
+| Class | What was done |
+| --- | --- |
+| Static inspection | Host-side reads of embedded `$VER` strings and a host directory count of `C:` (56 files). |
+| Simulated replay | Adapter `amigaos31_reference_sim` replays those recorded facts, removes scratch and checks simulated reclaim. Replaying `$VER: avail 40.1 (9.2.93)` is not functional execution of `C:Avail`. |
+| Genuine execution | Not performed. Both disposable attempts are `pre_contact_refusal`. |
 
 ## Install
 
 The consumer virtual environment installed
-`atestframework-0.1.0rc2-py3-none-any.whl`. The workflow checked:
+`atestframework-0.1.0rc2-py3-none-any.whl`. `--wheel` is required. Each
+invocation checks that the executing install originates from that file:
 
-| Check | Result |
+| Check | Result in both invocations |
 | --- | --- |
-| Wheel SHA-256 | `65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225` |
+| Published wheel SHA-256 | `65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225` |
+| Installed archive SHA-256 (`direct_url.json`) | the same digest |
+| Install origin | the supplied wheel's file URL; no `dir_info` |
+| Loaded module | inside the installation prefix (`module_file_inside_prefix: true`) |
 | `atest --version` | `atest 0.1.0rc2` |
-| Editable install | no (`direct_url.json` present, no `dir_info`) |
+| Framework source tree | `PYTHONPATH` is removed before every `atest` subprocess |
 
-## Simulated workflow
+## Two consecutive invocations
 
-Classification: adapter `amigaos31_reference_sim`, target
-`amigaos31-reference-sim`. These runs do not contact an emulator. The `C:Avail`
-version and the `C:` file count are host-side reads of the reference volume,
-replayed by the consumer extension. They are not captures from a running Amiga.
+Each invocation creates `run-state/invocations/<new-id>/` with `mkdir` and
+`exist_ok=False`. Earlier invocation directories, their dispositions and the
+pre-correction `workflow-summary.json` are left in place.
 
-The suite was run twice. The functional, infrastructure and cleanup fields
-matched (`repeatable: true`). Both exits were `0` (`SUITE_PASS`).
+| Invocation | State directory | Result |
+| --- | --- | --- |
+| 1 | `run-state/invocations/16a84460d20d44eab80d0990329ccb21` | `PASS` |
+| 2 | `run-state/invocations/2183d2d28b414c4f9ff357c0cac512f5` | `PASS` |
 
-| Test | Functional | Infrastructure | Cleanup |
+Inside each invocation the simulated suite ran twice. Functional,
+infrastructure and cleanup fields matched. Both suite exits were `0`
+(`SUITE_PASS`).
+
+| Replay | Functional | Infrastructure | Cleanup |
 | --- | --- | --- | --- |
 | `amigaos31.avail_identity` | `PASS` | `COMPLETED` | `CLEAN` |
 | `amigaos31.sys_c_listing` | `PASS` | `COMPLETED` | `CLEANUP_NOT_REQUIRED` |
 | `amigaos31.lifecycle_reclaim` | `PASS` | `COMPLETED` | `CLEAN` |
 
-The lifecycle run's final evidence records baseline and final free memory both
-at 8,388,608 bytes, tolerance 0, observer `simulated.independent.final`,
-provenance `simulated`. That check is independent of the adapter's success
-text. It is not a measurement of `C:Avail` on a booted system.
+The lifecycle evidence records baseline and final free memory both at
+8,388,608 bytes, tolerance 0, observer `simulated.independent.final`,
+provenance `simulated`. That check is simulated reclaim. It is not an Avail
+memory report.
 
-| Further case | Result |
+| Further case | Asserted outcome |
 | --- | --- |
-| `amigaos31.avail_wrong_version` | Exit `2`. Functional `FAIL`, infrastructure `COMPLETED`, cleanup `CLEAN`. The recorded version was asserted against `$VER: avail 99.1 (1.1.90)`. |
-| Communications fault, then the same test again on that target | First exit `1`: functional `NOT_EXECUTED`, infrastructure `COMMUNICATIONS_LOST`, tainted. Second exit `1`: functional `NOT_EXECUTED`, infrastructure `PREREQUISITE_BLOCKED`. |
+| Wrong expected version string | Exit `2`. Functional `FAIL`, infrastructure `COMPLETED`, cleanup `CLEAN`. The replay was asserted against `$VER: avail 99.1 (1.1.90)`. |
+| Initial communications-fault run | Exit `1`. Functional `NOT_EXECUTED`, infrastructure `COMMUNICATIONS_LOST`, tainted. |
+| Subsequent run on that same invocation state | Exit `1`. Functional `NOT_EXECUTED`, infrastructure `PREREQUISITE_BLOCKED`. |
 
-`workflow.py` is the deterministic loop. It compares the two suite outcomes and
-the cases above; it does not choose expected text during the run.
+Both invocations independently reproduced that hold sequence. Reusing a
+previous invocation's state directory would have made the first run already
+`PREREQUISITE_BLOCKED`; the workflow treats that as a failure.
 
-## Genuine admission
+## Architectural blocker
 
-Classification: `pre_contact_refusal`. This is not a genuine execution result.
+Classification: `pre_contact_refusal`. This is not a genuine execution result
+and it is not application-testing acceptance.
 
-`targets/genuine-admission.json` asks for `disposable_lifecycle` with machine id
-`amigaos31-winuae-reference`, loopback port `16801`, and
-`objective_authorised` false. The command exited `1` with:
+| Attempt | Target file | Refused with |
+| --- | --- | --- |
+| Other machine id, admitted port | `targets/genuine-admission.json` | `machine_id 'amigaos31-winuae-reference' does not match 'disposable-amigaos-a4000'` |
+| Other port (checked before machine id) | `targets/genuine-endpoint.json` | `port 16802 is not 16801` |
 
-```text
-atest: error: disposable lifecycle contact refused: machine_id 'amigaos31-winuae-reference' does not match 'disposable-amigaos-a4000'
-```
-
-The refusal is raised while the adapter is built, before a channel is opened.
-No WinUAE process was started. The held target's disposition was read afterwards
-and was still `TAINTED`, with `recovery_verified` false and `operator_confirmed`
-false. Its state directory was not used as the consumer state directory.
+Both commands exited `1`. The refusal is raised while the adapter is built,
+before a channel is opened. No WinUAE process was started. The held target's
+authoritative disposition was read afterwards and was still `TAINTED`, with
+`recovery_verified` false and `operator_confirmed` false. Its state directory
+was not used as a consumer state directory.
 
 A fresh state directory for `disposable-amigaos-a4000` would not see that hold.
 That would bypass recovery, so it was not done. A different id on the same disk
@@ -75,18 +95,22 @@ and endpoint would not be a separate machine, and the adapter refuses it anyway.
 
 ## Preserved
 
-`v0.1.0rc1` and `v0.1.0rc2`, their tags and assets. Historical evidence and the
-known product defects. The authoritative `TAINTED` disposition. No physical
-ApolloOS contact and no recovery attempt.
+`v0.1.0rc1` and `v0.1.0rc2`, their tags and assets. Historical evidence,
+including the earlier workflow summary, and the known product defects. The
+authoritative `TAINTED` disposition. No physical ApolloOS contact, no WinUAE
+launch and no recovery attempt.
 
 ## Reproduce
 
 From `examples/amigaos31-reference-consumer`, in a virtual environment where the
-published wheel is installed:
+published wheel is installed and the framework checkout is not on `PYTHONPATH`:
 
 ```bash
 python workflow.py --wheel <published-wheel> --amigent <AmiGent checkout> --summary <new-file.json>
+python workflow.py --wheel <published-wheel> --amigent <AmiGent checkout> --summary <second-new-file.json>
 ```
 
-The summary path must not exist. `run-state/` is local and not part of the
-commit. The committed summary is the run recorded above.
+Each summary path must not exist. Each invocation must pass on its own, and the
+first invocation directory must still exist after the second. `run-state/` is
+local and not part of the commit. The committed summaries are the two runs
+recorded above.

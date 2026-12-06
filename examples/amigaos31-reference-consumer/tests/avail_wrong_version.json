@@ -1,6 +1,6 @@
 {
   "id": "amigaos31.avail_wrong_version",
-  "description": "The same recorded C:Avail version, asserted against a version the reference file does not contain. The expected result is wrong; the run must fail the assertion and still reclaim its scratch directory.",
+  "description": "The replayed C:Avail version string is asserted against a version the reference file does not contain. This is an incorrect expected result for the replay, not an execution of Avail. The scratch directory must still be reclaimed.",
   "environment": "cli_without_workbench",
   "required_capabilities": [
     "consumer.recorded_utility_version",

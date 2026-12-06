@@ -53,6 +53,17 @@ identified as the emulator for this configuration, and it was not started.
 Memory sizes are the raw configuration values. This audit does not convert
 them into bytes.
 
+## Phase 5 architectural blocker
+
+The published disposable lifecycle path hardcodes one machine id and one
+endpoint. `require_disposable_endpoint` admits only
+`disposable-amigaos-a4000`, and only loopback port `16801`. The managed
+session endpoint is the same port. This increment demonstrates both refusals
+before contact and does not change them. Until that restriction is replaced
+by a real isolation and provenance check, under a later objective, genuine
+AmigaOS application testing on an independent reference environment is blocked.
+The held id stays `TAINTED`.
+
 ## Target identity and isolation
 
 | Item | Value |

@@ -1,6 +1,6 @@
 {
   "id": "amigaos31.avail_identity",
-  "description": "C:Avail is the AmigaDOS utility that reports available memory. This test checks the version string recorded from the reference file C:Avail, then removes its RAM: scratch directory and checks that the simulated memory reservation was returned.",
+  "description": "Simulated replay of the $VER string statically inspected in the reference file C:Avail. This does not execute Avail and does not collect a memory report. The scratch directory is then removed and the simulated memory reservation is checked.",
   "environment": "cli_without_workbench",
   "required_capabilities": [
     "consumer.recorded_utility_version",

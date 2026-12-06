@@ -3,10 +3,11 @@
 An independent consumer of the published **ATestFramework 0.1.0rc2** wheel.
 It does not use the framework checkout, and it does not launch WinUAE.
 
-The utility under test is AmigaDOS `C:Avail` (recorded file version
-`$VER: avail 40.1 (9.2.93)`). `SYS:C` is observed only as a host-side file
-count. Neither fact comes from executing the utility. The profile and the
-admission limit are in
+This is an offline reference increment. It is not acceptance of genuine
+AmigaOS application testing. `C:Avail` is represented by the version string
+read from the reference file (`$VER: avail 40.1 (9.2.93)`). Replaying that
+string is not execution of Avail. The `C:` file count is a host-side directory
+count. The profile and the admission blocker are in
 [`docs/targets/amigaos31-winuae-reference-profile.md`](../../docs/targets/amigaos31-winuae-reference-profile.md)
 and
 [`docs/discovery/amigaos31-reference-consumer-workflow-acceptance.md`](../../docs/discovery/amigaos31-reference-consumer-workflow-acceptance.md).
@@ -37,29 +38,41 @@ From this directory, with the virtual environment active:
 python workflow.py --wheel <path-to-the-published-wheel> --amigent <AmiGent checkout> --summary <new-file.json>
 ```
 
-The summary path must not already exist. The command:
+`--wheel` is required. The summary path must not already exist. Each invocation
+creates `run-state/invocations/<new-id>/` and does not delete or reuse earlier
+invocations. The command:
 
-1. Checks the wheel hash and that the install is not editable.
-2. Runs the simulated suite twice and compares the outcomes.
-3. Runs the wrong `C:Avail` version and expects exit `2`.
-4. Runs the communications-fault target, then the same test again, and expects the second run to be held.
-5. Attempts the genuine disposable adapter with machine id `amigaos31-winuae-reference` and expects refusal before any emulator contact.
+1. Requires the published wheel's SHA-256 and checks that the running
+   non-editable install comes from that file. `PYTHONPATH` is removed.
+2. Runs the simulated suite twice inside that invocation and compares the outcomes.
+3. Replays the recorded version against a wrong expected string and expects exit `2`.
+4. Requires the first communications-fault run to be `COMMUNICATIONS_LOST`, and the
+   next run in that same invocation to be `PREREQUISITE_BLOCKED`.
+5. Attempts disposable admission twice, once with another machine id and once with
+   another port, and expects both to be refused before contact.
 
-`run-state/` is created beside this file and is local evidence, not part of the package.
+Run it twice. Each invocation must pass on its own, and the first invocation's
+state directory must still be there afterwards.
 
-## What is simulated
+## Evidence classes
 
-| Test | Expectation |
+| Class | What this increment does |
+| --- | --- |
+| Static inspection | The `$VER` strings and the 56-file `C:` count were read from the reference volume on the host. |
+| Simulated replay | The suite replays those recorded facts, removes scratch, and checks simulated reclaim. A replay of the Avail version string is not Avail execution. |
+| Genuine execution | Not performed. |
+
+| Replay | Expectation |
 | --- | --- |
 | `amigaos31.avail_identity` | Pass. Scratch directory removed and simulated memory restored. |
-| `amigaos31.sys_c_listing` | Pass. Entry count 56, the host-counted `C:` total, replayed under `RAM:atest/`. |
-| `amigaos31.lifecycle_reclaim` | Pass. Reclaim is checked from the lifecycle evidence. |
+| `amigaos31.sys_c_listing` | Pass. Entry count 56, replayed under `RAM:atest/`. |
+| `amigaos31.lifecycle_reclaim` | Pass. Reclaim is checked from the simulated lifecycle evidence. |
 | `amigaos31.avail_wrong_version` | Functional failure, exit 2, scratch still reclaimed. |
-| Same identity test on `amigaos31_reference_comms_fault` | Infrastructure failure, target held; the next run does not execute. |
+| Same replay on `amigaos31_reference_comms_fault` | First run `COMMUNICATIONS_LOST`; next run `PREREQUISITE_BLOCKED` and not executed. |
 
-## What is not executed
+## Architectural blocker
 
-The genuine target configuration names `disposable_lifecycle` and a machine id
-other than `disposable-amigaos-a4000`. The published framework refuses that id
-while building the adapter. The held target is not used, and its disposition
-is not modified.
+The published disposable adapter admits only machine id
+`disposable-amigaos-a4000` and only loopback port `16801`. This increment
+records both refusals and does not widen them. The held target is not used,
+and its disposition is not modified.
