@@ -2,9 +2,9 @@
 
 > **Status:** Command-delivery corrected; observation-mechanism run **accepted**  
 > **Accepted run:** `ba06198e-7acc-4757-a566-409f243ba4e1` (reclaim Δ **0**)  
-> **Historic TAINTED:** `e0186352` preserved via authoritative recovery reconciliation  
+> **Historic TAINTED:** `e0186352` preserved; admission hold retained  
 > **Clamp:** 64 bytes (**not** relaxed)  
-> **PR #35:** prepared for final merge review
+> **PR #35:** prepared for squash-and-merge
 
 ## Infrastructure failure and fix
 
@@ -26,7 +26,8 @@ confined physical routes remain window-only (capability-aware).
 
 ## Disposition
 
-Authoritative store only. Historic TAINTED `e0186352` retained in
-`incomplete_run_ids` / recovery evidence after documented verified recovery
-and operator confirmation (`tools/reconcile_disposable_disposition_recovery.py`).
-Sibling disposition stores are refused.
+Authoritative store only. Historic TAINTED `e0186352` remains on the target
+record with an **admission hold**. Accepted observation-mechanism evidence
+(`ba06198e`) is not treated as recovery verification or operator confirmation;
+manufactured recovery / `clear_taint` was withdrawn. Sibling disposition stores
+are refused.

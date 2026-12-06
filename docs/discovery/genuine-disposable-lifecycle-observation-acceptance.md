@@ -1,10 +1,11 @@
 # Acceptance evidence — genuine disposable WinUAE lifecycle observation
 
-> **Status:** Observation-mechanism evidence **accepted** (`ba06198e`); ready for
-> final merge review on PR #35  
+> **Status:** Observation-mechanism evidence **accepted** (`ba06198e`); PR #35
+> prepared for squash-and-merge  
 > **Objective:** `GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION`  
 > **Target:** Disposable WinUAE AmigaOS 3.1 (shell-route AmiGent loopback)  
-> **Not claimed:** Long-running application / daemon lifecycle support
+> **Not claimed:** Long-running application / daemon lifecycle support;
+> disposition recovery / target re-admission
 
 ## Accepted observation-mechanism run
 
@@ -26,17 +27,21 @@
 | Run id | `e0186352-c5d0-41d6-8fac-dd9729bf9ca2` |
 | Disposition at failure | TAINTED (Δ 360 under unreliable command delivery) |
 | Attribution | Test-infrastructure failure era — **not** AmigaOS |
-| Preservation | Retained in authoritative store `incomplete_run_ids` and recovery evidence |
+| Preservation | Retained in authoritative store `incomplete_run_ids` |
 
-## Disposition reconciliation (authoritative store)
+## Disposition and admission (authoritative store)
 
 | Step | Result |
 | --- | --- |
 | Store | `.atestframework/.../disposition` only (**no sibling bypass**) |
-| Documented verified recovery | Evidence recorded from accepted `ba06198e` (no workload re-execution) |
-| Operator confirmation | Recorded |
-| `clear_taint` | Target **CLEAN**; historic `e0186352` retained in incomplete history |
-| Tool | `tools/reconcile_disposable_disposition_recovery.py` |
+| Recovery verification | **Not established** from retained evidence |
+| Operator confirmation | **Not** recorded for recovery clear |
+| Target disposition | **TAINTED** — admission hold **retained** |
+| Relation to `ba06198e` | Accepted observation-mechanism evidence does **not** constitute disposition recovery verification or clear taint |
+
+A prior hardcoded reconciliation utility that manufactured recovery evidence,
+operator confirmation, and `clear_taint` has been **removed**. Manufactured
+recovery artefacts were withdrawn. No workload re-execution was performed.
 
 ## Shell task-termination capability
 

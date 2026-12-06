@@ -30,7 +30,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Phase 3c** | Real-target portability | **Accepted / live consumer closed** | Installed-package consumer CLI; live disposable WinUAE + physical ApolloOS; confined native app; secure key refs |
 | **Preview** | Developer-preview RC `0.1.0rc1` | **Published / preserved** | Release-readiness notes ([`releases/0.1.0rc1-developer-preview.md`](releases/0.1.0rc1-developer-preview.md)); tag unmoved |
 | **Lifecycle** | Offline application-lifecycle foundation | **Accepted** | ADR-0013 offline contract + reference evidence chain (PR #33); non-fictional genuine-target path still disabled |
-| **Lifecycle next** | Genuine disposable-target lifecycle observation | **Ready for merge review** | `ba06198e` accepted (Δ=0); disposition reconciled; PR #35 prepared for final merge |
+| **Lifecycle next** | Genuine disposable-target lifecycle observation | **Ready for squash-and-merge** | `ba06198e` accepted (Δ=0); disposition admission hold retained; PR #35 |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | AmigaOS target profile; generalise ApolloOS-specific assumptions |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
@@ -125,7 +125,7 @@ catalogue expansion (suspended).
 - Offline reference chain and negatives
   ([`discovery/lifecycle-offline-foundation-acceptance.md`](discovery/lifecycle-offline-foundation-acceptance.md)).
 
-**Next (approved; PR #35 prepared for final merge review):**
+**Next (approved; PR #35 prepared for squash-and-merge):**
 
 - `GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION` —
   [`discovery/genuine-disposable-lifecycle-observation-objective.md`](discovery/genuine-disposable-lifecycle-observation-objective.md);
@@ -134,8 +134,9 @@ catalogue expansion (suspended).
   reclaim investigation:
   [`discovery/genuine-disposable-reclaim-investigation.md`](discovery/genuine-disposable-reclaim-investigation.md).
 - Observation-mechanism run `ba06198e` **accepted** (reclaim Δ **0**; not
-  re-run). Historic TAINTED `e0186352` preserved via authoritative disposition
-  recovery (no sibling-store bypass).
+  re-run). Historic TAINTED `e0186352` preserved; **admission hold retained**
+  because genuine recovery was not established from retained evidence (no
+  manufactured recovery / operator confirmation; no sibling-store bypass).
 - Shell task-termination is capability-aware (disposable opts in; confined
   physical routes remain window-only). Offline regressions added.
 - **Do not** resume ApolloExplorer; preserve `v0.1.0rc1`, catalogue and
