@@ -3,12 +3,14 @@
 This roadmap outlines the phased progression of ATestFramework from foundational design
 through capability discovery, ApolloOS validation, and reusable multi-target support.
 
-> **Status note (2026-12-05):** Phase 1 complete. Host simulated runner accepted
+> **Status note (2026-12-06):** Phase 1 complete. Host simulated runner accepted
 > ([`ADR-0010`](adr/0010-initial-implementation-technology-stack.md)). Physical Stage 2 and
 > Phase 3 ApolloOS behavioural work produced an accepted **138-case native catalogue**
 > baseline plus retained defect reports. **Further ApolloOS catalogue expansion is
-> suspended.** Near-term focus is **framework reusability** for Amiga-compatible OS and
-> applications ([`discovery/phase3-framework-reusability-assessment.md`](discovery/phase3-framework-reusability-assessment.md)).
+> suspended.** Phases 3b/3c reusability and live consumer portability are **accepted**.
+> Developer-preview `0.1.0rc1` is published. Near-term proposal:
+> **independent application adoption**
+> ([`discovery/application-adoption-proposal.md`](discovery/application-adoption-proposal.md)).
 > Area C / general physical EXEC remains gated where previously parked. Verified operational
 > baseline for the physical target is **not** claimed solely from catalogue PASS counts.
 
@@ -23,7 +25,8 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Phase 3** | Technology Selection & Vertical-Slice Prototype | **Partially complete** | Stack + simulated runner; formal observation; ApolloOS behavioural/native catalogue **baseline accepted (138)**; catalogue expansion **suspended** |
 | **Phase 3b** | Framework Reusability & Portable Suites | **Accepted** | Consumer workflow milestone accepted; real-target portability follow-on delivered |
 | **Phase 3c** | Real-target portability | **Accepted / live consumer closed** | Installed-package consumer CLI; live disposable WinUAE + physical ApolloOS; confined native app; secure key refs |
-| **Preview** | Developer-preview RC `0.1.0rc1` | **Candidate** | Release-readiness hardening + install/capabilities/limitations notes ([`releases/0.1.0rc1-developer-preview.md`](releases/0.1.0rc1-developer-preview.md)) |
+| **Preview** | Developer-preview RC `0.1.0rc1` | **Published** | Installable preview; identity-corrected history; release notes ([`releases/0.1.0rc1-developer-preview.md`](releases/0.1.0rc1-developer-preview.md)) |
+| **Phase 3d** | Independent application adoption | **Proposed** | Existing Amiga app consumes published preview; independent oracles; disposable AmigaOS before physical ([`discovery/application-adoption-proposal.md`](discovery/application-adoption-proposal.md)) |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | AmigaOS target profile; generalise ApolloOS-specific assumptions |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
