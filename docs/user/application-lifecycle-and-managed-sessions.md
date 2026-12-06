@@ -193,7 +193,7 @@ overrides, `objective_authorised` or a registry location:
 ```
 
 The registry is always the host's single authoritative admission registry,
-pinned by the operator-established host admission authority anchor. A
+pinned by the host admission authority anchor. A
 `registry_dir`, `--registry-dir` or `ATEST_TARGET_REGISTRY_DIR` naming any
 other location is refused. `disposable_lifecycle` without `registered_target`
 is refused.

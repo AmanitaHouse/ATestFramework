@@ -70,7 +70,7 @@ that same Shell via `EndShell`, and removes `RAM:` staging cleanly.
 
 ---
 
-## 3. Host Admission Authority (One-Time, Operator)
+## 3. Host Admission Authority (One-Time Configuration)
 
 Disposable admission has exactly one authority per host user: an anchor file
 (`host-admission-authority.json`) in the operating system's per-user local
@@ -84,28 +84,49 @@ anchor pins:
 Neither environment variables nor consumer configuration can relocate it.
 Until it exists, every disposable admission is refused.
 
-The operator establishes it once:
+Installing the anchor is routine authorised configuration carried out by the
+local agent (Cursor) within an authorised objective
+([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)). It is
+not a manual operator task. The configuration is prepared in a local file
+(kept under `.atestframework/`, never committed) and verified before
+installation:
 
 ```bash
 python tools/establish_host_admission_authority.py \
-  --registry-root <absolute-registry-root> \
-  --protected-declarations <protected-targets.json>
+  --config <prepared-host-admission-authority.json> --verify-only
 ```
 
-`protected-targets.json` is a JSON list. Each held target is declared with its
-`machine_id`, `endpoint_port` and `authoritative_disposition_dir`, every
-emulator configuration in `config_paths`, and every writable path those
-configurations mount in `writable_paths`. Establishment verifies each
-declaration and refuses any of the following:
+The prepared file has schema
+`atestframework.prepared_host_admission_authority.v1` and contains:
 
+- `registry_root`: the existing authoritative registry root;
+- `protected_targets`: one declaration per held target, with its
+  `machine_id`, `endpoint_port` and `authoritative_disposition_dir`, every
+  emulator configuration in `config_paths`, and every writable path those
+  configurations mount in `writable_paths`;
+- `completeness_scan_roots`: every directory on the host that holds emulator
+  configurations.
+
+`--verify-only` runs every establishment check and reports the anchor that
+would be written. It writes nothing: not the anchor, not the registry root.
+It refuses any of the following:
+
+- a registry root that does not exist, or is an alias;
 - a missing disposition record;
 - an unparseable configuration or a configuration include;
 - an aliased or hard-linked configuration;
 - declared writable storage that differs from the storage the configurations
-  actually mount.
+  actually mount;
+- declarations that repeat an identity or port;
+- a registry root, or a registered target, that overlaps protected storage,
+  configurations, disposition or ports;
+- any configuration under a scan root that mounts protected storage without
+  being declared for that target, or whose mounted storage cannot be
+  determined.
 
-The anchor is written once and exclusively. Re-anchoring to another root, and
-adding declarations later, are both refused.
+Running the same command without `--verify-only` installs the anchor after
+repeating every check. The anchor is written once and exclusively.
+Re-anchoring to another root, and adding declarations later, are both refused.
 
 A consumer-supplied registry location is refused unless it is canonically the
 anchored root. This covers target configuration `registry_dir`,

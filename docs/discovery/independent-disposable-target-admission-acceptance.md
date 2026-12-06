@@ -1,6 +1,6 @@
 # Phase 5 — Independent Disposable Target Admission and Genuine AmigaOS 3.1 Demonstration
 
-> **Status:** Returned for operator merge review under `INDEPENDENT_DISPOSABLE_TARGET_ADMISSION` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)) after a bounded admission-integrity and acceptance correction pass.  
+> **Status:** Returned for operator merge review under `INDEPENDENT_DISPOSABLE_TARGET_ADMISSION` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)) after a bounded admission-integrity and acceptance correction pass and a narrow final correction pass (run- and session-scoped admission, semantic acceptance, prepared host authority).  
 > **Architectural decision:** [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md), including admission-integrity amendments 9–13  
 > **Target provisioning guide:** [`../targets/amigaos31-independent-disposable-provisioning.md`](../targets/amigaos31-independent-disposable-provisioning.md)  
 > **Consumer workflow:** [`../../examples/amigaos31-independent-consumer/`](../../examples/amigaos31-independent-consumer/README.md)  
@@ -49,7 +49,8 @@ The correction pass changed the admission implementation after these executions 
      - hard-linked files nested inside writable storage;
      - writable storage overlapping any target's configuration, key, registry or disposition records.
    - **Runner-level binding.** `LifecycleRunner` binds every real-target loopback adapter run to the authoritative disposition. It enforces the registered grant before contact: adapters, capabilities, prepare, execute and cleanup operations, and commands. An endpoint verification alone never admits contact.
-   - **Evidence-derived acceptance verdict.** See section 4.
+   - **Run- and session-scoped admission (final correction).** Binding requires live `ManagedSession` admission and records that session's identity. The binding is attached to the run once it holds the execution exclusion. Every contact must occur inside that run, while it still holds the exclusion, under the same session. The runner revokes the binding when the run ends on every path (completion, refusal, interruption, exception), so a previously authorised adapter cannot contact the target outside its active run.
+   - **Evidence-derived acceptance verdict.** See section 5.
 
 ---
 
@@ -116,14 +117,28 @@ Both non-rejected verdicts require all of the following:
 - the **actual** return code recorded in `05_execute`, equal to 0, with the independent oracle satisfied;
 - verified teardown.
 
-`FUNCTIONAL_PASS` additionally requires the disposition to remain `CLEAN` and the wrong-expected follow-up to produce a clean functional `FAIL`.
+Both also require the retained evidence to **mean** an orderly, healthy, cleaned-up run. Presence and digest integrity are not enough. Each post-cleanup observation's raw data must entail its semantic claim, and must agree with the final lifecycle evidence for the same run:
+
+- the Stage 6 assertions were satisfied;
+- the target was verified healthy, with no software failure;
+- the application terminated in order;
+- the owned files were confirmed absent;
+- reclamation was measured consistently (delta equals baseline minus final) against the sealed tolerance, which may not exceed 64 bytes.
+
+`FUNCTIONAL_PASS` additionally requires:
+
+- reclamation within the sealed tolerance;
+- no lifecycle issue, Stage 8 detail, failed stage or run message;
+- the disposition remaining `CLEAN`;
+- the wrong-expected follow-up producing a clean functional `FAIL`.
 
 `DEFECT_DETECTION_DEMONSTRATED` additionally requires all of the following:
 
-- the Stage 6 assertions were satisfied;
 - the target moved from `CLEAN` to `TAINTED`, with `taint_run_id` equal to the run;
-- the taint reason is a reclamation reason, with the shortfall exceeding the recorded tolerance;
+- reclamation beyond the sealed tolerance as the **only** failure: the single lifecycle issue, the Stage 8 detail (the only failed stage), the run message and the taint reason must each be exactly the reclamation failure for the measured values;
 - the follow-up was refused before contact, citing that taint.
+
+Any additional failure is `REJECTED`, so defect detection cannot mask it. Under these rules run `3134c1b5` remains `DEFECT_DETECTION_DEMONSTRATED` with every criterion satisfied, and every other run remains `REJECTED`. The reassessment reports were regenerated (schema `v2`) from the unchanged retained evidence.
 
 ---
 
@@ -143,7 +158,10 @@ Both non-rejected verdicts require all of the following:
   - configuration aliases;
   - runner binding against a consumer store;
   - grant capability, operation, command and adapter scope;
-  - forged bindings.
+  - forged bindings;
+  - binding revocation after a run that completes with an error, is refused after binding, or is cancelled by an exception propagating out of the run, with later contact through the adapter or a retained binding refused under the same live session;
+  - contact through a binding not attached to a run, after its run released the exclusion, while a different run holds the exclusion, or under a replacement session;
+  - verify-only preparation that writes nothing, refuses a missing registry root without creating it, and refuses undeclared or undeterminable configurations, colliding declarations, a registry root inside protected storage and a registered target reusing the protected port.
 - `tests/unit/test_independent_consumer_acceptance.py` reassesses every retained summary to its expected verdict. It also checks that each of the following is rejected:
   - teardown-only success;
   - argparse false positives;
@@ -153,11 +171,30 @@ Both non-rejected verdicts require all of the following:
   - an unexpected follow-up;
   - an outside-session refusal for the wrong reason.
 
-  It confirms that the `FUNCTIONAL_PASS` path is reachable only with a clean transition and a clean wrong-expected `FAIL`, and that `reassess` is write-once and read-only.
+  It also rejects digest-valid, re-sealed evidence that records an unhealthy target, a disorderly termination, unconfirmed or failed cleanup, an inconsistent reclaim measurement, a widened tolerance, or final lifecycle evidence that disagrees with the artefacts. For defect detection it rejects any additional lifecycle issue, Stage 8 detail, failed stage, run message or taint reason.
+
+  It confirms that the `FUNCTIONAL_PASS` path is reachable only with semantically clean evidence: reclamation within 64 bytes, a clean transition and a clean wrong-expected `FAIL`. A PASS claim with a 1,480-byte or 65-byte shortfall is rejected. `reassess` is write-once and read-only.
 
 ---
 
-## 7. Preserved Assets and Governance Compliance
+## 7. Prepared Host Authority (Not Yet Installed)
+
+The exact host authority configuration has been prepared and verified on the operator's host, but the permanent anchor has **not** been installed. Installation is routine authorised configuration that Cursor will carry out within an authorised objective. It is not a manual operator task.
+
+- **Registry root:** the existing `.atestframework/host-state/target-registry`.
+- **Protected target:** `disposable-amigaos-a4000` on port `16801`, with its authoritative disposition directory and all three configurations that mount its storage:
+  - `A4000Test-shell-route-disposable.uae`;
+  - `A4000Test-R92-disposable.uae`;
+  - `A4000Test-R94-disposable.uae`.
+  
+  Its writable storage is `disposable-r92-a4000/DH0` and `DH1`.
+- **Completeness:** `--verify-only` scanned all 16 WinUAE configurations under the ATestFramework host state, the `mindlink` configurations and the WinUAE `Configurations` folder. No undeclared configuration mounts the protected storage. Omitting any one of the three declared configurations is refused as an incomplete boundary.
+- **Registered targets:** `indep-1` to `indep-5` were checked and are clear of the protected storage, configurations, disposition and port.
+- **Writes:** none. The anchor remains absent. The prepared configuration and the verification report are kept locally under `.atestframework/host-authority/` and are not committed.
+
+---
+
+## 8. Preserved Assets and Governance Compliance
 
 The following are untouched:
 
@@ -168,4 +205,4 @@ The following are untouched:
 
 All `TAINTED` dispositions are preserved without reset, and no hold has been cleared: `disposable-amigaos-a4000` and `indep-2` to `indep-5`.
 
-The correction pass involved no target provisioning, no emulator launch, no repeated `Avail` execution, no physical target contact, no unrestricted `EXEC`, no parallel orchestration and no release publication. The 64-byte reclaim clamp is unchanged.
+The correction passes involved no target provisioning, no live target execution, no repeated `Avail` execution, no recovery, no physical target contact, no unrestricted `EXEC`, no parallel orchestration and no release publication. The only processes launched were test-owned fake emulators inside `ManagedSession`, each with verified teardown. The 64-byte reclaim clamp is unchanged.

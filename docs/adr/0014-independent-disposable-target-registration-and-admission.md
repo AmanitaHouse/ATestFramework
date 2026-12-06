@@ -61,7 +61,9 @@ The following requirements correct weaknesses demonstrated during review of the 
 
 9. **Single host admission authority:**
    - One per-user host admission authority anchor (`host-admission-authority.json`) pins the authoritative registry root and the verified protected-target declarations. It is located through the operating system's per-user local application data location (Windows known-folder `LocalAppData`; on POSIX, `~/.local/state/atestframework/` resolved from the password database) and is not overridable by environment variables or consumer configuration.
-   - The anchor is created once, exclusively, by the operator through `tools/establish_host_admission_authority.py`. Re-anchoring to a different root, or adding protected declarations after establishment, is refused.
+   - The anchor is created once, exclusively, through `tools/establish_host_admission_authority.py`. Re-anchoring to a different root, or adding protected declarations after establishment, is refused.
+   - The exact anchor configuration is prepared and verified before installation. `--verify-only` runs every establishment check without writing the anchor, the registry root or any other file. The checks are: the registry root exists canonically; each protected declaration verifies against its configurations; declarations do not repeat an identity or port; the registry root and every registered target stay clear of protected storage, configurations, disposition and ports; and no emulator configuration under the declared completeness scan roots mounts protected storage unless it is declared for that target. A configuration whose mounted storage cannot be determined refuses the scan.
+   - Installing the anchor is routine authorised configuration carried out by the local agent (Cursor) within an authorised objective ([`ADR-0012`](0012-objective-level-operator-authorisation.md)). It is not a manual operator task.
    - Without an anchor, all disposable admission is refused. A requested registry location that is not canonically identical to the anchored root is refused, so a duplicate registration under another root cannot bypass a hold.
 
 10. **Durable disposition initialisation at registration:**
@@ -78,9 +80,14 @@ The following requirements correct weaknesses demonstrated during review of the 
     - `LifecycleRunner` binds every real-target loopback adapter run to the registered target before scope validation, disposition handling and contact: the disposition store must be the registration's authoritative directory, ownership must be the registered `machine_id`, and the strict disposition must be admissible.
     - The registered objective grant is enforced in full: permitted adapters, capabilities, prepare, execute (`permitted_execute_ops`, none unless declared) and cleanup operations, and allowed commands. An endpoint or session verification alone never admits contact.
     - Each contact requires a genuine binding issued by the framework and live `ManagedSession` admission. `disposable_lifecycle` without `registered_target` is refused.
+    - A binding is admission for one run under one managed session. Binding requires live `ManagedSession` admission and records that session's identifier, emulator PID and creation token. Once the run holds the execution exclusion, the runner attaches the binding to the run identifier. Every contact then requires the bound run still to hold the authoritative exclusion (same run identifier, in progress, owned by this process) under the same session. Before attachment, only scope validation is admitted, never contact.
+    - The runner revokes the binding when the run ends on every path: completion, refusal, interruption and exception, including exceptions that propagate out of the run. A revoked binding, or a reference to it retained by an adapter or any other caller, admits no further contact.
 
 13. **Acceptance verdict independent of teardown:**
     Consumer acceptance is derived from complete, valid retained evidence: the actual recorded command return code, every evidence index item durably persisted, digest-verified durable artefacts, the expected disposition transition and the expected follow-up outcome. Verified teardown is reported separately and never implies workload or evidence acceptance. Demonstrated defect detection (`DEFECT_DETECTION_DEMONSTRATED`) is distinct from a functional application PASS.
+    - Acceptance validates what the retained evidence means, not merely its presence and digests. Each post-cleanup observation's raw data must entail its semantic claim and agree with the final lifecycle evidence for the same run.
+    - `FUNCTIONAL_PASS` requires satisfied assertions, a target verified healthy, orderly termination, confirmed filesystem cleanup, and measured reclamation within the sealed tolerance (at most 64 bytes), with no lifecycle issue, failed stage or message.
+    - `DEFECT_DETECTION_DEMONSTRATED` requires the same healthy, orderly and cleaned-up evidence, with reclamation beyond the sealed tolerance as the only failure. The single lifecycle issue, the Stage 8 detail, the run message and the taint reason must each be exactly the reclamation failure for the measured values. Any additional failure is `REJECTED`, so defect detection cannot mask it.
 
 ## Rationale
 
@@ -99,7 +106,7 @@ The following requirements correct weaknesses demonstrated during review of the 
 
 - Provisioning a new disposable target requires explicit host-side registration and objective grant metadata before `atest` or `ManagedSession` will admit it.
 - Writable directory mounts containing symlinks or Windows junctions pointing outside the mount root or into another target's storage are refused rather than silently followed.
-- Each host requires a one-time, operator-established admission authority anchor before any disposable target is admitted.
+- Each host requires a one-time admission authority anchor, installed as routine authorised configuration after verify-only preparation, before any disposable target is admitted.
 - Registrations created before requirement 10 (`amigaos31-a4000-indep-1` to `indep-5`) lack durable initialisation and are refused. They are held or uninitialised in any case and are preserved unchanged; they are not migrated.
 
 ### Operational Implications

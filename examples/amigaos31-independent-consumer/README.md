@@ -83,9 +83,9 @@ teardown is reported separately; it is necessary but never sufficient.
 
 | Verdict | Exit code | Meaning |
 | --- | --- | --- |
-| `FUNCTIONAL_PASS` | 0 | Workload passed, disposition stayed `CLEAN`, and the wrong-expected follow-up produced a clean functional `FAIL`. |
-| `DEFECT_DETECTION_DEMONSTRATED` | 2 | Assertions were satisfied, but post-cleanup reclamation failed beyond tolerance; the target was tainted with this run's identifier and the follow-up was refused before contact. This is **not** a functional application PASS. |
-| `REJECTED` | 1 | Any required criterion is unmet or unverifiable. |
+| `FUNCTIONAL_PASS` | 0 | Workload passed, reclamation stayed within the sealed tolerance with no other issue, disposition stayed `CLEAN`, and the wrong-expected follow-up produced a clean functional `FAIL`. |
+| `DEFECT_DETECTION_DEMONSTRATED` | 2 | Post-cleanup reclamation exceeded the sealed tolerance and that was the only failure; the target was tainted with this run's identifier and the follow-up was refused before contact. This is **not** a functional application PASS. |
+| `REJECTED` | 1 | Any required criterion is unmet or unverifiable, including any failure in addition to reclamation. |
 
 Every verdict other than `REJECTED` requires all of the following:
 
@@ -95,7 +95,8 @@ Every verdict other than `REJECTED` requires all of the following:
 - all 9 durable artefacts reload with verified digests;
 - evidence completeness is `COMPLETE`, and the retained `result.json` matches the reported result;
 - the **actual** command return code recorded in `05_execute` evidence is 0, and the independent `C:Avail` oracle is satisfied;
-- the disposition was `CLEAN` before the run.
+- the disposition was `CLEAN` before the run;
+- the retained evidence means what the verdict claims, not merely that it is present and intact: the Stage 6 assertions were satisfied, the post-cleanup observations show a target verified healthy, orderly termination and owned files confirmed absent, and reclamation was measured consistently against a sealed tolerance of at most 64 bytes.
 
 ## Offline reassessment
 

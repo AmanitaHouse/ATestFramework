@@ -338,6 +338,12 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   adapter to the authoritative disposition and registered grant; acceptance
   verdict independent of teardown. Verified offline against retained evidence;
   no target provisioned or contacted.
+- Final correction pass: admission bound to the active run and managed session
+  and revoked on every run exit; acceptance validates the meaning of the
+  retained evidence (health, orderly termination, confirmed cleanup, measured
+  reclamation, no masked failures); exact host authority configuration
+  prepared and verified without installing the anchor, whose installation is
+  routine authorised configuration rather than an operator task.
   - Historical `disposable-amigaos-a4000` (`TAINTED`), `v0.1.0rc1`, and
     `v0.1.0rc2` preserved untouched.
   - Acceptance record:
