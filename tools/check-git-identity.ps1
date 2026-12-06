@@ -77,25 +77,14 @@ function Test-CommitRange([string]$Old, [string]$New) {
 }
 
 function Test-TagIntroducedAncestry([string]$LocalSha, [string]$RemoteSha) {
+    # Always verify the full tagged ancestry. Do not exclude remote-tracking refs
+    # (they may be stale and would hide non-canonical ancestors).
     $commit = git rev-parse "$LocalSha^{commit}" 2>$null
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($commit)) {
         throw "git-identity: cannot resolve tagged commit from $LocalSha"
     }
-    if ([string]::IsNullOrWhiteSpace($RemoteSha) -or $RemoteSha -eq $ZeroSha) {
-        $remotes = @(git rev-parse --remotes 2>$null)
-        if ($remotes.Count -gt 0) {
-            $shas = Get-CommitList $commit "--not" "--remotes"
-            foreach ($sha in $shas) { Test-CommitObject $sha }
-        } else {
-            Test-CommitRange $ZeroSha $commit
-        }
-    } else {
-        $oldCommit = git rev-parse "$RemoteSha^{commit}" 2>$null
-        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($oldCommit)) {
-            throw "git-identity: cannot resolve previous remote tag commit from $RemoteSha"
-        }
-        Test-CommitRange $oldCommit $commit
-    }
+    [void]$RemoteSha
+    Test-CommitRange $ZeroSha $commit
 }
 
 switch ($Mode) {

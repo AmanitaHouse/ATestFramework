@@ -146,33 +146,23 @@ verify_range() {
   fi
 }
 
-# Verify identities for commits introduced by a tag push.
+# Verify identities for the complete ancestry of a tagged commit.
+# Do not exclude remote-tracking refs (they may be stale and would hide defects).
 verify_tag_introduced_ancestry() {
   local local_sha="$1"
   local remote_sha="$2"
-  local commit old_commit remotes_out
+  local commit
 
   commit="$(git rev-parse "${local_sha}^{commit}")" || {
     echo "git-identity: cannot resolve tagged commit from $local_sha" >&2
     return 1
   }
 
-  if [[ -z "$remote_sha" || "$remote_sha" == "$ZERO_SHA" ]]; then
-    # New tag: check commits reachable from the tag that are not already on remotes.
-    remotes_out="$(git rev-parse --remotes 2>/dev/null || true)"
-    if [[ -n "$remotes_out" ]]; then
-      list_commits "$commit" --not --remotes | verify_commit_list
-    else
-      # No remotes configured — fail closed by verifying full tagged ancestry.
-      verify_range "$ZERO_SHA" "$commit"
-    fi
-  else
-    old_commit="$(git rev-parse "${remote_sha}^{commit}")" || {
-      echo "git-identity: cannot resolve previous remote tag commit from $remote_sha" >&2
-      return 1
-    }
-    verify_range "$old_commit" "$commit"
-  fi
+  # Always verify the full tagged ancestry. Do not subtract remote-tracking
+  # refs: they may be stale and would hide non-canonical ancestors.
+  # remote_sha is retained for hook compatibility / future differential checks.
+  : "${remote_sha:=$ZERO_SHA}"
+  verify_range "$ZERO_SHA" "$commit"
 }
 
 case "$mode" in

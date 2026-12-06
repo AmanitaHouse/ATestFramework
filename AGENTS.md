@@ -53,6 +53,13 @@ Agents differ in what they can see (see also [`CONTRIBUTING.md`](CONTRIBUTING.md
   - Opening, modifying, or merging Pull Requests.
   - Modifying GitHub repository or branch protection settings.
   - Running destructive Git operations (including history rewrite and force-push).
+- **Pull Request updates — no interactive forms:** When PR creation or
+  modification is already authorised, update Pull Requests **directly** via
+  `gh` / the GitHub REST API (for example `gh pr edit`, `gh api`). Do **not**
+  use interactive MCP/Cursor PR update forms, confirmation cards, or other
+  intermediate administrative approval steps that block completion. Only
+  **final squash-and-merge** (or equivalent merge into `main`) remains reserved
+  for explicit operator authorisation.
 - **Physical target safety:** Do **not** inspect, interrogate, modify, or execute tests against the physical ApolloOS target (or any other physical target hardware) without explicit operator authorisation and compliance with the framework's safety gates.
 
 ## 4. Sensitive Data Protection

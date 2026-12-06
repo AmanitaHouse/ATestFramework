@@ -1,0 +1,15 @@
+---
+description: Update ATestFramework PRs directly via gh/API; never interactive forms
+alwaysApply: true
+---
+
+# GitHub Pull Request updates (ATestFramework)
+
+When creating or modifying Pull Requests under existing operator authorisation:
+
+- Update PRs **directly** with `gh` or the GitHub REST API (for example `gh pr edit`, `gh api repos/.../pulls/...`).
+- Do **not** use interactive MCP/Cursor PR update forms, confirmation cards, or other intermediate administrative approvals that pause the agent waiting for a UI submit.
+- Do **not** ask the operator to approve intermediate PR metadata edits once PR work is already authorised.
+- Only **final merge into `main`** (typically squash-and-merge) remains reserved for explicit operator authorisation.
+
+This is a standing repository rule, not a case-specific exception. See also `AGENTS.md` Section 3.

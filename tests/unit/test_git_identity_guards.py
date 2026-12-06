@@ -123,6 +123,12 @@ def test_check_script_documents_fail_closed_enumeration():
     assert "failed to enumerate ancestry" in text
     assert "verify_tag_introduced_ancestry" in text
     assert "list_commits" in text
+    # Must not skip ancestry via potentially stale remote-tracking refs.
+    assert "--not --remotes" not in text
+    assert "rev-list" in text
+    fn = text.split("verify_tag_introduced_ancestry()", 1)[-1].split("\ncase ", 1)[0]
+    assert "verify_range" in fn
+    assert "ZERO_SHA" in fn or '"$ZERO_SHA"' in fn or "$ZERO_SHA" in fn
 
 
 @requires_bash
@@ -155,11 +161,16 @@ def test_verify_range_refuses_bad_ancestry_commit(tmp_path: Path):
 
 
 @requires_bash
-def test_pre_push_tag_verifies_introduced_ancestry(tmp_path: Path):
+def test_pre_push_tag_verifies_complete_ancestry(tmp_path: Path):
     """Annotated tag whose tip is canonical but ancestry is not must be refused."""
     repo = _init_repo(tmp_path / "r")
-    _commit(repo, "bad-root", _bad_env())
+    bad_root = _commit(repo, "bad-root", _bad_env())
     tip = _commit(repo, "good-tip", _canon_env())
+    # Stale remote-tracking ref that would hide the bad ancestor if --not --remotes
+    # were used: point a fake origin/main at tip while the bad root remains in history.
+    _git(repo, "update-ref", "refs/remotes/origin/main", tip)
+    assert _git(repo, "rev-parse", "refs/remotes/origin/main").stdout.strip() == tip
+    assert bad_root != tip
     _git(repo, "tag", "-a", "v-bad-ancestry", "-m", "tag", tip, env=_canon_env())
     tag_sha = _git(repo, "rev-parse", "refs/tags/v-bad-ancestry").stdout.strip()
     stdin = f"refs/tags/v-bad-ancestry {tag_sha} refs/tags/v-bad-ancestry {ZERO}\n"
