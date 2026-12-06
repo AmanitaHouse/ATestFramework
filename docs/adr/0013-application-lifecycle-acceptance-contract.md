@@ -1,10 +1,10 @@
 # ADR-0013: Application Lifecycle Acceptance Contract
 
 - **Status:** Accepted (offline foundation); genuine disposable WinUAE
-  observation-mechanism evidence accepted under a separate objective
-  (`ba06198e`, reclaim Δ=0; disposition admission hold retained); PR #35
-  prepared for squash-and-merge (physical/AE still blocked; Echo is not
-  long-running lifecycle proof)
+  observation-mechanism evidence accepted and closed (`ba06198e`, reclaim Δ=0;
+  PR #35 `991766d`). Successor authorised: ApolloExplorer disposable lifecycle
+  adoption (recovery before re-admission; AE logic remains consumer-owned;
+  physical ApolloOS still blocked; Echo is not long-running lifecycle proof)
 - **Decision Basis:** Agreed Requirement (operator-authorised post-`0.1.0rc1` objective)
 - **Date:** 2026-12-06
 - **Accepted on `main`:** PR #33 merge `2faa5f3373fb41eb1161b3383c4c3b13a773f02e`
