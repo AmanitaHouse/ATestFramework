@@ -1,17 +1,25 @@
 """Generic application-lifecycle acceptance contract (post-0.1.0rc1 development).
 
 Independent of any one consumer application. The runner validates structured
-lifecycle evidence; adapter-declared success flags are never sufficient alone.
+lifecycle evidence bound to a verified objective, target, session and run.
+Adapter-declared success flags and opt-in booleans are never sufficient alone.
+
+Trusted consumer extensions remain outside any sandbox guarantee: registration
+is a trust boundary, not an isolation mechanism.
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 
 LIFECYCLE_CAPABILITY = "lifecycle.application"
+_AUTH_SEAL = object()
+
+# Maximum reclaim tolerance the framework will ever honour (fail-closed clamp).
+ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES = 64
 
 
 class TerminationClass(str, Enum):
@@ -20,6 +28,18 @@ class TerminationClass(str, Enum):
     PORT_CLOSED_WITHOUT_ORDERLY = "PORT_CLOSED_WITHOUT_ORDERLY"
     STILL_RUNNING = "STILL_RUNNING"
     UNKNOWN = "UNKNOWN"
+
+
+class EvidenceProvenance(str, Enum):
+    """Distinguishes harness builders from claimed target observations."""
+
+    SIMULATED = "simulated"
+    OBSERVED = "observed"
+
+
+class VerificationStage(str, Enum):
+    EXECUTE = "execute"
+    POST_CLEANUP = "post_cleanup"
 
 
 class LifecyclePhase(str, Enum):
@@ -31,13 +51,159 @@ class LifecyclePhase(str, Enum):
 
 
 @dataclass(frozen=True)
+class PermittedOperation:
+    """One execute operation admitted under a sealed lifecycle objective."""
+
+    op: str
+    # Every listed arg must match exactly; extra args on the test op are refused.
+    args: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if type(self.op) is not str or not self.op.strip():  # noqa: E721
+            raise PermissionError("permitted operation name must be a non-empty str")
+        if not isinstance(self.args, Mapping):
+            raise PermissionError("permitted operation args must be a mapping")
+
+
+@dataclass(frozen=True)
+class LifecycleObjectiveAuthorisation:
+    """Sealed objective binding: target, session, test and permitted ops/args.
+
+    Adapter opt-in flags alone cannot mint this object. Construction requires
+    ``seal_lifecycle_objective_authorisation``.
+    """
+
+    objective_id: str
+    target_id: str
+    session_id: str
+    test_id: str
+    permitted_operations: tuple[PermittedOperation, ...]
+    max_reclaim_tolerance_bytes: int = 0
+    fictional: bool = True
+    _seal: object = field(default=None, repr=False, compare=False)
+    _state: dict = field(default_factory=dict, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self._seal is not _AUTH_SEAL:
+            raise PermissionError(
+                "LifecycleObjectiveAuthorisation requires "
+                "seal_lifecycle_objective_authorisation; forged construction refused"
+            )
+        for name in ("objective_id", "target_id", "session_id", "test_id"):
+            value = getattr(self, name)
+            if type(value) is not str or not value.strip():  # noqa: E721
+                raise PermissionError(f"lifecycle authorisation {name} must be non-empty")
+        if type(self.fictional) is not bool:  # noqa: E721
+            raise PermissionError("lifecycle authorisation fictional must be a Boolean")
+        if type(self.max_reclaim_tolerance_bytes) is not int:  # noqa: E721
+            raise PermissionError("max_reclaim_tolerance_bytes must be int")
+        if (
+            self.max_reclaim_tolerance_bytes < 0
+            or self.max_reclaim_tolerance_bytes > ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES
+        ):
+            raise PermissionError(
+                "max_reclaim_tolerance_bytes out of admitted range "
+                f"[0, {ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES}]"
+            )
+        if not self.permitted_operations:
+            raise PermissionError("lifecycle authorisation requires permitted operations")
+
+    def is_genuine(self) -> bool:
+        return self._seal is _AUTH_SEAL
+
+    @property
+    def run_id(self) -> str | None:
+        value = self._state.get("run_id")
+        return value if isinstance(value, str) and value.strip() else None
+
+    def bind_run(self, run_id: str) -> None:
+        if type(run_id) is not str or not run_id.strip():  # noqa: E721
+            raise PermissionError("run_id must be a non-empty str")
+        if self._state.get("run_id"):
+            raise PermissionError("lifecycle authorisation already bound to a run")
+        self._state["run_id"] = run_id
+
+    def permits(self, op_name: str, args: Mapping[str, Any]) -> bool:
+        key = op_name.strip().lower()
+        for permitted in self.permitted_operations:
+            if permitted.op.strip().lower() != key:
+                continue
+            # Exact arg set: test may not add undeclared arguments.
+            if set(args.keys()) != set(permitted.args.keys()):
+                return False
+            return all(args.get(k) == v for k, v in permitted.args.items())
+        return False
+
+    def to_public_dict(self) -> dict[str, Any]:
+        return {
+            "objective_id": self.objective_id,
+            "target_id": self.target_id,
+            "session_id": self.session_id,
+            "test_id": self.test_id,
+            "run_id": self.run_id,
+            "fictional": self.fictional,
+            "max_reclaim_tolerance_bytes": self.max_reclaim_tolerance_bytes,
+            "permitted_operations": [
+                {"op": p.op, "args": dict(p.args)} for p in self.permitted_operations
+            ],
+        }
+
+
+def seal_lifecycle_objective_authorisation(
+    *,
+    objective_id: str,
+    target_id: str,
+    session_id: str,
+    test_id: str,
+    permitted_operations: Sequence[PermittedOperation | Mapping[str, Any]],
+    max_reclaim_tolerance_bytes: int = 0,
+    fictional: bool = True,
+) -> LifecycleObjectiveAuthorisation:
+    ops: list[PermittedOperation] = []
+    for item in permitted_operations:
+        if isinstance(item, PermittedOperation):
+            ops.append(item)
+        else:
+            ops.append(
+                PermittedOperation(
+                    op=str(item["op"]),
+                    args=dict(item.get("args") or {}),
+                )
+            )
+    return LifecycleObjectiveAuthorisation(
+        objective_id=objective_id,
+        target_id=target_id,
+        session_id=session_id,
+        test_id=test_id,
+        permitted_operations=tuple(ops),
+        max_reclaim_tolerance_bytes=max_reclaim_tolerance_bytes,
+        fictional=fictional,
+        _seal=_AUTH_SEAL,
+    )
+
+
+def is_genuine_lifecycle_authorisation(auth: Any) -> bool:
+    return isinstance(auth, LifecycleObjectiveAuthorisation) and auth.is_genuine()
+
+
+@dataclass(frozen=True)
+class LifecycleEvidenceBinding:
+    """Expected binding for evidence belonging to the current run."""
+
+    run_id: str
+    objective_id: str
+    target_id: str
+    session_id: str
+    allow_simulated: bool
+
+
+@dataclass(frozen=True)
 class PhaseRecord:
     """One mandatory lifecycle phase with independently checkable fields."""
 
     completed: bool
     observer: str
     detail: str = ""
-    # Adapter may claim success; runner still requires completed+observer.
     adapter_claimed_ok: bool = False
 
 
@@ -86,7 +252,6 @@ class ResourceReclaimObservation:
     observed: bool
     baseline_free_bytes: int | None = None
     final_free_bytes: int | None = None
-    # Allow small measurement jitter; exact equality when tolerance_bytes == 0.
     tolerance_bytes: int = 0
     observer: str = "unspecified"
 
@@ -115,15 +280,20 @@ class ApplicationLifecycleEvidence:
     termination: ProcessTerminationObservation
     filesystem: FilesystemCleanupObservation
     resources: ResourceReclaimObservation
+    provenance: EvidenceProvenance
+    verification_stage: VerificationStage
+    run_id: str = ""
+    objective_id: str = ""
+    target_id: str = ""
+    session_id: str = ""
     session_owned_paths: tuple[str, ...] = ()
-    # Explicitly ignored by validate_application_lifecycle_evidence alone.
     adapter_declared_success: bool = False
     notes: str = ""
 
     def to_public_dict(self) -> dict[str, Any]:
         data = asdict(self)
-        # dataclasses.asdict leaves str-Enum members as Enum objects; JSON and
-        # round-trip validation need the plain value string.
+        data["provenance"] = self.provenance.value
+        data["verification_stage"] = self.verification_stage.value
         classification = self.termination.classification
         data["termination"]["classification"] = (
             classification.value
@@ -138,11 +308,36 @@ def lifecycle_required(defn: object) -> bool:
     return LIFECYCLE_CAPABILITY in set(caps)
 
 
+def _require_bool(value: Any, field: str) -> bool:
+    if type(value) is not bool:  # noqa: E721
+        raise TypeError(f"{field} must be bool")
+    return value
+
+
+def _require_int(value: Any, field: str) -> int:
+    if type(value) is not int:  # noqa: E721
+        raise TypeError(f"{field} must be int")
+    return value
+
+
+def _require_str(value: Any, field: str, *, allow_empty: bool = False) -> str:
+    if type(value) is not str:  # noqa: E721
+        raise TypeError(f"{field} must be str")
+    if not allow_empty and not value.strip():
+        raise ValueError(f"{field} must be non-empty")
+    return value
+
+
 def validate_application_lifecycle_evidence(
     evidence: ApplicationLifecycleEvidence | Mapping[str, Any] | None,
     *,
-    require_filesystem_clean: bool = True,
-    require_resource_reclaim: bool = True,
+    binding: LifecycleEvidenceBinding | None = None,
+    verification_stage: VerificationStage | str = VerificationStage.EXECUTE,
+    authoritative_owned_paths: Sequence[str] | None = None,
+    framework_baseline_free_bytes: int | None = None,
+    max_tolerance_bytes: int = 0,
+    require_filesystem_clean: bool | None = None,
+    require_resource_reclaim: bool | None = None,
 ) -> list[str]:
     """Fail-closed independent validation. Does not trust adapter_declared_success."""
 
@@ -156,28 +351,80 @@ def validate_application_lifecycle_evidence(
         except (KeyError, TypeError, ValueError) as exc:
             return [f"application lifecycle evidence malformed: {exc}"]
 
+    if isinstance(verification_stage, VerificationStage):
+        stage = verification_stage
+    else:
+        stage = VerificationStage(str(verification_stage))
+    if evidence.verification_stage != stage:
+        issues.append(
+            f"verification_stage mismatch: evidence={evidence.verification_stage.value}, "
+            f"expected={stage.value}"
+        )
+
+    if binding is not None:
+        for attr, expected in (
+            ("run_id", binding.run_id),
+            ("objective_id", binding.objective_id),
+            ("target_id", binding.target_id),
+            ("session_id", binding.session_id),
+        ):
+            actual = getattr(evidence, attr)
+            if not actual:
+                issues.append(f"lifecycle evidence unbound: missing {attr}")
+            elif actual != expected:
+                issues.append(
+                    f"lifecycle evidence {attr} mismatch: "
+                    f"evidence={actual!r}, expected={expected!r}"
+                )
+        if evidence.provenance == EvidenceProvenance.SIMULATED and not binding.allow_simulated:
+            issues.append(
+                "simulated lifecycle evidence refused for non-fictional objective"
+            )
+        if evidence.provenance == EvidenceProvenance.OBSERVED and binding.allow_simulated:
+            # Fictional harness may only emit simulated provenance.
+            issues.append(
+                "observed provenance refused under fictional/simulated authorisation"
+            )
+    else:
+        issues.append("lifecycle evidence binding missing")
+
     if evidence.adapter_declared_success and not (
         evidence.startup.completed
         and evidence.readiness.completed
         and evidence.execution.completed
-        and evidence.shutdown.completed
-        and evidence.reclamation.completed
     ):
         issues.append(
             "adapter_declared_success is insufficient without completed phase records"
         )
 
-    for phase_name, phase in (
+    # Execute-stage mandatory phases.
+    execute_phases = (
         ("startup", evidence.startup),
         ("readiness", evidence.readiness),
         ("execution", evidence.execution),
-        ("shutdown", evidence.shutdown),
-        ("reclamation", evidence.reclamation),
-    ):
+    )
+    for phase_name, phase in execute_phases:
         if not phase.completed:
             issues.append(f"lifecycle phase not completed: {phase_name}")
         if not str(phase.observer).strip():
             issues.append(f"lifecycle phase missing observer: {phase_name}")
+
+    if stage == VerificationStage.POST_CLEANUP:
+        for phase_name, phase in (
+            ("shutdown", evidence.shutdown),
+            ("reclamation", evidence.reclamation),
+        ):
+            if not phase.completed:
+                issues.append(f"lifecycle phase not completed: {phase_name}")
+            if not str(phase.observer).strip():
+                issues.append(f"lifecycle phase missing observer: {phase_name}")
+    else:
+        # Mid-run: incomplete shutdown/reclamation is allowed only when not yet
+        # claiming orderly post-cleanup success; crash/SF still fail below.
+        if evidence.shutdown.completed and not str(evidence.shutdown.observer).strip():
+            issues.append("lifecycle phase missing observer: shutdown")
+        if evidence.reclamation.completed and not str(evidence.reclamation.observer).strip():
+            issues.append("lifecycle phase missing observer: reclamation")
 
     health = evidence.target_health
     if not health.observed:
@@ -211,8 +458,36 @@ def validate_application_lifecycle_evidence(
             if term.listen_port_open is True:
                 issues.append("ORDERLY termination but listen port still open")
 
+    fs_required = (
+        require_filesystem_clean
+        if require_filesystem_clean is not None
+        else stage == VerificationStage.POST_CLEANUP
+    )
+    res_required = (
+        require_resource_reclaim
+        if require_resource_reclaim is not None
+        else stage == VerificationStage.POST_CLEANUP
+    )
+
     fs = evidence.filesystem
-    if require_filesystem_clean:
+    auth_paths = tuple(authoritative_owned_paths or ())
+    if authoritative_owned_paths is not None:
+        claimed = set(fs.owned_paths) | set(evidence.session_owned_paths)
+        missing = [p for p in auth_paths if p not in claimed]
+        if missing:
+            issues.append(
+                "session-owned paths omitted from lifecycle evidence: "
+                + ", ".join(missing)
+            )
+        # Contradictory: evidence lists foreign paths not in authoritative set.
+        extra = sorted(p for p in fs.owned_paths if p not in set(auth_paths))
+        if extra and stage == VerificationStage.POST_CLEANUP:
+            issues.append(
+                "filesystem owned_paths contradict authoritative session ownership: "
+                + ", ".join(extra)
+            )
+
+    if fs_required:
         if not fs.observed:
             issues.append("filesystem cleanup observation missing")
         elif fs.still_present:
@@ -222,7 +497,25 @@ def validate_application_lifecycle_evidence(
             )
 
     res = evidence.resources
-    if require_resource_reclaim:
+    if type(res.tolerance_bytes) is not int or res.tolerance_bytes < 0:  # noqa: E721
+        issues.append("resources.tolerance_bytes malformed")
+    elif res.tolerance_bytes > max_tolerance_bytes:
+        issues.append(
+            "excessive reclaim tolerance: "
+            f"evidence={res.tolerance_bytes}, allowed={max_tolerance_bytes}"
+        )
+
+    if framework_baseline_free_bytes is not None:
+        if res.baseline_free_bytes is None:
+            issues.append("resources.baseline_free_bytes missing")
+        elif res.baseline_free_bytes != framework_baseline_free_bytes:
+            issues.append(
+                "resources.baseline_free_bytes does not match framework-captured "
+                f"baseline: evidence={res.baseline_free_bytes}, "
+                f"framework={framework_baseline_free_bytes}"
+            )
+
+    if res_required:
         if not res.observed:
             issues.append("baseline-relative resource reclaim observation missing")
         elif not res.restored:
@@ -235,59 +528,170 @@ def validate_application_lifecycle_evidence(
 
 
 def _from_mapping(data: Mapping[str, Any]) -> ApplicationLifecycleEvidence:
-    def phase(key: str) -> PhaseRecord:
+    unknown = set(data.keys()) - {
+        "startup",
+        "readiness",
+        "execution",
+        "shutdown",
+        "reclamation",
+        "target_health",
+        "termination",
+        "filesystem",
+        "resources",
+        "provenance",
+        "verification_stage",
+        "run_id",
+        "objective_id",
+        "target_id",
+        "session_id",
+        "session_owned_paths",
+        "adapter_declared_success",
+        "notes",
+    }
+    if unknown:
+        raise ValueError(f"unknown evidence fields: {sorted(unknown)}")
+
+    def phase_strict(key: str) -> PhaseRecord:
         raw = data[key]
+        if not isinstance(raw, Mapping):
+            raise TypeError(f"{key} must be an object")
+        detail = raw.get("detail", "")
+        if detail is None:
+            detail = ""
+        claimed = raw.get("adapter_claimed_ok", False)
         return PhaseRecord(
-            completed=bool(raw["completed"]),
-            observer=str(raw.get("observer", "")),
-            detail=str(raw.get("detail", "")),
-            adapter_claimed_ok=bool(raw.get("adapter_claimed_ok", False)),
+            completed=_require_bool(raw["completed"], f"{key}.completed"),
+            observer=_require_str(
+                raw.get("observer", ""), f"{key}.observer", allow_empty=True
+            ),
+            detail=_require_str(detail, f"{key}.detail", allow_empty=True),
+            adapter_claimed_ok=_require_bool(claimed, f"{key}.adapter_claimed_ok"),
         )
 
     th = data["target_health"]
+    if not isinstance(th, Mapping):
+        raise TypeError("target_health must be an object")
     term = data["termination"]
+    if not isinstance(term, Mapping):
+        raise TypeError("termination must be an object")
     fs = data["filesystem"]
+    if not isinstance(fs, Mapping):
+        raise TypeError("filesystem must be an object")
     res = data["resources"]
+    if not isinstance(res, Mapping):
+        raise TypeError("resources must be an object")
+
+    classification_raw = term["classification"]
+    if type(classification_raw) is not str:  # noqa: E721
+        raise TypeError("termination.classification must be str")
+    try:
+        classification = TerminationClass(classification_raw)
+    except ValueError as exc:
+        raise ValueError(f"invalid termination.classification: {classification_raw!r}") from exc
+
+    provenance = EvidenceProvenance(_require_str(data["provenance"], "provenance"))
+    verification_stage = VerificationStage(
+        _require_str(data["verification_stage"], "verification_stage")
+    )
+
+    baseline = res.get("baseline_free_bytes")
+    final = res.get("final_free_bytes")
+    if baseline is not None:
+        baseline = _require_int(baseline, "resources.baseline_free_bytes")
+    if final is not None:
+        final = _require_int(final, "resources.final_free_bytes")
+    tolerance = res.get("tolerance_bytes", 0)
+    tolerance = _require_int(tolerance, "resources.tolerance_bytes")
+
+    sf_code = th.get("software_failure_code")
+    if sf_code is not None:
+        sf_code = _require_str(sf_code, "target_health.software_failure_code")
+
+    listen_port = term.get("listen_port_open")
+    if listen_port is not None:
+        listen_port = _require_bool(listen_port, "termination.listen_port_open")
+
+    owned = tuple(
+        _require_str(p, "filesystem.owned_paths[]")
+        for p in (fs.get("owned_paths") or ())
+    )
+    still = tuple(
+        _require_str(p, "filesystem.still_present[]")
+        for p in (fs.get("still_present") or ())
+    )
+    session_paths = tuple(
+        _require_str(p, "session_owned_paths[]")
+        for p in (data.get("session_owned_paths") or ())
+    )
+
     return ApplicationLifecycleEvidence(
-        startup=phase("startup"),
-        readiness=phase("readiness"),
-        execution=phase("execution"),
-        shutdown=phase("shutdown"),
-        reclamation=phase("reclamation"),
+        startup=phase_strict("startup"),
+        readiness=phase_strict("readiness"),
+        execution=phase_strict("execution"),
+        shutdown=phase_strict("shutdown"),
+        reclamation=phase_strict("reclamation"),
         target_health=TargetHealthObservation(
-            observed=bool(th["observed"]),
-            healthy=bool(th["healthy"]),
-            software_failure_detected=bool(th["software_failure_detected"]),
-            software_failure_code=th.get("software_failure_code"),
-            alert_text=str(th.get("alert_text", "")),
-            observer=str(th.get("observer", "unspecified")),
+            observed=_require_bool(th["observed"], "target_health.observed"),
+            healthy=_require_bool(th["healthy"], "target_health.healthy"),
+            software_failure_detected=_require_bool(
+                th["software_failure_detected"],
+                "target_health.software_failure_detected",
+            ),
+            software_failure_code=sf_code,
+            alert_text=_require_str(
+                th.get("alert_text", ""), "target_health.alert_text", allow_empty=True
+            ),
+            observer=_require_str(
+                th.get("observer", "unspecified"), "target_health.observer"
+            ),
         ),
         termination=ProcessTerminationObservation(
-            observed=bool(term["observed"]),
-            classification=TerminationClass(str(term["classification"])),
-            listen_port_open=term.get("listen_port_open"),
-            orderly_shutdown_acknowledged=bool(
-                term.get("orderly_shutdown_acknowledged", False)
+            observed=_require_bool(term["observed"], "termination.observed"),
+            classification=classification,
+            listen_port_open=listen_port,
+            orderly_shutdown_acknowledged=_require_bool(
+                term.get("orderly_shutdown_acknowledged", False),
+                "termination.orderly_shutdown_acknowledged",
             ),
-            observer=str(term.get("observer", "unspecified")),
-            detail=str(term.get("detail", "")),
+            observer=_require_str(
+                term.get("observer", "unspecified"), "termination.observer"
+            ),
+            detail=_require_str(
+                term.get("detail", ""), "termination.detail", allow_empty=True
+            ),
         ),
         filesystem=FilesystemCleanupObservation(
-            observed=bool(fs["observed"]),
-            owned_paths=tuple(fs.get("owned_paths") or ()),
-            still_present=tuple(fs.get("still_present") or ()),
-            observer=str(fs.get("observer", "unspecified")),
+            observed=_require_bool(fs["observed"], "filesystem.observed"),
+            owned_paths=owned,
+            still_present=still,
+            observer=_require_str(
+                fs.get("observer", "unspecified"), "filesystem.observer"
+            ),
         ),
         resources=ResourceReclaimObservation(
-            observed=bool(res["observed"]),
-            baseline_free_bytes=res.get("baseline_free_bytes"),
-            final_free_bytes=res.get("final_free_bytes"),
-            tolerance_bytes=int(res.get("tolerance_bytes") or 0),
-            observer=str(res.get("observer", "unspecified")),
+            observed=_require_bool(res["observed"], "resources.observed"),
+            baseline_free_bytes=baseline,
+            final_free_bytes=final,
+            tolerance_bytes=tolerance,
+            observer=_require_str(
+                res.get("observer", "unspecified"), "resources.observer"
+            ),
         ),
-        session_owned_paths=tuple(data.get("session_owned_paths") or ()),
-        adapter_declared_success=bool(data.get("adapter_declared_success", False)),
-        notes=str(data.get("notes", "")),
+        provenance=provenance,
+        verification_stage=verification_stage,
+        run_id=_require_str(data.get("run_id", ""), "run_id", allow_empty=True),
+        objective_id=_require_str(
+            data.get("objective_id", ""), "objective_id", allow_empty=True
+        ),
+        target_id=_require_str(data.get("target_id", ""), "target_id", allow_empty=True),
+        session_id=_require_str(
+            data.get("session_id", ""), "session_id", allow_empty=True
+        ),
+        session_owned_paths=session_paths,
+        adapter_declared_success=_require_bool(
+            data.get("adapter_declared_success", False), "adapter_declared_success"
+        ),
+        notes=_require_str(data.get("notes", ""), "notes", allow_empty=True),
     )
 
 
@@ -314,6 +718,9 @@ def disposition_for_lifecycle_issues(issues: list[str]) -> str:
         "unknown",
         "not completed",
         "malformed",
+        "unbound",
+        "mismatch",
+        "omitted",
     )
     if any(tok in joined for tok in incomplete) and "software failure" not in joined:
         if "crash" not in joined and "still present" not in joined:
@@ -328,15 +735,29 @@ def build_orderly_lifecycle_evidence(
     baseline_free_bytes: int,
     final_free_bytes: int | None = None,
     adapter_declared_success: bool = True,
+    provenance: EvidenceProvenance = EvidenceProvenance.SIMULATED,
+    verification_stage: VerificationStage = VerificationStage.EXECUTE,
+    run_id: str = "",
+    objective_id: str = "",
+    target_id: str = "",
+    session_id: str = "",
+    still_present: tuple[str, ...] = (),
+    shutdown_completed: bool = True,
+    reclamation_completed: bool = True,
+    tolerance_bytes: int = 0,
 ) -> ApplicationLifecycleEvidence:
-    """Complete positive evidence bundle (still subject to independent validation)."""
+    """Evidence bundle helper (still subject to independent validation)."""
     final = baseline_free_bytes if final_free_bytes is None else final_free_bytes
     return ApplicationLifecycleEvidence(
         startup=ok_phase(observer, "started"),
         readiness=ok_phase(observer, "ready"),
         execution=ok_phase(observer, "protocol executed"),
-        shutdown=ok_phase(observer, "orderly shutdown"),
-        reclamation=ok_phase(observer, "resources reclaimed"),
+        shutdown=ok_phase(observer, "orderly shutdown")
+        if shutdown_completed
+        else missing_phase(observer),
+        reclamation=ok_phase(observer, "resources reclaimed")
+        if reclamation_completed
+        else missing_phase(observer),
         target_health=TargetHealthObservation(
             observed=True,
             healthy=True,
@@ -353,16 +774,22 @@ def build_orderly_lifecycle_evidence(
         filesystem=FilesystemCleanupObservation(
             observed=True,
             owned_paths=owned_paths,
-            still_present=(),
+            still_present=still_present,
             observer=observer,
         ),
         resources=ResourceReclaimObservation(
             observed=True,
             baseline_free_bytes=baseline_free_bytes,
             final_free_bytes=final,
-            tolerance_bytes=0,
+            tolerance_bytes=tolerance_bytes,
             observer=observer,
         ),
+        provenance=provenance,
+        verification_stage=verification_stage,
+        run_id=run_id,
+        objective_id=objective_id,
+        target_id=target_id,
+        session_id=session_id,
         session_owned_paths=owned_paths,
         adapter_declared_success=adapter_declared_success,
     )

@@ -7,14 +7,23 @@ import pytest
 from atestframework.adapt.simulated import (
     LIFECYCLE_SCENARIO_CLEANUP_FAIL,
     LIFECYCLE_SCENARIO_CRASH_AFTER_PROTOCOL,
+    LIFECYCLE_SCENARIO_CRASH_DURING_CLEANUP,
+    LIFECYCLE_SCENARIO_EXCESSIVE_TOLERANCE,
+    LIFECYCLE_SCENARIO_FABRICATED_UNBOUND,
     LIFECYCLE_SCENARIO_MISSING_HEALTH,
     LIFECYCLE_SCENARIO_OK,
+    LIFECYCLE_SCENARIO_OMIT_OWNED_PATHS,
     LIFECYCLE_SCENARIO_PORT_CLOSED_WITHOUT_ORDERLY,
+    LIFECYCLE_SCENARIO_WRONG_BASELINE,
     SimulatedAdapter,
 )
 from atestframework.disposition.store import TargetDisposition
 from atestframework.extensions import clear_extensions, register_assertion, register_operation
 from atestframework.lifecycle.application_lifecycle import (
+    EvidenceProvenance,
+    LifecycleEvidenceBinding,
+    VerificationStage,
+    seal_lifecycle_objective_authorisation,
     validate_application_lifecycle_evidence,
 )
 from atestframework.lifecycle.runner import LifecycleRunner
@@ -53,6 +62,13 @@ def _lifecycle_def(**overrides):
     )
     base.update(overrides)
     return make_test(**base)
+
+
+def _haystack(result) -> str:
+    stage_details = " ".join((s.detail or "") for s in result.stages)
+    return " ".join(
+        [result.taint_reason or "", stage_details, *result.messages]
+    ).lower()
 
 
 def test_definition_allows_empty_cleanup_for_lifecycle():
@@ -117,16 +133,160 @@ def test_negative_lifecycle_scenarios(store, scenario, expect_substr, dispositio
     )
     assert result.functional == FunctionalVerdict.FAIL
     assert result.tainted
-    stage6 = next(s for s in result.stages if s.stage == 6)
-    haystack = " ".join(
-        [
-            result.taint_reason or "",
-            stage6.detail or "",
-            *result.messages,
-        ]
-    ).lower()
-    assert expect_substr.lower() in haystack
+    assert expect_substr.lower() in _haystack(result)
     assert store.load_target("sim-target").disposition == disposition
+
+
+def test_fabricated_unbound_lifecycle_evidence_refused(store):
+    adapter = SimulatedAdapter(lifecycle_scenario=LIFECYCLE_SCENARIO_FABRICATED_UNBOUND)
+    runner = LifecycleRunner(store, adapter)
+    result = runner.run(
+        _lifecycle_def(
+            execute=[
+                {
+                    "op": "observe_application_lifecycle",
+                    "scenario": LIFECYCLE_SCENARIO_FABRICATED_UNBOUND,
+                }
+            ],
+        )
+    )
+    assert result.functional == FunctionalVerdict.FAIL
+    assert result.tainted
+    assert "mismatch" in _haystack(result) or "unbound" in _haystack(result)
+    # Dimension separation: infrastructure completed the host path.
+    assert result.infrastructure in {
+        InfrastructureOutcome.COMPLETED,
+        InfrastructureOutcome.NOT_ATTEMPTED,
+    }
+
+
+def test_crash_during_or_after_cleanup(store):
+    adapter = SimulatedAdapter(lifecycle_scenario=LIFECYCLE_SCENARIO_CRASH_DURING_CLEANUP)
+    runner = LifecycleRunner(store, adapter)
+    result = runner.run(
+        _lifecycle_def(
+            execute=[
+                {
+                    "op": "observe_application_lifecycle",
+                    "scenario": LIFECYCLE_SCENARIO_CRASH_DURING_CLEANUP,
+                }
+            ],
+        )
+    )
+    assert result.functional == FunctionalVerdict.FAIL
+    assert result.tainted
+    assert "software failure" in _haystack(result) or "crash" in _haystack(result)
+    assert store.load_target("sim-target").disposition == TargetDisposition.TAINTED
+    # Cleanup dimension remains distinct from functional FAIL.
+    assert result.cleanup in {
+        CleanupDisposition.CLEANUP_FAILED,
+        CleanupDisposition.CLEAN,
+        CleanupDisposition.UNCERTAIN,
+    }
+
+
+def test_omitted_owned_paths_fail_closed(store):
+    adapter = SimulatedAdapter(lifecycle_scenario=LIFECYCLE_SCENARIO_OMIT_OWNED_PATHS)
+    runner = LifecycleRunner(store, adapter)
+    result = runner.run(
+        _lifecycle_def(
+            execute=[
+                {
+                    "op": "observe_application_lifecycle",
+                    "scenario": LIFECYCLE_SCENARIO_OMIT_OWNED_PATHS,
+                }
+            ],
+        )
+    )
+    assert result.functional == FunctionalVerdict.FAIL
+    assert "omitted" in _haystack(result)
+    assert store.load_target("sim-target").disposition == TargetDisposition.UNKNOWN
+
+
+def test_incorrect_baseline_and_excessive_tolerance(store):
+    adapter = SimulatedAdapter(lifecycle_scenario=LIFECYCLE_SCENARIO_WRONG_BASELINE)
+    runner = LifecycleRunner(store, adapter)
+    wrong = runner.run(
+        _lifecycle_def(
+            execute=[
+                {
+                    "op": "observe_application_lifecycle",
+                    "scenario": LIFECYCLE_SCENARIO_WRONG_BASELINE,
+                }
+            ],
+        )
+    )
+    assert wrong.functional == FunctionalVerdict.FAIL
+    assert "baseline" in _haystack(wrong)
+
+    adapter2 = SimulatedAdapter(
+        lifecycle_scenario=LIFECYCLE_SCENARIO_EXCESSIVE_TOLERANCE,
+        lifecycle_auth_max_tolerance=0,
+    )
+    runner2 = LifecycleRunner(store, adapter2)
+    # Fresh store target already tainted from prior run — use new store via fixture pattern.
+    from atestframework.disposition.store import DispositionStore
+    from pathlib import Path
+
+    store2 = DispositionStore(Path(store.root).parent / "life-tol")
+    runner2 = LifecycleRunner(store2, adapter2)
+    excess = runner2.run(
+        _lifecycle_def(
+            execute=[
+                {
+                    "op": "observe_application_lifecycle",
+                    "scenario": LIFECYCLE_SCENARIO_EXCESSIVE_TOLERANCE,
+                }
+            ],
+        )
+    )
+    assert excess.functional == FunctionalVerdict.FAIL
+    assert "tolerance" in _haystack(excess)
+
+
+def test_missing_lifecycle_authorisation_blocked(store):
+    adapter = SimulatedAdapter(seal_lifecycle_authorisation_ok=False)
+    runner = LifecycleRunner(store, adapter)
+    result = runner.run(_lifecycle_def())
+    assert result.functional == FunctionalVerdict.NOT_EXECUTED
+    assert result.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert "authorisation" in _haystack(result)
+
+
+def test_mismatched_lifecycle_authorisation_target(store):
+    adapter = SimulatedAdapter(lifecycle_auth_target_id="other-target")
+    runner = LifecycleRunner(store, adapter)
+    result = runner.run(_lifecycle_def())
+    assert result.functional == FunctionalVerdict.NOT_EXECUTED
+    assert result.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert "target" in _haystack(result)
+
+
+def test_mismatched_lifecycle_authorisation_test_id(store):
+    adapter = SimulatedAdapter(lifecycle_auth_test_id="not.this.test")
+    runner = LifecycleRunner(store, adapter)
+    result = runner.run(_lifecycle_def())
+    assert result.functional == FunctionalVerdict.NOT_EXECUTED
+    assert result.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+
+
+def test_explicit_authorisation_ops_mismatch(store):
+    auth = seal_lifecycle_objective_authorisation(
+        objective_id="objective.lifecycle.sim",
+        target_id="sim-target",
+        session_id="session.lifecycle.sim",
+        test_id="lifecycle.contract.sample",
+        permitted_operations=[
+            {"op": "observe_application_lifecycle", "args": {"scenario": "other"}},
+        ],
+        fictional=True,
+    )
+    adapter = SimulatedAdapter()
+    runner = LifecycleRunner(store, adapter)
+    result = runner.run(_lifecycle_def(), lifecycle_authorisation=auth)
+    assert result.functional == FunctionalVerdict.NOT_EXECUTED
+    assert result.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert "not permitted" in _haystack(result)
 
 
 def test_adapter_declared_success_insufficient_without_phases():
@@ -147,16 +307,73 @@ def test_adapter_declared_success_insufficient_without_phases():
                 "classification": "UNKNOWN",
             },
             "filesystem": {"observed": False},
-            "resources": {"observed": False},
+            "resources": {"observed": False, "tolerance_bytes": 0},
+            "provenance": EvidenceProvenance.SIMULATED.value,
+            "verification_stage": VerificationStage.EXECUTE.value,
             "adapter_declared_success": True,
-        }
+        },
+        binding=LifecycleEvidenceBinding(
+            run_id="r1",
+            objective_id="o1",
+            target_id="t1",
+            session_id="s1",
+            allow_simulated=True,
+        ),
     )
     assert any("insufficient" in i or "not completed" in i for i in issues)
     assert any("target-health" in i for i in issues)
+    assert any("unbound" in i or "mismatch" in i for i in issues)
+
+
+def test_malformed_evidence_types_fail_closed():
+    issues = validate_application_lifecycle_evidence(
+        {
+            "startup": {"completed": 1, "observer": "x"},
+            "readiness": {"completed": True, "observer": "x"},
+            "execution": {"completed": True, "observer": "x"},
+            "shutdown": {"completed": True, "observer": "x"},
+            "reclamation": {"completed": True, "observer": "x"},
+            "target_health": {
+                "observed": True,
+                "healthy": True,
+                "software_failure_detected": False,
+            },
+            "termination": {
+                "observed": True,
+                "classification": "ORDERLY",
+                "orderly_shutdown_acknowledged": True,
+                "listen_port_open": False,
+            },
+            "filesystem": {"observed": True, "owned_paths": [], "still_present": []},
+            "resources": {
+                "observed": True,
+                "baseline_free_bytes": True,
+                "final_free_bytes": 1,
+                "tolerance_bytes": 0,
+            },
+            "provenance": EvidenceProvenance.SIMULATED.value,
+            "verification_stage": VerificationStage.EXECUTE.value,
+            "run_id": "r",
+            "objective_id": "o",
+            "target_id": "t",
+            "session_id": "s",
+        },
+        binding=LifecycleEvidenceBinding(
+            run_id="r",
+            objective_id="o",
+            target_id="t",
+            session_id="s",
+            allow_simulated=True,
+        ),
+    )
+    assert any("malformed" in i for i in issues)
 
 
 def test_consumer_registered_ops_under_lifecycle_capability(store):
-    """Objective-scoped admission of consumer-defined ops/assertions (generic)."""
+    """Objective-scoped admission of consumer-defined ops/assertions (generic).
+
+    Trusted consumer extensions remain outside any sandbox guarantee.
+    """
     clear_extensions()
 
     def _sim(adapter, op, *, phase, max_scratch_bytes, cleanup_mode, outputs):

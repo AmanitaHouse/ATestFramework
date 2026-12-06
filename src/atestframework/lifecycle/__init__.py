@@ -7,23 +7,37 @@ from typing import Any
 from .application_lifecycle import (
     LIFECYCLE_CAPABILITY,
     ApplicationLifecycleEvidence,
+    EvidenceProvenance,
+    LifecycleEvidenceBinding,
+    LifecycleObjectiveAuthorisation,
+    PermittedOperation,
     SessionOwnershipRecord,
     TerminationClass,
+    VerificationStage,
     build_orderly_lifecycle_evidence,
     disposition_for_lifecycle_issues,
+    is_genuine_lifecycle_authorisation,
     lifecycle_required,
+    seal_lifecycle_objective_authorisation,
     validate_application_lifecycle_evidence,
 )
 
 __all__ = [
     "LIFECYCLE_CAPABILITY",
     "ApplicationLifecycleEvidence",
+    "EvidenceProvenance",
+    "LifecycleEvidenceBinding",
+    "LifecycleObjectiveAuthorisation",
     "LifecycleRunner",
+    "PermittedOperation",
     "SessionOwnershipRecord",
     "TerminationClass",
+    "VerificationStage",
     "build_orderly_lifecycle_evidence",
     "disposition_for_lifecycle_issues",
+    "is_genuine_lifecycle_authorisation",
     "lifecycle_required",
+    "seal_lifecycle_objective_authorisation",
     "validate_application_lifecycle_evidence",
 ]
 

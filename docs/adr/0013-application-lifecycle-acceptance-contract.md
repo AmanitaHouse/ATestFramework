@@ -1,6 +1,7 @@
 # ADR-0013: Application Lifecycle Acceptance Contract
 
-- **Status:** Proposed
+- **Status:** Proposed (architectural direction accepted in principle; acceptance
+  blockers under resolution on PR #33)
 - **Decision Basis:** Agreed Requirement (operator-authorised post-`0.1.0rc1` objective)
 - **Date:** 2026-12-06
 - **Amends / clarifies:** [`ADR-0006`](0006-common-test-lifecycle.md),
@@ -25,31 +26,39 @@ that a functional PASS was recorded despite a Software Failure requester
 1. Introduce capability `lifecycle.application` and built-in operation
    `observe_application_lifecycle` as the framework demonstration vehicle for a
    **generic** application-lifecycle acceptance contract.
-2. Admit consumer-defined operations and assertions under that capability on an
-   **objective-scoped** basis when the adapter opts into
-   `application_lifecycle_contract` (and verified ownership / objective
-   authorisation for non-fictional contact). Do **not** mint product-specific
-   admission exceptions (ports, tokens, application names).
-3. Require independently observed evidence for: startup, readiness, execution,
-   shutdown, reclamation; target health (including Software Failure detection);
-   process termination classification; filesystem cleanup; baseline-relative
-   resource reclaim.
-4. Treat stateful lifecycle workloads as mutated even when declarative cleanup
+2. Bind lifecycle admission to a **sealed** `LifecycleObjectiveAuthorisation`
+   covering objective id, target identity, session id, test id, and permitted
+   operations/arguments. Adapter opt-in flags
+   (`application_lifecycle_contract`) are necessary but **never sufficient**.
+3. Bind lifecycle evidence to the current `run_id` / objective / target /
+   session. Distinguish `simulated` harness builders from `observed` target
+   evidence; refuse cross-provenance and unbound or fabricated success bundles.
+4. Reconcile filesystem reclamation against authoritative session-owned paths
+   and resource measurements against the **framework-captured** baseline, with
+   reclaim tolerance clamped by the sealed authorisation.
+5. Require **post-cleanup** final verification of target-health, termination and
+   reclamation before overall success is recorded (execute-stage checks detect
+   mid-run crash/Software Failure earlier).
+6. Strictly validate evidence types, completeness and consistency. Malformed,
+   stale, contradictory or unbound evidence fails closed.
+7. Preserve separation of functional verdict, infrastructure outcome, cleanup
+   disposition and durable target disposition.
+8. Treat stateful lifecycle workloads as mutated even when declarative cleanup
    lists are empty; the runner must still attempt cleanup verification.
-5. Refuse PASS when lifecycle evidence fails validation, regardless of
-   `adapter_declared_success` or protocol output assertions.
-6. Persist durable `TAINTED` or `UNKNOWN` disposition when safety or lifecycle
-   evidence is incomplete or indicates crash / Software Failure / failed reclaim.
-7. Keep ApolloExplorer protocol and application knowledge in the consumer
+9. Keep ApolloExplorer protocol and application knowledge in the consumer
    repository. Preserve the published `v0.1.0rc1` tag, the 138-case catalogue,
    and rejected-run evidence.
+10. Trusted consumer extensions (`register_operation` /
+    `register_assertion`) remain **outside any sandbox guarantee** — registration
+    is a trust boundary, not isolation.
 
 ## Rationale
 
 - Separates micro-app behavioural locking from daemon/session honesty.
-- Keeps ownership generic so multiple consumers can register operations without
-  core forks.
-- Makes incomplete health evidence fail closed instead of silently PASSing.
+- Sealed objective binding prevents PASS from adapter-local success flags or
+  forged evidence bundles.
+- Post-cleanup final verification closes the window where teardown faults
+  (including Software Failure after protocol success) were previously invisible.
 
 ## Consequences
 
@@ -59,7 +68,7 @@ that a functional PASS was recorded despite a Software Failure requester
 
 ### Negative and Trade-Offs
 - Existing confined-shell paths remain; consumers must opt into the lifecycle
-  capability deliberately.
+  capability deliberately and present a sealed authorisation.
 - Next package version / catalogue expansion is a separate release decision.
 
 ## Assumptions
@@ -74,6 +83,7 @@ that a functional PASS was recorded despite a Software Failure requester
 - Whether the next developer preview is `0.1.0rc2` or another identifier.
 - Physical wiring of Software Failure capture on ApolloOS (requires separate
   operator authorisation).
+- Operator merge of PR #33 after acceptance-blocker review.
 
 ## Related Documents
 
