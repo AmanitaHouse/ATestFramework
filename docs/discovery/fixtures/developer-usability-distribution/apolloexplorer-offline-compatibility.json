@@ -1,0 +1,94 @@
+{
+  "framework_commit": "428648abd5655fe097f12a0caacec34977b71f84",
+  "ae_commit": "d6b85835022412310aa33d293f4f7ea6f3f0e0c8",
+  "ae_status_before": [
+    "?? Amiga/ApolloExplorerSrv",
+    "?? artifacts/",
+    "?? atest/evidence/review/COMMIT_MSG.txt"
+  ],
+  "platform": "Windows 11",
+  "python": "3.13.14",
+  "wheel": {
+    "name": "atestframework-0.1.0rc1-py3-none-any.whl",
+    "sha256": "8666691c006ecd0ec3a179ead58c0c01dbe25f491ffbbacfe36c4d33ceb90bfa"
+  },
+  "framework_import": {
+    "inside_fresh_venv": true,
+    "version": "0.1.0rc1"
+  },
+  "unit_tests": {
+    "returncode": 1,
+    "passed": [
+      "tests/unit/test_consumer_adoption_contracts.py::test_acceptance_requires_verified_emulator_teardown",
+      "tests/unit/test_consumer_adoption_contracts.py::test_consumer_tools_write_evidence_only_through_write_once_helpers",
+      "tests/unit/test_consumer_adoption_contracts.py::test_evidence_output_is_write_once_and_refuses_protected_locations",
+      "tests/unit/test_consumer_adoption_contracts.py::test_legacy_adapter_and_configs_disabled_while_evidence_preserved",
+      "tests/unit/test_consumer_adoption_contracts.py::test_observe_termination_requires_all_ae_tasks_and_shell_absent_and_pmt_closing",
+      "tests/unit/test_consumer_adoption_contracts.py::test_offline_diagnostic_writes_only_a_fresh_diagnostics_directory",
+      "tests/unit/test_consumer_adoption_contracts.py::test_session_parent_removed_only_when_created_and_empty",
+      "tests/unit/test_consumer_adoption_contracts.py::test_shutdown_server_refuses_missing_pmt_closing",
+      "tests/unit/test_consumer_adoption_contracts.py::test_shutdown_server_verifies_pmt_closing_and_eof"
+    ],
+    "failed": [
+      "tests/unit/test_consumer_adoption_contracts.py::test_harness_refuses_tainted_target_before_launching_emulator",
+      "tests/unit/test_consumer_adoption_contracts.py::test_installed_framework_verification_checks_pinned_commit"
+    ]
+  },
+  "unit_tests_pin_gate_stubbed": {
+    "returncode": 1,
+    "passed": [
+      "tests/unit/test_consumer_adoption_contracts.py::test_acceptance_requires_verified_emulator_teardown",
+      "tests/unit/test_consumer_adoption_contracts.py::test_consumer_tools_write_evidence_only_through_write_once_helpers",
+      "tests/unit/test_consumer_adoption_contracts.py::test_evidence_output_is_write_once_and_refuses_protected_locations",
+      "tests/unit/test_consumer_adoption_contracts.py::test_harness_refuses_tainted_target_before_launching_emulator",
+      "tests/unit/test_consumer_adoption_contracts.py::test_legacy_adapter_and_configs_disabled_while_evidence_preserved",
+      "tests/unit/test_consumer_adoption_contracts.py::test_observe_termination_requires_all_ae_tasks_and_shell_absent_and_pmt_closing",
+      "tests/unit/test_consumer_adoption_contracts.py::test_offline_diagnostic_writes_only_a_fresh_diagnostics_directory",
+      "tests/unit/test_consumer_adoption_contracts.py::test_session_parent_removed_only_when_created_and_empty",
+      "tests/unit/test_consumer_adoption_contracts.py::test_shutdown_server_refuses_missing_pmt_closing",
+      "tests/unit/test_consumer_adoption_contracts.py::test_shutdown_server_verifies_pmt_closing_and_eof"
+    ],
+    "failed": [
+      "tests/unit/test_consumer_adoption_contracts.py::test_installed_framework_verification_checks_pinned_commit"
+    ],
+    "note": "only run_ae_lifecycle_adoption._verify_installed_framework stubbed; amigent installed non-editably"
+  },
+  "simulated_suite": {
+    "returncode": 0,
+    "label": "SUITE_PASS",
+    "accounting": {
+      "total": 2,
+      "functional_pass": 2,
+      "functional_fail": 0,
+      "functional_other": 0,
+      "infrastructure_completed": 2,
+      "cleanup_clean": 2,
+      "tainted": 0,
+      "contract_mismatches": 0,
+      "label": "SUITE_PASS",
+      "exit_code": 0
+    },
+    "stderr_tail": [
+      "SUITE_PASS"
+    ]
+  },
+  "protected_evidence": {
+    "roots": [
+      "evidence/adoption",
+      "evidence/review",
+      "evidence/raw",
+      "artifacts"
+    ],
+    "files": 207,
+    "unchanged": true,
+    "manifest_sha256_before": "4c4232841a5799f3f6f432ba76ea74941f6be4b539fd8fdcf48f5358c4e1f054",
+    "manifest_sha256_after": "4c4232841a5799f3f6f432ba76ea74941f6be4b539fd8fdcf48f5358c4e1f054",
+    "changed": []
+  },
+  "ae_status_after": [
+    "?? Amiga/ApolloExplorerSrv",
+    "?? artifacts/",
+    "?? atest/evidence/review/COMMIT_MSG.txt"
+  ],
+  "ae_worktree_unchanged": true
+}
