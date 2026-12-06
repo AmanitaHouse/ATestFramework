@@ -181,6 +181,68 @@ def _factory_confined_echo_shell(options: Mapping[str, Any]) -> Any:
     )
 
 
+def _factory_disposable_lifecycle(options: Mapping[str, Any]) -> Any:
+    """Genuine disposable WinUAE lifecycle.application adapter (no physical AE)."""
+    from atestframework.adapt.amigent.disposable_endpoint import (
+        DISPOSABLE_MACHINE_ID,
+        require_disposable_endpoint,
+    )
+    from atestframework.adapt.amigent.disposable_lifecycle_adapter import (
+        DisposableLifecycleAdapter,
+    )
+    from atestframework.secrets import resolve_path_option, resolve_secret_ref
+
+    host = _require_str(options, "host")
+    roster = str(options.get("roster", "")).strip() or host
+    key = resolve_secret_ref(options)
+    amigent_src = resolve_path_option(options, "amigent_src")
+    if not amigent_src.is_dir():
+        raise TargetConfigError(
+            f"adapter_options.amigent_src is not a directory: {amigent_src}"
+        )
+    port_raw = options.get("port", 16801)
+    try:
+        port = int(port_raw)
+    except (TypeError, ValueError) as exc:
+        raise TargetConfigError("adapter_options.port must be an integer") from exc
+    machine_id = str(
+        options.get("machine_id") or options.get("expected_machine_id") or DISPOSABLE_MACHINE_ID
+    ).strip()
+    try:
+        require_disposable_endpoint(
+            host=host, port=port, roster=roster, machine_id=machine_id
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise TargetConfigError(str(exc)) from exc
+    authorised = options.get("objective_authorised", False)
+    if isinstance(authorised, str):
+        authorised = authorised.strip().lower() in {"1", "true", "yes"}
+    else:
+        authorised = bool(authorised)
+    require_tls = options.get("require_tls", False)
+    if isinstance(require_tls, str):
+        require_tls = require_tls.strip().lower() in {"1", "true", "yes"}
+    else:
+        require_tls = bool(require_tls)
+    durable_root = options.get("durable_artefact_root")
+    durable_path = Path(str(durable_root)) if durable_root else None
+    return DisposableLifecycleAdapter(
+        host=host,
+        port=port,
+        roster=roster,
+        key=key,
+        amigent_src=amigent_src,
+        environment=str(options.get("environment", "workbench")),
+        confined_echo_shell_route=True,
+        disposable_lifecycle_observation=True,
+        application_lifecycle_contract=True,
+        objective_authorised=authorised,
+        require_tls=require_tls,
+        durable_artefact_root=durable_path,
+        expected_machine_id=machine_id,
+    )
+
+
 def ensure_builtin_adapters(*, force: bool = False) -> None:
     """Idempotently register built-in adapters into the process registry."""
     global _BUILTINS_REGISTERED
@@ -201,6 +263,9 @@ def ensure_builtin_adapters(*, force: bool = False) -> None:
     )
     register_adapter(
         "confined_echo_shell", _factory_confined_echo_shell, replace=True
+    )
+    register_adapter(
+        "disposable_lifecycle", _factory_disposable_lifecycle, replace=True
     )
     _BUILTINS_REGISTERED = True
 

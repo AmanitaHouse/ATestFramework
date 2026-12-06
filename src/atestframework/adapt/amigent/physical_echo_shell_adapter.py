@@ -452,6 +452,8 @@ class PhysicalEchoShellAdapter:
                     )
                     time.sleep(0.3)
                     break
+            # Confined physical/app routes: window-based EndShell only.
+            # Disposable lifecycle opts into task termination separately.
             return run_confined_app_shell_route(
                 app_bytes=app_bytes,
                 list_dir=helpers["list_dir"],
@@ -553,6 +555,10 @@ class PhysicalEchoShellAdapter:
                     )
                     time.sleep(0.3)
                     break
+            # Default confined Echo Shell-route: window absence after EndShell.
+            # Do not require tasks() termination here — that would regress
+            # previously accepted physical Shell routes. Disposable lifecycle
+            # opts in via require_shell_task_termination.
             return run_echo_shell_route(
                 command=command,
                 list_dir=list_dir,

@@ -106,4 +106,4 @@ Open questions, uncertainties, or follow-up decisions intentionally deferred.
 | [ADR-0010](0010-initial-implementation-technology-stack.md) | Initial Implementation Technology Stack | Accepted | Agreed Requirement | 2026-12-04 |
 | [ADR-0011](0011-initial-supervised-physical-operating-model.md) | Initial Supervised Physical Stage 2 Operating Model | Accepted | Agreed Requirement | 2026-12-04 |
 | [ADR-0012](0012-objective-level-operator-authorisation.md) | Objective-Level Operator Authorisation | Accepted | Agreed Requirement | 2026-12-05 |
-| [ADR-0013](0013-application-lifecycle-acceptance-contract.md) | Application Lifecycle Acceptance Contract | Proposed | Agreed Requirement | 2026-12-06 |
+| [ADR-0013](0013-application-lifecycle-acceptance-contract.md) | Application Lifecycle Acceptance Contract | Accepted (offline foundation) | Agreed Requirement | 2026-12-06 |

@@ -3,14 +3,19 @@
 This roadmap outlines the phased progression of ATestFramework from foundational design
 through capability discovery, ApolloOS validation, and reusable multi-target support.
 
-> **Status note (2026-12-05):** Phase 1 complete. Host simulated runner accepted
+> **Status note (2026-12-06):** Phase 1 complete. Host simulated runner accepted
 > ([`ADR-0010`](adr/0010-initial-implementation-technology-stack.md)). Physical Stage 2 and
 > Phase 3 ApolloOS behavioural work produced an accepted **138-case native catalogue**
 > baseline plus retained defect reports. **Further ApolloOS catalogue expansion is
-> suspended.** Near-term focus is **framework reusability** for Amiga-compatible OS and
-> applications ([`discovery/phase3-framework-reusability-assessment.md`](discovery/phase3-framework-reusability-assessment.md)).
-> Area C / general physical EXEC remains gated where previously parked. Verified operational
-> baseline for the physical target is **not** claimed solely from catalogue PASS counts.
+> suspended.** Developer-preview `0.1.0rc1` is published and preserved. The
+> **offline application-lifecycle foundation** is **accepted**
+> ([`ADR-0013`](adr/0013-application-lifecycle-acceptance-contract.md),
+> [`discovery/lifecycle-offline-foundation-acceptance.md`](discovery/lifecycle-offline-foundation-acceptance.md)).
+> Next bounded objective: **genuine disposable-target lifecycle observation**
+> ([`discovery/genuine-disposable-lifecycle-observation-objective.md`](discovery/genuine-disposable-lifecycle-observation-objective.md))
+> — not ApolloExplorer resume, not physical ApolloOS contact. Area C / general
+> physical EXEC remains gated. Verified operational baseline for the physical
+> target is **not** claimed solely from catalogue PASS counts.
 
 ---
 
@@ -23,7 +28,9 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Phase 3** | Technology Selection & Vertical-Slice Prototype | **Partially complete** | Stack + simulated runner; formal observation; ApolloOS behavioural/native catalogue **baseline accepted (138)**; catalogue expansion **suspended** |
 | **Phase 3b** | Framework Reusability & Portable Suites | **Accepted** | Consumer workflow milestone accepted; real-target portability follow-on delivered |
 | **Phase 3c** | Real-target portability | **Accepted / live consumer closed** | Installed-package consumer CLI; live disposable WinUAE + physical ApolloOS; confined native app; secure key refs |
-| **Preview** | Developer-preview RC `0.1.0rc1` | **Candidate** | Release-readiness hardening + install/capabilities/limitations notes ([`releases/0.1.0rc1-developer-preview.md`](releases/0.1.0rc1-developer-preview.md)) |
+| **Preview** | Developer-preview RC `0.1.0rc1` | **Published / preserved** | Release-readiness notes ([`releases/0.1.0rc1-developer-preview.md`](releases/0.1.0rc1-developer-preview.md)); tag unmoved |
+| **Lifecycle** | Offline application-lifecycle foundation | **Accepted** | ADR-0013 offline contract + reference evidence chain (PR #33); non-fictional genuine-target path still disabled |
+| **Lifecycle next** | Genuine disposable-target lifecycle observation | **Ready for squash-and-merge** | `ba06198e` accepted (Δ=0); disposition admission hold retained; PR #35 |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | AmigaOS target profile; generalise ApolloOS-specific assumptions |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
@@ -105,6 +112,36 @@ details.
 
 **Still deferred:** AmigaOS catalogue campaign; unrestricted EXEC; ApolloOS
 catalogue expansion (suspended).
+
+---
+
+## Lifecycle foundation (Accepted offline; genuine target next)
+
+**Accepted (offline):**
+
+- Capability `lifecycle.application` and sealed objective authorisation.
+- Retained artefact digests; runner ownership ledger; authorised cleanup only.
+- Post-cleanup durable final verification.
+- Offline reference chain and negatives
+  ([`discovery/lifecycle-offline-foundation-acceptance.md`](discovery/lifecycle-offline-foundation-acceptance.md)).
+
+**Next (approved; PR #35 prepared for squash-and-merge):**
+
+- `GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION` —
+  [`discovery/genuine-disposable-lifecycle-observation-objective.md`](discovery/genuine-disposable-lifecycle-observation-objective.md);
+  acceptance:
+  [`discovery/genuine-disposable-lifecycle-observation-acceptance.md`](discovery/genuine-disposable-lifecycle-observation-acceptance.md);
+  reclaim investigation:
+  [`discovery/genuine-disposable-reclaim-investigation.md`](discovery/genuine-disposable-reclaim-investigation.md).
+- Observation-mechanism run `ba06198e` **accepted** (reclaim Δ **0**; not
+  re-run). Historic TAINTED `e0186352` preserved; **admission hold retained**
+  because genuine recovery was not established from retained evidence (no
+  manufactured recovery / operator confirmation; no sibling-store bypass).
+- Shell task-termination is capability-aware (disposable opts in; confined
+  physical routes remain window-only). Offline regressions added.
+- **Do not** resume ApolloExplorer; preserve `v0.1.0rc1`, catalogue and
+  rejected-run evidence. No further catalogue/architecture work under this
+  objective.
 
 ---
 

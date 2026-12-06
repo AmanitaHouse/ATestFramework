@@ -1,9 +1,13 @@
 # ADR-0013: Application Lifecycle Acceptance Contract
 
-- **Status:** Proposed (architectural direction accepted in principle; acceptance
-  blockers under resolution on PR #33)
+- **Status:** Accepted (offline foundation); genuine disposable WinUAE
+  observation-mechanism evidence accepted under a separate objective
+  (`ba06198e`, reclaim Δ=0; disposition admission hold retained); PR #35
+  prepared for squash-and-merge (physical/AE still blocked; Echo is not
+  long-running lifecycle proof)
 - **Decision Basis:** Agreed Requirement (operator-authorised post-`0.1.0rc1` objective)
 - **Date:** 2026-12-06
+- **Accepted on `main`:** PR #33 merge `2faa5f3373fb41eb1161b3383c4c3b13a773f02e`
 - **Amends / clarifies:** [`ADR-0006`](0006-common-test-lifecycle.md),
   [`ADR-0012`](0012-objective-level-operator-authorisation.md)
 - **Does not supersede:** published developer-preview `0.1.0rc1` catalogue or tag
@@ -55,8 +59,9 @@ that a functional PASS was recorded despite a Software Failure requester
 8. Demonstrate the contract with a **controlled offline reference fixture**
    (`ReferenceLifecycleFixture`): observation → retained artefact → verified
    digest → framework validation → durable PASS, plus ownership acquisition /
-   authorised mutation / verified cleanup. Non-fictional lifecycle execution
-   remains **disabled** until that reference chain is accepted.
+   authorised mutation / verified cleanup. That offline chain is **accepted**.
+   Non-fictional / genuine-target lifecycle execution remains **disabled**
+   until a separate disposable-target objective is accepted.
 9. Keep ApolloExplorer protocol and application knowledge in the consumer
    repository. Preserve the published `v0.1.0rc1` tag, the 138-case catalogue,
    and rejected-run evidence.
@@ -93,11 +98,14 @@ that a functional PASS was recorded despite a Software Failure requester
 ## Unresolved Matters
 
 - Whether the next developer preview is `0.1.0rc2` or another identifier.
+- Genuine disposable-target lifecycle observation (next prepared objective).
 - Physical wiring of Software Failure capture on ApolloOS (requires separate
   operator authorisation).
-- Operator merge of PR #33 after acceptance-blocker review.
+- ApolloExplorer resume (explicitly out of scope until separately authorised).
 
 ## Related Documents
 
+- [`docs/discovery/lifecycle-offline-foundation-acceptance.md`](../discovery/lifecycle-offline-foundation-acceptance.md)
+- [`docs/discovery/genuine-disposable-lifecycle-observation-objective.md`](../discovery/genuine-disposable-lifecycle-observation-objective.md)
 - [`docs/discovery/systemtags-async-handle-ownership.md`](../discovery/systemtags-async-handle-ownership.md)
 - [`ADR-0012`](0012-objective-level-operator-authorisation.md)

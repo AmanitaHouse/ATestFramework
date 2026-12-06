@@ -10,6 +10,7 @@ is a trust boundary, not an isolation mechanism.
 
 from __future__ import annotations
 
+import json
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Mapping, Sequence
@@ -19,6 +20,7 @@ LIFECYCLE_CAPABILITY = "lifecycle.application"
 _AUTH_SEAL = object()
 
 # Maximum reclaim tolerance the framework will ever honour (fail-closed clamp).
+# Unexplained disposable free_bytes jitter must not be concealed by raising this.
 ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES = 64
 
 
@@ -528,6 +530,10 @@ def validate_application_lifecycle_evidence(
                 max_staleness_seq=(
                     binding.max_artefact_staleness_seq if binding is not None else 0
                 ),
+                evidence=evidence,
+                binding_run_id=evidence.run_id,
+                binding_target_id=evidence.target_id,
+                verification_stage=evidence.verification_stage.value,
             )
         )
     elif evidence.observation_artefacts:
@@ -690,6 +696,10 @@ def _validate_observation_artefacts(
     artefact_store: Any | None = None,
     require_store_verification: bool = False,
     max_staleness_seq: int = 0,
+    evidence: ApplicationLifecycleEvidence | None = None,
+    binding_run_id: str = "",
+    binding_target_id: str = "",
+    verification_stage: str = "",
 ) -> list[str]:
     issues: list[str] = []
     if not artefacts:
@@ -727,6 +737,40 @@ def _validate_observation_artefacts(
                     max_staleness_seq=max_staleness_seq,
                 )
             )
+            if evidence is not None:
+                record = artefact_store.get(artefact.artefact_id)
+                if record is not None:
+                    from atestframework.lifecycle.durable_artefacts import (
+                        decode_observation_payload,
+                        semantic_issues_for_artefact,
+                    )
+
+                    try:
+                        payload = decode_observation_payload(record.content)
+                    except (UnicodeDecodeError, ValueError, json.JSONDecodeError) as exc:
+                        issues.append(
+                            f"observation artefact {artefact.artefact_id!r} "
+                            f"not decodable for semantic validation: {exc}"
+                        )
+                        continue
+                    # Offline/reference harness payloads may omit semantic wrappers;
+                    # require semantic validation only when binding/raw/semantic present
+                    # or when the store declares durable genuine mode.
+                    if (
+                        isinstance(payload.get("semantic"), dict)
+                        or getattr(artefact_store, "require_semantic_payloads", False)
+                        is True
+                    ):
+                        issues.extend(
+                            semantic_issues_for_artefact(
+                                domain=artefact.domain,
+                                payload=payload,
+                                evidence=evidence,
+                                binding_run_id=binding_run_id,
+                                binding_target_id=binding_target_id,
+                                verification_stage=verification_stage,
+                            )
+                        )
     return issues
 
 
