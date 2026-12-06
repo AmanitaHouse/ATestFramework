@@ -1,74 +1,49 @@
 # Acceptance evidence — genuine disposable WinUAE lifecycle observation
 
-> **Status:** **HOLD** — provisional observation evidence retained; **not** an
-> accepted lifecycle PASS.  
+> **Status:** **Blocked** — evidence-quality corrections on `ff29403` accepted;
+> empirical reclaim investigation shows measured limitation (Δ 360 B > clamp 64).  
 > **Objective:** `GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION`  
 > **Target:** Disposable WinUAE AmigaOS 3.1 (shell-route AmiGent loopback).  
-> **Not claimed:** Physical ApolloOS; ApolloExplorer resume; FakeAmiga acceptance;
+> **Not claimed:** Accepted lifecycle PASS; physical ApolloOS; ApolloExplorer;
 > long-running application lifecycle support.
 
-## Provisional run (retained, not accepted)
+## Provisional run (retained)
 
 | Field | Value |
 | --- | --- |
 | Run id | `d21072d1-9b6c-4df1-963a-ba6a452b2efb` |
-| Epistemic status | **Provisional observation evidence only** |
-| Accepted lifecycle PASS | **No** (merge held on PR #35) |
-| Functional (as recorded) | PASS (superseded by evidence-quality findings) |
-| Infrastructure | COMPLETED |
-| Cleanup | CLEAN |
-| Target disposition | CLEAN |
-| Post-runner artefact reload | ok (9 artefacts; digests re-verified) |
-| Harness | `tools/run_disposable_lifecycle_acceptance.py` |
+| Epistemic status | Provisional observation evidence only |
+| Accepted lifecycle PASS | **No** |
 
-Local (excluded) report path:
-`.atestframework/host-state/disposable-lifecycle-acceptance/GENUINE_DISPOSABLE_LIFECYCLE_REPORT.json`
+## Empirical investigation (post-`ff29403`)
 
-Prior run history and disposition under that tree are **preserved**. Disposition
-must never be deleted to enable another run.
+See [`genuine-disposable-reclaim-investigation.md`](genuine-disposable-reclaim-investigation.md).
 
-## Workload (observation-mechanism demonstration)
-
-Echo Shell-route (`C:Echo ATEST_ORACLE_OK`) is retained as an
-**observation-mechanism demonstration** only. It does **not** prove long-running
-application / daemon lifecycle support.
-
-1. Prepare: acquire `RAM:atest/lifecycle-disposable/` + owned marker (verified acquisition artefact).
-2. Execute: locked Echo via confined Shell-route; retain raw artefacts for health,
-   termination, filesystem, resources with run/target/stage binding; **semantic
-   conclusions must be entailed by raw observation contents**.
-3. Cleanup: authorised `rmdir` of owned path only.
-4. Post-cleanup final verification with **fresh** termination evidence + durable persist.
-5. After runner exit: reload durable artefact store from disk and re-verify digests.
-
-## Evidence-quality requirements (post-hold)
-
-| Domain | Requirement |
+| Field | Value |
 | --- | --- |
-| Process termination | Task observation failure prevents ORDERLY; fresh final termination evidence required |
-| Target health | Missing / empty / failed observations are not verified healthy |
-| Filesystem | Confirmed absence ≠ empty listing ≠ communication/list failure |
-| Semantics | Raw→semantic entailment; matching declarations alone are insufficient |
-| Resources | Measured free_bytes variation investigated; clamp **not** globally relaxed |
-| Endpoint | Verified disposable identity + loopback `127.0.0.1:16801` before contact |
-| Emulator | Shutdown/recovery restricted to the **session-owned** WinUAE PID |
+| Investigation id | `20261206T023804Z-7cbdb10e` |
+| Lifecycle run id | `e0186352-c5d0-41d6-8fac-dd9729bf9ca2` |
+| Session ownership | Verified (identity + ctime + UAE config + `127.0.0.1:16801`) |
+| Idle / observation overhead | Δ **0** |
+| RAM fixture create/delete | Fully restored; path confirmed absent |
+| Lifecycle reclaim Δ | **360 B** (baseline 9 467 992 → final 9 467 632) |
+| Framework clamp | **64** (not relaxed) |
+| Durable artefacts | 9 verified post-exit |
+| Disposition | TAINTED (history preserved) |
+| Acceptance | **blocked** |
 
-## Investigation notes (memory / reclaim)
+## Precise blocking limitation
 
-Disposable Echo Shell-route (NewShell open/close + staging) has been observed to
-produce **tens-of-KB** `free_bytes` variation versus the stage-3 baseline.
+Post-cleanup absolute free_bytes reclaim exceeds the sealed 64-byte clamp
+(`|Δ| = 360`). Observation mechanism (raw artefacts, health/termination/filesystem
+entailment) operated; acceptance is refused honestly rather than synthesised.
 
-| Finding | Status |
-| --- | --- |
-| Owned-path reclaim | Verified by **confirmed filesystem absence**, not by free_bytes alone |
-| Framework clamp | `ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES` remains **64**; unexplained variation must not be concealed by raising the global clamp |
-| Epistemic treatment | Variation is an **open investigation**; not accepted as proof of reclaim honesty |
+## Workload note
+
+Echo Shell-route is an **observation-mechanism demonstration** only.
 
 ## Explicit exclusions
 
-- FakeAmiga / offline fixtures did **not** satisfy genuine acceptance.
-- No ApolloExplorer execution.
-- No physical ApolloOS contact.
-- No unrestricted EXEC; no catalogue expansion; `v0.1.0rc1` unmoved.
-- Documentation overlap with PR #34 is reconciled onto this branch (PR #35);
-  PR #34 is superseded for merge purposes.
+- FakeAmiga / offline ≠ genuine acceptance
+- No ApolloExplorer; no physical ApolloOS; no unrestricted EXEC
+- `v0.1.0rc1` unmoved; no catalogue expansion

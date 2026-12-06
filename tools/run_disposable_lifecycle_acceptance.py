@@ -22,6 +22,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "tools"))
+
+from disposable_winuae_session import (  # noqa: E402
+    verify_session_ownership,
+    wait_for_owned_session,
+)
 
 PHYS_EN = ROOT / ".atestframework" / "host-state" / "physical-enablement"
 WINUAE_SCRIPT = PHYS_EN / "_relaunch_winuae_shellroute.ps1"
@@ -165,16 +171,29 @@ def _restore_winuae() -> dict:
     pid = int(m.group(1))
     EVIDENCE_ROOT.mkdir(parents=True, exist_ok=True)
     SESSION_PID_PATH.write_text(str(pid), encoding="ascii")
-    deadline = time.monotonic() + 180.0
-    while time.monotonic() < deadline:
-        if ready.is_file() and _wait_port("127.0.0.1", 16801, timeout=2.0):
-            return {
-                "status": "ready",
-                "ready_marker": str(ready),
-                "session_pid": pid,
-            }
-        time.sleep(2.0)
-    return {"status": "timeout_waiting_ready", "session_pid": pid}
+    # Ownership requires identity + creation time + UAE config + endpoint —
+    # not the saved PID alone.
+    owned = wait_for_owned_session(claimed_pid=pid, timeout=180.0)
+    if owned.get("status") != "owned":
+        owned = wait_for_owned_session(claimed_pid=None, timeout=30.0)
+    if owned.get("status") == "owned":
+        SESSION_PID_PATH.write_text(str(owned["verified_pid"]), encoding="ascii")
+        return {
+            "status": "ready",
+            "ready_marker": str(ready) if ready.is_file() else "",
+            "session_pid": owned["verified_pid"],
+            "session_ownership": {
+                "status": owned.get("status"),
+                "verified_pid": owned.get("verified_pid"),
+                "verified_start_time": owned.get("verified_start_time"),
+                "verified_path": owned.get("verified_path"),
+            },
+        }
+    return {
+        "status": "ownership_not_verified",
+        "launch_pid": pid,
+        "session_ownership": owned,
+    }
 
 
 def main() -> int:
@@ -234,10 +253,24 @@ def main() -> int:
     session_pid = restore.get("session_pid") or _read_session_pid()
     if restore.get("status") != "ready":
         report["status"] = "BLOCKED"
-        report["reason"] = "disposable WinUAE not ready"
+        report["reason"] = "disposable WinUAE not ready / ownership not verified"
         REPORT_PATH.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report, indent=2))
         return 2
+    pre = verify_session_ownership(claimed_pid=session_pid)
+    report["pre_contact_ownership"] = {
+        "status": pre.get("status"),
+        "verified_pid": pre.get("verified_pid"),
+        "verified_start_time": pre.get("verified_start_time"),
+        "reason": pre.get("reason"),
+    }
+    if pre.get("status") != "owned":
+        report["status"] = "BLOCKED"
+        report["reason"] = "pre-contact session ownership verification failed"
+        REPORT_PATH.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report, indent=2))
+        return 2
+    session_pid = pre["verified_pid"]
 
     key = DISPOSABLE_KEY.read_text(encoding="ascii").strip()
     adapter = DisposableLifecycleAdapter(
