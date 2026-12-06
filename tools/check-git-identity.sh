@@ -8,6 +8,7 @@ CANON_EMAIL="226066545+AmanitaHouse@users.noreply.github.com"
 # GitHub web-flow / squash-merge metadata (not a local identity defect).
 WEB_NAME="GitHub"
 WEB_EMAIL="noreply@github.com"
+ZERO_SHA="0000000000000000000000000000000000000000"
 
 mode="${1:-commit}"
 
@@ -47,10 +48,22 @@ resolved_committer() {
 check_commit_object() {
   local sha="$1"
   local an ae cn ce
-  an="$(git log -1 --format=%an "$sha")"
-  ae="$(git log -1 --format=%ae "$sha")"
-  cn="$(git log -1 --format=%cn "$sha")"
-  ce="$(git log -1 --format=%ce "$sha")"
+  an="$(git log -1 --format=%an "$sha")" || {
+    echo "git-identity: failed to read author for $sha" >&2
+    return 1
+  }
+  ae="$(git log -1 --format=%ae "$sha")" || {
+    echo "git-identity: failed to read author email for $sha" >&2
+    return 1
+  }
+  cn="$(git log -1 --format=%cn "$sha")" || {
+    echo "git-identity: failed to read committer for $sha" >&2
+    return 1
+  }
+  ce="$(git log -1 --format=%ce "$sha")" || {
+    echo "git-identity: failed to read committer email for $sha" >&2
+    return 1
+  }
   if ! canon_ok "$an" "$ae"; then
     echo "git-identity: commit $sha author not canonical: $an <$ae>" >&2
     return 1
@@ -64,8 +77,14 @@ check_commit_object() {
 check_tag_object() {
   local tagref="$1"
   local obj type tagger_line tn te
-  obj="$(git rev-parse "$tagref")"
-  type="$(git cat-file -t "$obj")"
+  obj="$(git rev-parse "$tagref")" || {
+    echo "git-identity: cannot resolve tag object $tagref" >&2
+    return 1
+  }
+  type="$(git cat-file -t "$obj")" || {
+    echo "git-identity: cannot determine type of $tagref" >&2
+    return 1
+  }
   if [[ "$type" != "tag" ]]; then
     echo "git-identity: $tagref is not an annotated tag (type=$type)" >&2
     return 1
@@ -76,6 +95,83 @@ check_tag_object() {
   if ! canon_ok "$tn" "$te"; then
     echo "git-identity: tag $tagref tagger not canonical: $tn <$te>" >&2
     return 1
+  fi
+}
+
+# Enumerate commits for a rev-list argument list; fail closed on Git errors.
+# Prints one SHA per line on stdout.
+list_commits() {
+  local err out rc
+  err="$(mktemp)"
+  set +e
+  out="$(git rev-list "$@" 2>"$err")"
+  rc=$?
+  set -e
+  if [[ "$rc" -ne 0 ]]; then
+    echo "git-identity: failed to enumerate ancestry (git rev-list exit $rc; args: $*)" >&2
+    if [[ -s "$err" ]]; then
+      cat "$err" >&2
+    fi
+    rm -f "$err"
+    return 1
+  fi
+  rm -f "$err"
+  if [[ -n "$out" ]]; then
+    printf '%s\n' "$out"
+  fi
+}
+
+verify_commit_list() {
+  local sha
+  while read -r sha; do
+    [[ -z "$sha" ]] && continue
+    check_commit_object "$sha"
+  done
+}
+
+verify_range() {
+  # Usage: verify_range <old> <new>
+  local old="$1"
+  local new="$2"
+  local range
+  if [[ -z "$new" ]]; then
+    echo "git-identity: verify-range requires a new tip" >&2
+    return 2
+  fi
+  if [[ -z "$old" || "$old" =~ ^0+$ ]]; then
+    range="$new"
+    list_commits "$range" | verify_commit_list
+  else
+    list_commits "${old}..${new}" | verify_commit_list
+  fi
+}
+
+# Verify identities for commits introduced by a tag push.
+verify_tag_introduced_ancestry() {
+  local local_sha="$1"
+  local remote_sha="$2"
+  local commit old_commit remotes_out
+
+  commit="$(git rev-parse "${local_sha}^{commit}")" || {
+    echo "git-identity: cannot resolve tagged commit from $local_sha" >&2
+    return 1
+  }
+
+  if [[ -z "$remote_sha" || "$remote_sha" == "$ZERO_SHA" ]]; then
+    # New tag: check commits reachable from the tag that are not already on remotes.
+    remotes_out="$(git rev-parse --remotes 2>/dev/null || true)"
+    if [[ -n "$remotes_out" ]]; then
+      list_commits "$commit" --not --remotes | verify_commit_list
+    else
+      # No remotes configured — fail closed by verifying full tagged ancestry.
+      verify_range "$ZERO_SHA" "$commit"
+    fi
+  else
+    old_commit="$(git rev-parse "${remote_sha}^{commit}")" || {
+      echo "git-identity: cannot resolve previous remote tag commit from $remote_sha" >&2
+      return 1
+    }
+    verify_range "$old_commit" "$commit"
   fi
 }
 
@@ -117,49 +213,42 @@ case "$mode" in
     check_commit_object HEAD
     ;;
   verify-range)
-    # Usage: verify-range <old> <new>  — verify commits reachable from new not old.
-    # Empty old (all zeros / missing) verifies the full ancestry of new.
     old="${2:-}"
     new="${3:-}"
     if [[ -z "$new" ]]; then
       echo "usage: $0 verify-range <oldsha|000..0> <newsha>" >&2
       exit 2
     fi
-    if [[ -z "$old" || "$old" =~ ^0+$ ]]; then
-      range="$new"
-    else
-      range="${old}..${new}"
-    fi
-    while read -r sha; do
-      [[ -z "$sha" ]] && continue
-      check_commit_object "$sha"
-    done < <(git rev-list "$range")
+    verify_range "$old" "$new"
     ;;
   pre-push)
     # Called from .githooks/pre-push; reads stdin ref update lines.
-    zero="$(git hash-object --stdin </dev/null | tr '0-9a-f' '0')"
-    # Fallback if hash-object quirks: 40 zeros
-    [[ ${#zero} -eq 40 ]] || zero="0000000000000000000000000000000000000000"
     while read -r local_ref local_sha remote_ref remote_sha; do
       [[ -z "${local_ref:-}" ]] && continue
-      if [[ "$local_sha" == "$zero" ]]; then
+      if [[ "$local_sha" == "$ZERO_SHA" ]]; then
         continue # delete
       fi
       if [[ "$local_ref" == refs/tags/* ]]; then
-        type="$(git cat-file -t "$local_sha" 2>/dev/null || true)"
+        type="$(git cat-file -t "$local_sha")" || {
+          echo "git-identity: cannot determine type of $local_sha for $local_ref" >&2
+          exit 1
+        }
         if [[ "$type" == "tag" ]]; then
-          check_tag_object "$local_ref" || check_tag_object "$local_sha"
-          # Also verify pointed commit.
-          check_commit_object "${local_sha}^{commit}"
-        else
-          check_commit_object "$local_sha"
+          # Prefer the ref name; fall back to the pushed object SHA.
+          if ! check_tag_object "$local_ref" 2>/dev/null; then
+            check_tag_object "$local_sha"
+          fi
+        elif [[ "$type" != "commit" ]]; then
+          echo "git-identity: refusing tag push $local_ref with unexpected object type $type" >&2
+          exit 1
         fi
+        verify_tag_introduced_ancestry "$local_sha" "${remote_sha:-$ZERO_SHA}"
         continue
       fi
-      if [[ "$remote_sha" == "$zero" || -z "$remote_sha" ]]; then
-        "$0" verify-range "$zero" "$local_sha"
+      if [[ "${remote_sha:-$ZERO_SHA}" == "$ZERO_SHA" || -z "${remote_sha:-}" ]]; then
+        verify_range "$ZERO_SHA" "$local_sha"
       else
-        "$0" verify-range "$remote_sha" "$local_sha"
+        verify_range "$remote_sha" "$local_sha"
       fi
     done
     ;;
