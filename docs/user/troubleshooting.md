@@ -3,11 +3,15 @@
 Problems are reported as `atest: error: <explanation>` on stderr with exit status
 `1`, never as a Python traceback. Usage mistakes (missing arguments, unknown
 options) also exit `1`, so exit status `2` always means a genuine assertion failure.
+This describes the development version; the published `0.1.0rc1` shows tracebacks
+for invalid input and exits `2` for usage mistakes (see
+[If you installed `0.1.0rc1`](quick-start.md#if-you-installed-010rc1)).
 
 ## Installation
 
 | Symptom | Cause and fix |
 | --- | --- |
+| `invalid choice: 'list-capabilities'` or `the following arguments are required: command` after `atest --version` | You installed the published `0.1.0rc1`, which predates these commands. Use `atest list-adapters` and `python -m pip show atestframework`, or install a pinned development commit. |
 | `atest` is not recognised | The virtual environment is not activated, or the package was installed into a different interpreter. Activate the environment, or run `python -m atestframework.cli` with the environment's Python. |
 | `atest --version` reports an unexpected version | Several installations are visible. Check `python -m pip show atestframework` and `python -c "import atestframework; print(atestframework.__file__)"`. Remove stray `PYTHONPATH` entries pointing at a framework checkout. |
 | `pip install` fails with "requires a different Python" | Python 3.11 or later is required. |
@@ -67,6 +71,8 @@ machine so holds and exclusive execution are shared.
 | `cleanup: CLEANUP_WITHHELD` | Cleanup was not attempted because the target could not be trusted; the target is tainted and held. |
 | `memory_restored` fails in `cleanup_verify` | Free memory did not return to the stage-3 baseline: the software under test (or the test) leaked memory. |
 | `evidence_completeness: PARTIAL` | Some evidence could not be retrieved, usually after an infrastructure failure. Check `evidence_index.json`. |
+| `<manifest>: invalid suite manifest: ...` | The suite manifest has an unknown field, a wrong type, an empty `tests` list or an `expected` entry for a test not in the suite. Nothing was run. See [Run a suite](installation-and-suites.md#run-a-suite). |
+| Suite reports `SUITE_INFRA_FAIL` with `not_executed` | Some listed tests did not run, usually because the target is held (see above). |
 | Suite reports `SUITE_CONTRACT_MISMATCH` | The manifest's `expected` values disagree with the results; either the software or the expectation changed. |
 
 ## Managed emulator sessions

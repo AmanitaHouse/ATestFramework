@@ -93,7 +93,7 @@ def test_list_capabilities_includes_builtins_and_target_config_extensions(
         (["run", "ok.json", "--target-config", "no_such_target.json"], "target configuration not found"),
         (["run", "ok.json", "--extension", "no_such_extension_module"], "failed to import extension module"),
         (["suite", "missing.manifest.json"], "suite manifest not found"),
-        (["suite", "ok.json"], "suite manifest must contain a tests list"),
+        (["suite", "ok.json"], "ok.json: invalid suite manifest: unknown fields"),
     ],
 )
 def test_input_errors_are_reported_without_traceback_and_exit_1(

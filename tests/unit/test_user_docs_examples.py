@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from atestframework.adapt.factory import create_adapter
+from atestframework.cli import load_suite_manifest
 from atestframework.disposition.store import DispositionStore
 from atestframework.lifecycle.runner import LifecycleRunner
 from atestframework.model.load import load_test_definition
@@ -51,6 +52,32 @@ def test_documented_example_passes_on_simulated_target(tmp_path, doc, test_id):
     )
     result = runner.run(load_test_definition(raw), raw=raw)
     assert dimensions_fully_successful(result), result.to_dict()
+
+
+@pytest.mark.parametrize(
+    "doc", ["quick-start.md", "installation-and-suites.md"],
+)
+def test_documented_suite_manifests_validate(tmp_path, doc):
+    manifests = [b for b in _json_blocks(doc) if isinstance(b, dict) and "tests" in b]
+    assert manifests
+    for i, manifest in enumerate(manifests):
+        path = tmp_path / f"{i}.json"
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        load_suite_manifest(path)
+
+
+DEV_ONLY_COMMANDS = ("atest --version", "atest list-capabilities")
+BASH_BLOCK = re.compile(r"```bash\n(.*?)```", re.S)
+
+
+def test_rc1_install_instructions_use_only_rc1_commands():
+    quick_start = (DOCS / "quick-start.md").read_text(encoding="utf-8")
+    every_source = BASH_BLOCK.search(quick_start, quick_start.index("work with every source")).group(1)
+    readme = (DOCS.parents[1] / "README.md").read_text(encoding="utf-8")
+    readme_quick_start = BASH_BLOCK.search(readme, readme.index("## Quick start for consumers")).group(1)
+    for block in (every_source, readme_quick_start):
+        assert not any(cmd in block for cmd in DEV_ONLY_COMMANDS), block
+    assert "### If you installed `0.1.0rc1`" in quick_start
 
 
 def test_quick_start_target_configuration_is_valid():

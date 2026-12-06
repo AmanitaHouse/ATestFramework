@@ -59,10 +59,14 @@ virtual environment:
 python -m venv .venv
 # Windows: .venv\Scripts\activate    Linux: source .venv/bin/activate
 python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@<tag-or-commit>"
-atest --version
-atest list-capabilities
+atest list-adapters
 atest run tests/my_test.json --target-config targets/simulated.json
 ```
+
+`atest --version` and `atest list-capabilities` exist only in the development
+version (a pinned commit after `v0.1.0rc1`); the published `0.1.0rc1` rejects them.
+The quick start lists the
+[other differences](docs/user/quick-start.md#if-you-installed-010rc1).
 
 The [Quick start](docs/user/quick-start.md) walks through writing the target
 configuration and the first test. The [consumer documentation](docs/user/README.md)

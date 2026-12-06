@@ -25,11 +25,12 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import tempfile
 import venv
 import zipfile
 from email.parser import Parser
 from pathlib import Path
+
+from owned_scratch import OwnedScratch, ScratchRefused
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -339,19 +340,41 @@ def install_checks(checks: Checks, py: Path, wheel: Path, venv_dir: Path, consum
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dist-dir", type=Path, help="Use the wheel and sdist in this directory instead of building")
-    parser.add_argument("--workdir", type=Path, help="Scratch directory outside the checkout (default: new temporary directory)")
+    parser.add_argument("--workdir", type=Path,
+                        help="New scratch directory to create; it must not exist yet and must not overlap "
+                             "the checkout, --dist-dir or --report (default: new temporary directory)")
     parser.add_argument("--report", type=Path, help="Write the JSON report here")
     parser.add_argument("--skip-sdist-rebuild", action="store_true",
                         help="Do not rebuild a wheel from the sdist (that step downloads build requirements)")
     parser.add_argument("--keep", action="store_true", help="Keep the scratch directory")
     args = parser.parse_args(argv)
 
-    work = (args.workdir or Path(tempfile.mkdtemp(prefix="atest-package-verify-"))).resolve()
-    if is_within(work, ROOT):
-        raise SystemExit("the scratch directory must be outside the framework checkout")
-    work.mkdir(parents=True, exist_ok=True)
+    if args.dist_dir and not args.dist_dir.is_dir():
+        print(f"verify_installed_package: refused: --dist-dir {args.dist_dir} is not a directory", file=sys.stderr)
+        return 1
+    try:
+        scratch = OwnedScratch.create(
+            args.workdir,
+            prefix="atest-package-verify-",
+            keep_clear_of={
+                "framework checkout": ROOT,
+                "dist directory": args.dist_dir,
+                "report path": args.report,
+            },
+        )
+    except ScratchRefused as exc:
+        print(f"verify_installed_package: refused: {exc}", file=sys.stderr)
+        return 1
+    work = scratch.path
     checks = Checks()
     version = source_version()
+    report = {
+        "tool": "tools/verify_installed_package.py",
+        "framework_version": version,
+        "platform": f"{platform.system()} {platform.release()} {platform.machine()}",
+        "python": platform.python_version(),
+    }
+    error = ""
     try:
         dist_dir = args.dist_dir.resolve() if args.dist_dir else work / "dist"
         if not args.dist_dir:
@@ -370,27 +393,30 @@ def main(argv: list[str] | None = None) -> int:
         install_checks(checks, py, wheel, venv_dir, consumer, version)
         consumer_scenarios(checks, py, atest, consumer, version)
 
-        report = {
-            "tool": "tools/verify_installed_package.py",
-            "framework_version": version,
-            "platform": f"{platform.system()} {platform.release()} {platform.machine()}",
-            "python": platform.python_version(),
-            "distributions": {
-                "wheel": {"name": wheel.name, "sha256": sha256(wheel), "bytes": wheel.stat().st_size},
-                "sdist": {"name": sdist.name, "sha256": sha256(sdist), "bytes": sdist.stat().st_size},
-            },
-            "scratch_outside_checkout": not is_within(work, ROOT),
-            "checks": checks.items,
-            "result": "PASS" if checks.passed else "FAIL",
+        report["distributions"] = {
+            "wheel": {"name": wheel.name, "sha256": sha256(wheel), "bytes": wheel.stat().st_size},
+            "sdist": {"name": sdist.name, "sha256": sha256(sdist), "bytes": sdist.stat().st_size},
         }
+    except SystemExit as exc:
+        error = str(exc.code)
+        print(f"verify_installed_package: {error}", file=sys.stderr)
     finally:
-        if not args.keep:
-            shutil.rmtree(work, ignore_errors=True)
+        if args.keep:
+            print(f"scratch directory kept: {work}")
+        elif not scratch.cleanup():
+            print(f"verify_installed_package: scratch directory {work} not removed: ownership marker missing or changed",
+                  file=sys.stderr)
+    passed = checks.passed and not error
+    report["scratch_outside_checkout"] = not is_within(work, ROOT)
+    report["checks"] = checks.items
+    if error:
+        report["error"] = error
+    report["result"] = "PASS" if passed else "FAIL"
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"PACKAGE_VERIFICATION_{report['result']} ({sum(i['ok'] for i in checks.items)}/{len(checks.items)} checks)")
-    return 0 if checks.passed else 1
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

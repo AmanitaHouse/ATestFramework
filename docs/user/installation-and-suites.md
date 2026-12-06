@@ -26,13 +26,23 @@ for developing the framework itself.
 Verify:
 
 ```bash
-atest --version
+python -m pip show atestframework
 atest list-adapters
 # includes simulated, isolated_observation, disposable_amigaos_observation,
-# confined_echo_shell, disposable_lifecycle, plus any adapters registered by extensions
+# confined_echo_shell, plus any adapters registered by extensions
+```
+
+The development version (after `v0.1.0rc1`) also lists the `disposable_lifecycle`
+adapter and provides:
+
+```bash
+atest --version
 atest list-capabilities
 # operations, assertions, evidence kinds, environments and write scopes
 ```
+
+The published `0.1.0rc1` rejects these two commands; the
+[Quick start](quick-start.md#if-you-installed-010rc1) lists the other differences.
 
 ## Target configuration (separate from tests)
 
@@ -124,6 +134,18 @@ atest tests/echo.json --adapter simulated
 ```bash
 atest suite suite.manifest.json --target-config targets/simulated.json
 ```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `tests` | yes | Non-empty list of test definition paths, relative to the manifest. |
+| `expected` | no | Map from test `id` to `{"functional": "PASS" \| "FAIL" \| "NOT_EXECUTED"}`. Every key must be the `id` of a listed test. |
+| `id`, `description`, `adapter`, `target_id` | no | Strings; informational. |
+
+Unknown fields, wrong types, an empty `tests` list and `expected` entries for tests
+not in the suite are refused with `atest: error: <manifest>: invalid suite manifest:
+...` (exit `1`) before any test runs. If any listed test does not run (for example
+because the target is held), the suite reports `SUITE_INFRA_FAIL` and lists those
+tests under `not_executed`. The published `0.1.0rc1` performs none of these checks.
 
 ## Trusted extensions (not a sandbox)
 

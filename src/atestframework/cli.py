@@ -96,8 +96,14 @@ def exit_code_for_suite(results: list) -> int:
     return 0
 
 
-def suite_accounting(results: list, mismatches: list[str]) -> dict:
-    """Complete suite accounting; label and exit_code always agree."""
+def suite_accounting(
+    results: list, mismatches: list[str], *, not_executed: int = 0,
+) -> dict:
+    """Complete suite accounting; label and exit_code always agree.
+
+    Tests the queue never ran (for example because the target was held) make
+    the suite an infrastructure failure; they can never contribute to a pass.
+    """
     from atestframework.results.types import CleanupDisposition, FunctionalVerdict
 
     total = len(results)
@@ -123,7 +129,10 @@ def suite_accounting(results: list, mismatches: list[str]) -> dict:
         }
     )
     tainted = sum(1 for r in results if r.tainted)
-    if mismatches:
+    if not_executed or not results:
+        label = "SUITE_INFRA_FAIL"
+        exit_code = 1
+    elif mismatches:
         label = "SUITE_CONTRACT_MISMATCH"
         exit_code = 1
     else:
@@ -143,6 +152,7 @@ def suite_accounting(results: list, mismatches: list[str]) -> dict:
         "cleanup_clean": cleanup_clean,
         "tainted": tainted,
         "contract_mismatches": len(mismatches),
+        "not_executed": not_executed,
         "label": label,
         "exit_code": exit_code,
     }
@@ -209,22 +219,78 @@ def cmd_run(args) -> int:
     return exit_code_for(result)
 
 
-def cmd_suite(args) -> int:
-    cfg = _resolve_config(args)
-    store, adapter, target_id, machine_id, state_dir = _prepare_runtime(cfg)
-    manifest_path = Path(args.manifest)
+_MANIFEST_STRING_FIELDS = ("id", "description", "adapter", "target_id")
+_MANIFEST_FIELDS = frozenset({*_MANIFEST_STRING_FIELDS, "tests", "expected"})
+_EXPECTED_FIELDS = frozenset({"functional"})
+
+
+def load_suite_manifest(manifest_path: Path) -> dict:
+    """Read and structurally validate a suite manifest before anything runs.
+
+    Unknown fields are refused: a misspelt ``expected`` would otherwise drop
+    every expectation silently and turn a contract mismatch into SUITE_PASS.
+    """
+    from atestframework.results.types import FunctionalVerdict
+
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise CliInputError(f"suite manifest not found: {manifest_path}") from exc
     except json.JSONDecodeError as exc:
         raise CliInputError(f"{manifest_path}: invalid JSON: {exc}") from exc
-    if not isinstance(manifest, dict) or "tests" not in manifest:
-        raise CliInputError(f"{manifest_path}: suite manifest must contain a tests list")
+
+    def refuse(problem: str) -> CliInputError:
+        return CliInputError(f"{manifest_path}: invalid suite manifest: {problem}")
+
+    if not isinstance(manifest, dict):
+        raise refuse("must be a JSON object")
+    unknown = sorted(set(manifest) - _MANIFEST_FIELDS)
+    if unknown:
+        raise refuse(f"unknown fields {unknown}; allowed: {sorted(_MANIFEST_FIELDS)}")
+    for name in _MANIFEST_STRING_FIELDS:
+        if name in manifest and not isinstance(manifest[name], str):
+            raise refuse(f"{name!r} must be a string")
+    tests = manifest.get("tests")
+    if not isinstance(tests, list):
+        raise refuse("'tests' must be a list of test definition paths")
+    if not tests:
+        raise refuse("'tests' is empty; list at least one test definition path")
+    for index, rel in enumerate(tests):
+        if not isinstance(rel, str) or not rel.strip():
+            raise refuse(f"tests[{index}] must be a non-empty path string")
+    expected = manifest.get("expected", {})
+    if not isinstance(expected, dict):
+        raise refuse("'expected' must be an object mapping test ids to expectations")
+    verdicts = sorted(v.value for v in FunctionalVerdict)
+    for test_id, exp in expected.items():
+        if not isinstance(exp, dict) or not exp:
+            raise refuse(f"expected[{test_id!r}] must be a non-empty object such as "
+                         '{"functional": "PASS"}')
+        unknown = sorted(set(exp) - _EXPECTED_FIELDS)
+        if unknown:
+            raise refuse(f"expected[{test_id!r}] has unsupported fields {unknown}; "
+                         f"supported: {sorted(_EXPECTED_FIELDS)}")
+        if exp["functional"] not in verdicts:
+            raise refuse(f"expected[{test_id!r}].functional must be one of {verdicts}, "
+                         f"got {exp['functional']!r}")
+    return manifest
+
+
+def cmd_suite(args) -> int:
+    manifest_path = Path(args.manifest)
+    manifest = load_suite_manifest(manifest_path)
+    cfg = _resolve_config(args)
+    store, adapter, target_id, machine_id, state_dir = _prepare_runtime(cfg)
     base = manifest_path.parent
-    tests = []
-    for rel in manifest["tests"]:
-        tests.append(_load_test(base / rel))
+    tests = [_load_test(base / rel) for rel in manifest["tests"]]
+    expected = manifest.get("expected", {})
+    unknown_ids = sorted(set(expected) - {t.id for t in tests})
+    if unknown_ids:
+        raise CliInputError(
+            f"{manifest_path}: invalid suite manifest: 'expected' refers to test ids "
+            f"{unknown_ids} that are not in 'tests' (suite test ids: "
+            f"{sorted({t.id for t in tests})})"
+        )
     queue = SequentialQueue(
         store, adapter, target_id=target_id, machine_id=machine_id
     )
@@ -248,16 +314,20 @@ def cmd_suite(args) -> int:
         ],
         "state_dir": str(state_dir),
     }
-    expected = manifest.get("expected") or {}
     mismatches = []
     for r in results:
-        exp = expected.get(r.test_id) or {}
-        want = exp.get("functional")
+        want = (expected.get(r.test_id) or {}).get("functional")
         if want and r.functional.value != want:
             mismatches.append(
                 f"{r.test_id}: expected functional={want} got={r.functional.value}"
             )
-    accounting = suite_accounting(results, mismatches)
+    not_executed = [e.test.id for e in queue.entries if e.status != "completed"]
+    accounting = suite_accounting(
+        results, mismatches, not_executed=len(not_executed)
+    )
+    summary["not_executed"] = not_executed
+    if not_executed:
+        summary["queue_reason"] = queue.suspend_reason
     summary["mismatches"] = mismatches
     summary["accounting"] = accounting
     summary["label"] = accounting["label"]

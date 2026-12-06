@@ -22,20 +22,45 @@ Then install the framework in one of these ways:
 
 | Source | Command | Notes |
 | --- | --- | --- |
-| Published developer preview | `python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@v0.1.0rc1"` | Matches the [`0.1.0rc1` release notes](../releases/0.1.0rc1-developer-preview.md). Lacks `--version`, `list-capabilities` and the application-lifecycle and managed-session interfaces. |
+| Published developer preview | `python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@v0.1.0rc1"` | Matches the [`0.1.0rc1` release notes](../releases/0.1.0rc1-developer-preview.md). Lacks several development features; see [If you installed `0.1.0rc1`](#if-you-installed-010rc1). |
 | Unreleased development (pinned) | `python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@<commit-sha>"` | Pin a full commit SHA from `main`. Until the next developer preview, it still reports version `0.1.0rc1` (see [Limitations](capabilities-and-limitations.md#version-identity)). |
 | Locally built wheel | `python -m pip install path/to/atestframework-<version>-py3-none-any.whl` | Build the wheel in a framework checkout with `python -m pip install build` and `python -m build`. |
 
-The package has no runtime dependencies. Check the installation:
+The package has no runtime dependencies. Check the installation; these commands
+work with every source:
+
+```bash
+python -m pip show atestframework
+atest list-adapters
+```
+
+The development version (a pinned commit, or a wheel built from it) also provides:
 
 ```bash
 atest --version
-atest list-adapters
 atest list-capabilities
 ```
 
 `list-capabilities` prints the operations, assertions, evidence kinds, environments
 and write scopes a test may use, including any registered by extensions.
+
+### If you installed `0.1.0rc1`
+
+Steps 2 to 6 below work unchanged with the published `0.1.0rc1`. The following
+are only in the development version:
+
+- `atest --version` and `atest list-capabilities` do not exist; `0.1.0rc1` rejects
+  them with a usage error (exit `2`). Use `python -m pip show atestframework` and
+  `atest list-adapters`; [Writing tests](test-definition-reference.md) lists the
+  capability names.
+- Invalid test files end with a Python traceback (still exit `1`) instead of an
+  `atest: error:` message, and usage errors exit `2` rather than `1`.
+- Suite manifests are not validated: an empty or misspelt `tests` list can report
+  `SUITE_PASS`. Check that the suite summary's `accounting.total` matches the
+  number of tests you listed.
+- The `disposable_lifecycle` adapter and the
+  [application-lifecycle and managed-session interfaces](application-lifecycle-and-managed-sessions.md)
+  are absent.
 
 ## 2. Configure a target
 
@@ -130,6 +155,11 @@ atest suite suite.manifest.json --target-config targets/simulated.json
 The suite prints a JSON summary and ends stderr with a label (`SUITE_PASS`,
 `SUITE_ASSERTION_FAIL`, `SUITE_INFRA_FAIL` or `SUITE_CONTRACT_MISMATCH`) that always
 agrees with the exit status.
+
+In the development version the manifest is checked before any test runs: `tests`
+must be a non-empty list of paths (relative to the manifest), and every key in
+`expected` must be the `id` of a listed test. A suite in which any listed test did not
+run, for example because the target is held, reports `SUITE_INFRA_FAIL`.
 
 ## Next steps
 
