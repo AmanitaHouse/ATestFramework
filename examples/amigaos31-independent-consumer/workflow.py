@@ -422,10 +422,10 @@ def _cmd_outer(args: argparse.Namespace) -> int:
 
     # 2. Pre-launch negative boundary checks (limitation + prohibited EXEC + bypass + no-session).
     lim_proc = _run_atest(
-        ["validate", str(SPECS_DIR / "limitation_dos_avail.json")], env=env
+        ["run", str(SPECS_DIR / "limitation_dos_avail.json")], env=env
     )
     exec_proc = _run_atest(
-        ["validate", str(SPECS_DIR / "prohibited_exec.json")], env=env
+        ["run", str(SPECS_DIR / "prohibited_exec.json")], env=env
     )
 
     bypass_state_dir = inv_root / "attempted-bypass-state"

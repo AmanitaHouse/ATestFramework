@@ -186,7 +186,8 @@ def _render_uae_config(
         "sana2=false",
         "bsdsocket_emu=true",
         "synchronize_clock=false",
-        "sound_output=none",
+        "sound_output=normal",
+        "sound_volume=0",
         "comp_trustbyte=direct",
         "comp_trustword=direct",
         "comp_trustlong=direct",
@@ -246,8 +247,8 @@ def _render_uae_config(
         "cycle_exact=false",
         "fpu_strict=false",
         "kbd_lang=us",
-        f"filesystem2=rw,DH0:Workbench:{dh0_dir.resolve()},0",
-        f"uaehf0=dir,rw,DH0:Workbench:{dh0_dir.resolve()},0",
+        f"filesystem2=rw,DH0:System:{dh0_dir.resolve()},0",
+        f"uaehf0=dir,rw,DH0:System:{dh0_dir.resolve()},0",
         f"filesystem2=rw,DH1:Work:{dh1_dir.resolve()},0",
         f"uaehf1=dir,rw,DH1:Work:{dh1_dir.resolve()},0",
     ]
@@ -297,9 +298,10 @@ def provision_target(
     daemon_sha = sha256_file(dst_amigentd)
 
     fresh_key = secrets.token_hex(16)
-    (dh0_dir / "S" / "amigent.key").write_text(fresh_key + "\n", encoding="ascii")
+    # Write Amiga files with pure LF (\n) — CRLF (\r\n) breaks AmigaDOS ReadArgs!
+    (dh0_dir / "S" / "amigent.key").write_bytes((fresh_key + "\n").encode("ascii"))
     host_key_file = target_root / "host-amigent.key"
-    host_key_file.write_text(fresh_key + "\n", encoding="ascii")
+    host_key_file.write_bytes((fresh_key + "\n").encode("ascii"))
 
     # Minimal S:UserStartup: launch amigentd ONLY (no pre-opened interactive Shell!).
     user_startup = (
@@ -308,7 +310,7 @@ def provision_target(
         "FailAt 21\n"
         f"Run >NIL: C:amigentd PORT {port} KEY S:amigent.key QUIET\n"
     )
-    (dh0_dir / "S" / "UserStartup").write_text(user_startup, encoding="iso-8859-1")
+    (dh0_dir / "S" / "UserStartup").write_bytes(user_startup.encode("iso-8859-1"))
 
     uae_path = target_root / f"{machine_id}.uae"
     uae_path.write_text(
