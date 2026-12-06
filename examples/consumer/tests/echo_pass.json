@@ -1,0 +1,17 @@
+{
+  "id": "consumer.echo_pass",
+  "description": "Echo round-trip in a RAM: scratch directory; expected to pass.",
+  "environment": "cli_without_workbench",
+  "required_capabilities": ["sim.echo", "sim.filesystem", "sim.baseline", "sim.cleanup"],
+  "resources": {"min_free_bytes": 1024, "max_scratch_bytes": 4096},
+  "safety": {"write_scope": "ram_volatile"},
+  "prepare": [{"op": "mkdir", "path": "RAM:atest/consumer/"}],
+  "execute": [{"op": "echo", "text": "hello-atest"}],
+  "assertions": [{"kind": "output_equals", "value": "hello-atest"}],
+  "evidence": [{"kind": "stdout"}, {"kind": "baseline"}],
+  "cleanup": [{"op": "rmdir", "path": "RAM:atest/consumer/"}],
+  "cleanup_verify": [
+    {"kind": "path_absent", "path": "RAM:atest/consumer/"},
+    {"kind": "memory_restored"}
+  ]
+}

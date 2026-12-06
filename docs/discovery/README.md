@@ -81,6 +81,7 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`genuine-disposable-reclaim-investigation.md`](genuine-disposable-reclaim-investigation.md) | Differentials + delivery fix; admission hold; capability-aware Shell tasks. |
 | [`apolloexplorer-disposable-lifecycle-adoption-objective.md`](apolloexplorer-disposable-lifecycle-adoption-objective.md) | AE disposable lifecycle adoption objective; **closed**. |
 | [`apolloexplorer-disposable-lifecycle-adoption-acceptance.md`](apolloexplorer-disposable-lifecycle-adoption-acceptance.md) | Independent adoption accepted; genuine `ApolloExplorerSrv` reclaim defect detected (`289d6efd`, Δ 209,728); target **TAINTED** (PR #36 / AE PR #2). |
+| [`developer-usability-distribution-readiness-acceptance.md`](developer-usability-distribution-readiness-acceptance.md) | Wheel/sdist verification; non-editable consumer installs on Windows + Linux; consumer docs; AE offline compatibility; next-preview requirements. |
 | [`phase3-amiga-dos-echo-oracle.md`](phase3-amiga-dos-echo-oracle.md) | Locked `Echo ATEST_ORACLE_OK` oracle (exact stdout + rc=0; SystemTags context). |
 | [`phase3-amiga-dos-echo-host-prep.md`](phase3-amiga-dos-echo-host-prep.md) | Formal Echo op + Shell-route admission; physical confined route executed. |
 | [`phase3-amiga-dos-echo-physical-closeout.md`](phase3-amiga-dos-echo-physical-closeout.md) | First formal Echo behavioural PASS close-out. |
@@ -106,6 +107,7 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`phase3-area-c-option-d-apolloos-r10-plan.md`](phase3-area-c-option-d-apolloos-r10-plan.md) | ApolloOS R10 bounded-capture verification plan (no physical execution). |
 | [`fixtures/phase3-physical-formal-observation/`](fixtures/phase3-physical-formal-observation/) | Sanitised formal observation rehearsals + physical close-out verification (no entry names). |
 | [`fixtures/phase3-isolated-observation/`](fixtures/phase3-isolated-observation/) | Sanitised FakeAmiga lifecycle observation rehearsals (PASS + post-DIR loss; Simulated verification). |
+| [`fixtures/developer-usability-distribution/`](fixtures/developer-usability-distribution/) | Installed-package verification reports (Windows, Linux) and ApolloExplorer offline compatibility report. |
 
 ---
 

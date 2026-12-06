@@ -1,0 +1,17 @@
+{
+  "id": "consumer.tag_echo",
+  "description": "Consumer-registered operation and assertion (consumer_extensions.py).",
+  "environment": "cli_without_workbench",
+  "required_capabilities": ["consumer.tag_echo", "sim.baseline"],
+  "resources": {"min_free_bytes": 0, "max_scratch_bytes": 0},
+  "safety": {"write_scope": "none"},
+  "prepare": [],
+  "execute": [{"op": "tag_echo", "tag": "CONSUMER"}],
+  "assertions": [
+    {"kind": "output_startswith", "value": "TAG:"},
+    {"kind": "output_equals", "value": "TAG:CONSUMER"}
+  ],
+  "evidence": [{"kind": "stdout"}, {"kind": "baseline"}],
+  "cleanup": [],
+  "cleanup_verify": []
+}

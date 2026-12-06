@@ -42,31 +42,55 @@ ATestFramework is designed to:
 | ApolloOS native behavioural catalogue | **138 cases** accepted as validation baseline; expansion **suspended** |
 | Known ApolloOS defects (retained) | NewShell reclaim; ScrollRaster ink destruction |
 | AmigaOS target profile | Disposable observation adapter + portable defs demonstrated |
-| Multi-adapter CLI + suite runner | `atest run` / `atest suite` / `atest list-adapters` |
+| Multi-adapter CLI + suite runner | `atest run` / `atest suite` / `atest list-adapters` / `atest list-capabilities` / `atest --version` |
 | Adapter registration | `register_adapter` (extensions need not edit the factory) |
 | Extension registration | `register_operation` / `register_assertion` (trusted code; safety-preserving) |
-| Out-of-tree consumer | Demonstrated via installed package (`tools/bootstrap_out_of_tree_consumer.py`) |
+| Application lifecycle contract | `observe_application_lifecycle` + sealed authorisation ([`ADR-0013`](docs/adr/0013-application-lifecycle-acceptance-contract.md)); offline and disposable WinUAE |
+| Managed emulator sessions | `atestframework.session.ManagedSession`: verified teardown on every exit path |
+| Out-of-tree consumer | Installed wheel verified on Windows and Linux outside the checkout (`tools/verify_installed_package.py`, Host CI) |
 | Real-target portability | Live consumer CLI: physical ApolloOS + disposable WinUAE Echo/app; key_path refs |
 
-## Quick start (simulated — no physical target)
+## Quick start for consumers (simulated — no target contacted)
 
-Requires Python 3.11+. Consumer guide:
-[`docs/user/installation-and-suites.md`](docs/user/installation-and-suites.md).
+Requires Python 3.11+ on Windows or Linux. Install into **your own** project's
+virtual environment:
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate    Linux: source .venv/bin/activate
+python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@<tag-or-commit>"
+atest list-adapters
+atest run tests/my_test.json --target-config targets/simulated.json
+```
+
+`atest --version` and `atest list-capabilities` exist only in the development
+version (a pinned commit after `v0.1.0rc1`); the published `0.1.0rc1` rejects them.
+The quick start lists the
+[other differences](docs/user/quick-start.md#if-you-installed-010rc1).
+
+The [Quick start](docs/user/quick-start.md) walks through writing the target
+configuration and the first test. The [consumer documentation](docs/user/README.md)
+covers test authoring, results and evidence, suites and extensions, the
+application-lifecycle and managed-session interfaces, capabilities and limitations,
+and troubleshooting. A complete runnable consumer project is in
+[`examples/consumer/`](examples/consumer/README.md).
+
+CLI exit status: `0` entirely successful (all dimensions); `2` assertion FAIL with
+clean infrastructure and cleanup; `1` infrastructure, taint, cleanup failure,
+uncertainty, a held target, or invalid input. Functional PASS does not mask other
+dimension failures. Evidence defaults to `.atestframework/host-state/runs/<run_id>/`.
+
+## Developing the framework
 
 ```bash
 python -m pip install -e ".[dev]"
 python -m pytest
-atest list-adapters
 atest run examples/tests/echo_pass.json --adapter simulated
 atest suite examples/suites/reusable_smoke/suite.manifest.json --adapter simulated
 atest run examples/tests/observe_directory_listing_ram_pass.json --adapter isolated_observation
+python -m pip install build
+python tools/verify_installed_package.py   # build, install non-editably, run examples/consumer
 ```
-
-Evidence defaults to `.atestframework/host-state/runs/<run_id>/` (gitignored).
-
-Provisional CLI exits: `0` entirely successful (all dimensions); `2` assertion FAIL with
-clean infra/cleanup; `1` infrastructure, taint, cleanup failure, uncertainty, or blocked.
-Functional PASS does not mask other dimension failures.
 
 ### Out-of-tree installed-package demo
 
@@ -109,6 +133,7 @@ framework consumers.
 | [`docs/CAPABILITY-DISCOVERY.md`](docs/CAPABILITY-DISCOVERY.md) | Staged capability discovery methodology |
 | [`docs/TERMINOLOGY.md`](docs/TERMINOLOGY.md) | Shared vocabulary |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Phased roadmap (current priorities) |
+| [`docs/user/README.md`](docs/user/README.md) | Consumer documentation (installation, authoring, results, troubleshooting) |
 | [`docs/adr/README.md`](docs/adr/README.md) | Architectural Decision Records |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) / [`AGENTS.md`](AGENTS.md) | Contribution and AI-agent governance |
 

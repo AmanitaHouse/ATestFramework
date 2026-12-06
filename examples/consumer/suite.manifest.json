@@ -1,0 +1,13 @@
+{
+  "id": "consumer.smoke",
+  "tests": [
+    "tests/echo_pass.json",
+    "tests/tag_echo.json",
+    "tests/app_lifecycle.json"
+  ],
+  "expected": {
+    "consumer.echo_pass": {"functional": "PASS"},
+    "consumer.tag_echo": {"functional": "PASS"},
+    "consumer.app_lifecycle": {"functional": "PASS"}
+  }
+}

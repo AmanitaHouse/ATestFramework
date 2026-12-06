@@ -100,3 +100,25 @@ jobs:
 
           print("Smoke OK: result, stage 9, CLEAN cleanup, and evidence payloads verified")
           PY
+
+      - name: Install build frontend
+        run: python -m pip install build
+
+      - name: Installed-package verification outside the checkout
+        # Builds the wheel and sdist, installs the wheel non-editably into a
+        # fresh virtual environment under RUNNER_TEMP and runs the consumer
+        # example (pass, assertion failure, infrastructure failure, suite,
+        # evidence inspection, extension registration) from outside the checkout.
+        shell: bash
+        run: >-
+          python tools/verify_installed_package.py
+          --workdir "${RUNNER_TEMP}/atest-package-verify"
+          --report "${RUNNER_TEMP}/atest-package-report.json"
+
+      - name: Upload installed-package verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-verification-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: ${{ runner.temp }}/atest-package-report.json
+          if-no-files-found: warn

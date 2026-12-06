@@ -1,32 +1,64 @@
 # Installation, suite authoring and execution
 
-Concise consumer guide for the reusable host framework (Phase 3b).
+Consumer guide for the reusable host framework. New users should start with the
+[Quick start](quick-start.md); the [consumer documentation index](README.md) lists
+the other guides.
 
 ## Install
 
-Python 3.11+ required.
+Python 3.11+ required. Install into your own project's virtual environment, not in
+editable mode:
 
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\activate
 # Unix:    source .venv/bin/activate
 python -m pip install -U pip
-python -m pip install "atestframework @ file:///absolute/path/to/ATestFramework"
-# or editable while developing the framework itself:
-# python -m pip install -e "/absolute/path/to/ATestFramework[dev]"
+python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@<tag-or-commit>"
+# or a locally built wheel:
+# python -m pip install atestframework-<version>-py3-none-any.whl
 ```
+
+The [Quick start](quick-start.md#1-install-the-package-non-editable) compares the
+installation sources. Editable installs (`python -m pip install -e ".[dev]"`) are
+for developing the framework itself.
 
 Verify:
 
 ```bash
+python -m pip show atestframework
 atest list-adapters
 # includes simulated, isolated_observation, disposable_amigaos_observation,
 # confined_echo_shell, plus any adapters registered by extensions
 ```
 
+The development version (after `v0.1.0rc1`) also lists the `disposable_lifecycle`
+adapter and provides:
+
+```bash
+atest --version
+atest list-capabilities
+# operations, assertions, evidence kinds, environments and write scopes
+```
+
+The published `0.1.0rc1` rejects these two commands; the
+[Quick start](quick-start.md#if-you-installed-010rc1) lists the other differences.
+
 ## Target configuration (separate from tests)
 
 Do **not** put adapter credentials or adapter names inside test JSON.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `adapter` | `simulated` | Adapter name (`atest list-adapters`). |
+| `target_id` | `sim-target` | Logical target; results and holds are recorded against it. |
+| `machine_id` | `target_id` | Physical or emulated machine; workloads sharing a machine share holds and exclusive execution. |
+| `state_dir` | `.atestframework/host-state` under the current directory | Host state and evidence directory. |
+| `extensions` | `[]` | Extension modules to import before the run. |
+| `adapter_options` | `{}` | Adapter-specific settings (credentials by reference only). |
+
+Unknown fields are refused. Command-line `--adapter`, `--target-id` and
+`--state-dir` override the file.
 
 `targets/simulated.json`:
 
@@ -102,6 +134,18 @@ atest tests/echo.json --adapter simulated
 ```bash
 atest suite suite.manifest.json --target-config targets/simulated.json
 ```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `tests` | yes | Non-empty list of test definition paths, relative to the manifest. |
+| `expected` | no | Map from test `id` to `{"functional": "PASS" \| "FAIL" \| "NOT_EXECUTED"}`. Every key must be the `id` of a listed test. |
+| `id`, `description`, `adapter`, `target_id` | no | Strings; informational. |
+
+Unknown fields, wrong types, an empty `tests` list and `expected` entries for tests
+not in the suite are refused with `atest: error: <manifest>: invalid suite manifest:
+...` (exit `1`) before any test runs. If any listed test does not run (for example
+because the target is held), the suite reports `SUITE_INFRA_FAIL` and lists those
+tests under `not_executed`. The published `0.1.0rc1` performs none of these checks.
 
 ## Trusted extensions (not a sandbox)
 

@@ -1,0 +1,5 @@
+{
+  "adapter": "simulated",
+  "target_id": "consumer-sim",
+  "extensions": ["consumer_extensions"]
+}
