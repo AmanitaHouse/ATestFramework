@@ -57,8 +57,13 @@ from atestframework.admit.host_authority import (
 )
 from atestframework.admit.registered_binding import (
     RegisteredLoopbackBinding,
+    attach_binding_to_run,
     bind_registered_loopback_run,
+    is_genuine_binding,
+    require_bound_loopback_contact,
+    revoke_binding,
 )
+from atestframework.admit.gates import AdmissionError
 from atestframework.amiga_dos_oracle import (
     AVAIL_COMMAND_ABSOLUTE,
     ORACLE_COMMAND_ABSOLUTE,
@@ -1890,3 +1895,402 @@ def test_forged_binding_and_unbound_contact_refused(tmp_path: Path):
     with pytest.raises(AdapterError, match="not bound"):
         adapter.capture_baseline()
     assert adapter._contact_count == 0
+
+
+# ---------------------------------------------------------------------------
+# Run- and session-scoped admission: bindings are revoked when the run ends
+# ---------------------------------------------------------------------------
+
+
+class _ProbeStop(Exception):
+    pass
+
+
+class _ProbeCancel(BaseException):
+    pass
+
+
+class _GateProbeEchoAdapter(PhysicalEchoShellAdapter):
+    """Echo adapter whose first measurement passes the real contact gate, then stops.
+
+    No network contact occurs: the probe records the admitted gate and the
+    binding it held, then ends the run by the configured path.
+    """
+
+    def __init__(self, *args, finish: str = "error", **kwargs):
+        super().__init__(*args, **kwargs)
+        self.finish = finish
+        self.gate_admitted = 0
+        self.retained_binding = None
+
+    def validate_run_scope(self, defn):
+        super().validate_run_scope(defn)
+        self.retained_binding = self.registered_loopback_binding
+        if self.finish == "refuse":
+            raise AdmissionError("probe scope refusal", test_specific=True)
+
+    def read_resources(self):
+        self._enforce_loopback_admission()
+        self.gate_admitted += 1
+        if self.finish == "cancel":
+            raise _ProbeCancel("probe cancellation")
+        raise _ProbeStop("probe stops after an admitted contact gate")
+
+
+def _bound_live_registration(harness: "_FixtureHarness", mid: str):
+    grant = ObjectiveAuthorisationGrant(
+        objective_id=_OBJECTIVE,
+        authorised_under="ADR-0012",
+        permitted_capabilities=DEFAULT_CAPS,
+        allowed_commands=(ORACLE_COMMAND_ABSOLUTE,),
+        permitted_execute_ops=("observe_amiga_dos_command",),
+    )
+    reg, _ = harness.build_registration(
+        mid,
+        emulator_kind="fake_winuae",
+        emulator_exe=harness.fake_exe,
+        port=_free_port(),
+        grants=(grant,),
+        adapters=("disposable_lifecycle", "confined_echo_shell"),
+    )
+    harness.registry.register(reg)
+    return reg
+
+
+def _live_session_spec(reg, record_dir: Path) -> SessionSpec:
+    return SessionSpec(
+        name=f"test-{reg.machine_id}",
+        argv=[sys.executable, str(FAKE_EMULATOR), "--port", str(reg.endpoint_port)],
+        record_dir=record_dir,
+        endpoint=Endpoint("127.0.0.1", reg.endpoint_port),
+        ready_timeout=15.0,
+        ready_poll=0.05,
+        graceful_timeout=5.0,
+        kill_timeout=5.0,
+        release_timeout=5.0,
+        metadata={
+            "machine_id": reg.machine_id,
+            "emulator_kind": reg.emulator_kind,
+            "emulator_exe": reg.emulator_exe,
+            "emulator_sha256": reg.emulator_sha256,
+            "config_path": reg.config_path,
+            "config_sha256": reg.config_sha256,
+            "objective_id": _OBJECTIVE,
+        },
+    )
+
+
+def _probe_runner(reg, stub: Path, finish: str):
+    from atestframework.lifecycle.runner import LifecycleRunner
+
+    adapter = _GateProbeEchoAdapter(
+        host="127.0.0.1",
+        port=reg.endpoint_port,
+        roster="127.0.0.1",
+        key="dummy",
+        amigent_src=stub,
+        objective_authorised=True,
+        require_tls=False,
+        expected_machine_id=reg.machine_id,
+        authorised_objective_id=_OBJECTIVE,
+        finish=finish,
+    )
+    runner = LifecycleRunner(
+        DispositionStore(Path(reg.authoritative_disposition_dir)),
+        adapter,
+        target_id=reg.machine_id,
+        machine_id=reg.machine_id,
+    )
+    return runner, adapter
+
+
+def _assert_post_run_contact_refused(adapter: _GateProbeEchoAdapter, reg) -> None:
+    retained = adapter.retained_binding
+    assert retained is not None
+    assert adapter.registered_loopback_binding is None
+    assert not is_genuine_binding(retained)
+    # The adapter itself, and a retained reference re-installed on it, are refused.
+    with pytest.raises(AdapterError, match="not bound"):
+        adapter.capture_baseline()
+    adapter.registered_loopback_binding = retained
+    with pytest.raises(AdapterError, match="revoked"):
+        adapter.capture_baseline()
+    with pytest.raises(TargetAdmissionError, match="revoked"):
+        require_bound_loopback_contact(
+            host="127.0.0.1",
+            port=reg.endpoint_port,
+            adapter_name="confined_echo_shell",
+            binding=retained,
+            pre_run_admission=True,
+        )
+    assert adapter._contact_count == 0
+
+
+@pytest.mark.skipif(not plat.SUPPORTED, reason="ManagedSession requires Windows or Linux")
+def test_binding_revoked_on_every_run_exit_and_post_run_contact_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    harness = _FixtureHarness(tmp_path)
+    for finish in ("error", "refuse", "cancel"):
+        reg = _bound_live_registration(harness, f"amigaos31-revoke-{finish}")
+        spec = _live_session_spec(reg, tmp_path / f"sessions-{finish}")
+        with ManagedSession(spec) as session:
+            monkeypatch.setenv(SESSION_RECORD_ENV, str(session.record_path))
+            runner, adapter = _probe_runner(reg, harness.amigent_stub, finish)
+            if finish == "cancel":
+                with pytest.raises(_ProbeCancel):
+                    runner.run(_echo_defn())
+            else:
+                res = runner.run(_echo_defn())
+                if finish == "error":
+                    assert res.infrastructure == InfrastructureOutcome.INTERRUPTED
+                    assert any("probe stops" in m for m in res.messages), res.messages
+                else:
+                    assert res.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+            # The gate admitted contact only inside the run (never on refusal).
+            assert adapter.gate_admitted == (0 if finish == "refuse" else 1)
+            # Same live session, same registration: the run has ended, so the
+            # previously authorised adapter can no longer contact the target.
+            _assert_post_run_contact_refused(adapter, reg)
+        monkeypatch.delenv(SESSION_RECORD_ENV, raising=False)
+        assert session.teardown_report is not None and session.teardown_report.verified
+
+
+@pytest.mark.skipif(not plat.SUPPORTED, reason="ManagedSession requires Windows or Linux")
+def test_binding_scoped_to_active_run_and_bound_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    harness = _FixtureHarness(tmp_path)
+    reg = _bound_live_registration(harness, "amigaos31-scope")
+    store = DispositionStore(Path(reg.authoritative_disposition_dir))
+
+    def bind():
+        return bind_registered_loopback_run(
+            adapter_name="confined_echo_shell",
+            host="127.0.0.1",
+            port=reg.endpoint_port,
+            store=store,
+            ownership_id=reg.machine_id,
+            defn=_echo_defn(),
+            objective_id=_OBJECTIVE,
+        )
+
+    def contact(binding, **kw):
+        return require_bound_loopback_contact(
+            host="127.0.0.1",
+            port=reg.endpoint_port,
+            adapter_name="confined_echo_shell",
+            binding=binding,
+            **kw,
+        )
+
+    # Outside any managed session, binding itself is refused.
+    monkeypatch.delenv(SESSION_RECORD_ENV, raising=False)
+    with pytest.raises(TargetAdmissionError, match="managed session"):
+        bind()
+
+    with ManagedSession(_live_session_spec(reg, tmp_path / "sessions-a")) as session_a:
+        monkeypatch.setenv(SESSION_RECORD_ENV, str(session_a.record_path))
+        binding = bind()
+        assert binding.session_pid == session_a.identity.pid
+
+        # Before attachment: scope validation only, never contact.
+        assert contact(binding, pre_run_admission=True) is not None
+        with pytest.raises(TargetAdmissionError, match="not attached to an active run"):
+            contact(binding)
+
+        run_id = store.begin_execution(reg.machine_id, "scope-check")
+        attach_binding_to_run(binding, run_id)
+        with pytest.raises(TargetAdmissionError, match="already attached"):
+            attach_binding_to_run(binding, "another-run")
+        assert contact(binding).session_pid == session_a.identity.pid
+
+        # The run releases its exclusion: the still-unrevoked binding is now
+        # outside its active run and refused.
+        store._release_exclusion_for_run(reg.machine_id, run_id)
+        with pytest.raises(TargetAdmissionError, match="not the active run"):
+            contact(binding)
+
+        # A different run holding the exclusion does not revive the binding.
+        other_run = store.begin_execution(reg.machine_id, "other-run")
+        try:
+            with pytest.raises(TargetAdmissionError, match="not the active run"):
+                contact(binding)
+        finally:
+            store._release_exclusion_for_run(reg.machine_id, other_run)
+
+        # Fresh binding and run for the session-scope check below.
+        session_bound = bind()
+        session_run = store.begin_execution(reg.machine_id, "session-scope")
+        attach_binding_to_run(session_bound, session_run)
+        assert contact(session_bound) is not None
+    assert session_a.teardown_report is not None and session_a.teardown_report.verified
+
+    try:
+        # A replacement session on the same endpoint is not the bound session.
+        with ManagedSession(_live_session_spec(reg, tmp_path / "sessions-b")) as session_b:
+            monkeypatch.setenv(SESSION_RECORD_ENV, str(session_b.record_path))
+            assert session_b.identity.pid != session_bound.session_pid
+            with pytest.raises(TargetAdmissionError, match="is not the session"):
+                contact(session_bound)
+            revoke_binding(session_bound)
+            with pytest.raises(TargetAdmissionError, match="revoked"):
+                contact(session_bound)
+        assert session_b.teardown_report is not None and session_b.teardown_report.verified
+    finally:
+        monkeypatch.delenv(SESSION_RECORD_ENV, raising=False)
+        store._release_exclusion_for_run(reg.machine_id, session_run)
+
+
+# ---------------------------------------------------------------------------
+# Prepared host authority: verify the exact anchor configuration, write nothing
+# ---------------------------------------------------------------------------
+
+
+def _establish_tool():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "establish_host_admission_authority_under_test",
+        ROOT / "tools" / "establish_host_admission_authority.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _held_declaration(tmp_path: Path) -> tuple[dict, Path, Path]:
+    held = tmp_path / "held"
+    (held / "DH0").mkdir(parents=True)
+    (held / "DH1").mkdir(parents=True)
+    rom = tmp_path / "rom.bin"
+    rom.write_bytes(b"ROM" * 100)
+    configs = tmp_path / "configs"
+    configs.mkdir()
+    cfg = _write_clean_uae(
+        configs / "held.uae", rom_path=rom, dh0_dir=held / "DH0", dh1_dir=held / "DH1"
+    )
+    disp = held / "disposition"
+    DispositionStore(disp).mark_tainted(LEGACY_DISPOSABLE_MACHINE_ID, reason="held", run_id="h1")
+    decl = dict(
+        machine_id=LEGACY_DISPOSABLE_MACHINE_ID,
+        endpoint_port=LEGACY_DISPOSABLE_PORT,
+        authoritative_disposition_dir=str(disp),
+        config_paths=[str(cfg)],
+        writable_paths=[str(held / "DH0"), str(held / "DH1")],
+    )
+    return decl, configs, rom
+
+
+def _write_prepared(path: Path, root: Path, decl: dict, scan_roots: list[Path]) -> Path:
+    path.write_text(
+        json.dumps(
+            {
+                "schema": host_authority.PREPARED_SCHEMA,
+                "registry_root": str(root),
+                "protected_targets": [decl],
+                "completeness_scan_roots": [str(p) for p in scan_roots],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_verify_only_checks_exact_configuration_and_writes_nothing(
+    tmp_path: Path, _isolated_host_authority: Path, capsys: pytest.CaptureFixture
+):
+    tool = _establish_tool()
+    decl, configs, rom = _held_declaration(tmp_path)
+    root = tmp_path / "registry"
+    prepared = _write_prepared(tmp_path / "prepared.json", root, decl, [configs])
+
+    # A registry root that does not exist is refused, never created.
+    assert tool.main(["--config", str(prepared), "--verify-only"]) == 2
+    assert "required host path does not exist" in capsys.readouterr().out
+    assert not root.exists()
+
+    root.mkdir()
+    before = sorted(p for p in tmp_path.rglob("*"))
+    assert tool.main(["--config", str(prepared), "--verify-only"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "verified"
+    assert report["anchor_written"] is False and report["anchor_present"] is False
+    assert report["anchor_payload"]["registry_root"] == str(root)
+    assert report["protected_targets"][0]["verified_writable_paths"] == sorted(
+        decl["writable_paths"]
+    )
+    assert report["scanned_configurations"] == 1
+    assert not _isolated_host_authority.exists()
+    assert sorted(p for p in tmp_path.rglob("*")) == before
+
+    # An undeclared configuration mounting protected storage makes the
+    # declared boundary incomplete.
+    (tmp_path / "unrelated-dh1").mkdir()
+    _write_clean_uae(
+        configs / "other.uae",
+        rom_path=rom,
+        dh0_dir=Path(decl["writable_paths"][0]),
+        dh1_dir=tmp_path / "unrelated-dh1",
+    )
+    assert tool.main(["--config", str(prepared), "--verify-only"]) == 2
+    assert "incomplete protected boundary" in capsys.readouterr().out
+    # Establishment applies the same check and writes no anchor either.
+    assert tool.main(["--config", str(prepared)]) == 2
+    assert "incomplete protected boundary" in capsys.readouterr().out
+    assert not _isolated_host_authority.exists()
+
+    # A configuration whose storage cannot be determined is refused, not skipped.
+    (configs / "other.uae").unlink()
+    _write_clean_uae(
+        configs / "opaque.uae",
+        rom_path=rom,
+        dh0_dir=tmp_path / "opaque-dh0",
+        dh1_dir=tmp_path / "opaque-dh1",
+        extra_lines=[f"config_hardware_path={configs / 'held.uae'}"],
+    )
+    with pytest.raises(TargetAdmissionError, match="cannot determine the storage"):
+        host_authority.prepare_host_authority(
+            root,
+            protected_targets=(ProtectedTargetDeclaration.from_dict(decl),),
+            completeness_scan_roots=(str(configs),),
+        )
+    assert not _isolated_host_authority.exists()
+
+
+def test_prepared_authority_rejects_colliding_declarations_and_registrations(
+    tmp_path: Path, _isolated_host_authority: Path
+):
+    harness = _FixtureHarness(tmp_path)
+    reg, _ = harness.build_registration("amigaos31-prepared", port=_free_port())
+    harness.registry.register(reg)
+    held = harness.held_declaration
+
+    prepared = host_authority.prepare_host_authority(
+        harness.registry_dir, protected_targets=(held,)
+    )
+    assert prepared.registered_targets == (reg.machine_id,)
+
+    # Duplicate protected identities or ports are refused.
+    with pytest.raises(TargetAdmissionError, match="repeat an identity or port"):
+        host_authority.prepare_host_authority(
+            harness.registry_dir, protected_targets=(held, held)
+        )
+    # The legacy target must keep its historical port.
+    moved = ProtectedTargetDeclaration(**{**held.__dict__, "endpoint_port": 16899})
+    with pytest.raises(TargetAdmissionError, match="must be declared on port"):
+        host_authority.prepare_host_authority(harness.registry_dir, protected_targets=(moved,))
+    # A registry root inside protected storage is refused.
+    inside = harness.held_dh1 / "registry"
+    inside.mkdir()
+    with pytest.raises(TargetAdmissionError, match="registry root overlaps protected"):
+        host_authority.prepare_host_authority(inside, protected_targets=(held,))
+
+    # A registered target that reuses the protected port is refused.
+    record = harness.registry_dir / "targets" / f"{reg.machine_id}.json"
+    data = json.loads(record.read_text(encoding="utf-8"))
+    record.write_text(
+        json.dumps({**data, "endpoint_port": LEGACY_DISPOSABLE_PORT}), encoding="utf-8"
+    )
+    with pytest.raises(TargetAdmissionError, match="reuses protected port"):
+        host_authority.prepare_host_authority(harness.registry_dir, protected_targets=(held,))

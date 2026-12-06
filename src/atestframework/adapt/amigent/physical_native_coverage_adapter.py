@@ -130,7 +130,7 @@ class PhysicalNativeCoverageAdapter:
         except Exception:  # noqa: BLE001
             pass
 
-    def _enforce_loopback_admission(self) -> None:
+    def _enforce_loopback_admission(self, *, pre_run: bool = False) -> None:
         from atestframework.adapt.amigent.disposable_endpoint import (
             require_registered_disposable_for_loopback,
         )
@@ -140,10 +140,11 @@ class PhysicalNativeCoverageAdapter:
             port=self.port,
             adapter_name=self.registered_adapter_name,
             binding=getattr(self, "registered_loopback_binding", None),
+            pre_run_admission=pre_run,
         )
 
     def validate_run_scope(self, _defn: Any) -> None:
-        self._enforce_loopback_admission()
+        self._enforce_loopback_admission(pre_run=True)
 
     def _channel(self, safety, AmigaChannel):
         """One connect attempt; no safety.resume; fail-closed on loss."""

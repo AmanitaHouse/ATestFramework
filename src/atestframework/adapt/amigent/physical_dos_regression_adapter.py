@@ -49,7 +49,7 @@ class PhysicalDosRegressionAdapter:
     def physical_contact_allowed(self) -> bool:
         return bool(self.objective_authorised and self.confined_echo_shell_route)
 
-    def _enforce_loopback_admission(self) -> None:
+    def _enforce_loopback_admission(self, *, pre_run: bool = False) -> None:
         from atestframework.adapt.amigent.disposable_endpoint import (
             require_registered_disposable_for_loopback,
         )
@@ -59,10 +59,11 @@ class PhysicalDosRegressionAdapter:
             port=self.port,
             adapter_name=self.registered_adapter_name,
             binding=getattr(self, "registered_loopback_binding", None),
+            pre_run_admission=pre_run,
         )
 
     def validate_run_scope(self, _defn: Any) -> None:
-        self._enforce_loopback_admission()
+        self._enforce_loopback_admission(pre_run=True)
 
     def probe_capabilities(self) -> CapabilitySet:
         return CapabilitySet(

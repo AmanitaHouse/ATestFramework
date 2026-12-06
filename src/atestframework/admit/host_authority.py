@@ -33,6 +33,7 @@ from atestframework.admit.disposable_registry import (
     TargetAdmissionError,
     canonicalise_host_path,
     get_emulator_verifier,
+    storage_identities_overlap,
 )
 
 AUTHORITY_SCHEMA = "atestframework.host_admission_authority.v1"
@@ -264,10 +265,243 @@ def load_host_authority() -> HostAdmissionAuthority:
     return authority
 
 
+PREPARED_SCHEMA = "atestframework.prepared_host_admission_authority.v1"
+_CONFIG_PATTERNS = {"winuae": "*.uae"}
+
+
+@dataclass(frozen=True)
+class PreparedHostAuthority:
+    """A fully verified anchor configuration that has not been written."""
+
+    registry_root: str
+    protected_targets: tuple[ProtectedTargetDeclaration, ...]
+    sentinels: tuple[ProtectedTargetSentinel, ...]
+    scan_roots: tuple[str, ...]
+    scanned_configurations: tuple[str, ...]
+    registered_targets: tuple[str, ...]
+
+    def anchor_payload(self) -> dict[str, Any]:
+        return {
+            "schema": AUTHORITY_SCHEMA,
+            "registry_root": self.registry_root,
+            "protected_targets": [p.to_dict() for p in self.protected_targets],
+        }
+
+    def report(self) -> dict[str, Any]:
+        return {
+            "registry_root": self.registry_root,
+            "protected_targets": [
+                {
+                    "machine_id": s.machine_id,
+                    "endpoint_port": s.endpoint_port,
+                    "authoritative_disposition_dir": s.authoritative_disposition_dir,
+                    "verified_config_paths": list(s.config_paths),
+                    "verified_writable_paths": list(s.writable_paths),
+                }
+                for s in self.sentinels
+            ],
+            "completeness_scan_roots": list(self.scan_roots),
+            "scanned_configurations": len(self.scanned_configurations),
+            "registered_targets_checked": list(self.registered_targets),
+        }
+
+
+def load_prepared_configuration(
+    path: Path | str,
+) -> tuple[str, tuple[ProtectedTargetDeclaration, ...], tuple[str, ...]]:
+    """Read a prepared anchor configuration (registry root, declarations, scan roots)."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise TargetAdmissionError(f"unreadable prepared host authority {path}: {exc}") from exc
+    if not isinstance(data, dict) or data.get("schema") != PREPARED_SCHEMA:
+        raise TargetAdmissionError(f"prepared host authority {path} has unexpected schema")
+    root = str(data.get("registry_root") or "").strip()
+    if not root:
+        raise TargetAdmissionError(f"prepared host authority {path} has no registry_root")
+    decls = tuple(
+        ProtectedTargetDeclaration.from_dict(p) for p in data.get("protected_targets") or ()
+    )
+    scan_roots = tuple(str(p) for p in data.get("completeness_scan_roots") or ())
+    return root, decls, scan_roots
+
+
+def _identity_set(paths: Sequence[str]) -> list[CanonicalStorageIdentity]:
+    return [canonicalise_host_path(p, must_exist=False) for p in paths]
+
+
+def _first_overlap(
+    candidates: Sequence[CanonicalStorageIdentity],
+    protected: Sequence[CanonicalStorageIdentity],
+) -> str | None:
+    for cand in candidates:
+        for prot in protected:
+            overlaps, reason = storage_identities_overlap(cand, prot)
+            if overlaps:
+                return reason
+    return None
+
+
+def _scan_undeclared_configurations(
+    sentinels: Sequence[ProtectedTargetSentinel],
+    decls: Sequence[ProtectedTargetDeclaration],
+    scan_roots: Sequence[str],
+) -> tuple[str, ...]:
+    """Refuse when any configuration under ``scan_roots`` mounts protected storage
+    without being declared for that protected target."""
+    scanned: list[str] = []
+    kinds = {d.emulator_kind for d in decls}
+    for raw_root in scan_roots:
+        root = canonicalise_host_path(raw_root, must_exist=True)
+        if not root.is_dir:
+            raise TargetAdmissionError(f"completeness scan root {raw_root} is not a directory")
+        for kind in sorted(kinds):
+            pattern = _CONFIG_PATTERNS.get(kind)
+            if pattern is None:
+                raise TargetAdmissionError(
+                    f"no completeness scan is defined for emulator kind {kind!r}"
+                )
+            verifier = get_emulator_verifier(kind)
+            for cfg in sorted(Path(root.canonical_path).rglob(pattern)):
+                cfg_id = canonicalise_host_path(str(cfg), must_exist=True)
+                scanned.append(cfg_id.canonical_path)
+                try:
+                    mounted = verifier.extract_storage_boundary(Path(cfg_id.canonical_path))
+                except TargetAdmissionError as exc:
+                    if "mounts no writable storage" not in str(exc):
+                        raise TargetAdmissionError(
+                            f"completeness scan cannot determine the storage mounted by "
+                            f"{cfg_id.canonical_path}: {exc}"
+                        ) from exc
+                    mounted = ()
+                mounted_ids = _identity_set(mounted)
+                for sentinel in sentinels:
+                    reason = _first_overlap(
+                        mounted_ids,
+                        _identity_set(
+                            (*sentinel.writable_paths, sentinel.authoritative_disposition_dir)
+                        ),
+                    )
+                    declared = {
+                        os.path.normcase(p) for p in sentinel.config_paths
+                    }
+                    if reason and os.path.normcase(cfg_id.canonical_path) not in declared:
+                        raise TargetAdmissionError(
+                            f"incomplete protected boundary for {sentinel.machine_id!r}: "
+                            f"undeclared configuration {cfg_id.canonical_path} mounts its "
+                            f"storage ({reason})"
+                        )
+    return tuple(scanned)
+
+
+def _check_registered_targets(
+    root: CanonicalStorageIdentity,
+    sentinels: Sequence[ProtectedTargetSentinel],
+) -> tuple[str, ...]:
+    from atestframework.admit.disposable_registry import DisposableTargetRegistration
+
+    targets_dir = Path(root.canonical_path) / "targets"
+    checked: list[str] = []
+    if not targets_dir.is_dir():
+        return ()
+    for path in sorted(targets_dir.glob("*.json")):
+        try:
+            reg = DisposableTargetRegistration.from_dict(
+                json.loads(path.read_text(encoding="utf-8"))
+            )
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            raise TargetAdmissionError(f"corrupt target registration {path}: {exc}") from exc
+        own = _identity_set(
+            (
+                *(m.path for m in reg.writable_storage),
+                reg.config_path,
+                reg.authoritative_disposition_dir,
+            )
+        )
+        for sentinel in sentinels:
+            if sentinel.machine_id == reg.machine_id:
+                raise TargetAdmissionError(
+                    f"registered target {reg.machine_id!r} reuses protected identity"
+                )
+            if int(reg.endpoint_port) == int(sentinel.endpoint_port):
+                raise TargetAdmissionError(
+                    f"registered target {reg.machine_id!r} reuses protected port "
+                    f"{sentinel.endpoint_port} of {sentinel.machine_id!r}"
+                )
+            reason = _first_overlap(
+                own,
+                _identity_set(
+                    (
+                        *sentinel.writable_paths,
+                        *sentinel.config_paths,
+                        sentinel.authoritative_disposition_dir,
+                    )
+                ),
+            )
+            if reason:
+                raise TargetAdmissionError(
+                    f"registered target {reg.machine_id!r} overlaps protected target "
+                    f"{sentinel.machine_id!r}: {reason}"
+                )
+        checked.append(reg.machine_id)
+    return tuple(checked)
+
+
+def prepare_host_authority(
+    registry_root: Path | str,
+    *,
+    protected_targets: Sequence[ProtectedTargetDeclaration] = (),
+    completeness_scan_roots: Sequence[str] = (),
+) -> PreparedHostAuthority:
+    """Verify an anchor configuration completely without writing anything.
+
+    The registry root must already exist canonically. Every protected
+    declaration must verify against its configurations; declarations must not
+    collide; the registry and every registered target must stay clear of
+    protected storage; and no configuration under ``completeness_scan_roots``
+    may mount protected storage unless it is declared for that target.
+    """
+    ident = canonicalise_host_path(str(registry_root), must_exist=True, refuse_alias=True)
+    if not ident.is_dir:
+        raise TargetAdmissionError(f"registry root {registry_root} is not a directory")
+    ids = [p.machine_id for p in protected_targets]
+    ports = [int(p.endpoint_port) for p in protected_targets]
+    if len(set(ids)) != len(ids) or len(set(ports)) != len(ports):
+        raise TargetAdmissionError("protected target declarations repeat an identity or port")
+    legacy = next(
+        (p for p in protected_targets if p.machine_id == LEGACY_DISPOSABLE_MACHINE_ID), None
+    )
+    if legacy is not None and int(legacy.endpoint_port) != LEGACY_DISPOSABLE_PORT:
+        raise TargetAdmissionError(
+            f"{LEGACY_DISPOSABLE_MACHINE_ID!r} must be declared on port {LEGACY_DISPOSABLE_PORT}"
+        )
+    sentinels = tuple(verify_protected_boundaries(d) for d in protected_targets)
+    for sentinel in sentinels:
+        reason = _first_overlap(
+            [ident],
+            _identity_set((*sentinel.writable_paths, sentinel.authoritative_disposition_dir)),
+        )
+        if reason:
+            raise TargetAdmissionError(
+                f"registry root overlaps protected target {sentinel.machine_id!r}: {reason}"
+            )
+    scanned = _scan_undeclared_configurations(sentinels, protected_targets, completeness_scan_roots)
+    registered = _check_registered_targets(ident, sentinels)
+    return PreparedHostAuthority(
+        registry_root=ident.canonical_path,
+        protected_targets=tuple(protected_targets),
+        sentinels=sentinels,
+        scan_roots=tuple(completeness_scan_roots),
+        scanned_configurations=scanned,
+        registered_targets=registered,
+    )
+
+
 def establish_host_authority(
     registry_root: Path | str,
     *,
     protected_targets: Sequence[ProtectedTargetDeclaration] = (),
+    completeness_scan_roots: Sequence[str] = (),
 ) -> HostAdmissionAuthority:
     """Create the host anchor once; never re-anchor to a different root."""
     anchor = authority_file_path()
@@ -290,23 +524,14 @@ def establish_host_authority(
 
     root = Path(str(registry_root))
     root.mkdir(parents=True, exist_ok=True)
-    ident = canonicalise_host_path(str(root), must_exist=True, refuse_alias=True)
-    reserved = {p.machine_id for p in protected_targets}
-    for decl in protected_targets:
-        verify_protected_boundaries(decl)
-    if (
-        LEGACY_DISPOSABLE_MACHINE_ID in reserved
-        and next(
-            p for p in protected_targets if p.machine_id == LEGACY_DISPOSABLE_MACHINE_ID
-        ).endpoint_port
-        != LEGACY_DISPOSABLE_PORT
-    ):
-        raise TargetAdmissionError(
-            f"{LEGACY_DISPOSABLE_MACHINE_ID!r} must be declared on port {LEGACY_DISPOSABLE_PORT}"
-        )
+    prepared = prepare_host_authority(
+        root,
+        protected_targets=protected_targets,
+        completeness_scan_roots=completeness_scan_roots,
+    )
     authority = HostAdmissionAuthority(
         anchor_path=str(anchor),
-        registry_root=ident.canonical_path,
+        registry_root=prepared.registry_root,
         established_at=_utc_now(),
         protected_targets=tuple(protected_targets),
     )

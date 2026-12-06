@@ -199,7 +199,29 @@ class LifecycleRunner:
         Lifecycle workloads require a sealed ``LifecycleObjectiveAuthorisation``
         (explicitly passed or sealed by a trusted adapter helper). Adapter
         opt-in flags alone are insufficient.
+
+        A registered loopback binding is admission for this run only: it is
+        revoked when the run ends, whether by completion, refusal,
+        interruption or exception.
         """
+        try:
+            return self._run_bound(
+                defn,
+                raw=raw,
+                execution_lease=execution_lease,
+                lifecycle_authorisation=lifecycle_authorisation,
+            )
+        finally:
+            self._revoke_registered_loopback()
+
+    def _run_bound(
+        self,
+        defn: TestDefinition,
+        *,
+        raw: dict | None,
+        execution_lease: FormalObservationExecutionLease | None,
+        lifecycle_authorisation: LifecycleObjectiveAuthorisation | None,
+    ) -> RunResult:
         self._defer_completion = False
         self._observed_admitted = False
         self._lifecycle_ownership_ledger: SessionOwnershipLedger | None = None
@@ -264,6 +286,7 @@ class LifecycleRunner:
                 )
 
             run_id = self.store.begin_execution(self.ownership_id, defn.id)
+        self._attach_registered_run(run_id)
         result = RunResult(run_id=run_id, test_id=defn.id, target_id=self.target_id)
         evidence = EvidenceBundle(
             self.store.runs / run_id,
@@ -925,6 +948,30 @@ class LifecycleRunner:
             return str(e)
         adapter.registered_loopback_binding = binding
         return None
+
+    def _attach_registered_run(self, run_id: str) -> None:
+        binding = getattr(self.adapter, "registered_loopback_binding", None)
+        if binding is None:
+            return
+        from atestframework.admit.registered_binding import (
+            attach_binding_to_run,
+            revoke_binding,
+        )
+
+        try:
+            attach_binding_to_run(binding, run_id)
+        except Exception:  # noqa: BLE001 — an unattached binding refuses all contact
+            revoke_binding(binding)
+
+    def _revoke_registered_loopback(self) -> None:
+        if not getattr(type(self.adapter), "real_target_transport", False):
+            return
+        binding = getattr(self.adapter, "registered_loopback_binding", None)
+        if binding is not None:
+            from atestframework.admit.registered_binding import revoke_binding
+
+            revoke_binding(binding)
+        self.adapter.registered_loopback_binding = None
 
     def _blocked_without_adapter(
         self, defn: TestDefinition, message: str, *, test_specific: bool,

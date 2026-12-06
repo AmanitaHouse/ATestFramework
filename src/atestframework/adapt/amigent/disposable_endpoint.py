@@ -119,6 +119,7 @@ def require_registered_disposable_for_loopback(
     adapter_name: str,
     binding: Any,
     allow_active_self_lock: bool = True,
+    pre_run_admission: bool = False,
 ) -> LiveSessionAdmissionReceipt | None:
     """Enforce the run's authoritative binding and live admission on loopback contact.
 
@@ -135,6 +136,7 @@ def require_registered_disposable_for_loopback(
             adapter_name=adapter_name,
             binding=binding,
             allow_active_self_lock=allow_active_self_lock,
+            pre_run_admission=pre_run_admission,
         )
     except TargetAdmissionError as exc:
         raise AdapterError(str(exc)) from exc

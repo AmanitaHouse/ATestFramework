@@ -8,13 +8,21 @@ before disposition or contact. The binding ties the run to:
 - the runner's disposition store, which must be that machine's authoritative store;
 - the registered objective's capabilities, operations and commands.
 
-Adapters then require the genuine binding on every contact
-(:func:`require_bound_loopback_contact`); endpoint verification alone is
-insufficient.
+- the live ``ManagedSession`` (session id, emulator PID and creation token)
+  admitted when the run was bound.
+
+The runner attaches the binding to the run identifier once it holds the
+execution exclusion, and revokes it when the run ends on every path
+(completion, refusal, interruption and exception). Adapters then require the
+genuine, active binding on every contact
+(:func:`require_bound_loopback_contact`): the contact must occur inside the
+bound run, which must still hold the authoritative exclusion, under the same
+managed session. Endpoint verification alone is insufficient.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import weakref
 from dataclasses import dataclass
@@ -51,13 +59,68 @@ class RegisteredLoopbackBinding:
     authoritative_disposition_dir: str
     endpoint_host: str
     endpoint_port: int
+    session_id: str = ""
+    session_pid: int = 0
+    session_creation_token: str = ""
 
 
 _GENUINE_BINDINGS: "weakref.WeakSet[RegisteredLoopbackBinding]" = weakref.WeakSet()
+_BOUND_RUN_IDS: "weakref.WeakKeyDictionary[RegisteredLoopbackBinding, str]" = (
+    weakref.WeakKeyDictionary()
+)
 
 
 def is_genuine_binding(binding: Any) -> bool:
+    """True only for a framework-issued binding that has not been revoked."""
     return isinstance(binding, RegisteredLoopbackBinding) and binding in _GENUINE_BINDINGS
+
+
+def bound_run_id(binding: Any) -> str | None:
+    if not is_genuine_binding(binding):
+        return None
+    return _BOUND_RUN_IDS.get(binding)
+
+
+def attach_binding_to_run(binding: Any, run_id: str) -> None:
+    """Tie an active binding to the run now holding the execution exclusion."""
+    if not is_genuine_binding(binding):
+        raise TargetAdmissionError("cannot attach a revoked or forged binding to a run")
+    existing = _BOUND_RUN_IDS.get(binding)
+    if existing is not None and existing != run_id:
+        raise TargetAdmissionError(
+            f"binding is already attached to run {existing!r}; refusing re-attachment "
+            f"to {run_id!r}"
+        )
+    _BOUND_RUN_IDS[binding] = str(run_id)
+
+
+def revoke_binding(binding: Any) -> None:
+    """Withdraw a binding's admission; later contact through it is refused."""
+    if isinstance(binding, RegisteredLoopbackBinding):
+        _GENUINE_BINDINGS.discard(binding)
+        _BOUND_RUN_IDS.pop(binding, None)
+
+
+def _require_active_run(binding: RegisteredLoopbackBinding, run_id: str) -> None:
+    """The bound run must still hold this machine's authoritative exclusion."""
+    in_progress = Path(binding.authoritative_disposition_dir) / "in_progress"
+    meta_path = in_progress / f"{binding.machine_id}.json"
+    lock_path = in_progress / f"{binding.machine_id}.lock"
+    try:
+        marker = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        marker = None
+    if (
+        not lock_path.exists()
+        or not isinstance(marker, dict)
+        or marker.get("run_id") != run_id
+        or marker.get("status") != "in_progress"
+        or int(marker.get("pid") or 0) != os.getpid()
+    ):
+        raise TargetAdmissionError(
+            f"loopback contact for {binding.machine_id!r} refused: bound run "
+            f"{run_id!r} is not the active run holding the authoritative exclusion"
+        )
 
 
 def enforce_objective_grant_scope(
@@ -187,6 +250,16 @@ def bind_registered_loopback_run(
     oid = (objective_id or os.environ.get(ACTIVE_OBJECTIVE_ENV) or "").strip()
     grant = reg.find_objective_grant(oid)
     enforce_objective_grant_scope(reg, grant, defn, adapter_name=adapter_name)
+    receipt = verify_live_session_target_admission(
+        registry,
+        machine_id=reg.machine_id,
+        objective_id=grant.objective_id,
+        requested_state_dir=Path(auth.canonical_path),
+        requested_host=host,
+        requested_port=int(port),
+        adapter_name=adapter_name,
+        allow_active_self_lock=True,
+    )
     binding = RegisteredLoopbackBinding(
         machine_id=reg.machine_id,
         adapter_name=adapter_name,
@@ -195,6 +268,9 @@ def bind_registered_loopback_run(
         authoritative_disposition_dir=auth.canonical_path,
         endpoint_host=reg.endpoint_host,
         endpoint_port=int(reg.endpoint_port),
+        session_id=receipt.session_id,
+        session_pid=int(receipt.session_pid),
+        session_creation_token=receipt.session_creation_token,
     )
     _GENUINE_BINDINGS.add(binding)
     return binding
@@ -207,15 +283,23 @@ def require_bound_loopback_contact(
     adapter_name: str,
     binding: Any,
     allow_active_self_lock: bool = True,
+    pre_run_admission: bool = False,
 ) -> LiveSessionAdmissionReceipt | None:
-    """Per-contact gate: loopback contact needs a genuine binding plus live admission."""
+    """Per-contact gate: loopback contact needs an active binding plus live admission.
+
+    ``pre_run_admission`` is for scope validation the runner performs between
+    binding and taking the execution exclusion; it never permits target contact.
+    Every other call requires the binding to be attached to the run that still
+    holds the authoritative exclusion, under the managed session it was bound to.
+    """
     if not is_loopback_host(host or ""):
         return None
     if not is_genuine_binding(binding):
         raise TargetAdmissionError(
             f"loopback contact on {host}:{port} via {adapter_name!r} refused: the "
-            "run is not bound to a registered target's authoritative disposition "
-            "(real-target adapters on loopback run only through LifecycleRunner)"
+            "run is not bound to a registered target's authoritative disposition, "
+            "or its binding was revoked when the run ended (real-target adapters "
+            "on loopback run only inside an active LifecycleRunner run)"
         )
     if binding.adapter_name != adapter_name or int(port) != binding.endpoint_port:
         raise TargetAdmissionError(
@@ -225,7 +309,16 @@ def require_bound_loopback_contact(
     registry = DisposableTargetRegistry()
     if os.path.normcase(str(registry.root)) != os.path.normcase(binding.registry_root):
         raise TargetAdmissionError("authoritative registry changed since the run was bound")
-    return verify_live_session_target_admission(
+    run_id = _BOUND_RUN_IDS.get(binding)
+    if run_id is None:
+        if not pre_run_admission:
+            raise TargetAdmissionError(
+                f"loopback contact for {binding.machine_id!r} refused: the binding "
+                "is not attached to an active run"
+            )
+    else:
+        _require_active_run(binding, run_id)
+    receipt = verify_live_session_target_admission(
         registry,
         machine_id=binding.machine_id,
         objective_id=binding.objective_id,
@@ -235,3 +328,14 @@ def require_bound_loopback_contact(
         adapter_name=adapter_name,
         allow_active_self_lock=allow_active_self_lock,
     )
+    if (
+        receipt.session_id != binding.session_id
+        or int(receipt.session_pid) != int(binding.session_pid)
+        or receipt.session_creation_token != binding.session_creation_token
+    ):
+        raise TargetAdmissionError(
+            f"loopback contact for {binding.machine_id!r} refused: managed session "
+            f"{receipt.session_id!r} (pid {receipt.session_pid}) is not the session "
+            f"{binding.session_id!r} (pid {binding.session_pid}) the run was bound to"
+        )
+    return receipt

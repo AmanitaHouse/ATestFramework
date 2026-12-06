@@ -79,7 +79,7 @@ class PhysicalEchoShellAdapter:
     real_target_transport: ClassVar[bool] = True
     registered_adapter_name: ClassVar[str] = "confined_echo_shell"
 
-    def _enforce_loopback_admission(self) -> None:
+    def _enforce_loopback_admission(self, *, pre_run: bool = False) -> None:
         from atestframework.adapt.amigent.disposable_endpoint import (
             require_registered_disposable_for_loopback,
         )
@@ -90,10 +90,11 @@ class PhysicalEchoShellAdapter:
             adapter_name=self.registered_adapter_name,
             binding=getattr(self, "registered_loopback_binding", None),
             allow_active_self_lock=True,
+            pre_run_admission=pre_run,
         )
 
     def validate_run_scope(self, _defn: Any) -> None:
-        self._enforce_loopback_admission()
+        self._enforce_loopback_admission(pre_run=True)
 
     def physical_contact_allowed(self) -> bool:
         return bool(self.objective_authorised and self.confined_echo_shell_route)

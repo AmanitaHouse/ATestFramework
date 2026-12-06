@@ -160,11 +160,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
 
     registered_adapter_name: ClassVar[str] = "disposable_lifecycle"
 
-    def _enforce_loopback_admission(self) -> None:
-        self._before_contact()
+    def _enforce_loopback_admission(self, *, pre_run: bool = False) -> None:
+        self._before_contact(pre_run=pre_run)
 
     def validate_run_scope(self, defn: Any) -> None:
-        self._before_contact()
+        self._before_contact(pre_run=True)
         if self.last_session_receipt is not None and defn is not None:
             grant = self.last_session_receipt.objective_grant
             for op in getattr(defn, "execute", ()) or ():
@@ -195,7 +195,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             self.registration = reg
         verify_no_state_dir_bypass(reg, getattr(store, "root", None))
 
-    def _before_contact(self) -> None:
+    def _before_contact(self, *, pre_run: bool = False) -> None:
         assert_adapter_disposable_identity(self)
         binding = getattr(self, "registered_loopback_binding", None)
         if binding is not None and getattr(binding, "machine_id", None) != self.expected_machine_id:
@@ -209,6 +209,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             adapter_name=self.registered_adapter_name,
             binding=binding,
             allow_active_self_lock=True,
+            pre_run_admission=pre_run,
         )
         assert receipt is not None
         self.registration = receipt.registration
