@@ -127,6 +127,7 @@ def run_echo_shell_route(
     button: Callable[[str, bool], Any] | None = None,
     click: Callable[..., Any] | None = None,
     tasks: Callable[[], list[str]] | None = None,
+    require_shell_task_termination: bool = False,
     poll_seconds: float = 60.0,
     evaluate_oracle: bool = True,
 ) -> EchoShellRouteEvidence:
@@ -142,6 +143,11 @@ def run_echo_shell_route(
     verification. EndShell is never appended onto an unsubmitted line.
     Oracle satisfaction requires captured stdout/rc — not oracle text merely
     visible inside a typed command.
+
+    ``require_shell_task_termination`` is capability-aware: when False (default),
+    confined Shell routes that only observe windows keep prior behaviour
+    (window absence suffices). When True, a ``tasks`` callback is required and
+    interactive Shell/CLI tasks must be gone after EndShell.
     """
     if os.environ.get("AMIGENT_TESTING") != "1":
         raise EchoShellRouteHalt("ENV", "AMIGENT_TESTING=1 required")
@@ -153,6 +159,11 @@ def run_echo_shell_route(
         ev.steps.append({"step": step, "op": op, "detail": detail[:800]})
 
     try:
+        if require_shell_task_termination and tasks is None:
+            raise EchoShellRouteHalt(
+                "ENV",
+                "require_shell_task_termination needs a tasks() capability callback",
+            )
         _require("P0_list_ram", "amiga_list", {"path": "RAM:", "recursive": False})
         names = _entry_names(list_dir("RAM:"))
         note("P0_list_ram", "amiga_list", f"names={sorted(names)}")
@@ -418,12 +429,12 @@ def run_echo_shell_route(
         for attempt in (1, 2):
             shell = _find_shell(ui_tree())
             if shell is None:
-                if tasks is None:
+                if not require_shell_task_termination:
                     terminated = True
                     note(
                         "R1_endshell",
                         "amiga_ui_tree",
-                        "shell window absent; task check skipped",
+                        "shell window absent; task termination not required",
                     )
                     break
                 term = confirm_shell_terminated(
@@ -466,15 +477,20 @@ def run_echo_shell_route(
             time.sleep(0.5)
 
         if not terminated:
-            term = confirm_shell_terminated(
-                ui_tree=ui_tree,
-                find_shell=_find_shell,
-                tasks=_tasks_rows,
-            )
+            if require_shell_task_termination:
+                term = confirm_shell_terminated(
+                    ui_tree=ui_tree,
+                    find_shell=_find_shell,
+                    tasks=_tasks_rows,
+                )
+                raise EchoShellRouteHalt(
+                    "CLEANUP-FAIL",
+                    "Shell not terminated after EndShell; refusing staging delete; "
+                    f"issues={term.get('issues')}",
+                )
             raise EchoShellRouteHalt(
                 "CLEANUP-FAIL",
-                "Shell not terminated after EndShell; refusing staging delete; "
-                f"issues={term.get('issues')}",
+                "Shell window still present after EndShell; refusing staging delete",
             )
 
         for path in (STDOUT_PATH, RC_PATH, SCRIPT_PATH, STAGING_DIR):

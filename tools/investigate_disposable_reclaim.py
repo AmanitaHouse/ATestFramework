@@ -861,10 +861,7 @@ def phase_lifecycle(key: str, ownership: dict) -> dict[str, Any]:
     assert ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES == 64
     run_tag = str(uuid.uuid4())
     artefact_root = EVIDENCE_ROOT / "artefacts"
-    # Preserve e0186352 TAINTED history under DISPOSITION_ROOT — never delete it.
-    # Mechanism-demo runs use a sibling store so recovery does not erase that record.
-    demo_disp = EVIDENCE_ROOT / "disposition-investigation"
-    demo_disp.mkdir(parents=True, exist_ok=True)
+    # Authoritative machine disposition store only — no sibling-store bypass.
     DISPOSITION_ROOT.mkdir(parents=True, exist_ok=True)
     adapter = DisposableLifecycleAdapter(
         host="127.0.0.1",
@@ -925,9 +922,7 @@ def phase_lifecycle(key: str, ownership: dict) -> dict[str, Any]:
         fictional=False,
         max_reclaim_tolerance_bytes=64,
     )
-    preserved = DispositionStore(DISPOSITION_ROOT)
-    preserved_rec = preserved.load_target(DISPOSABLE_MACHINE_ID)
-    store = DispositionStore(demo_disp)
+    store = DispositionStore(DISPOSITION_ROOT)
     prior = store.load_target(DISPOSABLE_MACHINE_ID)
     runner = LifecycleRunner(
         store, adapter, target_id=DISPOSABLE_MACHINE_ID, machine_id=DISPOSABLE_MACHINE_ID
@@ -983,10 +978,7 @@ def phase_lifecycle(key: str, ownership: dict) -> dict[str, Any]:
         "mechanism_demo_success": success,
         "prior_disposition": prior.disposition.value,
         "disposition": after.disposition.value,
-        "preserved_main_disposition": preserved_rec.disposition.value,
-        "preserved_main_disposition_reason": preserved_rec.reason,
-        "disposition_store_demo": str(demo_disp),
-        "disposition_store_preserved": str(DISPOSITION_ROOT),
+        "disposition_store": str(DISPOSITION_ROOT),
         "post_runner_artefact_retrieval": post,
         "session_ownership_at_start": {
             "verified_pid": ownership.get("verified_pid"),
@@ -996,7 +988,7 @@ def phase_lifecycle(key: str, ownership: dict) -> dict[str, Any]:
             "Echo Shell-route is an observation-mechanism demonstration; "
             "not long-running application lifecycle proof. "
             "Reclaim clamp not relaxed. "
-            "Main disposition TAINTED from e0186352 preserved separately."
+            "Uses authoritative disposition store only (no sibling bypass)."
         ),
     }
 

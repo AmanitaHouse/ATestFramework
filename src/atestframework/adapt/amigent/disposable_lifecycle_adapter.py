@@ -275,6 +275,139 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "free_bytes": self.free_bytes,
         }
 
+    def _run_route(self, command: str):
+        """Disposable path: Echo Shell-route with Shell task-termination capability."""
+        from atestframework.adapt.amigent.echo_shell_route_runner import (
+            run_echo_shell_route,
+        )
+
+        helpers = self._bind_channel_helpers()
+        screen = helpers["screen"]
+        list_dir = helpers["list_dir"]
+        mkdir = helpers["mkdir"]
+        put_bytes = helpers["put_bytes"]
+        delete = helpers["delete"]
+        read_text = helpers["read_text"]
+        screen_text = helpers["screen_text"]
+
+        def menu_select(path: str) -> str:
+            parts = [p.strip().lower() for p in path.split("/") if p.strip()]
+            entries = screen.menus()
+
+            def find(kind, prefix, name):
+                hits = [
+                    e
+                    for e in entries
+                    if e["kind"] == kind
+                    and e["path"][: len(prefix)] == prefix
+                    and e["text"].strip().lower() == name
+                ]
+                hits = hits or [
+                    e
+                    for e in entries
+                    if e["kind"] == kind
+                    and e["path"][: len(prefix)] == prefix
+                    and e["text"].strip().lower().startswith(name)
+                ]
+                if not hits:
+                    raise AdapterError(f"no menu entry {name!r}")
+                return hits[0]
+
+            chain = []
+            prefix: list = []
+            for kind, name in zip(("menu", "item", "sub"), parts):
+                entry = find(kind, prefix, name)
+                if not entry["enabled"]:
+                    raise AdapterError(f"{entry['text']!r} disabled")
+                chain.append(entry)
+                prefix = entry["path"]
+            if len(chain) < 2:
+                raise AdapterError("need menu/item")
+
+            def centre(entry: dict) -> tuple[int, int]:
+                return (
+                    int(entry["x"]) + max(1, int(entry["w"]) // 2),
+                    int(entry["y"]) + max(1, int(entry["h"]) // 2),
+                )
+
+            screen.move(*centre(chain[0]))
+            time.sleep(0.05)
+            screen.button("right", True)
+            time.sleep(0.15)
+            for entry in chain[1:]:
+                screen.move(*centre(entry))
+                time.sleep(0.15)
+            screen.button("right", False)
+            return " / ".join(e["text"] for e in chain)
+
+        def tasks() -> list[str]:
+            self._env()
+            import sys as _sys
+
+            _sys.path.insert(0, str(self.amigent_src))
+            from amigent import safety
+            from amigent.channel import AmigaChannel
+
+            safety.resume(self.host)
+            chn = AmigaChannel(
+                self.roster,
+                self.port,
+                timeout=30.0,
+                key=self.key,
+                address=self.host,
+            )
+            chn.connect()
+            try:
+                rows = chn.tasks()
+                return [str(r) for r in (rows or [])]
+            finally:
+                try:
+                    chn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+        try:
+            tree = screen.ui_tree()
+            for w in tree if isinstance(tree, list) else []:
+                if (
+                    isinstance(w, dict)
+                    and w.get("kind") == "window"
+                    and "workbench" in str(w.get("title", "")).lower()
+                ):
+                    screen.click(
+                        int(w["x"]) + max(40, int(w["w"]) // 2),
+                        int(w["y"]) + 8,
+                        "left",
+                        False,
+                    )
+                    time.sleep(0.3)
+                    break
+            return run_echo_shell_route(
+                command=command,
+                list_dir=list_dir,
+                mkdir=mkdir,
+                put_bytes=put_bytes,
+                delete=delete,
+                ui_tree=screen.ui_tree,
+                screen_text=screen_text,
+                type_text=screen.type_text,
+                key=screen.press,
+                read_text=read_text,
+                menus=screen.menus,
+                menu_select=menu_select,
+                move=screen.move,
+                button=screen.button,
+                click=screen.click,
+                tasks=tasks,
+                require_shell_task_termination=True,
+                poll_seconds=90.0,
+            )
+        finally:
+            try:
+                screen.close()
+            except Exception:  # noqa: BLE001
+                pass
+
     def execute(
         self, ops: tuple[Operation, ...], *, max_scratch_bytes: int
     ) -> dict[str, Any]:

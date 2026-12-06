@@ -452,32 +452,8 @@ class PhysicalEchoShellAdapter:
                     )
                     time.sleep(0.3)
                     break
-            def tasks() -> list[str]:
-                self._env()
-                import sys as _sys
-
-                _sys.path.insert(0, str(self.amigent_src))
-                from amigent import safety
-                from amigent.channel import AmigaChannel
-
-                safety.resume(self.host)
-                chn = AmigaChannel(
-                    self.roster,
-                    self.port,
-                    timeout=30.0,
-                    key=self.key,
-                    address=self.host,
-                )
-                chn.connect()
-                try:
-                    rows = chn.tasks()
-                    return [str(r) for r in (rows or [])]
-                finally:
-                    try:
-                        chn.close()
-                    except Exception:  # noqa: BLE001
-                        pass
-
+            # Confined physical/app routes: window-based EndShell only.
+            # Disposable lifecycle opts into task termination separately.
             return run_confined_app_shell_route(
                 app_bytes=app_bytes,
                 list_dir=helpers["list_dir"],
@@ -494,7 +470,6 @@ class PhysicalEchoShellAdapter:
                 move=screen.move,
                 button=screen.button,
                 click=screen.click,
-                tasks=tasks,
                 poll_seconds=90.0,
             )
         finally:
@@ -580,32 +555,10 @@ class PhysicalEchoShellAdapter:
                     )
                     time.sleep(0.3)
                     break
-            def tasks() -> list[str]:
-                self._env()
-                import sys as _sys
-
-                _sys.path.insert(0, str(self.amigent_src))
-                from amigent import safety
-                from amigent.channel import AmigaChannel
-
-                safety.resume(self.host)
-                chn = AmigaChannel(
-                    self.roster,
-                    self.port,
-                    timeout=30.0,
-                    key=self.key,
-                    address=self.host,
-                )
-                chn.connect()
-                try:
-                    rows = chn.tasks()
-                    return [str(r) for r in (rows or [])]
-                finally:
-                    try:
-                        chn.close()
-                    except Exception:  # noqa: BLE001
-                        pass
-
+            # Default confined Echo Shell-route: window absence after EndShell.
+            # Do not require tasks() termination here — that would regress
+            # previously accepted physical Shell routes. Disposable lifecycle
+            # opts in via require_shell_task_termination.
             return run_echo_shell_route(
                 command=command,
                 list_dir=list_dir,
@@ -616,7 +569,6 @@ class PhysicalEchoShellAdapter:
                 screen_text=screen_text,
                 type_text=screen.type_text,
                 key=screen.press,
-                tasks=tasks,
                 read_text=read_text,
                 menus=screen.menus,
                 menu_select=menu_select,

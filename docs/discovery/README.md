@@ -77,8 +77,8 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`systemtags-async-handle-ownership.md`](systemtags-async-handle-ownership.md) | AmigaDOS `SystemTags`/`SYS_Asynch` handle ownership (do not Close in parent). |
 | [`lifecycle-offline-foundation-acceptance.md`](lifecycle-offline-foundation-acceptance.md) | Acceptance of offline ADR-0013 lifecycle foundation (PR #33); genuine-target still disabled. |
 | [`genuine-disposable-lifecycle-observation-objective.md`](genuine-disposable-lifecycle-observation-objective.md) | Approved objective; Echo = mechanism demo (no AE resume). |
-| [`genuine-disposable-lifecycle-observation-acceptance.md`](genuine-disposable-lifecycle-observation-acceptance.md) | Delivery fixed; post-fix lifecycle Δ=0; `e0186352` TAINTED preserved; merge held. |
-| [`genuine-disposable-reclaim-investigation.md`](genuine-disposable-reclaim-investigation.md) | Infrastructure fix + differentials; Echo via file capture; Shell task termination. |
+| [`genuine-disposable-lifecycle-observation-acceptance.md`](genuine-disposable-lifecycle-observation-acceptance.md) | `ba06198e` accepted (Δ=0); disposition reconciled; PR #35 merge review. |
+| [`genuine-disposable-reclaim-investigation.md`](genuine-disposable-reclaim-investigation.md) | Differentials + delivery fix; authoritative recovery; capability-aware Shell tasks. |
 | [`phase3-amiga-dos-echo-oracle.md`](phase3-amiga-dos-echo-oracle.md) | Locked `Echo ATEST_ORACLE_OK` oracle (exact stdout + rc=0; SystemTags context). |
 | [`phase3-amiga-dos-echo-host-prep.md`](phase3-amiga-dos-echo-host-prep.md) | Formal Echo op + Shell-route admission; physical confined route executed. |
 | [`phase3-amiga-dos-echo-physical-closeout.md`](phase3-amiga-dos-echo-physical-closeout.md) | First formal Echo behavioural PASS close-out. |

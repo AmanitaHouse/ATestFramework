@@ -1,35 +1,52 @@
 # Acceptance evidence — genuine disposable WinUAE lifecycle observation
 
-> **Status:** Mechanism demonstrated after command-delivery fix; **PR #35 merge held**  
+> **Status:** Observation-mechanism evidence **accepted** (`ba06198e`); ready for
+> final merge review on PR #35  
 > **Objective:** `GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION`  
-> **Target:** Disposable WinUAE AmigaOS 3.1 (shell-route AmiGent loopback)
+> **Target:** Disposable WinUAE AmigaOS 3.1 (shell-route AmiGent loopback)  
+> **Not claimed:** Long-running application / daemon lifecycle support
 
-## Preserved tainted run (unreliable delivery era)
+## Accepted observation-mechanism run
+
+| Field | Value |
+| --- | --- |
+| Run id | `ba06198e-7acc-4757-a566-409f243ba4e1` |
+| Investigation | `20261206T024704Z-7239dc09` |
+| Epistemic status | **Accepted** disposable observation-mechanism evidence |
+| Functional | PASS |
+| Cleanup | CLEAN |
+| Reclaim Δ | **0** bytes (clamp 64; not relaxed; not re-run for another PASS) |
+| Durable artefacts | Verified post-exit |
+| Echo | Mechanism demonstration (file-capture evidence) |
+
+## Historical TAINTED result (preserved)
 
 | Field | Value |
 | --- | --- |
 | Run id | `e0186352-c5d0-41d6-8fac-dd9729bf9ca2` |
-| Disposition | **TAINTED** (preserved; not deleted) |
-| Reclaim Δ | 360 B > clamp 64 |
-| Attribution | **Not** AmigaOS — command delivery was unreliable (`EndShellEndShell`) |
+| Disposition at failure | TAINTED (Δ 360 under unreliable command delivery) |
+| Attribution | Test-infrastructure failure era — **not** AmigaOS |
+| Preservation | Retained in authoritative store `incomplete_run_ids` and recovery evidence |
 
-## Post-fix demonstration
+## Disposition reconciliation (authoritative store)
 
-See [`genuine-disposable-reclaim-investigation.md`](genuine-disposable-reclaim-investigation.md).
-
-| Field | Value |
+| Step | Result |
 | --- | --- |
-| Investigation | `20261206T024704Z-7239dc09` |
-| Lifecycle run | `ba06198e-7acc-4757-a566-409f243ba4e1` |
-| Session ownership | Verified (identity + ctime + UAE + endpoint) |
-| Shell / Echo delivery | Verified empty line, exact command, Return, task termination |
-| Echo evidence | File capture (typed `ATEST_ORACLE_OK` ≠ execution proof) |
-| Functional | **PASS** |
-| Cleanup | CLEAN |
-| Reclaim Δ | **0** (clamp 64, not relaxed) |
-| Main disposition | Still **TAINTED** for `e0186352` |
-| Merge | **Held** on PR #35 |
+| Store | `.atestframework/.../disposition` only (**no sibling bypass**) |
+| Documented verified recovery | Evidence recorded from accepted `ba06198e` (no workload re-execution) |
+| Operator confirmation | Recorded |
+| `clear_taint` | Target **CLEAN**; historic `e0186352` retained in incomplete history |
+| Tool | `tools/reconcile_disposable_disposition_recovery.py` |
+
+## Shell task-termination capability
+
+| Route | Requirement |
+| --- | --- |
+| Confined physical Echo / app Shell-route | Window absence after EndShell (prior behaviour) |
+| Disposable lifecycle observation | `require_shell_task_termination=True` + `tasks()` |
+| Offline regressions | `tests/unit/test_shell_task_termination_capability.py` |
 
 ## Explicit exclusions
 
-No AE resume; no physical ApolloOS; no unrestricted EXEC; `v0.1.0rc1` unmoved.
+No ApolloExplorer resume; no physical ApolloOS contact for this close-out; no
+unrestricted EXEC; no catalogue expansion; `v0.1.0rc1` unmoved.

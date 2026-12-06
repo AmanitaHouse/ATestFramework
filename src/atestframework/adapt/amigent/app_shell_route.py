@@ -92,6 +92,7 @@ def run_confined_app_shell_route(
     button: Callable[..., Any] | None = None,
     click: Callable[..., Any] | None = None,
     tasks: Callable[[], list[str]] | None = None,
+    require_shell_task_termination: bool = False,
     poll_seconds: float = 90.0,
 ) -> EchoShellRouteEvidence:
     """Transfer ``app_bytes`` (already hash-verified) and evaluate app oracle.
@@ -137,6 +138,7 @@ def run_confined_app_shell_route(
         button=button,
         click=click,
         tasks=tasks,
+        require_shell_task_termination=require_shell_task_termination,
         poll_seconds=poll_seconds,
         evaluate_oracle=False,
     )
