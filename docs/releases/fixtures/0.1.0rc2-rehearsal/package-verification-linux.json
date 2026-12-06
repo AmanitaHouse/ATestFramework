@@ -1,0 +1,217 @@
+{
+  "tool": "tools/verify_installed_package.py",
+  "framework_version": "0.1.0rc2",
+  "platform": "Linux 6.18.33.2-microsoft-standard-WSL2 x86_64",
+  "python": "3.13.5",
+  "distributions": {
+    "wheel": {
+      "name": "atestframework-0.1.0rc2-py3-none-any.whl",
+      "sha256": "38a793e7b1287e8b309d62c3aee2f99744b6c1841c45d1c57ea0bf3cec2bbf37",
+      "bytes": 388913
+    },
+    "sdist": {
+      "name": "atestframework-0.1.0rc2.tar.gz",
+      "sha256": "9148b4cab49d5be082d6fcbadda4166c4af70473779f4c3db141a95875e5a226",
+      "bytes": 334470
+    }
+  },
+  "scratch_outside_checkout": true,
+  "checks": [
+    {
+      "check": "wheel_filename",
+      "ok": true,
+      "detail": "atestframework-0.1.0rc2-py3-none-any.whl"
+    },
+    {
+      "check": "wheel_metadata_name",
+      "ok": true,
+      "detail": "atestframework"
+    },
+    {
+      "check": "wheel_metadata_version",
+      "ok": true,
+      "detail": "0.1.0rc2"
+    },
+    {
+      "check": "wheel_requires_python",
+      "ok": true,
+      "detail": ">=3.11"
+    },
+    {
+      "check": "wheel_license_expression",
+      "ok": true,
+      "detail": "MIT"
+    },
+    {
+      "check": "wheel_readme_included",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "wheel_console_script",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "wheel_top_level_only_package",
+      "ok": true,
+      "detail": "atestframework, atestframework-0.1.0rc2.dist-info"
+    },
+    {
+      "check": "wheel_contains_every_source_module",
+      "ok": true,
+      "detail": "114 modules"
+    },
+    {
+      "check": "wheel_license_file",
+      "ok": true,
+      "detail": "atestframework-0.1.0rc2.dist-info/licenses/LICENSE; License-File: ['LICENSE']"
+    },
+    {
+      "check": "sdist_filename",
+      "ok": true,
+      "detail": "atestframework-0.1.0rc2.tar.gz"
+    },
+    {
+      "check": "sdist_has_project_files",
+      "ok": true,
+      "detail": "pyproject.toml, README.md, PKG-INFO"
+    },
+    {
+      "check": "sdist_contains_every_source_module",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "sdist_license_file",
+      "ok": true,
+      "detail": "LICENSE matches the checkout's LICENSE"
+    },
+    {
+      "check": "sdist_rebuilds_equivalent_wheel",
+      "ok": true,
+      "detail": "same file set as the built wheel"
+    },
+    {
+      "check": "wheel_installs_offline",
+      "ok": true,
+      "detail": "pip install --no-index"
+    },
+    {
+      "check": "imported_from_installed_package",
+      "ok": true,
+      "detail": "site-packages inside the consumer virtual environment"
+    },
+    {
+      "check": "not_editable",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "checkout_not_on_sys_path",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "version_identity",
+      "ok": true,
+      "detail": "__version__=0.1.0rc2 metadata=0.1.0rc2"
+    },
+    {
+      "check": "public_modules_import_first",
+      "ok": true,
+      "detail": "12 modules"
+    },
+    {
+      "check": "cli_version",
+      "ok": true,
+      "detail": "atest 0.1.0rc2"
+    },
+    {
+      "check": "cli_list_adapters",
+      "ok": true,
+      "detail": "confined_echo_shell, disposable_amigaos_observation, disposable_lifecycle, isolated_observation, simulated"
+    },
+    {
+      "check": "extension_registration_visible",
+      "ok": true,
+      "detail": "tag_echo, output_startswith, consumer_comms_fault"
+    },
+    {
+      "check": "pass_outcome",
+      "ok": true,
+      "detail": "exit=0 functional=PASS infrastructure=COMPLETED cleanup=CLEAN tainted=False"
+    },
+    {
+      "check": "pass_evidence_inspected",
+      "ok": true,
+      "detail": "6 evidence entries; completeness=COMPLETE"
+    },
+    {
+      "check": "assertion_failure_outcome",
+      "ok": true,
+      "detail": "exit=2 functional=FAIL infrastructure=COMPLETED cleanup=CLEAN tainted=False"
+    },
+    {
+      "check": "assertion_failure_evidence_inspected",
+      "ok": true,
+      "detail": "6 evidence entries; completeness=COMPLETE"
+    },
+    {
+      "check": "extension_operation_outcome",
+      "ok": true,
+      "detail": "exit=0 functional=PASS infrastructure=COMPLETED cleanup=CLEANUP_NOT_REQUIRED tainted=False"
+    },
+    {
+      "check": "extension_operation_evidence_inspected",
+      "ok": true,
+      "detail": "5 evidence entries; completeness=COMPLETE"
+    },
+    {
+      "check": "application_lifecycle_outcome",
+      "ok": true,
+      "detail": "exit=0 functional=PASS infrastructure=COMPLETED cleanup=CLEAN tainted=False"
+    },
+    {
+      "check": "application_lifecycle_evidence_inspected",
+      "ok": true,
+      "detail": "8 evidence entries; completeness=COMPLETE"
+    },
+    {
+      "check": "infrastructure_failure_outcome",
+      "ok": true,
+      "detail": "exit=1 functional=NOT_EXECUTED infrastructure=COMMUNICATIONS_LOST cleanup=CLEANUP_WITHHELD tainted=True"
+    },
+    {
+      "check": "infrastructure_failure_evidence_inspected",
+      "ok": true,
+      "detail": "3 evidence entries; completeness=PARTIAL"
+    },
+    {
+      "check": "held_target_refused",
+      "ok": true,
+      "detail": "exit=1 infrastructure=PREREQUISITE_BLOCKED disposition=RECOVERY_REQUIRED"
+    },
+    {
+      "check": "invalid_input_reported",
+      "ok": true,
+      "detail": "atest: error: invalid.json: invalid JSON: Expecting ',' delimiter: line 1 column 16 (char 15)"
+    },
+    {
+      "check": "suite_execution",
+      "ok": true,
+      "detail": "exit=0 label=SUITE_PASS total=3"
+    },
+    {
+      "check": "programmatic_api",
+      "ok": true,
+      "detail": "exit=0"
+    },
+    {
+      "check": "distributions_unchanged_during_verification",
+      "ok": true,
+      "detail": "SHA-256 of both files identical before and after"
+    }
+  ],
+  "result": "PASS"
+}

@@ -1,6 +1,6 @@
 # Application lifecycle and managed sessions
 
-Two consumer interfaces were added after the published `0.1.0rc1` developer preview:
+Two consumer interfaces are new in `0.1.0rc2` (they are absent from `0.1.0rc1`):
 
 - **Generic application lifecycle** (`atestframework.lifecycle`): test that an
   application starts, becomes ready, does its work, shuts down in an orderly way and

@@ -23,9 +23,12 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > capabilities usable by independent Amiga developers: verified wheel and sdist,
 > non-editable consumer installs on Windows and Linux in Host CI, and consumer
 > documentation in [`user/`](user/README.md)
-> ([`discovery/developer-usability-distribution-readiness-acceptance.md`](discovery/developer-usability-distribution-readiness-acceptance.md)).
-> The next developer preview's remaining requirements are listed in
-> [`releases/next-developer-preview-requirements.md`](releases/next-developer-preview-requirements.md). Area C / general
+> ([`discovery/developer-usability-distribution-readiness-acceptance.md`](discovery/developer-usability-distribution-readiness-acceptance.md);
+> PR #38 `f4814ec`, closed). **Developer preview `0.1.0rc2`** is prepared for
+> publication as a GitHub pre-release with verified wheel, sdist, `SHA256SUMS` and
+> verification reports ([`releases/0.1.0rc2-developer-preview.md`](releases/0.1.0rc2-developer-preview.md),
+> [`releases/0.1.0rc2-release-acceptance.md`](releases/0.1.0rc2-release-acceptance.md));
+> tagging and publication are operator-authorised steps. Area C / general
 > physical EXEC remains gated. Verified operational baseline for the physical
 > target is **not** claimed solely from catalogue PASS counts.
 
@@ -44,7 +47,8 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Lifecycle** | Offline application-lifecycle foundation | **Accepted** | ADR-0013 offline contract + reference evidence chain (PR #33); non-fictional genuine-target path still disabled |
 | **Lifecycle next** | Genuine disposable-target lifecycle observation | **Accepted / closed** | `ba06198e` (Δ=0); PR #35 `991766d`; admission hold at close-out |
 | **Lifecycle AE** | ApolloExplorer disposable lifecycle adoption | **Accepted / closed** | Independent consumer adoption (`36c762a` / AE `d6b8583`); genuine reclaim defect detected (`289d6efd`, Δ 209,728); target TAINTED |
-| **Usability** | Developer usability & distribution readiness | **Delivered for review** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors; next-preview requirements listed; no release cut |
+| **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
+| **Preview 2** | Developer preview `0.1.0rc2` | **Prepared; publication reserved** | Version, MIT `LICENSE`, release notes, verified assets with `SHA256SUMS`; exact post-merge publication procedure ([`releases/0.1.0rc2-release-acceptance.md`](releases/0.1.0rc2-release-acceptance.md)); PyPI deferred |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | Proposed | AmigaOS target profile; generalise ApolloOS-specific assumptions |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
@@ -174,7 +178,7 @@ objective.
 
 ---
 
-## Developer usability and distribution readiness (Delivered for review)
+## Developer usability and distribution readiness (Accepted / closed)
 
 Objective `DEVELOPER_USABILITY_AND_DISTRIBUTION_READINESS` (ADR-0012): make the
 existing capabilities accessible to ordinary Amiga developers without expanding
@@ -198,11 +202,33 @@ testing capabilities.
 - Suite manifests validated before execution; a suite with unexecuted tests is
   `SUITE_INFRA_FAIL`, never `SUITE_PASS`. Verification tools delete only scratch
   directories they created.
-- Release remains reserved:
+- Release decisions were listed in
   [`releases/next-developer-preview-requirements.md`](releases/next-developer-preview-requirements.md)
-  lists the version identity, licence text and asset decisions.
+  and have since been ratified (below).
 - Acceptance:
   [`discovery/developer-usability-distribution-readiness-acceptance.md`](discovery/developer-usability-distribution-readiness-acceptance.md).
+  Merged in PR #38 (`f4814ec`).
+
+---
+
+## Developer preview `0.1.0rc2` (Prepared; publication reserved)
+
+Objective `DEVELOPER_PREVIEW_RC2_RELEASE` (ADR-0012). Operator-ratified
+parameters: version `0.1.0rc2`, developer preview / pre-release, MIT licence
+(Copyright (c) 2026 AmanitaHouse), distribution through GitHub Releases with the
+wheel, sdist, `SHA256SUMS` and verification reports as assets; PyPI deferred.
+
+- Version single-sourced at `0.1.0rc2`; `LICENSE` in the repository, the wheel and
+  the sdist, checked by the installed-package verification.
+- Verification tools write reports only to new paths and never into a
+  distribution directory or the package source; reports record the distributions'
+  SHA-256 before and after verification. `tools/release_checksums.py` creates
+  `SHA256SUMS` and checks files and reports against it.
+- Release notes: [`releases/0.1.0rc2-developer-preview.md`](releases/0.1.0rc2-developer-preview.md).
+- Acceptance record and exact post-merge publication procedure:
+  [`releases/0.1.0rc2-release-acceptance.md`](releases/0.1.0rc2-release-acceptance.md).
+- No new testing capabilities, live testing or target recovery. `v0.1.0rc1`, the
+  known defects and the `TAINTED` disposition are preserved.
 
 ---
 

@@ -1,7 +1,11 @@
 # Next developer preview — remaining requirements
 
-> **Status:** Proposal — the items marked *operator decision* need ratification
-> before a release is cut  
+> **Status:** Ratified and addressed by
+> [`0.1.0rc2`](0.1.0rc2-developer-preview.md): version `0.1.0rc2`, MIT licence
+> (Copyright (c) 2026 AmanitaHouse), GitHub Releases with wheel, sdist,
+> `SHA256SUMS` and verification reports; PyPI deferred. See the
+> [release acceptance record](0.1.0rc2-release-acceptance.md). The text below is
+> retained as written before ratification.  
 > **Prepared under:** `DEVELOPER_USABILITY_AND_DISTRIBUTION_READINESS`
 > ([acceptance](../discovery/developer-usability-distribution-readiness-acceptance.md))  
 > **Published preview:** [`0.1.0rc1`](0.1.0rc1-developer-preview.md) (tag

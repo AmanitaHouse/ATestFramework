@@ -22,8 +22,10 @@ Then install the framework in one of these ways:
 
 | Source | Command | Notes |
 | --- | --- | --- |
-| Published developer preview | `python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@v0.1.0rc1"` | Matches the [`0.1.0rc1` release notes](../releases/0.1.0rc1-developer-preview.md). Lacks several development features; see [If you installed `0.1.0rc1`](#if-you-installed-010rc1). |
-| Unreleased development (pinned) | `python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@<commit-sha>"` | Pin a full commit SHA from `main`. Until the next developer preview, it still reports version `0.1.0rc1` (see [Limitations](capabilities-and-limitations.md#version-identity)). |
+| Developer preview `0.1.0rc2`, release asset (recommended) | `python -m pip install atestframework-0.1.0rc2-py3-none-any.whl` | Download the wheel and `SHA256SUMS` from the [`v0.1.0rc2` release](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc2) and check the hash first; see the [`0.1.0rc2` release notes](../releases/0.1.0rc2-developer-preview.md#installation). |
+| Developer preview `0.1.0rc2`, from the tag | `python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@v0.1.0rc2"` | Builds locally from the tagged source. |
+| Earlier preview `0.1.0rc1` | `python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@v0.1.0rc1"` | Matches the [`0.1.0rc1` release notes](../releases/0.1.0rc1-developer-preview.md). Lacks several later features; see [If you installed `0.1.0rc1`](#if-you-installed-010rc1). |
+| Unreleased development (pinned) | `python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@<commit-sha>"` | Pin a full commit SHA from `main`. Until the next version is set, it reports `0.1.0rc2` (see [Limitations](capabilities-and-limitations.md#version-identity)). |
 | Locally built wheel | `python -m pip install path/to/atestframework-<version>-py3-none-any.whl` | Build the wheel in a framework checkout with `python -m pip install build` and `python -m build`. |
 
 The package has no runtime dependencies. Check the installation; these commands
@@ -34,7 +36,7 @@ python -m pip show atestframework
 atest list-adapters
 ```
 
-The development version (a pinned commit, or a wheel built from it) also provides:
+`0.1.0rc2` and later (including pinned development commits) also provide:
 
 ```bash
 atest --version
@@ -47,7 +49,7 @@ and write scopes a test may use, including any registered by extensions.
 ### If you installed `0.1.0rc1`
 
 Steps 2 to 6 below work unchanged with the published `0.1.0rc1`. The following
-are only in the development version:
+are only in `0.1.0rc2` and later:
 
 - `atest --version` and `atest list-capabilities` do not exist; `0.1.0rc1` rejects
   them with a usage error (exit `2`). Use `python -m pip show atestframework` and
@@ -156,7 +158,7 @@ The suite prints a JSON summary and ends stderr with a label (`SUITE_PASS`,
 `SUITE_ASSERTION_FAIL`, `SUITE_INFRA_FAIL` or `SUITE_CONTRACT_MISMATCH`) that always
 agrees with the exit status.
 
-In the development version the manifest is checked before any test runs: `tests`
+From `0.1.0rc2` the manifest is checked before any test runs: `tests`
 must be a non-empty list of paths (relative to the manifest), and every key in
 `expected` must be the `id` of a listed test. A suite in which any listed test did not
 run, for example because the target is held, reports `SUITE_INFRA_FAIL`.

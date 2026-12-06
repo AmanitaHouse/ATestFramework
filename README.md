@@ -4,9 +4,10 @@
 framework for functional, integration, compatibility, stability, and regression testing of
 **Amiga-compatible operating systems and their applications**.
 
-> **Project status:** Developer-preview release candidate **`0.1.0rc1`**
-> ([`docs/releases/0.1.0rc1-developer-preview.md`](docs/releases/0.1.0rc1-developer-preview.md)).
-> Host simulated lifecycle runner accepted
+> **Project status:** Developer preview **`0.1.0rc2`** (GitHub pre-release; not on
+> PyPI) — [release notes](docs/releases/0.1.0rc2-developer-preview.md). The earlier
+> preview [`0.1.0rc1`](docs/releases/0.1.0rc1-developer-preview.md) remains available
+> from its tag. Host simulated lifecycle runner accepted
 > ([`ADR-0010`](docs/adr/0010-initial-implementation-technology-stack.md)). Physical Stage 2
 > discovery and Phase 3 formal observation / behavioural paths have produced a substantial
 > **ApolloOS validation baseline** (138-case native catalogue accounting; defects retained).
@@ -58,14 +59,17 @@ virtual environment:
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\activate    Linux: source .venv/bin/activate
-python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@<tag-or-commit>"
-atest list-adapters
+python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@v0.1.0rc2"
+atest --version
+atest list-capabilities
 atest run tests/my_test.json --target-config targets/simulated.json
 ```
 
-`atest --version` and `atest list-capabilities` exist only in the development
-version (a pinned commit after `v0.1.0rc1`); the published `0.1.0rc1` rejects them.
-The quick start lists the
+The [`v0.1.0rc2` release](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc2)
+also provides the wheel and sdist with `SHA256SUMS` and verification reports; the
+[release notes](docs/releases/0.1.0rc2-developer-preview.md#installation) show how
+to check and install them. `atest --version` and `atest list-capabilities` do not
+exist in the earlier `0.1.0rc1`; the quick start lists the
 [other differences](docs/user/quick-start.md#if-you-installed-010rc1).
 
 The [Quick start](docs/user/quick-start.md) walks through writing the target
@@ -136,6 +140,10 @@ framework consumers.
 | [`docs/user/README.md`](docs/user/README.md) | Consumer documentation (installation, authoring, results, troubleshooting) |
 | [`docs/adr/README.md`](docs/adr/README.md) | Architectural Decision Records |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) / [`AGENTS.md`](AGENTS.md) | Contribution and AI-agent governance |
+
+## Licence
+
+MIT — see [`LICENSE`](LICENSE). Copyright (c) 2026 AmanitaHouse.
 
 ## Documentation conventions
 

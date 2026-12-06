@@ -9,8 +9,14 @@ description = "Reusable host framework for Amiga-compatible OS/application testi
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "AmanitaHouse" }]
 dependencies = []
+
+[project.urls]
+Source = "https://github.com/AmanitaHouse/ATestFramework"
+Documentation = "https://github.com/AmanitaHouse/ATestFramework/tree/main/docs/user"
+Releases = "https://github.com/AmanitaHouse/ATestFramework/releases"
 
 [project.optional-dependencies]
 dev = ["pytest>=7.4"]

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import atestframework
 from atestframework.adapt.factory import create_adapter
 from atestframework.cli import load_suite_manifest
 from atestframework.disposition.store import DispositionStore
@@ -70,14 +71,16 @@ DEV_ONLY_COMMANDS = ("atest --version", "atest list-capabilities")
 BASH_BLOCK = re.compile(r"```bash\n(.*?)```", re.S)
 
 
-def test_rc1_install_instructions_use_only_rc1_commands():
+def test_install_instructions_match_the_installed_version():
     quick_start = (DOCS / "quick-start.md").read_text(encoding="utf-8")
     every_source = BASH_BLOCK.search(quick_start, quick_start.index("work with every source")).group(1)
+    assert not any(cmd in every_source for cmd in DEV_ONLY_COMMANDS), every_source
+    assert "### If you installed `0.1.0rc1`" in quick_start
     readme = (DOCS.parents[1] / "README.md").read_text(encoding="utf-8")
     readme_quick_start = BASH_BLOCK.search(readme, readme.index("## Quick start for consumers")).group(1)
-    for block in (every_source, readme_quick_start):
-        assert not any(cmd in block for cmd in DEV_ONLY_COMMANDS), block
-    assert "### If you installed `0.1.0rc1`" in quick_start
+    if any(cmd in readme_quick_start for cmd in DEV_ONLY_COMMANDS):
+        assert f"@v{atestframework.__version__}\"" in readme_quick_start, readme_quick_start
+        assert atestframework.__version__ != "0.1.0rc1"
 
 
 def test_quick_start_target_configuration_is_valid():

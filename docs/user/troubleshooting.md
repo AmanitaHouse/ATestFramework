@@ -3,7 +3,7 @@
 Problems are reported as `atest: error: <explanation>` on stderr with exit status
 `1`, never as a Python traceback. Usage mistakes (missing arguments, unknown
 options) also exit `1`, so exit status `2` always means a genuine assertion failure.
-This describes the development version; the published `0.1.0rc1` shows tracebacks
+This describes `0.1.0rc2` and later; the earlier `0.1.0rc1` shows tracebacks
 for invalid input and exits `2` for usage mistakes (see
 [If you installed `0.1.0rc1`](quick-start.md#if-you-installed-010rc1)).
 
@@ -11,7 +11,8 @@ for invalid input and exits `2` for usage mistakes (see
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `invalid choice: 'list-capabilities'` or `the following arguments are required: command` after `atest --version` | You installed the published `0.1.0rc1`, which predates these commands. Use `atest list-adapters` and `python -m pip show atestframework`, or install a pinned development commit. |
+| `invalid choice: 'list-capabilities'` or `the following arguments are required: command` after `atest --version` | You installed `0.1.0rc1`, which predates these commands. Use `atest list-adapters` and `python -m pip show atestframework`, or install `0.1.0rc2`. |
+| Downloaded wheel fails its `SHA256SUMS` check | The download is incomplete or is not the published file. Download it again from the release page; never install a file whose hash does not match. |
 | `atest` is not recognised | The virtual environment is not activated, or the package was installed into a different interpreter. Activate the environment, or run `python -m atestframework.cli` with the environment's Python. |
 | `atest --version` reports an unexpected version | Several installations are visible. Check `python -m pip show atestframework` and `python -c "import atestframework; print(atestframework.__file__)"`. Remove stray `PYTHONPATH` entries pointing at a framework checkout. |
 | `pip install` fails with "requires a different Python" | Python 3.11 or later is required. |
