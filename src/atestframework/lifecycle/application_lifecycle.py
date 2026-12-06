@@ -20,10 +20,8 @@ LIFECYCLE_CAPABILITY = "lifecycle.application"
 _AUTH_SEAL = object()
 
 # Maximum reclaim tolerance the framework will ever honour (fail-closed clamp).
-# Disposable WinUAE Echo Shell-route (NewShell open/close + staging) exhibits
-# tens-of-KB free_bytes jitter vs stage-3 baseline; 64 KiB is the admitted
-# clamp for genuine disposable lifecycle observation only.
-ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES = 65536
+# Unexplained disposable free_bytes jitter must not be concealed by raising this.
+ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES = 64
 
 
 class TerminationClass(str, Enum):

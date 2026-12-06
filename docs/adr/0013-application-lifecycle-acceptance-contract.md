@@ -1,7 +1,9 @@
 # ADR-0013: Application Lifecycle Acceptance Contract
 
 - **Status:** Accepted (offline foundation); genuine disposable WinUAE lifecycle
-  observation implemented under a separate objective (physical/AE still blocked)
+  observation under a separate objective with merge **held** pending
+  evidence-quality hardening (physical/AE still blocked; provisional run
+  `d21072d1` is not accepted lifecycle PASS)
 - **Decision Basis:** Agreed Requirement (operator-authorised post-`0.1.0rc1` objective)
 - **Date:** 2026-12-06
 - **Accepted on `main`:** PR #33 merge `2faa5f3373fb41eb1161b3383c4c3b13a773f02e`

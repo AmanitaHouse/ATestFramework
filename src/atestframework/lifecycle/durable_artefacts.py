@@ -1,7 +1,9 @@
 """Durable host retention of observation artefacts (survives runner exit).
 
 Persists raw observation bytes under a host directory. Digests are computed
-from retained content; placeholders are refused. Not a security sandbox.
+from retained content; placeholders are refused. Semantic conclusions must be
+entailed by raw observation contents — matching semantic declarations alone is
+insufficient. Not a security sandbox.
 """
 
 from __future__ import annotations
@@ -14,7 +16,6 @@ from typing import Any, Mapping
 from atestframework.lifecycle.retained_artefacts import (
     RetainedArtefactRecord,
     RetainedArtefactStore,
-    encode_observation_payload,
     sha256_hex,
 )
 
@@ -128,6 +129,119 @@ def decode_observation_payload(content: bytes) -> dict[str, Any]:
     return data
 
 
+def _raw_entails_health_semantic(raw: Mapping[str, Any], semantic: Mapping[str, Any]) -> list[str]:
+    issues: list[str] = []
+    quality = str(raw.get("observation_quality") or "")
+    healthy = bool(semantic.get("healthy"))
+    sf = bool(semantic.get("software_failure_detected"))
+    if healthy:
+        if quality != "verified_healthy":
+            issues.append(
+                "target_health semantic.healthy=True not entailed by raw "
+                f"observation_quality={quality!r}"
+            )
+        excerpt = str(raw.get("screen_text_excerpt") or "")
+        if not excerpt.strip():
+            issues.append(
+                "target_health semantic.healthy=True not entailed by empty "
+                "raw screen_text_excerpt"
+            )
+        if raw.get("software_failure_tokens_present") is True:
+            issues.append(
+                "target_health semantic.healthy=True contradicts raw "
+                "software_failure_tokens_present"
+            )
+    if sf and quality not in {"software_failure", "verified_healthy"}:
+        # SF may be detected only with verified observation content.
+        if quality in {"empty", "failed", "missing", ""}:
+            issues.append(
+                "target_health software_failure_detected not entailed by raw "
+                f"observation_quality={quality!r}"
+            )
+    if quality in {"empty", "failed", "missing"} and healthy:
+        issues.append(
+            "target_health cannot be healthy when raw observation_quality is "
+            f"{quality!r}"
+        )
+    return issues
+
+
+def _raw_entails_termination_semantic(
+    raw: Mapping[str, Any], semantic: Mapping[str, Any]
+) -> list[str]:
+    issues: list[str] = []
+    classification = str(semantic.get("classification") or "")
+    orderly = bool(semantic.get("orderly_shutdown_acknowledged"))
+    if classification == "ORDERLY" or orderly:
+        if raw.get("tasks_observation_ok") is not True:
+            issues.append(
+                "ORDERLY termination not entailed: raw tasks observation not ok"
+            )
+        if raw.get("echo_task_present") is True:
+            issues.append(
+                "ORDERLY termination not entailed: raw reports Echo task present"
+            )
+        if raw.get("rc") != 0 or raw.get("oracle_ok") is not True:
+            issues.append(
+                "ORDERLY termination not entailed by raw Echo rc/oracle_ok"
+            )
+        if str(raw.get("outcome") or "") != "PASS":
+            issues.append(
+                "ORDERLY termination not entailed by raw Echo outcome"
+            )
+        if raw.get("fresh_final_observation") is False:
+            issues.append(
+                "ORDERLY termination refused: raw marks observation as stale "
+                "(fresh final termination evidence required)"
+            )
+    return issues
+
+
+def _raw_entails_filesystem_semantic(
+    raw: Mapping[str, Any], semantic: Mapping[str, Any]
+) -> list[str]:
+    issues: list[str] = []
+    presence = str(raw.get("presence_status") or "")
+    still = list(semantic.get("still_present") or [])
+    if still:
+        if presence != "present":
+            issues.append(
+                "filesystem still_present not entailed by raw presence_status="
+                f"{presence!r}"
+            )
+    else:
+        # Clean claim: must be confirmed absent — empty listing / errors are not enough.
+        if presence in {"empty_listing_ambiguous", "list_failed", "missing", ""}:
+            issues.append(
+                "filesystem clean (no still_present) not entailed by raw "
+                f"presence_status={presence!r}; confirmed_absent required"
+            )
+        elif presence == "present":
+            issues.append(
+                "filesystem clean claim contradicts raw presence_status=present"
+            )
+        elif presence not in {"confirmed_absent", "present"}:
+            # present handled above when still non-empty; allow confirmed_absent only
+            if presence != "confirmed_absent":
+                issues.append(
+                    "filesystem clean claim requires raw presence_status="
+                    "confirmed_absent"
+                )
+    return issues
+
+
+def _raw_entails_resources_semantic(
+    raw: Mapping[str, Any], semantic: Mapping[str, Any]
+) -> list[str]:
+    issues: list[str] = []
+    for key in ("baseline_free_bytes", "final_free_bytes"):
+        if key in semantic and key in raw and semantic.get(key) != raw.get(key):
+            issues.append(
+                f"resources semantic.{key} not equal to raw.{key}"
+            )
+    return issues
+
+
 def semantic_issues_for_artefact(
     *,
     domain: str,
@@ -137,7 +251,7 @@ def semantic_issues_for_artefact(
     binding_target_id: str = "",
     verification_stage: str = "",
 ) -> list[str]:
-    """Compare retained raw/semantic payload against claimed evidence fields."""
+    """Validate binding, evidence agreement, and raw→semantic entailment."""
     issues: list[str] = []
     bind = payload.get("binding") if isinstance(payload.get("binding"), dict) else {}
     if binding_run_id and bind.get("run_id") not in (None, "", binding_run_id):
@@ -172,7 +286,9 @@ def semantic_issues_for_artefact(
     raw = payload.get("raw")
     if not isinstance(raw, Mapping):
         issues.append(f"{domain} artefact missing raw observation object")
+        return issues
 
+    # Evidence field agreement (declaration match).
     if domain == "target_health":
         if bool(semantic.get("healthy")) != bool(evidence.target_health.healthy):
             issues.append("target_health artefact semantic.healthy disagrees")
@@ -182,6 +298,7 @@ def semantic_issues_for_artefact(
             issues.append(
                 "target_health artefact semantic.software_failure_detected disagrees"
             )
+        issues.extend(_raw_entails_health_semantic(raw, semantic))
     elif domain == "process_termination":
         claimed = evidence.termination.classification.value
         if str(semantic.get("classification")) != claimed:
@@ -194,6 +311,7 @@ def semantic_issues_for_artefact(
             issues.append(
                 "process_termination artefact orderly_shutdown_acknowledged disagrees"
             )
+        issues.extend(_raw_entails_termination_semantic(raw, semantic))
     elif domain == "filesystem":
         if list(semantic.get("owned_paths") or []) != list(evidence.filesystem.owned_paths):
             issues.append("filesystem artefact owned_paths disagree with evidence")
@@ -201,6 +319,7 @@ def semantic_issues_for_artefact(
             evidence.filesystem.still_present
         ):
             issues.append("filesystem artefact still_present disagree with evidence")
+        issues.extend(_raw_entails_filesystem_semantic(raw, semantic))
     elif domain == "resources":
         if semantic.get("baseline_free_bytes") != evidence.resources.baseline_free_bytes:
             issues.append(
@@ -208,4 +327,5 @@ def semantic_issues_for_artefact(
             )
         if semantic.get("final_free_bytes") != evidence.resources.final_free_bytes:
             issues.append("resources artefact final_free_bytes disagrees with evidence")
+        issues.extend(_raw_entails_resources_semantic(raw, semantic))
     return issues

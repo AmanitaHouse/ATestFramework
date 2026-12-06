@@ -33,11 +33,15 @@ def _evidence_with(store: DurableRetainedArtefactStore) -> ApplicationLifecycleE
         "verification_stage": "execute",
     }
     arts = []
-    for domain, semantic, raw_extra in (
+    for domain, semantic, raw in (
         (
             "target_health",
             {"healthy": True, "software_failure_detected": False},
-            {"screen": "Workbench"},
+            {
+                "observation_quality": "verified_healthy",
+                "screen_text_excerpt": "Workbench screen",
+                "software_failure_tokens_present": False,
+            },
         ),
         (
             "process_termination",
@@ -46,22 +50,33 @@ def _evidence_with(store: DurableRetainedArtefactStore) -> ApplicationLifecycleE
                 "orderly_shutdown_acknowledged": True,
                 "listen_port_open": False,
             },
-            {"rc": 0},
+            {
+                "rc": 0,
+                "oracle_ok": True,
+                "outcome": "PASS",
+                "tasks_observation_ok": True,
+                "echo_task_present": False,
+                "fresh_final_observation": True,
+            },
         ),
         (
             "filesystem",
             {"owned_paths": ["RAM:atest/x/"], "still_present": ["RAM:atest/x/"]},
-            {"listing": []},
+            {"presence_status": "present", "listing": ["owned-marker"], "entry_count": 1},
         ),
         (
             "resources",
             {"baseline_free_bytes": 1000, "final_free_bytes": 1000},
-            {"source": "sysinfo"},
+            {
+                "baseline_free_bytes": 1000,
+                "final_free_bytes": 1000,
+                "source": "sysinfo",
+            },
         ),
     ):
         rec = store.retain(
             domain=domain,
-            payload={"binding": bind, "raw": raw_extra, "semantic": semantic},
+            payload={"binding": bind, "raw": raw, "semantic": semantic},
         )
         arts.append(
             ObservationArtefact(
@@ -175,7 +190,11 @@ def test_semantic_mismatch_refuses(tmp_path: Path):
 def test_semantic_helper_detects_run_binding_mismatch():
     payload = {
         "binding": {"run_id": "other", "target_id": "tgt-1", "verification_stage": "execute"},
-        "raw": {},
+        "raw": {
+            "observation_quality": "verified_healthy",
+            "screen_text_excerpt": "Workbench",
+            "software_failure_tokens_present": False,
+        },
         "semantic": {"healthy": True, "software_failure_detected": False},
     }
     evidence = _evidence_with(DurableRetainedArtefactStore())

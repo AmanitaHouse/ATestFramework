@@ -76,8 +76,8 @@ No Stage 2 **MCP target** activity has begun. Capability requirements remain in 
 | [`phase3-first-apolloos-behavioural-test-assessment.md`](phase3-first-apolloos-behavioural-test-assessment.md) | Accepted next objective: first substantive ApolloOS behavioural test. |
 | [`systemtags-async-handle-ownership.md`](systemtags-async-handle-ownership.md) | AmigaDOS `SystemTags`/`SYS_Asynch` handle ownership (do not Close in parent). |
 | [`lifecycle-offline-foundation-acceptance.md`](lifecycle-offline-foundation-acceptance.md) | Acceptance of offline ADR-0013 lifecycle foundation (PR #33); genuine-target still disabled. |
-| [`genuine-disposable-lifecycle-observation-objective.md`](genuine-disposable-lifecycle-observation-objective.md) | Approved objective: genuine disposable WinUAE lifecycle observation (no AE resume). |
-| [`genuine-disposable-lifecycle-observation-acceptance.md`](genuine-disposable-lifecycle-observation-acceptance.md) | Genuine disposable WinUAE acceptance evidence prepared for review. |
+| [`genuine-disposable-lifecycle-observation-objective.md`](genuine-disposable-lifecycle-observation-objective.md) | Approved objective under evidence-quality hold; Echo = mechanism demo (no AE resume). |
+| [`genuine-disposable-lifecycle-observation-acceptance.md`](genuine-disposable-lifecycle-observation-acceptance.md) | Provisional run `d21072d1` retained — not accepted lifecycle PASS; PR #35 merge held. |
 | [`phase3-amiga-dos-echo-oracle.md`](phase3-amiga-dos-echo-oracle.md) | Locked `Echo ATEST_ORACLE_OK` oracle (exact stdout + rc=0; SystemTags context). |
 | [`phase3-amiga-dos-echo-host-prep.md`](phase3-amiga-dos-echo-host-prep.md) | Formal Echo op + Shell-route admission; physical confined route executed. |
 | [`phase3-amiga-dos-echo-physical-closeout.md`](phase3-amiga-dos-echo-physical-closeout.md) | First formal Echo behavioural PASS close-out. |

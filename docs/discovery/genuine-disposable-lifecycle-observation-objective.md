@@ -1,6 +1,8 @@
 # Objective — genuine disposable-target lifecycle observation
 
-> **Status:** **Approved** and under implementation (operator 2026-12-06).  
+> **Status:** **Approved**; implementation under evidence-quality hold
+> (operator 2026-12-06). Provisional run `d21072d1` retained — **not** accepted
+> lifecycle PASS.  
 > **Objective id:** `GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION`  
 > **Prerequisite:** Offline lifecycle foundation **accepted** on `main` via
 > PR #33 (`2faa5f3`) — see [`ADR-0013`](../adr/0013-application-lifecycle-acceptance-contract.md)
@@ -8,6 +10,8 @@
 > **Genuine acceptance target:** disposable **WinUAE AmigaOS 3.1** (shell-route
 > loopback). FakeAmiga / offline fixtures are rehearsal and negative-regression
 > only — they **cannot** satisfy genuine acceptance.  
+> **Workload note:** locked `C:Echo` is an **observation-mechanism demonstration**,
+> not proof of long-running application lifecycle support.  
 > **Policy:** Do **not** resume ApolloExplorer. Preserve published `v0.1.0rc1`,
 > the 138-case catalogue, and rejected-run evidence (`b70adab4`). Physical
 > ApolloOS contact remains separately gated. No unrestricted EXEC, catalogue
@@ -44,10 +48,15 @@ recorded as PASS once genuine observation is enabled.
 2. Host-retained **raw** artefact bytes under durable `RetainedArtefactStore`.
 3. Content digest re-verified by the framework against retained bytes.
 4. **Semantic** validation: claimed evidence fields must agree with retained
-   artefact `semantic` objects (and binding to run/target/stage).
-5. Independent validation of termination, health, ownership/cleanup, reclaim.
+   artefact `semantic` objects **and** be **entailed by raw observation contents**
+   (declarations alone are insufficient); binding to run/target/stage required.
+5. Independent validation of termination (fresh final; tasks failure blocks ORDERLY),
+   health (empty/failed ≠ healthy), ownership/cleanup (confirmed absence ≠ empty
+   listing / list errors), reclaim (no global clamp relaxation to conceal jitter).
 6. Post-cleanup final verification durably persisted before overall success.
 7. Persisted artefacts independently reloadable after runner exit.
+8. Pre-contact disposable identity + loopback endpoint admission; session-owned
+   WinUAE only; disposition / run history preserved.
 
 ## 4. Acceptance criteria
 
@@ -55,12 +64,14 @@ recorded as PASS once genuine observation is enabled.
 | --- | --- | --- |
 | A1 | Positive disposable WinUAE run yields durable PASS only when A2–A5 hold | Independently verified |
 | A2 | Raw observation artefacts retained and digest-verified for health, termination, filesystem, resources | Independently verified |
-| A3 | Process termination independently observed via Echo Shell-route completion (rc/stdout/steps) | Independently verified |
-| A4 | Target health independently observed via screen_text (Software Failure tokens refuse PASS) | Independently verified |
-| A5 | Resource reclaim verified against framework-captured baseline within sealed tolerance | Independently verified |
-| A6 | Negatives refuse success (offline/FakeAmiga harness) | Independently verified |
-| A7 | Non-fictional lifecycle remains refused without disposable marker (physical/AE blocked) | Independently verified |
+| A3 | Process termination independently observed; tasks failure and stale final evidence refuse ORDERLY | Independently verified |
+| A4 | Target health independently observed; empty/failed/missing ≠ verified healthy; SF tokens refuse PASS | Independently verified |
+| A5 | Resource reclaim vs framework baseline within sealed tolerance; unexplained free_bytes variation not concealed by raising the global clamp | Independently verified / open investigation |
+| A6 | Negatives refuse success (offline/FakeAmiga + evidence-quality cases) | Independently verified |
+| A7 | Non-fictional lifecycle refused without disposable identity/endpoint (physical/AE blocked) | Independently verified |
 | A8 | Durable artefacts independently retrievable after runner exit | Independently verified |
+| A9 | Filesystem clean requires confirmed absence (not empty listing or list/comms failure) | Independently verified |
+| A10 | Echo workload remains a mechanism demonstration, not long-running lifecycle proof | Operator-confirmed bound |
 
 ## 5. Resolved design questions (investigation)
 

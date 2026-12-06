@@ -47,6 +47,11 @@ from atestframework.lifecycle.application_lifecycle import (
     VerifiedAcquisition,
     ok_phase,
 )
+from atestframework.adapt.amigent.disposable_endpoint import (
+    DISPOSABLE_MACHINE_ID,
+    assert_adapter_disposable_identity,
+    require_disposable_endpoint,
+)
 from atestframework.lifecycle.durable_artefacts import DurableRetainedArtefactStore
 from atestframework.model.types import Operation
 
@@ -55,6 +60,9 @@ DISPOSABLE_LIFECYCLE_SESSION_PATH = "RAM:atest/lifecycle-disposable/"
 _WORKSPACE_PARENT = "RAM:atest"
 _MARKER_NAME = "owned-marker"
 _MARKER_BYTES = b"ATF-LIFECYCLE-OWNED\n"
+
+# Echo Shell-route is an observation-mechanism demonstration only — not proof of
+# long-running application lifecycle support.
 
 
 def _norm(path: str) -> str:
@@ -92,8 +100,17 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     last_lifecycle_evidence: dict[str, Any] | None = None
     baseline: BaselineSnapshot | None = None
     allocations: dict[str, int] = field(default_factory=dict)
+    expected_machine_id: str = DISPOSABLE_MACHINE_ID
+    # Measured free_bytes variation vs stage-3 baseline (investigation only).
+    last_reclaim_delta_bytes: int | None = None
 
     def __post_init__(self) -> None:
+        require_disposable_endpoint(
+            host=self.host,
+            port=self.port,
+            roster=self.roster,
+            machine_id=self.expected_machine_id,
+        )
         if self.durable_artefact_root is not None:
             self.artefact_store = DurableRetainedArtefactStore(
                 root=Path(self.durable_artefact_root)
@@ -107,6 +124,16 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             and self.confined_echo_shell_route
             and self.disposable_lifecycle_observation
         )
+
+    def _before_contact(self) -> None:
+        assert_adapter_disposable_identity(self)
+        if self.lifecycle_target_id:
+            require_disposable_endpoint(
+                host=self.host,
+                port=self.port,
+                roster=self.roster,
+                target_id=self.lifecycle_target_id,
+            )
 
     def probe_capabilities(self) -> CapabilitySet:
         return CapabilitySet(
@@ -153,6 +180,10 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         self.pending_acquisitions.clear()
         return items
 
+    def read_resources(self) -> ResourceSnapshot:
+        self._before_contact()
+        return super().read_resources()
+
     def capture_baseline(self) -> BaselineSnapshot:
         snap = self.read_resources()
         self.baseline = BaselineSnapshot(
@@ -166,6 +197,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
 
     def _with_helpers(self):
         """Bind channel helpers and always close the screen socket."""
+        self._before_contact()
         helpers = self._bind_channel_helpers()
 
         class _Helpers:
@@ -220,6 +252,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                             "marker_bytes": len(_MARKER_BYTES),
                             "authorised_op": "mkdir",
                             "observed_at": _utc_now(),
+                            "presence_status": "present",
                         },
                         "semantic": {
                             "owned_paths": [path],
@@ -267,33 +300,27 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             )
 
         with self._with_helpers() as helpers:
-            health_raw, healthy, sf_detected = self._observe_health(helpers)
-            listing = helpers["list_dir"](path.rstrip("/"))
-            # Independently confirm Echo is not lingering as a task.
-            try:
-                task_rows = self._read_tasks()
-                health_raw = dict(health_raw)
-                health_raw["tasks_snapshot"] = task_rows[:40]
-                if any("echo" in str(row).lower() for row in task_rows):
-                    raise AdapterError("Echo task still present after orderly route")
-            except AdapterError:
-                raise
-            except Exception as exc:  # noqa: BLE001
-                health_raw = dict(health_raw)
-                health_raw["tasks_error"] = str(exc)
-        still = (path,) if path in self.owned_paths else ()
+            health_raw, health_obs = self._observe_health(helpers)
+            fs_raw, still = self._observe_filesystem(helpers, path, expect_present=True)
+        term_raw, term_class, orderly = self._observe_termination(
+            route,
+            fresh_final=True,
+            require_tasks=True,
+        )
         res_snap = self.read_resources()
         baseline_free = (
             self.baseline.free_bytes if self.baseline is not None else res_snap.free_bytes
         )
+        self.last_reclaim_delta_bytes = abs(res_snap.free_bytes - baseline_free)
 
         artefacts = self._retain_observation_set(
             stage=VerificationStage.EXECUTE,
             health_raw=health_raw,
-            healthy=healthy,
-            sf_detected=sf_detected,
-            route=route,
-            listing=listing,
+            health_obs=health_obs,
+            term_raw=term_raw,
+            term_class=term_class,
+            orderly=orderly,
+            fs_raw=fs_raw,
             path=path,
             still_present=still,
             baseline_free=baseline_free,
@@ -306,9 +333,10 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             still_present=still,
             baseline_free=baseline_free,
             final_free=res_snap.free_bytes,
-            healthy=healthy,
-            sf_detected=sf_detected,
-            shutdown_completed=True,
+            health_obs=health_obs,
+            term_class=term_class,
+            orderly=orderly,
+            shutdown_completed=orderly,
             reclamation_completed=False,
             observer="disposable.lifecycle.winuae",
         )
@@ -375,15 +403,21 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         details: list[str] = []
         if self.owned_paths:
             details.append(f"owned artefacts remain: {sorted(self.owned_paths)}")
-        # Framework post-cleanup validation applies the sealed reclaim clamp.
-        slack = max(int(self.lifecycle_max_tolerance), 65536)
-        if abs(self.free_bytes - baseline.free_bytes) > slack:
+        # Fail closed on unexplained absolute free_bytes variation; do not widen
+        # the clamp to conceal Echo Shell-route / NewShell jitter.
+        slack = max(int(self.lifecycle_max_tolerance), 0)
+        delta = abs(self.free_bytes - baseline.free_bytes)
+        self.last_reclaim_delta_bytes = delta
+        if delta > slack:
             details.append(
-                f"free_bytes {self.free_bytes} != baseline {baseline.free_bytes}"
+                f"free_bytes variation unexplained: final={self.free_bytes} "
+                f"baseline={baseline.free_bytes} delta={delta} "
+                f"tolerance={slack}"
             )
         return (not details), details
 
     def _read_tasks(self) -> list[str]:
+        self._before_contact()
         self._env()
         import sys
 
@@ -414,16 +448,17 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         baseline_free_bytes: int | None = None,
     ) -> dict[str, Any]:
         path = DISPOSABLE_LIFECYCLE_SESSION_PATH
-        still: tuple[str, ...] = ()
-        listing: Any = []
         with self._with_helpers() as helpers:
-            health_raw, healthy, sf_detected = self._observe_health(helpers)
-            try:
-                listing = helpers["list_dir"](path.rstrip("/"))
-                if listing:
-                    still = (path,)
-            except Exception:  # noqa: BLE001 — absence is success after cleanup
-                listing = {"absent": True, "error": "list failed (expected after rmdir)"}
+            health_raw, health_obs = self._observe_health(helpers)
+            fs_raw, still = self._observe_filesystem(
+                helpers, path, expect_present=False
+            )
+        # Fresh final termination evidence — must not reuse execute-only tasks.
+        term_raw, term_class, orderly = self._observe_termination(
+            self.last_route,
+            fresh_final=True,
+            require_tasks=True,
+        )
         res_snap = self.read_resources()
         baseline = (
             baseline_free_bytes
@@ -434,17 +469,23 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 else res_snap.free_bytes
             )
         )
+        self.last_reclaim_delta_bytes = abs(res_snap.free_bytes - baseline)
         artefacts = self._retain_observation_set(
             stage=VerificationStage.POST_CLEANUP,
             health_raw=health_raw,
-            healthy=healthy,
-            sf_detected=sf_detected,
-            route=self.last_route,
-            listing=listing,
+            health_obs=health_obs,
+            term_raw=term_raw,
+            term_class=term_class,
+            orderly=orderly,
+            fs_raw=fs_raw,
             path=path,
             still_present=still,
             baseline_free=baseline,
             final_free=res_snap.free_bytes,
+        )
+        # Filesystem clean only when absence is confirmed — not on list errors.
+        reclaimed_fs = (
+            fs_raw.get("presence_status") == "confirmed_absent" and not still
         )
         evidence = self._build_evidence(
             stage=VerificationStage.POST_CLEANUP,
@@ -453,10 +494,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             still_present=still,
             baseline_free=baseline,
             final_free=res_snap.free_bytes,
-            healthy=healthy,
-            sf_detected=sf_detected,
-            shutdown_completed=True,
-            reclamation_completed=not still,
+            health_obs=health_obs,
+            term_class=term_class,
+            orderly=orderly,
+            shutdown_completed=orderly,
+            reclamation_completed=reclaimed_fs,
             observer="disposable.lifecycle.winuae.final",
             owned_paths_override=owned_paths or (path,),
         )
@@ -464,17 +506,194 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
 
     def _observe_health(
         self, helpers: dict[str, Any]
-    ) -> tuple[dict[str, Any], bool, bool]:
-        text = helpers["screen_text"]()
-        lowered = text.lower()
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Return raw + observation dict; never treat empty/failed as healthy."""
+        try:
+            text = helpers["screen_text"]()
+        except Exception as exc:  # noqa: BLE001
+            raw = {
+                "observer": "disposable.screen_text",
+                "observed_at": _utc_now(),
+                "observation_quality": "failed",
+                "error": str(exc),
+                "screen_text_excerpt": "",
+                "software_failure_tokens_present": False,
+            }
+            return raw, {
+                "observed": False,
+                "healthy": False,
+                "software_failure_detected": False,
+                "quality": "failed",
+            }
+        if text is None or not str(text).strip():
+            raw = {
+                "observer": "disposable.screen_text",
+                "observed_at": _utc_now(),
+                "observation_quality": "empty",
+                "screen_text_excerpt": "",
+                "software_failure_tokens_present": False,
+            }
+            return raw, {
+                "observed": False,
+                "healthy": False,
+                "software_failure_detected": False,
+                "quality": "empty",
+            }
+        excerpt = str(text)[:4000]
+        lowered = excerpt.lower()
         sf = "software failure" in lowered or "guru meditation" in lowered
+        if sf:
+            raw = {
+                "observer": "disposable.screen_text",
+                "observed_at": _utc_now(),
+                "observation_quality": "software_failure",
+                "screen_text_excerpt": excerpt,
+                "software_failure_tokens_present": True,
+            }
+            return raw, {
+                "observed": True,
+                "healthy": False,
+                "software_failure_detected": True,
+                "quality": "software_failure",
+            }
         raw = {
             "observer": "disposable.screen_text",
             "observed_at": _utc_now(),
-            "screen_text_excerpt": text[:4000],
-            "software_failure_tokens_present": sf,
+            "observation_quality": "verified_healthy",
+            "screen_text_excerpt": excerpt,
+            "software_failure_tokens_present": False,
         }
-        return raw, (not sf), sf
+        return raw, {
+            "observed": True,
+            "healthy": True,
+            "software_failure_detected": False,
+            "quality": "verified_healthy",
+        }
+
+    def _observe_filesystem(
+        self,
+        helpers: dict[str, Any],
+        path: str,
+        *,
+        expect_present: bool,
+    ) -> tuple[dict[str, Any], tuple[str, ...]]:
+        """Distinguish present / confirmed_absent / empty / communication failure."""
+        try:
+            listing = helpers["list_dir"](path.rstrip("/"))
+        except Exception as exc:  # noqa: BLE001
+            err = str(exc).lower()
+            # AmigaDOS object-not-found style → confirmed absence.
+            if any(
+                tok in err
+                for tok in (
+                    "object not found",
+                    "not found",
+                    "no such",
+                    "couldn't find",
+                    "could not find",
+                )
+            ):
+                raw = {
+                    "observer": "disposable.amiga_list",
+                    "observed_at": _utc_now(),
+                    "path": path,
+                    "presence_status": "confirmed_absent",
+                    "listing": None,
+                    "error": str(exc),
+                }
+                return raw, ()
+            raw = {
+                "observer": "disposable.amiga_list",
+                "observed_at": _utc_now(),
+                "path": path,
+                "presence_status": "list_failed",
+                "listing": None,
+                "error": str(exc),
+            }
+            # Communication / unexpected errors: do not claim absence or presence.
+            return raw, (path,) if expect_present else (path,)
+
+        # Successful list.
+        entries: list[Any]
+        if listing is None:
+            entries = []
+        elif isinstance(listing, list):
+            entries = listing
+        else:
+            entries = [listing]
+        if entries:
+            raw = {
+                "observer": "disposable.amiga_list",
+                "observed_at": _utc_now(),
+                "path": path,
+                "presence_status": "present",
+                "listing": listing,
+                "entry_count": len(entries),
+            }
+            return raw, (path,)
+        # Empty listing of an existing drawer is ambiguous — not confirmed absent.
+        raw = {
+            "observer": "disposable.amiga_list",
+            "observed_at": _utc_now(),
+            "path": path,
+            "presence_status": "empty_listing_ambiguous",
+            "listing": listing,
+            "entry_count": 0,
+        }
+        return raw, (path,) if expect_present else (path,)
+
+    def _observe_termination(
+        self,
+        route: Any,
+        *,
+        fresh_final: bool,
+        require_tasks: bool,
+    ) -> tuple[dict[str, Any], TerminationClass, bool]:
+        """ORDERLY only when route succeeds and fresh tasks observation succeeds."""
+        route_ok = bool(
+            route is not None
+            and getattr(route, "rc", None) == 0
+            and getattr(route, "oracle_ok", False)
+            and getattr(route, "outcome", "") == "PASS"
+        )
+        tasks_ok = False
+        echo_present = False
+        task_rows: list[str] = []
+        tasks_error = ""
+        if require_tasks:
+            try:
+                task_rows = self._read_tasks()
+                tasks_ok = True
+                echo_present = any("echo" in str(row).lower() for row in task_rows)
+            except Exception as exc:  # noqa: BLE001
+                tasks_error = str(exc)
+                tasks_ok = False
+        raw = {
+            "observer": "disposable.echo_shell_route+tasks",
+            "observed_at": _utc_now(),
+            "command": ORACLE_COMMAND_ABSOLUTE,
+            "rc": getattr(route, "rc", None) if route is not None else None,
+            "normalised_stdout": (
+                getattr(route, "normalised_stdout", None) if route is not None else None
+            ),
+            "outcome": getattr(route, "outcome", None) if route is not None else None,
+            "oracle_ok": getattr(route, "oracle_ok", None) if route is not None else None,
+            "steps": list(getattr(route, "steps", ()) or ()) if route is not None else [],
+            "tasks_observation_ok": tasks_ok,
+            "echo_task_present": echo_present,
+            "tasks_snapshot": task_rows[:40],
+            "tasks_error": tasks_error,
+            "fresh_final_observation": bool(fresh_final),
+        }
+        orderly = bool(route_ok and tasks_ok and not echo_present)
+        if not tasks_ok and require_tasks:
+            # Task observation failure must prevent orderly-termination acceptance.
+            return raw, TerminationClass.UNKNOWN, False
+        if echo_present:
+            return raw, TerminationClass.STILL_RUNNING, False
+        if orderly:
+            return raw, TerminationClass.ORDERLY, True
+        return raw, TerminationClass.UNKNOWN, False
 
     def _binding_dict(self, stage: str) -> dict[str, str]:
         return {
@@ -490,10 +709,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         *,
         stage: VerificationStage,
         health_raw: dict[str, Any],
-        healthy: bool,
-        sf_detected: bool,
-        route: Any,
-        listing: Any,
+        health_obs: dict[str, Any],
+        term_raw: dict[str, Any],
+        term_class: TerminationClass,
+        orderly: bool,
+        fs_raw: dict[str, Any],
         path: str,
         still_present: tuple[str, ...],
         baseline_free: int,
@@ -521,45 +741,24 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "target_health",
             health_raw,
             {
-                "healthy": healthy,
-                "software_failure_detected": sf_detected,
+                "healthy": bool(health_obs.get("healthy")),
+                "software_failure_detected": bool(
+                    health_obs.get("software_failure_detected")
+                ),
             },
-        )
-        route_raw = {
-            "observer": "disposable.echo_shell_route",
-            "observed_at": _utc_now(),
-            "command": ORACLE_COMMAND_ABSOLUTE,
-            "rc": getattr(route, "rc", None) if route is not None else None,
-            "normalised_stdout": (
-                getattr(route, "normalised_stdout", None) if route is not None else None
-            ),
-            "outcome": getattr(route, "outcome", None) if route is not None else None,
-            "oracle_ok": getattr(route, "oracle_ok", None) if route is not None else None,
-            "steps": list(getattr(route, "steps", ()) or ()) if route is not None else [],
-        }
-        orderly = bool(
-            route is not None
-            and getattr(route, "rc", None) == 0
-            and getattr(route, "oracle_ok", False)
-            and getattr(route, "outcome", "") == "PASS"
         )
         retain(
             "process_termination",
-            route_raw,
+            term_raw,
             {
-                "classification": TerminationClass.ORDERLY.value if orderly else TerminationClass.UNKNOWN.value,
+                "classification": term_class.value,
                 "orderly_shutdown_acknowledged": orderly,
                 "listen_port_open": False,
             },
         )
         retain(
             "filesystem",
-            {
-                "observer": "disposable.amiga_list",
-                "observed_at": _utc_now(),
-                "path": path,
-                "listing": listing,
-            },
+            fs_raw,
             {
                 "owned_paths": [path],
                 "still_present": list(still_present),
@@ -573,6 +772,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 "resource_source": self.resource_source,
                 "baseline_free_bytes": baseline_free,
                 "final_free_bytes": final_free,
+                "reclaim_delta_bytes": abs(final_free - baseline_free),
+                "investigation_note": (
+                    "absolute free_bytes reclaim uses sealed tolerance only; "
+                    "Echo Shell-route NewShell jitter must not widen the clamp"
+                ),
             },
             {
                 "baseline_free_bytes": baseline_free,
@@ -590,14 +794,16 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         still_present: tuple[str, ...],
         baseline_free: int,
         final_free: int,
-        healthy: bool,
-        sf_detected: bool,
+        health_obs: dict[str, Any],
+        term_class: TerminationClass,
+        orderly: bool,
         shutdown_completed: bool,
         reclamation_completed: bool,
         observer: str,
         owned_paths_override: tuple[str, ...] | None = None,
     ) -> ApplicationLifecycleEvidence:
         owned = owned_paths_override if owned_paths_override is not None else (path,)
+        health_observed = bool(health_obs.get("observed"))
         return ApplicationLifecycleEvidence(
             startup=ok_phase(observer),
             readiness=ok_phase(observer),
@@ -609,19 +815,30 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 completed=False, observer=observer, detail="pending", adapter_claimed_ok=False
             ),
             target_health=TargetHealthObservation(
-                observed=True,
-                healthy=healthy,
-                software_failure_detected=sf_detected,
-                software_failure_code="screen_token" if sf_detected else None,
-                alert_text="",
+                observed=health_observed,
+                healthy=bool(health_obs.get("healthy")) if health_observed else False,
+                software_failure_detected=bool(
+                    health_obs.get("software_failure_detected")
+                ),
+                software_failure_code=(
+                    "screen_token"
+                    if health_obs.get("software_failure_detected")
+                    else None
+                ),
+                alert_text=str(health_obs.get("quality") or ""),
                 observer=observer,
             ),
             termination=ProcessTerminationObservation(
                 observed=True,
-                classification=TerminationClass.ORDERLY,
+                classification=term_class,
                 listen_port_open=False,
-                orderly_shutdown_acknowledged=True,
+                orderly_shutdown_acknowledged=orderly,
                 observer=observer,
+                detail=(
+                    "echo_shell_route_mechanism_demo"
+                    if orderly
+                    else "termination_not_orderly"
+                ),
             ),
             filesystem=FilesystemCleanupObservation(
                 observed=True,
@@ -645,4 +862,8 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             session_owned_paths=owned,
             observation_artefacts=artefacts,
             adapter_declared_success=True,
+            notes=(
+                "Echo Shell-route is an observation-mechanism demonstration; "
+                "not long-running application lifecycle proof"
+            ),
         )

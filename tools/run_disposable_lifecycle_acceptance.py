@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Genuine disposable WinUAE lifecycle acceptance harness.
+"""Disposable WinUAE lifecycle observation harness (mechanism demonstration).
 
-Restores disposable AmigaOS (shell-route UAE), runs a minimal
-application-independent lifecycle workload, verifies durable artefacts remain
-retrievable after runner exit, then shuts down WinUAE.
+Restores a *session-owned* disposable AmigaOS WinUAE instance, runs the Echo
+observation-mechanism workload, verifies durable artefacts after runner exit,
+then shuts down only the session-owned emulator PID.
 
+Preserves disposition / run history (never deletes the disposition store).
 Bounds: no ApolloExplorer, no physical ApolloOS, no unrestricted EXEC.
 """
 
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -39,6 +41,8 @@ EVIDENCE_ROOT = (
     / "disposable-lifecycle-acceptance"
 )
 REPORT_PATH = EVIDENCE_ROOT / "GENUINE_DISPOSABLE_LIFECYCLE_REPORT.json"
+SESSION_PID_PATH = EVIDENCE_ROOT / "session_winuae.pid"
+DISPOSITION_ROOT = EVIDENCE_ROOT / "disposition"
 
 
 def _run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -57,38 +61,67 @@ def _wait_port(host: str, port: int, timeout: float = 180.0) -> bool:
     return False
 
 
-def _quit_winuae() -> dict:
+def _read_session_pid() -> int | None:
+    if not SESSION_PID_PATH.is_file():
+        return None
+    try:
+        return int(SESSION_PID_PATH.read_text(encoding="ascii").strip())
+    except ValueError:
+        return None
+
+
+def _stop_owned_winuae(pid: int | None) -> dict:
+    """Stop only the session-owned WinUAE PID (never mass-kill)."""
     quitf = HARNESS / "quit.txt"
     try:
         quitf.write_text("1", encoding="ascii")
     except OSError as exc:
-        return {"status": "quit_write_failed", "reason": str(exc)}
-    deadline = time.monotonic() + 20.0
+        quit_status = f"quit_write_failed:{exc}"
+    else:
+        quit_status = "quit_signalled"
+    if pid is None:
+        return {"status": "no_session_pid", "quit": quit_status}
+    # Wait briefly for cooperative quit, then force only the owned PID.
+    deadline = time.monotonic() + 15.0
     while time.monotonic() < deadline:
-        try:
-            with socket.create_connection(("127.0.0.1", 16801), timeout=1.0):
-                time.sleep(1.0)
-                continue
-        except OSError:
-            break
+        check = _run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-Command",
+                f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) "
+                f"{{ 'RUNNING' }} else {{ 'GONE' }}",
+            ]
+        )
+        if "GONE" in (check.stdout or ""):
+            try:
+                SESSION_PID_PATH.unlink()
+            except OSError:
+                pass
+            return {"status": "stopped_cooperative", "pid": pid, "quit": quit_status}
+        time.sleep(1.0)
     stop = _run(
         [
             "powershell.exe",
             "-NoProfile",
             "-Command",
-            "$p = Get-Process winuae -ErrorAction SilentlyContinue; "
-            "if ($p) { $p | Stop-Process -Force; Start-Sleep -Seconds 2 }; "
-            "if (Get-Process winuae -ErrorAction SilentlyContinue) { 'STILL_RUNNING' } "
-            "else { 'STOPPED' }",
+            f"Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue; "
+            f"Start-Sleep -Seconds 1; "
+            f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) "
+            f"{{ 'STILL_RUNNING' }} else {{ 'STOPPED' }}",
         ]
     )
-    return {
-        "status": "stopped" if "STOPPED" in (stop.stdout or "") else "force_attempted",
-        "stdout": (stop.stdout or "").strip(),
-    }
+    out = (stop.stdout or "").strip()
+    if "STOPPED" in out:
+        try:
+            SESSION_PID_PATH.unlink()
+        except OSError:
+            pass
+    return {"status": out or "force_attempted", "pid": pid, "quit": quit_status}
 
 
 def _restore_winuae() -> dict:
+    """Launch disposable WinUAE, replacing only a prior session-owned PID."""
     ready = HARNESS / "daemon-ready.txt"
     quitf = HARNESS / "quit.txt"
     for p in (ready, quitf):
@@ -98,16 +131,23 @@ def _restore_winuae() -> dict:
             pass
     if not WINUAE_SCRIPT.is_file():
         return {"status": "missing_script", "path": str(WINUAE_SCRIPT)}
-    launched = _run(
-        [
-            "powershell.exe",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(WINUAE_SCRIPT),
-        ]
-    )
+    owned = _read_session_pid()
+    if owned is not None:
+        _stop_owned_winuae(owned)
+    args = [
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(WINUAE_SCRIPT),
+    ]
+    if owned is not None:
+        args.extend(["-OwnedPid", str(owned)])
+    else:
+        # First launch in this evidence tree: do not mass-kill foreign WinUAE.
+        args.extend(["-OwnedPid", "0", "-NoMassKill"])
+    launched = _run(args)
     if launched.returncode != 0:
         return {
             "status": "launch_failed",
@@ -115,20 +155,35 @@ def _restore_winuae() -> dict:
             "stdout": launched.stdout,
             "stderr": launched.stderr,
         }
+    m = re.search(r"started pid=(\d+)", launched.stdout or "")
+    if not m:
+        return {
+            "status": "launch_pid_missing",
+            "stdout": launched.stdout,
+            "stderr": launched.stderr,
+        }
+    pid = int(m.group(1))
+    EVIDENCE_ROOT.mkdir(parents=True, exist_ok=True)
+    SESSION_PID_PATH.write_text(str(pid), encoding="ascii")
     deadline = time.monotonic() + 180.0
     while time.monotonic() < deadline:
         if ready.is_file() and _wait_port("127.0.0.1", 16801, timeout=2.0):
-            return {"status": "ready", "ready_marker": str(ready)}
+            return {
+                "status": "ready",
+                "ready_marker": str(ready),
+                "session_pid": pid,
+            }
         time.sleep(2.0)
-    return {"status": "timeout_waiting_ready"}
+    return {"status": "timeout_waiting_ready", "session_pid": pid}
 
 
 def main() -> int:
-    from atestframework.disposition.store import DispositionStore, TargetDisposition
+    from atestframework.adapt.amigent.disposable_endpoint import DISPOSABLE_MACHINE_ID
     from atestframework.adapt.amigent.disposable_lifecycle_adapter import (
         DISPOSABLE_LIFECYCLE_SESSION_PATH,
         DisposableLifecycleAdapter,
     )
+    from atestframework.disposition.store import DispositionStore, TargetDisposition
     from atestframework.lifecycle.application_lifecycle import (
         seal_lifecycle_objective_authorisation,
     )
@@ -143,17 +198,22 @@ def main() -> int:
 
     EVIDENCE_ROOT.mkdir(parents=True, exist_ok=True)
     artefact_root = EVIDENCE_ROOT / "artefacts"
-    store_root = EVIDENCE_ROOT / "disposition"
-    if store_root.exists():
-        import shutil
-
-        shutil.rmtree(store_root)
-    store_root.mkdir(parents=True, exist_ok=True)
+    # Preserve disposition and run history — never delete to enable another run.
+    DISPOSITION_ROOT.mkdir(parents=True, exist_ok=True)
 
     report: dict = {
         "objective_id": "GENUINE_DISPOSABLE_LIFECYCLE_OBSERVATION",
         "target": "disposable_winuae_amigaos31",
         "amigent_src": str(AMIGENT_SRC),
+        "workload_note": (
+            "Echo Shell-route is an observation-mechanism demonstration, "
+            "not long-running application lifecycle proof"
+        ),
+        "provisional_prior_run": "d21072d1-9b6c-4df1-963a-ba6a452b2efb",
+        "provisional_note": (
+            "Prior run retained as provisional observation evidence only; "
+            "not accepted lifecycle PASS"
+        ),
     }
 
     if not DISPOSABLE_KEY.is_file():
@@ -171,6 +231,7 @@ def main() -> int:
 
     restore = _restore_winuae()
     report["winuae_restore"] = restore
+    session_pid = restore.get("session_pid") or _read_session_pid()
     if restore.get("status") != "ready":
         report["status"] = "BLOCKED"
         report["reason"] = "disposable WinUAE not ready"
@@ -188,12 +249,16 @@ def main() -> int:
         objective_authorised=True,
         require_tls=False,
         durable_artefact_root=artefact_root,
+        expected_machine_id=DISPOSABLE_MACHINE_ID,
     )
 
     defn = load_test_definition(
         {
             "id": "lifecycle.disposable.minimal",
-            "description": "minimal disposable WinUAE lifecycle observation",
+            "description": (
+                "disposable WinUAE Echo observation-mechanism demonstration "
+                "(not long-running application lifecycle proof)"
+            ),
             "environment": "workbench",
             "required_capabilities": [
                 "lifecycle.application",
@@ -222,7 +287,7 @@ def main() -> int:
     )
     auth = seal_lifecycle_objective_authorisation(
         objective_id="objective.lifecycle.disposable",
-        target_id="disposable-amigaos-a4000",
+        target_id=DISPOSABLE_MACHINE_ID,
         session_id="session.lifecycle.disposable",
         test_id=defn.id,
         permitted_prepare=[
@@ -235,12 +300,14 @@ def main() -> int:
             {"op": op.op, "args": dict(op.args)} for op in defn.cleanup
         ],
         fictional=False,
-        # Echo Shell-route NewShell/staging jitter on disposable WinUAE.
-        max_reclaim_tolerance_bytes=65536,
+        # Do not conceal unexplained free_bytes variation.
+        max_reclaim_tolerance_bytes=64,
     )
 
-    store = DispositionStore(store_root)
-    runner = LifecycleRunner(store, adapter, target_id="disposable-amigaos-a4000")
+    store = DispositionStore(DISPOSITION_ROOT)
+    runner = LifecycleRunner(
+        store, adapter, target_id=DISPOSABLE_MACHINE_ID, machine_id=DISPOSABLE_MACHINE_ID
+    )
     result = runner.run(defn, lifecycle_authorisation=auth)
     report["run_id"] = result.run_id
     report["functional"] = result.functional.value
@@ -249,9 +316,8 @@ def main() -> int:
     report["tainted"] = result.tainted
     report["taint_reason"] = result.taint_reason
     report["messages"] = list(result.messages)
-    report["disposition"] = store.load_target(
-        "disposable-amigaos-a4000"
-    ).disposition.value
+    report["disposition"] = store.load_target(DISPOSABLE_MACHINE_ID).disposition.value
+    report["reclaim_delta_bytes"] = getattr(adapter, "last_reclaim_delta_bytes", None)
 
     durable_dir = artefact_root / result.run_id
     report["durable_artefact_dir"] = str(durable_dir)
@@ -287,13 +353,17 @@ def main() -> int:
         and result.infrastructure == InfrastructureOutcome.COMPLETED
         and result.cleanup == CleanupDisposition.CLEAN
         and not result.tainted
-        and store.load_target("disposable-amigaos-a4000").disposition
+        and store.load_target(DISPOSABLE_MACHINE_ID).disposition
         == TargetDisposition.CLEAN
         and post_exit.get("status") == "ok"
         and int(post_exit.get("artefact_count") or 0) >= 4
     )
-    report["status"] = "PASS" if success else "FAIL"
-    report["winuae_shutdown"] = _quit_winuae()
+    # Mechanism demonstration may still fail reclaim honestly — record status.
+    report["status"] = "PASS" if success else "FAIL_OR_PROVISIONAL"
+    report["accepted_lifecycle_pass"] = False
+    report["winuae_shutdown"] = _stop_owned_winuae(
+        int(session_pid) if session_pid else _read_session_pid()
+    )
     REPORT_PATH.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
     return 0 if success else 1

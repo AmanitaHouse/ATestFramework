@@ -183,6 +183,10 @@ def _factory_confined_echo_shell(options: Mapping[str, Any]) -> Any:
 
 def _factory_disposable_lifecycle(options: Mapping[str, Any]) -> Any:
     """Genuine disposable WinUAE lifecycle.application adapter (no physical AE)."""
+    from atestframework.adapt.amigent.disposable_endpoint import (
+        DISPOSABLE_MACHINE_ID,
+        require_disposable_endpoint,
+    )
     from atestframework.adapt.amigent.disposable_lifecycle_adapter import (
         DisposableLifecycleAdapter,
     )
@@ -201,6 +205,15 @@ def _factory_disposable_lifecycle(options: Mapping[str, Any]) -> Any:
         port = int(port_raw)
     except (TypeError, ValueError) as exc:
         raise TargetConfigError("adapter_options.port must be an integer") from exc
+    machine_id = str(
+        options.get("machine_id") or options.get("expected_machine_id") or DISPOSABLE_MACHINE_ID
+    ).strip()
+    try:
+        require_disposable_endpoint(
+            host=host, port=port, roster=roster, machine_id=machine_id
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise TargetConfigError(str(exc)) from exc
     authorised = options.get("objective_authorised", False)
     if isinstance(authorised, str):
         authorised = authorised.strip().lower() in {"1", "true", "yes"}
@@ -226,6 +239,7 @@ def _factory_disposable_lifecycle(options: Mapping[str, Any]) -> Any:
         objective_authorised=authorised,
         require_tls=require_tls,
         durable_artefact_root=durable_path,
+        expected_machine_id=machine_id,
     )
 
 
