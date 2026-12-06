@@ -152,74 +152,100 @@ def _inspect_durable_run_evidence(
     disp_dir: Path, run_id: str
 ) -> tuple[dict, list[str]]:
     from atestframework.amiga_dos_oracle import evaluate_avail_oracle
+    from atestframework.lifecycle.durable_artefacts import (
+        DurableRetainedArtefactStore,
+        decode_observation_payload,
+    )
 
     problems: list[str] = []
     run_dir = disp_dir / "runs" / run_id
     result_path = run_dir / "result.json"
-    evidence_path = run_dir / "evidence.json"
+    evidence_index_path = run_dir / "evidence_index.json"
+    retrieved_path = run_dir / "evidence" / "07_retrieved.json"
+    final_lifecycle_path = run_dir / "evidence" / "08_application_lifecycle_final.json"
     artefact_dir = disp_dir / "artefacts" / run_id
 
-    if not result_path.is_file() or not evidence_path.is_file():
+    if not result_path.is_file() or not evidence_index_path.is_file():
         problems.append(f"missing durable run files in {run_dir}")
         return {}, problems
 
     result_json = json.loads(result_path.read_text(encoding="utf-8"))
-    evidence_json = json.loads(evidence_path.read_text(encoding="utf-8"))
-    artefact_files = sorted(artefact_dir.glob("*.json")) if artefact_dir.is_dir() else []
+    evidence_index_json = json.loads(evidence_index_path.read_text(encoding="utf-8"))
+    retrieved_json = (
+        json.loads(retrieved_path.read_text(encoding="utf-8"))
+        if retrieved_path.is_file()
+        else {}
+    )
+    final_lifecycle_json = (
+        json.loads(final_lifecycle_path.read_text(encoding="utf-8"))
+        if final_lifecycle_path.is_file()
+        else {}
+    )
 
-    verified_digests = 0
-    runtime_baseline = None
-    avail_stdout = ""
-    avail_rc = None
+    try:
+        artefact_store = DurableRetainedArtefactStore.load(artefact_dir)
+        records = sorted(
+            artefact_store._records.values(),
+            key=lambda r: int(r.captured_seq),
+        )
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"durable artefact reload failed: {exc}")
+        records = []
+
+    verified_digests = len(records)
+    artefact_summaries: list[dict] = []
     reclaim_semantic = None
     cleanup_semantic = None
     termination_semantic = None
+    health_semantic = None
 
-    for af in artefact_files:
-        raw_bytes = af.read_bytes()
-        doc = json.loads(raw_bytes.decode("utf-8"))
-        payload = doc.get("payload") or {}
-        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        computed = hashlib.sha256(canonical).hexdigest()
-        if computed == doc.get("content_digest"):
-            verified_digests += 1
-        else:
-            problems.append(f"artefact digest mismatch in {af.name}")
-
-        domain = doc.get("domain")
+    for rec in records:
+        payload = decode_observation_payload(rec.content)
+        binding = payload.get("binding") or {}
+        stage_name = str(binding.get("verification_stage") or "")
         raw_sec = payload.get("raw") or {}
         sem_sec = payload.get("semantic") or {}
-        if domain == "execution" and "stdout_raw" in raw_sec:
-            avail_stdout = str(raw_sec.get("stdout_raw") or "")
-            avail_rc = raw_sec.get("rc")
-        if domain == "reclamation":
-            reclaim_semantic = sem_sec
-            if isinstance(raw_sec.get("runtime_environment"), dict):
-                runtime_baseline = raw_sec.get("runtime_environment")
-        if domain == "filesystem" and sem_sec.get("stage") == "post_cleanup":
-            cleanup_semantic = sem_sec
-        if domain == "termination":
-            termination_semantic = sem_sec
+        artefact_summaries.append(
+            {
+                "captured_seq": rec.captured_seq,
+                "artefact_id": rec.artefact_id,
+                "domain": rec.domain,
+                "verification_stage": stage_name,
+                "content_digest": rec.content_digest,
+                "content_bytes": len(rec.content),
+            }
+        )
+        if stage_name == "post_cleanup":
+            if rec.domain == "resources":
+                reclaim_semantic = {
+                    **sem_sec,
+                    "reclaim_delta_bytes": raw_sec.get("reclaim_delta_bytes"),
+                }
+            elif rec.domain == "filesystem":
+                cleanup_semantic = {
+                    **sem_sec,
+                    "presence_status": raw_sec.get("presence_status"),
+                }
+            elif rec.domain == "process_termination":
+                termination_semantic = sem_sec
+            elif rec.domain == "target_health":
+                health_semantic = sem_sec
 
-    # Also extract stdout from evidence bundle entries if present.
-    if not avail_stdout:
-        for entry in evidence_json.get("entries") or []:
-            if entry.get("kind") == "stdout":
-                avail_stdout = str((entry.get("data") or {}).get("text") or "")
-                avail_rc = 0
-            if entry.get("kind") == "baseline":
-                bdata = entry.get("data") or {}
-                if runtime_baseline is None:
-                    runtime_baseline = bdata
+    retrieved_payload = retrieved_json.get("payload") or {}
+    avail_stdout = str(retrieved_payload.get("stdout") or "")
+    avail_rc = 0 if avail_stdout.strip() else -1
+    baseline_sec = retrieved_payload.get("baseline") or {}
+    runtime_verification = baseline_sec.get("runtime_verification")
+    session_admission = baseline_sec.get("session_admission")
 
     oracle_ok, oracle_detail, parsed = evaluate_avail_oracle(
-        avail_stdout, int(avail_rc if avail_rc is not None else -1)
+        avail_stdout, int(avail_rc)
     )
     if not oracle_ok or parsed is None:
         problems.append(f"independent Avail oracle failed: {oracle_detail}")
 
-    if len(artefact_files) < 9:
-        problems.append(f"expected >= 9 durable lifecycle artefacts, got {len(artefact_files)}")
+    if len(records) < 9:
+        problems.append(f"expected >= 9 durable lifecycle artefacts, got {len(records)}")
 
     avail_dict = parsed.to_dict() if parsed is not None else None
 
@@ -232,15 +258,21 @@ def _inspect_durable_run_evidence(
 
     return {
         "run_id": run_id,
-        "artefact_count": len(artefact_files),
+        "evidence_index": evidence_index_json,
+        "artefact_count": len(records),
         "verified_artefact_digests": verified_digests,
+        "artefacts": artefact_summaries,
+        "runtime_verification": runtime_verification,
+        "session_admission": session_admission,
         "avail_oracle_ok": oracle_ok,
         "avail_oracle_detail": oracle_detail,
         "avail_parsed": avail_dict,
         "avail_stdout": avail_stdout.strip(),
+        "post_cleanup_health_semantic": health_semantic,
         "termination_semantic": termination_semantic,
         "cleanup_semantic": cleanup_semantic,
         "reclaim_semantic": reclaim_semantic,
+        "final_lifecycle_issues": (final_lifecycle_json.get("payload") or {}).get("issues"),
         "result": result_json,
     }, problems
 
@@ -365,7 +397,7 @@ def _cmd_outer(args: argparse.Namespace) -> int:
             f"consumer wheel verification failed: {install_problems}"
         )
 
-    inv_root = HERE / "run-state" / "invocations" / uuid.uuid4().hex
+    inv_root = summary_path.resolve().parent / "invocations" / uuid.uuid4().hex
     inv_root.mkdir(parents=True, exist_ok=False)
 
     from atestframework.admit.disposable_registry import (

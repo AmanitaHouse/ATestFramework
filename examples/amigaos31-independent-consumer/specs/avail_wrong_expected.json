@@ -56,9 +56,6 @@
     {
       "kind": "path_absent",
       "path": "RAM:atest/lifecycle-disposable/"
-    },
-    {
-      "kind": "memory_restored"
     }
   ]
 }

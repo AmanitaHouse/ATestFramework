@@ -1329,7 +1329,8 @@ def verify_live_session_target_admission(
             f"{reg.endpoint_port} for {reg.machine_id!r}"
         )
 
-    # Check disposition (allowing our own current-process lock if called mid-run).
+    # Check disposition (allowing our own current-process lock if called mid-run,
+    # including Stage 8 post-cleanup final observation for the same active run_id).
     ok, reason, disp = inspect_disposition_readonly(auth_disp, reg.machine_id)
     if not ok:
         if allow_active_self_lock and disp == TargetDisposition.UNKNOWN:
@@ -1338,8 +1339,8 @@ def verify_live_session_target_admission(
             if meta_path.is_file():
                 try:
                     meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                    active_run_id = str(meta.get("run_id") or "")
                     if int(meta.get("pid") or -1) == os.getpid():
-                        # Still ensure underlying target record itself is CLEAN!
                         target_file = auth_disp / "targets" / f"{reg.machine_id}.json"
                         if not target_file.exists():
                             self_locked = True
@@ -1347,7 +1348,13 @@ def verify_live_session_target_admission(
                             trec = TargetRecord.from_dict(
                                 json.loads(target_file.read_text(encoding="utf-8"))
                             )
-                            self_locked = trec.disposition == TargetDisposition.CLEAN
+                            self_locked = (
+                                trec.disposition == TargetDisposition.CLEAN
+                                or (
+                                    bool(active_run_id)
+                                    and trec.taint_run_id == active_run_id
+                                )
+                            )
                 except Exception:  # noqa: BLE001
                     self_locked = False
             if not self_locked:

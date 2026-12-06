@@ -881,6 +881,26 @@ def test_managed_session_identity_mismatches_teardown_and_unrelated_preservation
                     allow_active_self_lock=True,
                 )
                 assert self_lock_receipt.session_pid == session.identity.pid
+
+                # Same active run_id Stage-8 taint allows post-cleanup observation,
+                # whereas a prior taint_run_id is still strictly refused!
+                other_store.mark_tainted(reg.machine_id, "stage8-reclaim", run_id=other_run_id)
+                stage8_receipt = verify_live_session_target_admission(
+                    harness.registry,
+                    machine_id=reg.machine_id,
+                    allow_active_self_lock=True,
+                )
+                assert stage8_receipt.session_pid == session.identity.pid
+
+                other_store.mark_tainted(reg.machine_id, "prior-run-taint", run_id="prior-run-999")
+                with pytest.raises(TargetAdmissionError, match="blocked before contact"):
+                    verify_live_session_target_admission(
+                        harness.registry,
+                        machine_id=reg.machine_id,
+                        allow_active_self_lock=True,
+                    )
+                # Restore CLEAN for remainder of test.
+                (Path(reg.authoritative_disposition_dir) / "targets" / f"{reg.machine_id}.json").unlink()
             finally:
                 other_store._release_exclusion_for_run(reg.machine_id, other_run_id)
 
