@@ -127,7 +127,10 @@ def probe_installation() -> dict:
 
 
 def hold_sequence_problems(first: dict, second: dict) -> list[str]:
-    """The first run must lose communications; the next run must be held."""
+    """The first run must lose communications; the next run must be held.
+
+    Callers must pass complete result objects. An exit status is not evidence.
+    """
     problems: list[str] = []
     require(
         first.get("infrastructure") == "COMMUNICATIONS_LOST",
@@ -142,6 +145,190 @@ def hold_sequence_problems(first: dict, second: dict) -> list[str]:
         problems,
     )
     require(second.get("functional") == "NOT_EXECUTED", "held target still executed the test", problems)
+    return problems
+
+
+_RUN_FIELDS = {
+    "wrong-version": ("functional", "infrastructure", "cleanup"),
+    "communications-loss": ("functional", "infrastructure", "tainted"),
+    "held-target": ("functional", "infrastructure"),
+}
+_SUITE_ROW_FIELDS = ("test_id", "functional", "infrastructure", "cleanup")
+
+
+def invocation_result(problems: list[str]) -> str:
+    """Overall workflow verdict. Any evidence problem is a failure."""
+    return "PASS" if not problems else "FAIL"
+
+
+def _missing_fields(value: dict, fields: tuple[str, ...]) -> list[str]:
+    missing: list[str] = []
+    for name in fields:
+        if name not in value or value[name] is None or value[name] == "":
+            missing.append(name)
+    return missing
+
+
+def parse_result_object(stdout: str, label: str) -> tuple[dict | None, list[str]]:
+    """Parse mandatory JSON result evidence. Exit status is not a substitute."""
+    text = stdout.strip()
+    if not text:
+        return None, [f"{label} result evidence is missing"]
+    start = text.find("{")
+    if start < 0:
+        return None, [f"{label} result evidence is malformed"]
+    try:
+        value = json.loads(text[start:])
+    except json.JSONDecodeError:
+        return None, [f"{label} result evidence is malformed"]
+    if not isinstance(value, dict):
+        return None, [f"{label} result evidence is malformed"]
+    return value, []
+
+
+def parse_run_evidence(stdout: str, label: str) -> tuple[dict | None, list[str]]:
+    """A run result is mandatory, and it must carry every field that check uses."""
+    value, problems = parse_result_object(stdout, label)
+    if value is None:
+        return None, problems
+    missing = _missing_fields(value, _RUN_FIELDS[label])
+    if missing:
+        problems.append(
+            f"{label} result evidence is incomplete: missing {', '.join(missing)}"
+        )
+        return None, problems
+    return value, problems
+
+
+def wrong_version_problems(returncode: int, stdout: str) -> tuple[dict, list[str]]:
+    """Exit 2 is required and is not sufficient. The result must say why."""
+    problems: list[str] = []
+    require(returncode == 2, f"wrong version exit {returncode}, expected 2", problems)
+    evidence, evidence_problems = parse_run_evidence(stdout, "wrong-version")
+    problems.extend(evidence_problems)
+    if evidence is None:
+        return {}, problems
+    report = {
+        "classification": "simulated_replay",
+        "functional": evidence["functional"],
+        "infrastructure": evidence["infrastructure"],
+        "cleanup": evidence["cleanup"],
+    }
+    require(evidence["functional"] == "FAIL", "wrong version was not a functional failure", problems)
+    require(
+        evidence["infrastructure"] == "COMPLETED",
+        "wrong version infrastructure was not COMPLETED",
+        problems,
+    )
+    require(evidence["cleanup"] == "CLEAN", "wrong version did not reclaim", problems)
+    return report, problems
+
+
+def communications_loss_problems(returncode: int, stdout: str) -> tuple[dict, list[str]]:
+    """Exit 1 is required and is not sufficient for COMMUNICATIONS_LOST."""
+    problems: list[str] = []
+    require(returncode == 1, f"comms exit {returncode}, expected 1", problems)
+    evidence, evidence_problems = parse_run_evidence(stdout, "communications-loss")
+    problems.extend(evidence_problems)
+    if evidence is None:
+        return {}, problems
+    return {
+        "functional": evidence["functional"],
+        "infrastructure": evidence["infrastructure"],
+        "tainted": evidence["tainted"],
+    }, problems
+
+
+def held_target_problems(returncode: int, stdout: str) -> tuple[dict, list[str]]:
+    """Exit 1 is required and is not sufficient for PREREQUISITE_BLOCKED."""
+    problems: list[str] = []
+    require(returncode == 1, f"held exit {returncode}, expected 1", problems)
+    evidence, evidence_problems = parse_run_evidence(stdout, "held-target")
+    problems.extend(evidence_problems)
+    if evidence is None:
+        return {}, problems
+    return {
+        "functional": evidence["functional"],
+        "infrastructure": evidence["infrastructure"],
+    }, problems
+
+
+def assess_negative_results(
+    *,
+    wrong_exit: int,
+    wrong_stdout: str,
+    comms_exit: int,
+    comms_stdout: str,
+    held_exit: int,
+    held_stdout: str,
+) -> tuple[dict, list[str]]:
+    """Judge the wrong-version run and the communications-loss hold.
+
+    The returned problems are part of the workflow verdict. Empty result
+    output leaves them non-empty, so the invocation cannot pass.
+    """
+    fragment: dict = {
+        "wrong_version_exit": wrong_exit,
+        "comms_exit": comms_exit,
+        "held_exit": held_exit,
+    }
+    problems: list[str] = []
+    wrong_report, wrong_problems = wrong_version_problems(wrong_exit, wrong_stdout)
+    problems.extend(wrong_problems)
+    if wrong_report:
+        fragment["wrong_version"] = wrong_report
+    comms_report, comms_problems = communications_loss_problems(comms_exit, comms_stdout)
+    held_report, held_problems = held_target_problems(held_exit, held_stdout)
+    problems.extend(comms_problems)
+    problems.extend(held_problems)
+    if comms_report:
+        fragment["comms"] = comms_report
+    if held_report:
+        fragment["held"] = held_report
+    if comms_report and held_report:
+        problems.extend(hold_sequence_problems(comms_report, held_report))
+    return fragment, problems
+
+
+def suite_result_problems(
+    returncode: int,
+    stdout: str,
+    label: str,
+    stderr: str = "",
+) -> tuple[dict | None, list[str]]:
+    """A suite exit of 0 still needs a complete results array."""
+    problems: list[str] = []
+    detail = f": {stderr.strip()}" if stderr.strip() else ""
+    require(returncode == 0, f"{label} exit {returncode}{detail}", problems)
+    evidence, parse_problems = parse_result_object(stdout, label)
+    if evidence is None:
+        return None, problems + parse_problems
+    results = evidence.get("results")
+    if not isinstance(results, list) or not results:
+        return None, problems + [f"{label} result evidence is incomplete: missing results"]
+    for row in results:
+        if not isinstance(row, dict):
+            return None, problems + [f"{label} result evidence is malformed"]
+        missing = _missing_fields(row, _SUITE_ROW_FIELDS)
+        if missing:
+            return None, problems + [
+                f"{label} result evidence is incomplete: missing {', '.join(missing)}"
+            ]
+    return evidence, problems
+
+
+def suite_outcome_problems(summary: dict) -> list[str]:
+    """The replayed suite must pass the three recorded checks."""
+    problems: list[str] = []
+    by_id = {row["test_id"]: row for row in summary["results"]}
+    avail = by_id.get("amigaos31.avail_identity", {})
+    require(avail.get("functional") == "PASS", "recorded Avail version replay did not pass", problems)
+    require(avail.get("cleanup") == "CLEAN", f"avail cleanup {avail.get('cleanup')}", problems)
+    listing = by_id.get("amigaos31.sys_c_listing", {})
+    require(listing.get("functional") == "PASS", "reference C: count replay did not pass", problems)
+    life = by_id.get("amigaos31.lifecycle_reclaim", {})
+    require(life.get("functional") == "PASS", "simulated lifecycle reclaim did not pass", problems)
+    require(life.get("cleanup") == "CLEAN", f"lifecycle cleanup {life.get('cleanup')}", problems)
     return problems
 
 
@@ -161,13 +348,6 @@ def run_atest(args: list[str], *, env: dict[str, str]) -> subprocess.CompletedPr
         encoding="utf-8",
         capture_output=True,
     )
-
-
-def load_json(text: str) -> dict:
-    start = text.find("{")
-    if start < 0:
-        raise SystemExit(f"no JSON in atest output:\n{text}")
-    return json.loads(text[start:])
 
 
 def main() -> int:
@@ -253,26 +433,33 @@ def main() -> int:
     )
     report["suite_first_exit"] = first.returncode
     report["suite_second_exit"] = second.returncode
-    require(first.returncode == 0, f"first suite exit {first.returncode}: {first.stderr}", problems)
-    require(second.returncode == 0, f"second suite exit {second.returncode}: {second.stderr}", problems)
-    if first.returncode == 0 and second.returncode == 0:
-        first_summary = load_json(first.stdout)
-        second_summary = load_json(second.stdout)
-        first_summary["state_dir"] = (invocation / "suite-a").relative_to(ROOT).as_posix()
-        report["suite_first"] = first_summary
+    first_summary, first_problems = suite_result_problems(
+        first.returncode, first.stdout, "first suite", first.stderr
+    )
+    second_summary, second_problems = suite_result_problems(
+        second.returncode, second.stdout, "second suite", second.stderr
+    )
+    problems.extend(first_problems)
+    problems.extend(second_problems)
+    if first_summary is not None and not first_problems:
+        stored = dict(first_summary)
+        stored["state_dir"] = (invocation / "suite-a").relative_to(ROOT).as_posix()
+        report["suite_first"] = stored
+        problems.extend(suite_outcome_problems(first_summary))
+    if (
+        first_summary is not None
+        and second_summary is not None
+        and not first_problems
+        and not second_problems
+    ):
         report["suite_repeatable_within_invocation"] = (
             suite_signature(first_summary) == suite_signature(second_summary)
         )
-        require(report["suite_repeatable_within_invocation"], "the two suite runs did not match", problems)
-        by_id = {row["test_id"]: row for row in first_summary["results"]}
-        avail = by_id.get("amigaos31.avail_identity", {})
-        require(avail.get("functional") == "PASS", "recorded Avail version replay did not pass", problems)
-        require(avail.get("cleanup") == "CLEAN", f"avail cleanup {avail.get('cleanup')}", problems)
-        listing = by_id.get("amigaos31.sys_c_listing", {})
-        require(listing.get("functional") == "PASS", "reference C: count replay did not pass", problems)
-        life = by_id.get("amigaos31.lifecycle_reclaim", {})
-        require(life.get("functional") == "PASS", "simulated lifecycle reclaim did not pass", problems)
-        require(life.get("cleanup") == "CLEAN", f"lifecycle cleanup {life.get('cleanup')}", problems)
+        require(
+            report["suite_repeatable_within_invocation"],
+            "the two suite runs did not match",
+            problems,
+        )
 
     wrong = run_atest(
         [
@@ -282,19 +469,6 @@ def main() -> int:
         ],
         env=env,
     )
-    report["wrong_version_exit"] = wrong.returncode
-    require(wrong.returncode == 2, f"wrong version exit {wrong.returncode}, expected 2", problems)
-    if wrong.stdout.strip():
-        wrong_result = load_json(wrong.stdout)
-        report["wrong_version"] = {
-            "classification": "simulated_replay",
-            "functional": wrong_result["functional"],
-            "infrastructure": wrong_result["infrastructure"],
-            "cleanup": wrong_result["cleanup"],
-        }
-        require(wrong_result["functional"] == "FAIL", "wrong version was not a functional failure", problems)
-        require(wrong_result["cleanup"] == "CLEAN", "wrong version did not reclaim", problems)
-
     comms_target = str(ROOT / "targets" / "comms-fault.json")
     comms_dir = state("comms")
     held_first = run_atest(
@@ -305,23 +479,16 @@ def main() -> int:
         ["run", "tests/avail_identity.json", "--target-config", comms_target, "--state-dir", comms_dir],
         env=env,
     )
-    report["comms_exit"] = held_first.returncode
-    report["held_exit"] = held_second.returncode
-    require(held_first.returncode == 1, f"comms exit {held_first.returncode}, expected 1", problems)
-    require(held_second.returncode == 1, f"held exit {held_second.returncode}, expected 1", problems)
-    if held_first.stdout.strip() and held_second.stdout.strip():
-        first_hold = load_json(held_first.stdout)
-        second_hold = load_json(held_second.stdout)
-        report["comms"] = {
-            "functional": first_hold["functional"],
-            "infrastructure": first_hold["infrastructure"],
-            "tainted": first_hold["tainted"],
-        }
-        report["held"] = {
-            "functional": second_hold["functional"],
-            "infrastructure": second_hold["infrastructure"],
-        }
-        problems.extend(hold_sequence_problems(first_hold, second_hold))
+    fragment, negative_problems = assess_negative_results(
+        wrong_exit=wrong.returncode,
+        wrong_stdout=wrong.stdout,
+        comms_exit=held_first.returncode,
+        comms_stdout=held_first.stdout,
+        held_exit=held_second.returncode,
+        held_stdout=held_second.stdout,
+    )
+    report.update(fragment)
+    problems.extend(negative_problems)
 
     admission_env = consumer_env()
     admission_env["AMIGENT_SRC"] = str(args.amigent)
@@ -361,7 +528,7 @@ def main() -> int:
     require("WinUAE" not in identity.stderr and "WinUAE" not in endpoint.stderr, "admission output mentioned WinUAE", problems)
 
     report["problems"] = problems
-    report["result"] = "PASS" if not problems else "FAIL"
+    report["result"] = invocation_result(problems)
     args.summary.parent.mkdir(parents=True, exist_ok=True)
     with args.summary.open("x", encoding="utf-8", newline="\n") as handle:
         json.dump(report, handle, indent=2)

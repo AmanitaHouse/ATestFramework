@@ -73,6 +73,13 @@ Both invocations independently reproduced that hold sequence. Reusing a
 previous invocation's state directory would have made the first run already
 `PREREQUISITE_BLOCKED`; the workflow treats that as a failure.
 
+Exit status is not the result. A missing, malformed or incomplete result object
+fails the invocation. Exit `2` without functional `FAIL`, infrastructure
+`COMPLETED` and cleanup `CLEAN` does not pass the wrong-version check. Exit `1`
+without `COMMUNICATIONS_LOST` (tainted, not executed) and then
+`PREREQUISITE_BLOCKED` (not executed) does not pass the hold sequence. The two
+recorded invocations above already contain that evidence and are unchanged.
+
 ## Architectural blocker
 
 Classification: `pre_contact_refusal`. This is not a genuine execution result

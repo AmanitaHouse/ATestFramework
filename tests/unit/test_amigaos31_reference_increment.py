@@ -123,6 +123,92 @@ def test_installation_must_be_the_supplied_published_wheel(workflow, tmp_path: P
         )
 
 
+def test_missing_result_output_cannot_produce_an_overall_pass(workflow):
+    """Exit 1 and exit 2 do not stand in for the result JSON."""
+    _summary, suite_problems = workflow.suite_result_problems(0, "", "first suite")
+    fragment, negative_problems = workflow.assess_negative_results(
+        wrong_exit=2,
+        wrong_stdout="",
+        comms_exit=1,
+        comms_stdout="",
+        held_exit=1,
+        held_stdout="",
+    )
+    problems = [*suite_problems, *negative_problems]
+    assert workflow.invocation_result(problems) == "FAIL"
+    assert "wrong_version" not in fragment
+    assert "comms" not in fragment
+    assert "held" not in fragment
+    assert any("wrong-version result evidence is missing" in item for item in problems)
+    assert any("communications-loss result evidence is missing" in item for item in problems)
+    assert any("held-target result evidence is missing" in item for item in problems)
+    assert any("first suite result evidence is missing" in item for item in problems)
+
+
+def test_malformed_or_incomplete_result_evidence_cannot_pass(workflow):
+    malformed, malformed_problems = workflow.assess_negative_results(
+        wrong_exit=2,
+        wrong_stdout="not-json",
+        comms_exit=1,
+        comms_stdout="[]",
+        held_exit=1,
+        held_stdout="{",
+    )
+    assert workflow.invocation_result(malformed_problems) == "FAIL"
+    assert "wrong_version" not in malformed
+    assert all("malformed" in item or "exit" in item for item in malformed_problems)
+
+    incomplete, incomplete_problems = workflow.assess_negative_results(
+        wrong_exit=2,
+        wrong_stdout=json.dumps({"functional": "FAIL"}),
+        comms_exit=1,
+        comms_stdout=json.dumps(
+            {"functional": "NOT_EXECUTED", "infrastructure": "COMMUNICATIONS_LOST"}
+        ),
+        held_exit=1,
+        held_stdout=json.dumps({"infrastructure": "PREREQUISITE_BLOCKED"}),
+    )
+    assert workflow.invocation_result(incomplete_problems) == "FAIL"
+    assert "wrong_version" not in incomplete
+    assert "comms" not in incomplete
+    assert "held" not in incomplete
+    assert any("incomplete" in item for item in incomplete_problems)
+
+
+def test_complete_negative_result_evidence_still_has_no_problems(workflow):
+    fragment, problems = workflow.assess_negative_results(
+        wrong_exit=2,
+        wrong_stdout=json.dumps(
+            {
+                "functional": "FAIL",
+                "infrastructure": "COMPLETED",
+                "cleanup": "CLEAN",
+                "run_id": "recorded",
+            }
+        ),
+        comms_exit=1,
+        comms_stdout=json.dumps(
+            {
+                "functional": "NOT_EXECUTED",
+                "infrastructure": "COMMUNICATIONS_LOST",
+                "tainted": True,
+            }
+        ),
+        held_exit=1,
+        held_stdout=json.dumps(
+            {
+                "functional": "NOT_EXECUTED",
+                "infrastructure": "PREREQUISITE_BLOCKED",
+            }
+        ),
+    )
+    assert problems == []
+    assert workflow.invocation_result(problems) == "PASS"
+    assert fragment["wrong_version"]["functional"] == "FAIL"
+    assert fragment["comms"]["infrastructure"] == "COMMUNICATIONS_LOST"
+    assert fragment["held"]["infrastructure"] == "PREREQUISITE_BLOCKED"
+
+
 def test_hold_sequence_requires_communications_lost_then_prerequisite_blocked(workflow):
     assert workflow.hold_sequence_problems(
         {"infrastructure": "COMMUNICATIONS_LOST", "functional": "NOT_EXECUTED", "tainted": True},

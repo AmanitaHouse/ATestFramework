@@ -45,9 +45,13 @@ invocations. The command:
 1. Requires the published wheel's SHA-256 and checks that the running
    non-editable install comes from that file. `PYTHONPATH` is removed.
 2. Runs the simulated suite twice inside that invocation and compares the outcomes.
-3. Replays the recorded version against a wrong expected string and expects exit `2`.
+3. Replays the recorded version against a wrong expected string. Exit `2` is
+   required, and the result JSON must show functional `FAIL` and cleanup `CLEAN`.
 4. Requires the first communications-fault run to be `COMMUNICATIONS_LOST`, and the
-   next run in that same invocation to be `PREREQUISITE_BLOCKED`.
+   next run in that same invocation to be `PREREQUISITE_BLOCKED`. Exit `1` alone
+   does not satisfy either check.
+
+Missing, malformed or incomplete result JSON fails the invocation.
 5. Attempts disposable admission twice, once with another machine id and once with
    another port, and expects both to be refused before contact.
 
