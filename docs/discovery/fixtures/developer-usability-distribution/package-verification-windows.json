@@ -6,13 +6,13 @@
   "distributions": {
     "wheel": {
       "name": "atestframework-0.1.0rc1-py3-none-any.whl",
-      "sha256": "46ba2af7674ad05b79bcde36816ad4fb3608a520f2af6d6ef69ad9b045a68ece",
-      "bytes": 389321
+      "sha256": "84c043da8c518789dc84461ebd028d1938c881f0a2119ce721abc43122e768db",
+      "bytes": 390349
     },
     "sdist": {
       "name": "atestframework-0.1.0rc1.tar.gz",
-      "sha256": "f16e3ba6b192f50c67aecfb295b5d03e81d672f34f4838711c5bbe65ddba5269",
-      "bytes": 334472
+      "sha256": "0b59c592bc57ab0b21a8cef8ed4d34fbbae6dcc404c1e351ca474ca348afe550",
+      "bytes": 335638
     }
   },
   "scratch_outside_checkout": true,

@@ -192,8 +192,12 @@ testing capabilities.
   assertion failures. Added `atest --version` and `atest list-capabilities`.
 - Consumer documentation in [`user/`](user/README.md), including the
   application-lifecycle and managed-session interfaces delivered after `0.1.0rc1`.
-- ApolloExplorer offline compatibility verified against the branch wheel without
-  changing its historical evidence.
+- ApolloExplorer offline compatibility verified against the branch wheel, with
+  ApolloExplorer's pinned-version gate stubbed and disclosed, without changing its
+  historical evidence.
+- Suite manifests validated before execution; a suite with unexecuted tests is
+  `SUITE_INFRA_FAIL`, never `SUITE_PASS`. Verification tools delete only scratch
+  directories they created.
 - Release remains reserved:
   [`releases/next-developer-preview-requirements.md`](releases/next-developer-preview-requirements.md)
   lists the version identity, licence text and asset decisions.

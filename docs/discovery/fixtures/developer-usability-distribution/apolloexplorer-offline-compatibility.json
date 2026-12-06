@@ -1,5 +1,5 @@
 {
-  "framework_commit": "428648abd5655fe097f12a0caacec34977b71f84",
+  "framework_commit": "15216c5e97887edcc0f4ed07aac7ab7c09bb97a2",
   "ae_commit": "d6b85835022412310aa33d293f4f7ea6f3f0e0c8",
   "ae_status_before": [
     "?? Amiga/ApolloExplorerSrv",
@@ -10,7 +10,7 @@
   "python": "3.13.14",
   "wheel": {
     "name": "atestframework-0.1.0rc1-py3-none-any.whl",
-    "sha256": "8666691c006ecd0ec3a179ead58c0c01dbe25f491ffbbacfe36c4d33ceb90bfa"
+    "sha256": "30c6f902178bc6ad0f323d6f6a1e7fc219a5096473c1ad8e50e0812c0ba74531"
   },
   "framework_import": {
     "inside_fresh_venv": true,
@@ -32,7 +32,8 @@
     "failed": [
       "tests/unit/test_consumer_adoption_contracts.py::test_harness_refuses_tainted_target_before_launching_emulator",
       "tests/unit/test_consumer_adoption_contracts.py::test_installed_framework_verification_checks_pinned_commit"
-    ]
+    ],
+    "errors": []
   },
   "unit_tests_pin_gate_stubbed": {
     "returncode": 1,
@@ -51,6 +52,7 @@
     "failed": [
       "tests/unit/test_consumer_adoption_contracts.py::test_installed_framework_verification_checks_pinned_commit"
     ],
+    "errors": [],
     "note": "only run_ae_lifecycle_adoption._verify_installed_framework stubbed; amigent installed non-editably"
   },
   "simulated_suite": {
@@ -65,6 +67,7 @@
       "cleanup_clean": 2,
       "tainted": 0,
       "contract_mismatches": 0,
+      "not_executed": 0,
       "label": "SUITE_PASS",
       "exit_code": 0
     },
@@ -90,5 +93,8 @@
     "?? artifacts/",
     "?? atest/evidence/review/COMMIT_MSG.txt"
   ],
-  "ae_worktree_unchanged": true
+  "ae_worktree_unchanged": true,
+  "result": "COMPATIBLE_WITH_VERSION_GATE_STUBBED",
+  "disclosure": "ApolloExplorer's adoption harness accepts only its pinned framework commit installed non-editably from version control. This check stubs that version gate (run_ae_lifecycle_adoption._verify_installed_framework), so a compatible result shows only that ApolloExplorer's offline tests and simulated suite work with this wheel. It does not show that ApolloExplorer accepts this build as its pinned dependency, and it is not a claim of unconditional compatibility.",
+  "problems": []
 }

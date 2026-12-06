@@ -60,6 +60,11 @@
   input (missing or malformed files, invalid definitions, unknown adapters,
   unimportable extensions) is reported as `atest: error: ...` with exit status `1`
   instead of a Python traceback.
+- **Suite behaviour change:** suite manifests are validated before any test runs
+  (unknown fields, wrong types, an empty `tests` list and `expected` entries for
+  tests not in the suite are refused with exit `1`). A suite in which any listed
+  test did not run reports `SUITE_INFRA_FAIL`; `0.1.0rc1` could report
+  `SUITE_PASS` for an empty or entirely blocked suite.
 - **Import robustness:** `atestframework.extensions` and
   `atestframework.validate` can now be imported first (previously a circular
   import failed). `from atestframework.model import load_test_file` continues to
@@ -70,7 +75,8 @@
 - Host CI on the release commit, including the installed-package verification.
 - Installed-package verification reports for the attached artefacts (item 6).
 - ApolloExplorer offline compatibility against the release wheel (no live
-  execution).
+  execution), with the stubbed version gate disclosed; it is not a claim of
+  unconditional compatibility while ApolloExplorer pins an earlier commit.
 - Unchanged: the 138-case ApolloOS catalogue accounting, the retained ApolloOS
   defects, the ApolloExplorer 209,728-byte reclaim finding, and the authoritative
   `TAINTED` disposition of `disposable-amigaos-a4000`. A release does not require,
