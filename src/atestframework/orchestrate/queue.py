@@ -74,6 +74,7 @@ class SequentialQueue:
     state: QueueState = QueueState.IDLE
     results: list[RunResult] = field(default_factory=list)
     suspend_reason: str = ""
+    lifecycle_authorisation_provider: Any = None
 
     @property
     def ownership_id(self) -> str:
@@ -138,7 +139,10 @@ class SequentialQueue:
                     self.suspend_reason = reason
                     self._persist()
                     break
-                result = runner.run(entry.test)
+                life_auth = None
+                if callable(self.lifecycle_authorisation_provider):
+                    life_auth = self.lifecycle_authorisation_provider(entry.test)
+                result = runner.run(entry.test, lifecycle_authorisation=life_auth)
                 # Target-wide block from runner (should be rare after check): do not
                 # consume as completed if disposition blocked without execution.
                 if (
@@ -189,7 +193,7 @@ class SequentialQueue:
                 # Only suspend when target disposition is no longer clean / message is
                 # target-wide; test-specific missing caps: continue? Spec says
                 # "target-wide disposition block". Missing caps are test-specific.
-                if not self.store.is_admissible(self.target_id)[0]:
+                if not self.store.is_admissible(self.ownership_id)[0]:
                     return True
                 return False
             return True

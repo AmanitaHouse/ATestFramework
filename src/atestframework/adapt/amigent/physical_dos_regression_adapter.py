@@ -55,6 +55,15 @@ class PhysicalDosRegressionAdapter:
 
     def read_resources(self) -> ResourceSnapshot:
         """Measure free memory via AmiGent sysinfo; refuse fictional figures."""
+        from atestframework.adapt.amigent.disposable_endpoint import (
+            require_registered_disposable_for_loopback,
+        )
+
+        require_registered_disposable_for_loopback(
+            host=self.host,
+            port=self.port,
+            adapter_name="physical_dos_regression",
+        )
         self._contact_count += 1
         os.environ["AMIGENT_TESTING"] = "1"
         os.environ["AMIGENT_REQUIRE_TLS"] = "1"
@@ -98,6 +107,15 @@ class PhysicalDosRegressionAdapter:
         return snap
 
     def capture_baseline(self) -> BaselineSnapshot:
+        from atestframework.adapt.amigent.disposable_endpoint import (
+            require_registered_disposable_for_loopback,
+        )
+
+        require_registered_disposable_for_loopback(
+            host=self.host,
+            port=self.port,
+            adapter_name="physical_dos_regression",
+        )
         self._contact_count += 1
         return BaselineSnapshot(
             free_bytes=self.free_bytes,

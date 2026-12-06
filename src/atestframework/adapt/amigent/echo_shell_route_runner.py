@@ -24,6 +24,7 @@ from atestframework.adapt.amigent.echo_shell_route_admission import (
     STAGING_DIR,
     STDOUT_PATH,
     assess_echo_shell_route_op,
+    build_confined_shell_script,
 )
 from atestframework.adapt.amigent.shell_command_delivery import (
     ShellCommandDeliveryError,
@@ -36,8 +37,12 @@ from atestframework.adapt.amigent.shell_command_delivery import (
     pending_command_body,
 )
 from atestframework.amiga_dos_oracle import (
+    AVAIL_CAPTURE_CEILING_BYTES,
+    AVAIL_COMMAND_ABSOLUTE,
+    evaluate_avail_oracle,
     evaluate_oracle_capture,
     normalise_amiga_dos_stdout,
+    require_admitted_disposable_lifecycle_command,
     require_admitted_oracle_command,
 )
 
@@ -132,6 +137,7 @@ def run_echo_shell_route(
     require_shell_task_termination: bool = False,
     poll_seconds: float = 60.0,
     evaluate_oracle: bool = True,
+    allow_disposable_utilities: bool = False,
 ) -> EchoShellRouteEvidence:
     """Run sealed Echo behavioural Shell-route. Requires AMIGENT_TESTING=1.
 
@@ -153,7 +159,18 @@ def run_echo_shell_route(
     """
     if os.environ.get("AMIGENT_TESTING") != "1":
         raise EchoShellRouteHalt("ENV", "AMIGENT_TESTING=1 required")
-    require_admitted_oracle_command(command)
+    if allow_disposable_utilities:
+        require_admitted_disposable_lifecycle_command(command)
+    else:
+        require_admitted_oracle_command(command)
+    script_text = build_confined_shell_script(
+        command, allow_disposable_utilities=allow_disposable_utilities
+    )
+    max_capture_bytes = (
+        AVAIL_CAPTURE_CEILING_BYTES
+        if command == AVAIL_COMMAND_ABSOLUTE
+        else RESULT_MAX_BYTES
+    )
 
     ev = EchoShellRouteEvidence()
 
@@ -177,7 +194,7 @@ def run_echo_shell_route(
         note("S1_mkdir_staging", "amiga_mkdir")
 
         _require("S2_put_script", "amiga_put", {"amiga_path": SCRIPT_PATH})
-        put_bytes(ORACLE_SCRIPT.encode("iso-8859-1"), SCRIPT_PATH)
+        put_bytes(script_text.encode("iso-8859-1"), SCRIPT_PATH)
         note("S2_put_script", "amiga_put")
 
         _require("U0_open_or_verify_shell", "amiga_ui_tree", {})
@@ -243,15 +260,24 @@ def run_echo_shell_route(
                     "UNCERTAIN-HALT", "no Shell and no menu path available"
                 )
 
+            shell_open_cmd = "C:NewShell"
+            if allow_disposable_utilities:
+                try:
+                    c_entries = {n.lower() for n in _entry_names(list_dir("C:"))}
+                except Exception:  # noqa: BLE001
+                    c_entries = set()
+                if "newshell" not in c_entries:
+                    shell_open_cmd = "NewShell"
+
             for _ in range(24):
                 key("backspace")
             time.sleep(0.1)
-            _require("U0_open_or_verify_shell", "amiga_type", {"text": "C:NewShell"})
-            type_text("C:NewShell")
-            note("U0_type_C_NewShell", "amiga_type")
+            _require("U0_open_or_verify_shell", "amiga_type", {"text": shell_open_cmd})
+            type_text(shell_open_cmd)
+            note("U0_type_C_NewShell", "amiga_type", shell_open_cmd)
             time.sleep(0.3)
             shown = screen_text()
-            if "C:NewShell" not in shown and "NewShell" not in shown:
+            if shell_open_cmd not in shown and "NewShell" not in shown:
                 raise EchoShellRouteHalt(
                     "UNCERTAIN-HALT",
                     "C:NewShell not observed in Execute before Return",
@@ -394,10 +420,10 @@ def run_echo_shell_route(
         note("O1_wait_results", "amiga_list", f"out={have_out} rc={ev.rc}")
 
         raw_bytes = ev.stdout_raw.encode("iso-8859-1", errors="replace")
-        if len(raw_bytes) > RESULT_MAX_BYTES:
+        if len(raw_bytes) > max_capture_bytes:
             raise EchoShellRouteHalt(
                 "CAPTURE_CEILING",
-                f"stdout exceeds {RESULT_MAX_BYTES} bytes",
+                f"stdout exceeds {max_capture_bytes} bytes",
             )
 
         _require("O2_read_stdout", "amiga_read_text", {"path": STDOUT_PATH})
@@ -420,7 +446,10 @@ def run_echo_shell_route(
                 "Echo command still pending on Shell line after supposed submit",
             )
         if evaluate_oracle:
-            ok, detail = evaluate_oracle_capture(ev.stdout_raw, ev.rc)
+            if command == AVAIL_COMMAND_ABSOLUTE:
+                ok, detail, _rep = evaluate_avail_oracle(ev.stdout_raw, ev.rc)
+            else:
+                ok, detail = evaluate_oracle_capture(ev.stdout_raw, ev.rc)
             ev.oracle_ok = ok
             ev.oracle_detail = detail
             note("oracle_eval", "host", detail)

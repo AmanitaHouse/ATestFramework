@@ -127,8 +127,28 @@ class PhysicalNativeCoverageAdapter:
         except Exception:  # noqa: BLE001
             pass
 
+    def validate_run_scope(self, _defn: Any) -> None:
+        from atestframework.adapt.amigent.disposable_endpoint import (
+            require_registered_disposable_for_loopback,
+        )
+
+        require_registered_disposable_for_loopback(
+            host=self.host,
+            port=self.port,
+            adapter_name="physical_native_coverage",
+        )
+
     def _channel(self, safety, AmigaChannel):
         """One connect attempt; no safety.resume; fail-closed on loss."""
+        from atestframework.adapt.amigent.disposable_endpoint import (
+            require_registered_disposable_for_loopback,
+        )
+
+        require_registered_disposable_for_loopback(
+            host=self.host,
+            port=self.port,
+            adapter_name="physical_native_coverage",
+        )
         self._refuse_if_held(safety)
         try:
             ch = AmigaChannel(
@@ -212,6 +232,7 @@ class PhysicalNativeCoverageAdapter:
         return self._measure_resources()
 
     def capture_baseline(self) -> BaselineSnapshot:
+        self.validate_run_scope(None)
         self._contact_count += 1
         safety, AmigaChannel, _A, _s = self._import_amigent()
         self._refuse_if_held(safety)

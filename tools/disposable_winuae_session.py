@@ -109,7 +109,7 @@ def _port_owner_pids(port: int = ENDPOINT_PORT) -> set[int]:
 def enumerate_winuae_processes() -> list[WinUAEProcessView]:
     uae_norm = str(EXPECTED_UAE).lower().replace("/", "\\")
     script = r"""
-$procs = Get-CimInstance Win32_Process -Filter "Name = 'winuae.exe'" -ErrorAction SilentlyContinue
+$procs = Get-CimInstance Win32_Process -Filter "Name = 'winuae.exe' OR Name = 'winuae64.exe'" -ErrorAction SilentlyContinue
 $result = @()
 foreach ($p in $procs) {
   $gp = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
@@ -306,6 +306,12 @@ def _emit(payload: dict[str, Any]) -> None:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
+    from atestframework.admit.disposable_registry import (
+        LEGACY_DISPOSABLE_MACHINE_ID,
+        DisposableTargetRegistry,
+        TargetAdmissionError,
+        inspect_disposition_readonly,
+    )
     from atestframework.session import (
         SESSION_RECORD_ENV,
         BoundProcess,
@@ -313,7 +319,24 @@ def _cmd_run(args: argparse.Namespace) -> int:
         SessionError,
         SessionTeardownError,
     )
+    from atestframework.session.cli import main as session_cli_main
     from atestframework.session.winuae import disposable_winuae_spec, resolve_winuae_paths
+
+    if getattr(args, "target", None):
+        forwarded = ["run", "--target", str(args.target)]
+        if getattr(args, "objective", None):
+            forwarded.extend(["--objective", str(args.objective)])
+        if getattr(args, "registry_dir", None):
+            forwarded.extend(["--registry-dir", str(args.registry_dir)])
+        if getattr(args, "record_dir", None):
+            forwarded.extend(["--record-dir", str(args.record_dir)])
+        if getattr(args, "max_duration", None) is not None:
+            forwarded.extend(["--max-duration", str(args.max_duration)])
+        cmd_rem = list(args.command)
+        if cmd_rem and cmd_rem[0] != "--":
+            cmd_rem = ["--", *cmd_rem]
+        forwarded.extend(cmd_rem)
+        return int(session_cli_main(forwarded))
 
     command = list(args.command)
     if command and command[0] == "--":
@@ -321,6 +344,36 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if not command:
         _emit({"status": "refused", "reason": "no command given after --"})
         return 2
+
+    # Legacy path (disposable-amigaos-a4000) MUST still obey authoritative disposition!
+    registry = DisposableTargetRegistry(getattr(args, "registry_dir", None))
+    sentinel = registry.get_sentinel(LEGACY_DISPOSABLE_MACHINE_ID)
+    if sentinel is not None and sentinel.authoritative_disposition_dir:
+        ok, reason, _disp = inspect_disposition_readonly(
+            Path(sentinel.authoritative_disposition_dir),
+            LEGACY_DISPOSABLE_MACHINE_ID,
+        )
+        if not ok:
+            _emit(
+                {
+                    "status": "refused_before_launch",
+                    "target": LEGACY_DISPOSABLE_MACHINE_ID,
+                    "reason": reason,
+                }
+            )
+            return 2
+    try:
+        registry.load(LEGACY_DISPOSABLE_MACHINE_ID)
+    except TargetAdmissionError as exc:
+        _emit(
+            {
+                "status": "refused_before_launch",
+                "target": LEGACY_DISPOSABLE_MACHINE_ID,
+                "reason": str(exc),
+            }
+        )
+        return 2
+
     try:
         exe, config = resolve_winuae_paths(args.winuae_exe, args.winuae_config or EXPECTED_UAE)
         spec = disposable_winuae_spec(
@@ -445,8 +498,12 @@ def _cmd_status(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--record-dir", default=str(SESSION_RECORD_DIR))
+    parser.add_argument("--registry-dir", default=None)
     sub = parser.add_subparsers(dest="cmd")
     run = sub.add_parser("run")
+    run.add_argument("--target", default=None, help="Registered disposable target machine_id (ADR-0014)")
+    run.add_argument("--objective", default=None, help="Authorised objective identifier")
+    run.add_argument("--registry-dir", default=None, help="Disposable target registry directory")
     run.add_argument("--winuae-exe", default=None)
     run.add_argument("--winuae-config", default=None)
     run.add_argument("--max-duration", type=float, default=None)

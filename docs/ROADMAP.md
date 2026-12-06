@@ -28,13 +28,23 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > ([release](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc2),
 > tag `v0.1.0rc2` → `468cf49`). A later documentation correction on `main`
 > (`0fe4c7c`) attributes ApolloExplorer run `289d6efd` to framework `efae401`;
-> the tag and the release assets are unchanged. **Phase 5** has an offline
-> reference-consumer increment: a file-inspected AmigaOS 3.1 / WinUAE profile
-> and a simulated replay on that wheel. Genuine AmigaOS application testing is
-> not accepted. Disposable admission is hardcoded to one identity and one
-> endpoint
-> ([`targets/amigaos31-winuae-reference-profile.md`](targets/amigaos31-winuae-reference-profile.md)).
-> Area C / general
+> the tag and the release assets are unchanged. **Phase 5** now includes both
+> the offline `0.1.0rc2` reference-consumer increment and **verified
+> independent disposable target registration and admission**
+> ([`ADR-0014`](adr/0014-independent-disposable-target-registration-and-admission.md),
+> [`targets/amigaos31-independent-disposable-provisioning.md`](targets/amigaos31-independent-disposable-provisioning.md),
+> [`discovery/independent-disposable-target-admission-acceptance.md`](discovery/independent-disposable-target-admission-acceptance.md)):
+> the single-machine `disposable-amigaos-a4000` / `16801` restriction is removed,
+> an independent Commodore AmigaOS 3.1 A4000 target (`WinUAE 6.0.3.0`, port
+> `16806`) was provisioned and genuinely booted inside `ManagedSession` from a
+> non-editable `0.1.0rc3.dev0` wheel (`fafc3781`), bounded `C:Avail` executed
+> and satisfied the independent memory-pool conservation oracle with all 9
+> durable lifecycle artefacts verified, and Stage 8 recorded a genuine
+> deterministic `1,480`-byte cold-boot reclaim delta against the unchanged
+> 64-byte clamp (durably tainting that target and refusing follow-up runs with
+> `PREREQUISITE_BLOCKED`, while preserving `disposable-amigaos-a4000` `TAINTED`
+> untouched). Multi-target compatibility suites and long-running AmigaOS
+> GUI/application campaigns remain open Phase 5 work. Area C / general
 > physical EXEC remains gated. Verified operational baseline for the physical
 > target is **not** claimed solely from catalogue PASS counts.
 
@@ -56,7 +66,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
 | **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
-| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **Started — offline increment** | File-inspected AmigaOS 3.1 profile; simulated replay on published `0.1.0rc2`. Genuine application testing is not accepted: disposable identity and endpoint are hardcoded |
+| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — independent disposable admission & genuine bounded AmigaOS 3.1 demo delivered** | Offline `0.1.0rc2` profile + ADR-0014 host-registered disposable admission, WinUAE 6.0.3.0 / AmigaOS 3.1 provisioning, genuine `C:Avail` + 9-artefact verification, honest 1,480-byte cold-boot reclaim hold (`fafc3781`) |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
 
 ---
@@ -252,9 +262,9 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
 
 ---
 
-## Phase 5: Multi-Target Support — AmigaOS and Compatibility Expansion (Started — offline increment)
+## Phase 5: Multi-Target Support — AmigaOS and Compatibility Expansion (In progress — independent disposable admission delivered)
 
-**Achieved under `AMIGAOS_REFERENCE_CONSUMER_WORKFLOW`:**
+**Achieved under `AMIGAOS_REFERENCE_CONSUMER_WORKFLOW` (offline increment on `0.1.0rc2`):**
 
 - AmigaOS 3.1 / WinUAE reference profile from the existing disposable
   configuration and system volume, without booting it
@@ -273,16 +283,62 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   that exact wheel. Two consecutive invocations each record
   `COMMUNICATIONS_LOST` and then `PREREQUISITE_BLOCKED`.
 - The hardcoded disposable identity `disposable-amigaos-a4000` and endpoint
-  loopback port `16801` are recorded as a demonstrated Phase 5 architectural
-  blocker. Admission was not widened. That id stays `TAINTED`.
+  loopback port `16801` were recorded as a demonstrated Phase 5 architectural
+  blocker on `0.1.0rc2`. That id stays `TAINTED`.
 
-**Not achieved:**
+**Achieved under `INDEPENDENT_DISPOSABLE_TARGET_ADMISSION` ([`ADR-0014`](adr/0014-independent-disposable-target-registration-and-admission.md)):**
 
-- Genuine AmigaOS application-testing acceptance. This increment does not
-  claim a booted AmigaOS 3.1 session, an Avail memory report, or a
-  compatibility suite that runs on both this profile and ApolloOS.
-- An independent disposable environment. A different target id is not one, and
-  the held disk and endpoint were not reused.
+- Reusable host-side disposable target registration and fail-closed admission
+  (`atestframework.admit.disposable_registry`), binding `machine_id`, emulator
+  executable and `.uae` SHA-256 digests, complete writable storage mount
+  accounting, filesystem symlink / Windows NTFS junction / parent-child overlap
+  rejection, explicit non-cloned provisioning provenance, fixed
+  `authoritative_disposition_dir` (blocking `--state-dir` and workload-alias
+  hold bypasses), dedicated loopback endpoint, live `ManagedSession` PID /
+  creation-token / `.uae` command-line ownership, and objective authorisation
+  grants. Loopback bypass guards close alternative real-target adapters
+  (`confined_echo_shell`, `PhysicalDosRegressionAdapter`,
+  `PhysicalNativeCoverageAdapter`).
+- Packaged session CLI (`python -m atestframework.session.cli`) and repeatable
+  clean Commodore AmigaOS 3.1 provisioning tool
+  ([`tools/provision_amigaos31_disposable_target.py`](../tools/provision_amigaos31_disposable_target.py),
+  [`targets/amigaos31-independent-disposable-provisioning.md`](targets/amigaos31-independent-disposable-provisioning.md))
+  using standalone WinUAE 6.0.3.0, shared read-only Kickstart 40.68 ROM, clean
+  Commodore AmigaOS 3.1 base tree (workstation developer customisations
+  excluded), pure Amiga LF (`\n`) `S:UserStartup`, and Kickstart 40.68
+  ROM-resident `NewShell` support.
+- Genuine bounded execution from a non-editable `0.1.0rc3.dev0` wheel
+  (`fafc3781`, distinct from published `0.1.0rc2`) via
+  [`examples/amigaos31-independent-consumer/`](../examples/amigaos31-independent-consumer/README.md)
+  on independently provisioned target `amigaos31-a4000-indep-5` (`127.0.0.1:16806`)
+  inside `ManagedSession`:
+  - Live AmigaOS 3.1 (`Kickstart 40.68`, `Exec 40.10`, `68040`, 2 MiB Chip +
+    8 MiB Fast) and `amigentd` capabilities verified before test execution.
+  - Bounded `C:Avail` (`avail 40.1`) executed; Stage 6 independent memory-pool
+    conservation oracle (`avail_memory_table_valid`) **satisfied**; all **9
+    durable lifecycle artefacts** persisted and SHA-256 verified
+    (`target_health=healthy`, `process_termination=ORDERLY`,
+    `RAM:atest/lifecycle-disposable/` `confirmed_absent`).
+  - Stage 8 honestly detected a deterministic `1,480`-byte post-cleanup memory
+    retention (`baseline=9,556,400`, `final=9,554,920` vs unchanged 64-byte
+    clamp; contrasted with the `209,728`-byte ApolloOS `NewShell` leak),
+    durably tainted `amigaos31-a4000-indep-5`, refused the follow-up run with
+    `PREREQUISITE_BLOCKED`, and completed verified `ManagedSession` teardown
+    (`TeardownReport.verified == true`).
+  - Historical `disposable-amigaos-a4000` (`TAINTED`), `v0.1.0rc1`, and
+    `v0.1.0rc2` preserved untouched.
+  - Acceptance record:
+    [`discovery/independent-disposable-target-admission-acceptance.md`](discovery/independent-disposable-target-admission-acceptance.md).
+
+**Remaining in Phase 5:**
+
+- Diagnostic separation of one-time cold-boot AmigaOS 3.1 console/requester
+  resident allocation (`1,480` bytes) vs per-invocation retention, and clean-pass
+  application lifecycle acceptance on AmigaOS 3.1 without weakening the 64-byte
+  reclamation gate.
+- Cross-target portable compatibility suites exercised across both AmigaOS 3.1
+  and ApolloOS, and published release packaging of the `ADR-0014` admission
+  capabilities.
 
 ---
 

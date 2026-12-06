@@ -1,0 +1,23 @@
+{
+  "id": "amigaos31.indep.limitation_dos_avail",
+  "description": "Demonstrates that pre-existing observe_amiga_dos_command is locked to C:Echo ATEST_ORACLE_OK and rejects C:Avail.",
+  "environment": "workbench",
+  "required_capabilities": [
+    "obs.amiga_dos_command",
+    "sim.baseline"
+  ],
+  "safety": {
+    "write_scope": "ram_volatile"
+  },
+  "execute": [
+    {
+      "op": "observe_amiga_dos_command",
+      "command": "C:Avail"
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "always_pass"
+    }
+  ]
+}
