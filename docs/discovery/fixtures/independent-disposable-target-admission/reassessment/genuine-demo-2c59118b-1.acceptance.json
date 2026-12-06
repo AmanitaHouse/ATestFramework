@@ -1,5 +1,5 @@
 {
-  "schema": "atestframework.independent_consumer_acceptance.v1",
+  "schema": "atestframework.independent_consumer_acceptance.v2",
   "machine_id": "amigaos31-a4000-indep-2",
   "primary_run_id": "62dc38c8-f92a-41f0-9f78-53651e19a457",
   "verdict": "REJECTED",
@@ -65,9 +65,39 @@
       "detail": "recorded rc=None; oracle: not evaluated"
     },
     {
+      "criterion": "assertions_satisfied_before_cleanup",
+      "satisfied": false,
+      "detail": "stage 6 assertions passed=False"
+    },
+    {
+      "criterion": "target_verified_healthy_after_cleanup",
+      "satisfied": false,
+      "detail": "post-cleanup target_health verified healthy=False entailment_issues=['post-cleanup target_health observation missing']"
+    },
+    {
+      "criterion": "orderly_termination_observed",
+      "satisfied": false,
+      "detail": "post-cleanup termination=None entailment_issues=['post-cleanup process_termination observation missing']"
+    },
+    {
+      "criterion": "filesystem_cleanup_confirmed",
+      "satisfied": false,
+      "detail": "presence=None still_present=None entailment_issues=['post-cleanup filesystem observation missing']"
+    },
+    {
+      "criterion": "reclamation_measured_against_sealed_tolerance",
+      "satisfied": false,
+      "detail": "baseline=None final=None delta=None tolerance=None (sealed maximum 64) consistent=False"
+    },
+    {
       "criterion": "functional_pass_clean_transition",
       "satisfied": false,
       "detail": "functional=NOT_EXECUTED cleanup=CLEANUP_NOT_REQUIRED disposition_after=TAINTED (retained authoritative record (read-only))"
+    },
+    {
+      "criterion": "reclamation_within_sealed_tolerance",
+      "satisfied": false,
+      "detail": "reclaim_delta=None tolerance=None final_issues=None stage8_verify=None failed_stages=[None]"
     },
     {
       "criterion": "wrong_expected_followup_clean_fail",
@@ -75,14 +105,14 @@
       "detail": "mode=post_taint_prerequisite_blocked_check result=NOT_EXECUTED/PREREQUISITE_BLOCKED/CLEANUP_NOT_REQUIRED"
     },
     {
-      "criterion": "assertions_satisfied_before_cleanup",
-      "satisfied": false,
-      "detail": "stage 6 assertions passed=False"
-    },
-    {
       "criterion": "reclaim_taint_bound_to_this_run",
       "satisfied": false,
       "detail": "disposition=TAINTED taint_run_id=62dc38c8-f92a-41f0-9f78-53651e19a457 reclaim_delta=None tolerance=None reason=\"runner error: refusing registration modification for held target 'amigaos31-a4000-indep-2': target amigaos31-a4000-indep-2 already has an active execution in progress (pid=16904)\" (retained authoritative record (read-only))"
+    },
+    {
+      "criterion": "reclamation_failure_is_sole_failure",
+      "satisfied": false,
+      "detail": "final_issues=None stage8_verify=None failed_stages=[(None, '')] messages=[\"runner error: refusing registration modification for held target 'amigaos31-a4000-indep-2': target amigaos31-a4000-indep-2 already has an active execution in progress (pid=16904)\"]"
     },
     {
       "criterion": "post_taint_followup_refused_before_contact",
@@ -93,12 +123,18 @@
   "unsatisfied": [
     "retained_evidence_complete_and_valid",
     "actual_command_return_code_recorded",
-    "functional_pass_clean_transition",
-    "wrong_expected_followup_clean_fail",
     "assertions_satisfied_before_cleanup",
-    "reclaim_taint_bound_to_this_run"
+    "target_verified_healthy_after_cleanup",
+    "orderly_termination_observed",
+    "filesystem_cleanup_confirmed",
+    "reclamation_measured_against_sealed_tolerance",
+    "functional_pass_clean_transition",
+    "reclamation_within_sealed_tolerance",
+    "wrong_expected_followup_clean_fail",
+    "reclaim_taint_bound_to_this_run",
+    "reclamation_failure_is_sole_failure"
   ],
-  "reassessed_at": "2026-12-06T22:50:22Z",
+  "reassessed_at": "2026-12-06T23:27:20Z",
   "source_summary": "genuine-demo-2c59118b-1.json",
   "source_summary_sha256": "88d0709aa71ea2a3076386488d5029dc41fde711c778a6134c71f2cb7a78c653",
   "source_recorded_verdict": null

@@ -8,6 +8,7 @@ evidence. No target is contacted.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import shutil
 import sys
@@ -66,6 +67,10 @@ def test_retained_summaries_reassess_to_expected_verdicts(name: str):
     )
     assert recorded["verdict"] == verdict
     assert recorded["unsatisfied"] == result["unsatisfied"]
+    recorded_verdict = recorded.get("acceptance", recorded)
+    assert recorded_verdict.get("schema", "atestframework.independent_consumer_acceptance.v2") == (
+        "atestframework.independent_consumer_acceptance.v2"
+    )
 
 
 def test_every_provisioned_target_is_accounted_for():
@@ -184,13 +189,59 @@ def test_outside_session_refusal_must_cite_managed_session(indep5):
     assert "outside_session_refused_before_contact" in result["unsatisfied"]
 
 
-def test_functional_pass_path_requires_clean_transition_and_clean_fail_followup(indep5):
-    summary, disp = indep5
+def _reseal_post_cleanup(disp: Path, domain: str, mutate) -> None:
+    """Rewrite one post-cleanup artefact and re-seal its digest.
+
+    The store still verifies on load, so these mutations test what the
+    evidence means rather than whether its digests are intact.
+    """
+    art_dir = disp / "artefacts" / INDEP5_RUN
+    index_path = art_dir / "index.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    for entry in index["artefacts"]:
+        body = art_dir / f"{entry['artefact_id']}.bin"
+        payload = json.loads(body.read_bytes().decode("utf-8"))
+        if entry["domain"] != domain or payload["binding"]["verification_stage"] != "post_cleanup":
+            continue
+        mutate(payload["raw"], payload["semantic"])
+        content = json.dumps(payload, sort_keys=True).encode("utf-8")
+        body.write_bytes(content)
+        entry["content_digest"] = hashlib.sha256(content).hexdigest()
+        index_path.write_text(json.dumps(index, sort_keys=True, indent=2), encoding="utf-8")
+        return
+    raise AssertionError(f"no post-cleanup {domain} artefact")
+
+
+def _edit_json(path: Path, mutate) -> None:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    mutate(data)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def _make_within_tolerance_pass(summary: dict, disp: Path, *, final_free: int) -> dict:
+    """Rewrite the indep-5 evidence as a clean, healthy, reclaimed run."""
     summary = copy.deepcopy(summary)
     run_dir = disp / "runs" / INDEP5_RUN
-    result_json = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))
-    result_json.update(functional="PASS", cleanup="CLEAN", tainted=False)
-    (run_dir / "result.json").write_text(json.dumps(result_json), encoding="utf-8")
+
+    def resources(raw: dict, sem: dict) -> None:
+        raw["final_free_bytes"] = sem["final_free_bytes"] = final_free
+        raw["reclaim_delta_bytes"] = raw["baseline_free_bytes"] - final_free
+
+    _reseal_post_cleanup(disp, "resources", resources)
+
+    def final_lifecycle(data: dict) -> None:
+        data["payload"]["evidence"]["resources"]["final_free_bytes"] = final_free
+        data["payload"]["issues"] = []
+        data["payload"]["cleanup_disposition"] = "CLEAN"
+
+    _edit_json(run_dir / "evidence" / "08_application_lifecycle_final.json", final_lifecycle)
+    _edit_json(run_dir / "evidence" / "08_cleanup.json", lambda d: d["payload"].update(verify=[]))
+
+    def result(data: dict) -> None:
+        data.update(functional="PASS", cleanup="CLEAN", tainted=False, taint_reason=None, messages=[])
+        data["stages"][7].update(status="completed", detail="")
+
+    _edit_json(run_dir / "result.json", result)
     genuine = summary["genuine_execution"]
     genuine["positive_run_result"].update(functional="PASS", cleanup="CLEAN", tainted=False)
     genuine["disposition_after_primary"] = "CLEAN"
@@ -201,12 +252,172 @@ def test_functional_pass_path_requires_clean_transition_and_clean_fail_followup(
         "result": {"functional": "FAIL", "infrastructure": "COMPLETED", "cleanup": "CLEAN"},
         "disposition_after": "CLEAN",
     }
+    return summary
+
+
+def test_functional_pass_requires_semantically_clean_evidence(indep5):
+    summary, disp = indep5
+    summary = _make_within_tolerance_pass(summary, disp, final_free=9556400 - 64)
     passed = _assess(summary, disp)
     assert passed["verdict"] == acceptance.VERDICT_FUNCTIONAL_PASS, passed["unsatisfied"]
     assert passed["exit_code"] == 0 and passed["functional_application_pass"] is True
 
-    genuine["followup_check"]["result"]["cleanup"] = "CLEANUP_FAILED"
+    summary["genuine_execution"]["followup_check"]["result"]["cleanup"] = "CLEANUP_FAILED"
     assert _assess(summary, disp)["verdict"] == acceptance.VERDICT_REJECTED
+
+
+def test_functional_pass_claim_rejected_when_reclaim_exceeds_tolerance(indep5):
+    # Every artefact is present and digest-valid, and the result claims PASS,
+    # but the measured reclaim (1480 bytes) exceeds the sealed 64-byte tolerance.
+    summary, disp = indep5
+    summary = _make_within_tolerance_pass(summary, disp, final_free=9554920)
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "reclamation_within_sealed_tolerance" in result["unsatisfied"]
+    assert "retained_evidence_complete_and_valid" not in result["unsatisfied"]
+
+
+def test_functional_pass_rejected_when_one_byte_beyond_tolerance(indep5):
+    summary, disp = indep5
+    summary = _make_within_tolerance_pass(summary, disp, final_free=9556400 - 65)
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "reclamation_within_sealed_tolerance" in result["unsatisfied"]
+
+
+def _set_unhealthy(raw: dict, sem: dict) -> None:
+    raw["observation_quality"] = "software_failure"
+    raw["software_failure_tokens_present"] = True
+    sem["healthy"] = False
+    sem["software_failure_detected"] = True
+
+
+def _set_disorderly(raw: dict, sem: dict) -> None:
+    sem["classification"] = "FORCED"
+    sem["orderly_shutdown_acknowledged"] = False
+
+
+def _set_cleanup_unconfirmed(raw: dict, sem: dict) -> None:
+    raw["presence_status"] = "empty_listing_ambiguous"
+
+
+def _set_cleanup_present(raw: dict, sem: dict) -> None:
+    raw["presence_status"] = "present"
+    sem["still_present"] = list(sem["owned_paths"])
+
+
+def _set_inconsistent_delta(raw: dict, sem: dict) -> None:
+    raw["reclaim_delta_bytes"] = 32
+
+
+@pytest.mark.parametrize(
+    ("domain", "mutate", "criterion"),
+    [
+        ("target_health", _set_unhealthy, "target_verified_healthy_after_cleanup"),
+        ("process_termination", _set_disorderly, "orderly_termination_observed"),
+        ("filesystem", _set_cleanup_unconfirmed, "filesystem_cleanup_confirmed"),
+        ("filesystem", _set_cleanup_present, "filesystem_cleanup_confirmed"),
+        ("resources", _set_inconsistent_delta, "reclamation_measured_against_sealed_tolerance"),
+    ],
+)
+@pytest.mark.parametrize("path", ["defect", "pass"])
+def test_semantic_failures_reject_digest_valid_evidence(indep5, domain, mutate, criterion, path):
+    summary, disp = indep5
+    if path == "pass":
+        summary = _make_within_tolerance_pass(summary, disp, final_free=9556400)
+    _reseal_post_cleanup(disp, domain, mutate)
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert criterion in result["unsatisfied"]
+    # Digests still verify: the rejection is about meaning, not integrity.
+    assert "retained_evidence_complete_and_valid" not in result["unsatisfied"]
+
+
+def test_final_lifecycle_evidence_must_agree_with_artefacts(indep5):
+    summary, disp = indep5
+    _edit_json(
+        disp / "runs" / INDEP5_RUN / "evidence" / "08_application_lifecycle_final.json",
+        lambda d: d["payload"]["evidence"]["target_health"].update(healthy=False),
+    )
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "target_verified_healthy_after_cleanup" in result["unsatisfied"]
+
+
+@pytest.mark.parametrize("sealed", [65, 2000])
+def test_widened_tolerance_rejected(indep5, sealed: int):
+    summary, disp = indep5
+    run_dir = disp / "runs" / INDEP5_RUN
+    _edit_json(
+        run_dir / "evidence" / "05_execute.json",
+        lambda d: d["payload"]["application_lifecycle"]["resources"].update(tolerance_bytes=sealed),
+    )
+    _edit_json(
+        run_dir / "evidence" / "08_application_lifecycle_final.json",
+        lambda d: d["payload"]["evidence"]["resources"].update(tolerance_bytes=sealed),
+    )
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "reclamation_measured_against_sealed_tolerance" in result["unsatisfied"]
+
+
+_EXTRA_ISSUE = "session-owned paths still present: RAM:atest/lifecycle-disposable/"
+
+
+def _extra_final_issue(run_dir: Path) -> None:
+    _edit_json(
+        run_dir / "evidence" / "08_application_lifecycle_final.json",
+        lambda d: d["payload"]["issues"].append(_EXTRA_ISSUE),
+    )
+
+
+def _extra_cleanup_detail(run_dir: Path) -> None:
+    _edit_json(
+        run_dir / "evidence" / "08_cleanup.json",
+        lambda d: d["payload"]["verify"].append("owned artefacts remain: ['RAM:x']"),
+    )
+
+
+def _extra_failed_stage(run_dir: Path) -> None:
+    _edit_json(
+        run_dir / "result.json",
+        lambda d: d["stages"][6].update(status="failed", detail="evidence retrieval failed"),
+    )
+
+
+def _extra_stage8_detail(run_dir: Path) -> None:
+    def mutate(d: dict) -> None:
+        d["stages"][7]["detail"] += "; free_bytes not restored to baseline"
+
+    _edit_json(run_dir / "result.json", mutate)
+
+
+def _extra_message(run_dir: Path) -> None:
+    _edit_json(run_dir / "result.json", lambda d: d["messages"].append("runner error: unrelated"))
+
+
+@pytest.mark.parametrize(
+    "mask",
+    [_extra_final_issue, _extra_cleanup_detail, _extra_failed_stage, _extra_stage8_detail, _extra_message],
+)
+def test_defect_detection_does_not_mask_additional_failures(indep5, mask):
+    summary, disp = indep5
+    mask(disp / "runs" / INDEP5_RUN)
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "reclamation_failure_is_sole_failure" in result["unsatisfied"]
+
+
+def test_defect_detection_requires_exact_reclaim_taint_reason(indep5):
+    summary, disp = indep5
+    record = disp / "targets" / f"{INDEP5}.json"
+    _edit_json(
+        record,
+        lambda d: d.update(reason=d["reason"] + "; session-owned paths still present: RAM:x"),
+    )
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "reclaim_taint_bound_to_this_run" in result["unsatisfied"]
 
 
 def test_reassess_command_is_write_once_and_read_only(indep5, tmp_path: Path):

@@ -1,5 +1,5 @@
 {
-  "schema": "atestframework.independent_consumer_acceptance.v1",
+  "schema": "atestframework.independent_consumer_acceptance.v2",
   "machine_id": "amigaos31-a4000-indep-1",
   "primary_run_id": null,
   "verdict": "REJECTED",
@@ -65,9 +65,39 @@
       "detail": "recorded rc=None; oracle: not evaluated"
     },
     {
+      "criterion": "assertions_satisfied_before_cleanup",
+      "satisfied": false,
+      "detail": "stage 6 assertions passed=None"
+    },
+    {
+      "criterion": "target_verified_healthy_after_cleanup",
+      "satisfied": false,
+      "detail": "post-cleanup target_health verified healthy=None entailment_issues=None"
+    },
+    {
+      "criterion": "orderly_termination_observed",
+      "satisfied": false,
+      "detail": "post-cleanup termination=None entailment_issues=None"
+    },
+    {
+      "criterion": "filesystem_cleanup_confirmed",
+      "satisfied": false,
+      "detail": "presence=None still_present=None entailment_issues=None"
+    },
+    {
+      "criterion": "reclamation_measured_against_sealed_tolerance",
+      "satisfied": false,
+      "detail": "baseline=None final=None delta=None tolerance=None (sealed maximum 64) consistent=None"
+    },
+    {
       "criterion": "functional_pass_clean_transition",
       "satisfied": false,
       "detail": "functional=None cleanup=None disposition_after=None (retained authoritative record (read-only))"
+    },
+    {
+      "criterion": "reclamation_within_sealed_tolerance",
+      "satisfied": false,
+      "detail": "reclaim_delta=None tolerance=None final_issues=None stage8_verify=None failed_stages=[None]"
     },
     {
       "criterion": "wrong_expected_followup_clean_fail",
@@ -75,14 +105,14 @@
       "detail": "mode=None result=None/None/None"
     },
     {
-      "criterion": "assertions_satisfied_before_cleanup",
-      "satisfied": false,
-      "detail": "stage 6 assertions passed=None"
-    },
-    {
       "criterion": "reclaim_taint_bound_to_this_run",
       "satisfied": false,
       "detail": "disposition=None taint_run_id=None reclaim_delta=None tolerance=None reason='' (retained authoritative record (read-only))"
+    },
+    {
+      "criterion": "reclamation_failure_is_sole_failure",
+      "satisfied": false,
+      "detail": "final_issues=None stage8_verify=None failed_stages=[(None, None)] messages=[]"
     },
     {
       "criterion": "post_taint_followup_refused_before_contact",
@@ -95,13 +125,19 @@
     "amiga_exec_refused_for_stated_reason",
     "retained_evidence_complete_and_valid",
     "actual_command_return_code_recorded",
-    "functional_pass_clean_transition",
-    "wrong_expected_followup_clean_fail",
     "assertions_satisfied_before_cleanup",
+    "target_verified_healthy_after_cleanup",
+    "orderly_termination_observed",
+    "filesystem_cleanup_confirmed",
+    "reclamation_measured_against_sealed_tolerance",
+    "functional_pass_clean_transition",
+    "reclamation_within_sealed_tolerance",
+    "wrong_expected_followup_clean_fail",
     "reclaim_taint_bound_to_this_run",
+    "reclamation_failure_is_sole_failure",
     "post_taint_followup_refused_before_contact"
   ],
-  "reassessed_at": "2026-12-06T22:50:21Z",
+  "reassessed_at": "2026-12-06T23:27:19Z",
   "source_summary": "genuine-demo-287171bf-1.json",
   "source_summary_sha256": "d4674c7b82929b9cf1ef1e61fe17b8abc435e80c171a5efe58190ba6ba53b4a7",
   "source_recorded_verdict": null
