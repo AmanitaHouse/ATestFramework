@@ -377,12 +377,38 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   installed anchor is unchanged. Record:
   [`discovery/host-admission-authority-portability.md`](discovery/host-admission-authority-portability.md).
 
+**Under `FRESH_DISPOSABLE_LIVE_ACCEPTANCE` (returned for merge review):**
+
+- A non-editable wheel was built from `main` `0dfa9fc`, with every installed
+  module byte-identical to the commit. Host admission was verified under the
+  packaged consumer interpreter.
+- A fresh target, `amigaos31-a4000-indep-6` (`127.0.0.1:16807`), was
+  provisioned with durable `CLEAN` initialisation.
+- The control workload was pre-registered before launch.
+- One genuine `ManagedSession` run, `3f9056f2`:
+  - `C:Avail` returned code 0, the assertions and the independent oracle were
+    satisfied, and all 9 durable artefacts were verified;
+  - health and `ORDERLY` termination were verified, and cleanup was confirmed;
+  - teardown was verified.
+- Reclamation reproduced the `1,480`-byte shortfall exactly (baseline
+  9,556,400, final 9,554,920; identical at every measurement point to
+  `indep-5`; no cause assigned). The target is held `TAINTED`, bound to the
+  run, and the follow-up was refused before contact.
+- Evidence-derived verdict: **`REJECTED`**. The consumer workflow's
+  outside-session probe is now refused by the objective gate before the
+  managed-session gate. A narrow offline correction is on the branch; it is
+  not validated live.
+- Record:
+  [`discovery/fresh-disposable-live-acceptance.md`](discovery/fresh-disposable-live-acceptance.md).
+
 **Remaining in Phase 5:**
 
 - Separately authorised diagnosis of the `1,480`-byte reclamation failure on
-  Commodore AmigaOS 3.1 (cause not determined), and functional-pass
-  application lifecycle acceptance on AmigaOS 3.1 without weakening the
-  64-byte reclamation gate or pre-warming the Shell.
+  Commodore AmigaOS 3.1. The cause is not determined; the failure is
+  reproduced deterministically on `indep-4`, `indep-5` and `indep-6`.
+- Functional-pass application lifecycle acceptance on AmigaOS 3.1, without
+  weakening the 64-byte reclamation gate or pre-warming the Shell.
+- Live validation of the corrected outside-session probe on a fresh target.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.

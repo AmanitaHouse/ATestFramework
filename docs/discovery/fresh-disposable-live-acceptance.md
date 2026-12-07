@@ -1,9 +1,10 @@
 # Fresh Disposable Live Acceptance (AmigaOS 3.1 A4000)
 
-> **Status:** Pre-registered. Live execution pending under `FRESH_DISPOSABLE_LIVE_ACCEPTANCE` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md), [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md)).
+> **Status:** Executed under `FRESH_DISPOSABLE_LIVE_ACCEPTANCE` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md), [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md)) and returned for operator merge review. **Verdict: `REJECTED`** (section 2.5). Target `amigaos31-a4000-indep-6` is held `TAINTED`.
 > **Framework revision:** `main` `0dfa9fc7530fa757ff8ca50dbd2921caec9b7a6c` (PR #44).
+> **Evidence:** [`fixtures/fresh-disposable-live-acceptance/`](fixtures/fresh-disposable-live-acceptance/). Retained run evidence is copied byte-for-byte. Host-side captures replace the user-profile path with `%USERPROFILE%`.
 
-This section was committed before any emulator was launched under this objective. The workload, the expected results, the acceptance criteria and the measurement sequence below are fixed. They are not revised after execution, and they define the only basis on which a verdict is claimed.
+Section 1 was committed (`a10064a`) and pushed before any emulator was launched under this objective. The workload, the expected results, the acceptance criteria and the measurement sequence below are fixed. They are not revised after execution, and they define the only basis on which a verdict is claimed.
 
 ---
 
@@ -139,4 +140,159 @@ The repeat is a comparative reclamation measurement only, and it does not alter 
 
 ## 2. Results
 
-Pending live execution.
+### 2.1 Invocations and identifiers
+
+Everything below ran in a single workflow invocation, from 10:37:32Z to 10:38:26Z on 2026-12-07. Its invocation directory is `00534ed3de0e48cda0ceb1d0085d7a97`. No other emulator launch, run or retry took place under this objective.
+
+| Step | Identifier | Outcome |
+| --- | --- | --- |
+| Held legacy target, `verify-prelaunch` | `disposable-amigaos-a4000` | refused (`TAINTED`); record SHA-256 `6d56a4fd…928b` unchanged |
+| `observe_amiga_dos_command C:Avail` | (definition refused) | refused: "admits only 'C:Echo ATEST_ORACLE_OK'" |
+| `amiga_exec` | (definition refused) | refused: "physical EXEC operation 'amiga_exec' is blocked" |
+| `--state-dir` bypass | (no run) | refused: "disposition bypass refused"; no bypass store created |
+| Run outside any `ManagedSession` | `blocked-a91c1a76-fad9-445c-83ce-62e2c0d4d0fe` | `PREREQUISITE_BLOCKED` / `NOT_EXECUTED`, no contact. Message: "missing objective authorisation for target 'amigaos31-a4000-indep-6'" (section 3.1) |
+| `ManagedSession` | `disposable-amigaos31-a4000-indep-6-ef07368be334` | WinUAE PID 55088 verified against the registered executable and configuration |
+| Primary run, `avail_lifecycle_pass.json` | `3f9056f2-14a2-4d33-a0ba-7996d9763457` | `functional=FAIL`, `infrastructure=COMPLETED`, `cleanup=CLEANUP_FAILED`, `tainted=true` |
+| Follow-up after the taint | `blocked-6d052700-9785-4e52-a211-fe30cddb8df1` | `PREREQUISITE_BLOCKED` before contact ("blocked by authoritative disposition TAINTED") |
+| Offline reassessment | `acceptance-run1-reassessed.json` | `REJECTED`, with the same unsatisfied criteria |
+
+### 2.2 Workload and assertions
+
+`C:Avail` ran on the live AmigaOS 3.1 Workbench through the Echo Shell route and returned code 0:
+
+```text
+Type  Available    In-Use   Maximum   Largest
+chip    2022384     70672   2093056   2021888
+fast    7429536    959072   8388608   7401560
+total   9451920   1029744  10481664   7401560
+```
+
+Observed results against expectations:
+
+- **Stage 6 assertions:** passed. `avail_memory_table_valid` and `output_contains "Type  Available"` both held.
+- **Independent oracle:** satisfied (Chip maximum 2,093,056; Fast maximum 8,388,608).
+- **Evidence:** completeness `COMPLETE`; all 8 evidence items durably persisted.
+- **Durable artefacts:** 9, all reloaded and SHA-256 verified.
+- **Post-cleanup target health:** verified healthy.
+- **Termination:** `ORDERLY`, with a fresh final observation.
+- **Cleanup:** `RAM:atest/lifecycle-disposable/` `confirmed_absent`.
+
+### 2.3 Resource measurements
+
+All values are `sysinfo.total_free`, in bytes. The sequence is the pre-registered one (section 1.4); nothing was added, pre-warmed or re-baselined.
+
+| Point | Time (UTC) | `indep-6` run `3f9056f2` | `indep-5` run `3134c1b5` (historical) |
+| --- | --- | --- | --- |
+| Runtime verification (uptime) | 10:37:57 | 9,474,328 (19 s) | 9,474,328 (20 s) |
+| Stage 3 baseline | 10:37:57–10:38:01 | 9,556,400 | 9,556,400 |
+| Stage 4 prepare (cached value, not a read) | 10:38:01 | 9,556,400 | 9,556,400 |
+| Execute-stage read | 10:38:16 | 9,554,672 (Δ 1,728) | 9,554,672 (Δ 1,728) |
+| Stage 8 post-cleanup read | 10:38:24 | 9,554,920 (Δ 1,480) | 9,554,920 (Δ 1,480) |
+
+Environment at runtime verification:
+
+- Kickstart 40.68, Exec 40.10, 68040;
+- Chip free 2,027,528, Fast free 7,446,800;
+- 16 tasks, none of them an interactive Shell;
+- `RAM:` had 3 entries; 1 Workbench window.
+
+The 64-byte tolerance was applied unchanged, and Stage 8 recorded "free_bytes variation unexplained: final=9554920 baseline=9556400 delta=1480 tolerance=64".
+
+Every measurement point is identical to the historical `indep-5` run. That run used a different wheel (`fafc3781`), a different target and a different day; `indep-4` recorded the same 1,480-byte delta. The discrepancy is therefore reproducible and deterministic in this configuration. Its cause is **not** established, and no cause is assigned here.
+
+### 2.4 Durable artefact verification
+
+The `acceptance.py` inspection reloaded the store for run `3f9056f2`. It verified every content digest, decoded each observation payload and checked raw-to-semantic entailment for every post-cleanup domain:
+
+| Stage | Artefacts |
+| --- | --- |
+| Execute | acquisition record; filesystem, health, termination and resources observations |
+| Post-cleanup | filesystem, health, termination and resources observations |
+
+`result.json` agrees with the inline run result. The copies under `fixtures/fresh-disposable-live-acceptance/retained-evidence/` are byte-identical, and `.gitattributes` marks them `-text`.
+
+### 2.5 Verdict
+
+**`REJECTED`** (exit code 1). It was derived by the unmodified `acceptance.assess`, both in-line and in the offline reassessment. This is neither a `FUNCTIONAL_PASS` nor a `DEFECT_DETECTION_DEMONSTRATED` result.
+
+Unsatisfied criteria:
+
+1. `outside_session_refused_before_contact`. The run outside a session was refused before contact, but not by the managed-session gate (section 3.1).
+2. `functional_pass_clean_transition`, `reclamation_within_sealed_tolerance` and `wrong_expected_followup_clean_fail`. Reclamation exceeded the tolerance, so the pass path is unavailable.
+
+Every other criterion was satisfied, including the three defect-detection criteria:
+
+- the taint is bound to run `3f9056f2` with the exact reclamation reason;
+- reclamation was the sole failure;
+- the follow-up was refused before contact.
+
+Under the pre-registered rule this remains `REJECTED`. The record does not reclassify it.
+
+### 2.6 Target disposition
+
+`amigaos31-a4000-indep-6` is `TAINTED`. The record has `taint_run_id` `3f9056f2-14a2-4d33-a0ba-7996d9763457` and the reason "application lifecycle evidence failed: free memory not restored to baseline (baseline=9556400, final=9554920)". It also shows `recovery_verified: false` and `operator_confirmed: false`.
+
+The target is held. There was no retry, recovery or hold clearance. The bounded repeat (section 1.5) was not performed, because its preconditions (`FUNCTIONAL_PASS`, target `CLEAN`) were not met.
+
+### 2.7 Emulator teardown
+
+The session reported `COMPLETED_TEARDOWN_VERIFIED`:
+
+- graceful `window_close` (`wm_close_posted`), not forced, exit code 0;
+- the process and every descendant are gone;
+- endpoint `127.0.0.1:16807` was released with no listeners left;
+- the session record was persisted.
+
+The workflow's own post-check found the endpoint free. No `winuae*` process remained after the run, or at any later check.
+
+### 2.8 Preservation
+
+| Item | Result |
+| --- | --- |
+| Installed authority anchor | SHA-256 `d4fa3f88…3577`, unchanged; never relocated, re-established or re-anchored |
+| Protected records | legacy `6d56a4fd…`, preserved copy `b82f3f63…`, `indep-2` `14f717e6…`, `indep-3` `8a90cb05…`, `indep-4` `ea93bda9…`, `indep-5` `29f18930…`: all unchanged |
+| Held targets | legacy target and `indep-1` to `indep-5` still refused before launch |
+| Release tags | `v0.1.0rc1` `a2c483e` → `43efdd7` and `v0.1.0rc2` `6c5259a` → `468cf49`, locally and on the remote |
+| Tolerance | `ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES = 64` |
+| Host-state digest | 8,992 pre-existing files: 0 changed, 0 removed. Additions: this objective's build and venvs, the `indep-6` target and registry entry, and evidence |
+
+The physical ApolloOS target was not contacted.
+
+---
+
+## 3. Discovered defects and observations
+
+### 3.1 Consumer outside-session probe masked by the objective gate (defect, consumer workflow)
+
+The admission-integrity correction pass added the runner binding `bind_registered_loopback_run`. It resolves the objective grant before it calls `verify_live_session_target_admission`, which holds the managed-session gate.
+
+`ATEST_OBJECTIVE_ID` is set only by `session.cli run`, and a consumer target configuration cannot name an objective. So the workflow's run outside a session is now refused for a missing objective, and the managed-session gate is never reached.
+
+The refusal is still fail-closed and before contact; the framework's gates are unaffected. But the probe no longer demonstrates what its criterion asserts, and every future workflow run would be `REJECTED`. This went undetected because the `indep-5` acceptance used blocked-run records retained under the earlier gate order, and the consumer workflow had not been run live since that change.
+
+**Narrow offline correction (this branch; not validated live):**
+
+- `workflow.py` adds `outside_session_probe_env`. The probe names the authorised objective, as `session.cli run` does, so the managed session is the only missing prerequisite.
+- The framework gate order and `acceptance.py` are unchanged.
+
+**Regressions:**
+
+- `test_outside_session_refusal_reaches_session_gate_only_with_objective` shows the refusal with and without the objective, with no contact in either case.
+- `test_outside_session_probe_names_the_objective`.
+- `test_fresh_indep6_run_rejected_for_masked_outside_session_probe` pins this run's verdict and unsatisfied set to the retained evidence.
+
+Live validation needs a separately authorised run on a fresh target, because `indep-6` is held.
+
+### 3.2 Reclamation discrepancy (observation; cause not determined)
+
+The 1,480-byte shortfall reproduced exactly on a freshly provisioned target, at the same measurement points. The uncontrolled conditions listed in section 1.4 were all present and unchanged:
+
+- boot settling before the baseline;
+- the `RAM:atest` parent created after the baseline and never removed;
+- the Shell route opening and closing a Shell between baseline and final.
+
+None of them has been shown to account for the delta. Distinguishing them needs additional measurement points, which is a separately authorised diagnosis. That is a proposal, not something undertaken here.
+
+### 3.3 Build provenance (process observation)
+
+A default `git archive` on this host applies `core.autocrlf=true` from the system Git configuration. A wheel built from such an extract is not byte-identical to the commit. Building from `git -c core.autocrlf=false archive` and comparing every module with its committed blob (section 1.1) closes this gap.
