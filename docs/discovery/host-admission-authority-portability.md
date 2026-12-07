@@ -127,8 +127,8 @@ Under all six interpreter routes, the installed anchor was checked read-only:
 
 ### 5.3 Test Suites
 
-- Linux (WSL Debian, fresh clone): 884 tests, 0 failures, 5 skipped.
-- Windows (local, Store Python): all admission tests pass. The only failures are the six git identity guard tests, which fail locally because `bash` resolves to WSL on this host. They pass in Host CI.
+- Linux (WSL Debian, fresh clone at `5eb0d86`): 886 tests, 0 failures, 5 skipped.
+- Windows (local, Store Python): all 48 admission tests pass. The only failures are the six git identity guard tests, which fail locally because `bash` resolves to WSL on this host. They pass in Host CI.
 - Host CI on Windows and Ubuntu for Python 3.11 and 3.15 runs on the pull request.
 
 ## 6. Preservation
