@@ -38,6 +38,11 @@ def main() -> int:
     server = None
     if not args.no_listen:
         server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        # Each accepted connection is closed here first, leaving the port in
+        # TIME_WAIT; a later session on the same port must still bind on Linux.
+        # Not on Windows, where SO_REUSEADDR would let it take a live listener's port.
+        if sys.platform != "win32":
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         server.bind(("127.0.0.1", args.port))
         server.listen(5)
         server.settimeout(0.2)
