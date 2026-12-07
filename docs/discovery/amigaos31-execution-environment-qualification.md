@@ -221,6 +221,59 @@ No target was provisioned or launched before both commits were pushed.
 - **AmiGent dependency AD-2** (recorded, not raised): AmiGent's UI tree reports GadTools button gadgets without their text. Reliable requester cancellation would need the label, or an admitted key such as Escape. This is a separate AmiGent or authorisation matter.
 - The runner's fail-closed handling taints the target without cleanup when a halt reason contains `UNCERTAIN`. The plan's original halt description was wrong and is corrected in amendment 1 of the plan.
 
-### 4.3 Amendment and next target
+### 4.3 Amendment 1
 
-The pre-registered branch for "A halted" is followed: target 2 runs `P2-route-first`. Amendment 1 (plan, section 8) adds `P3-requester-command` for a third target only if target 2 reproduces a first-cycle loss. It was committed and pushed before target 2 was provisioned.
+The pre-registered branch for "A halted" is followed: target 2 runs `P2-route-first`. Amendment 1 (plan, section 8) adds `P3-requester-command` for a third target only if target 2 reproduces a first-cycle loss. It was committed and pushed (`8d90b67`) before target 2 was provisioned.
+
+### 4.4 Target 2: `amigaos31-a4000-indep-9`, plan `P2-route-first`
+
+| Item | Value | Category |
+| --- | --- | --- |
+| Package | The verified `5d21c2f` wheel (the plan it ran is unchanged in `8d90b67`) | Verified |
+| Provisioning | 13:20:47Z, `127.0.0.1:16810`, same grant; `CLEAN` and admissible; `indep-6`, `indep-7` and `indep-8` refused before launch | Verified |
+| Run | `048cb735-3277-4599-9888-e330d3721aab`, 13:21:00–13:24:17Z; all five cycles `PASS` (`C:Avail` rc 0, oracle satisfied) | Verified |
+| Stage 3 | 9,556,400 bytes, `fictional: false`, current-run provenance | Verified |
+| Outcome | Functional `PASS` (diagnostic workload only; not an acceptance result). Stage 8: final 9,555,040, Δ 1,360 > 64, `CLEANUP_FAILED`; **`indep-9` TAINTED and held** | Verified |
+| Teardown | `COMPLETED_TEARDOWN_VERIFIED`; no WinUAE process; protected records unchanged | Verified |
+
+**Per-cycle deltas (bytes, settled full observation after each cycle):**
+
+| Cycle | Total | Chip | Fast | Largest Chip block |
+| --- | --- | --- | --- | --- |
+| 1 | −1,360 | −1,040 | −320 | −1,048 |
+| 2 | +24 | 0 | +24 | +296 |
+| 3 | 0 | 0 | 0 | −296 |
+| 4 | −24 | 0 | −24 | +296 |
+| 5 | 0 | 0 | 0 | −296 |
+
+- **Stability (diagnostic):** `UNSTABLE` over all five cycles, from cycle 1 alone. `STABLE` over cycles 2–5 relative to the end of cycle 1 (largest per-cycle change 24 bytes; no drift). Stability shows repeatability, not legitimacy.
+- **Cleanup:** the run's own workspace was fully released (`K3` to `K4`). The final shortfall equals the cycle 1 loss.
+
+**Localisation within the first cycle.** Each cycle's light checkpoints are compared with the same checkpoints in cycle 2, relative to each cycle's start. The screen link is open at every checkpoint, so it cancels out.
+
+| Interval | Cycle 1 | Cycle 2 | Cycle 1 − cycle 2 |
+| --- | --- | --- | --- |
+| Opening the requester (`S2` → `U0_requester_open`) | −2,544 (Chip −288, Fast −2,256) | −2,192 (Chip 0, Fast −2,192) | −352 (Chip −288, Fast −64) |
+| Typing the command | −48 (Fast) | 0 | −48 (Fast) |
+| Return until the Shell window exists (`U0_command_typed` → `U0_shell_window`) | −33,800 (Chip −4,856, Fast −28,944) | −32,864 (Chip −4,104, Fast −28,760) | −936 (Chip −752, Fast −184) |
+| Shell use (`U0_shell_window` → `O3`) | −456 | −456 | 0 |
+| `EndShell` (`O3` → `R1`) | +35,032 (Chip +4,104) | +35,080 (Chip +4,104) | −48 (Fast) |
+| Start of cycle → after `EndShell` | −1,816 (Chip −1,040) | −432 (Chip 0) | −1,384 (Chip −1,040) |
+
+**Findings (measured, derived from the readings above):**
+
+- The Chip part (1,040) splits into 288 bytes retained by the **first opening of the Execute Command requester** and 752 bytes retained by the **first Shell creation** (between pressing Return in the requester and the Shell window existing).
+- On later cycles, opening the requester costs no Chip at all, and Shell creation costs 752 fewer Chip bytes. Both are consistent with first-use state being kept and then reused, not leaked.
+- The Fast part (320) is spread over the same two points and the typing step, within a few dozen bytes per point.
+- Target 1's open requester also cost Chip −288 (measured with the window open), consistent with the 288 bytes here.
+- What the retained blocks are (for example font, layer, console or window state) is **not identified**. Calling them a cache is inference.
+
+**DOS reads.**
+
+- The `DosInfo` pointer (`07802a1c`) is validated: the `di_DevInfo` chain lists every device (CON, RAW, SER, PAR, PRT, RAM, DF0, DH0, DH1, CD0, PIPE), the volumes System, Work and Ram Disk (matching `volumes()`), and the assigns.
+- `di_McName` is therefore genuinely 0. The empty resident list read on `indep-7` was a correct read, not a defect. `rn_ShellSegment` is `00fc5940`.
+- None of these change across the cycles.
+
+### 4.5 Amendment 2
+
+Target 3 runs `P3-requester-command-resident` (B, five `newshell` cycles, R last), so the authorised `C:Resident` cross-check runs once. R is placed after every measured unit. Committed and pushed before target 3 was provisioned (plan, section 8).

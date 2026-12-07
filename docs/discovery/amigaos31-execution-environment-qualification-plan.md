@@ -82,6 +82,7 @@ Each unit's delta is its `_after` reading minus the preceding `_after` (or `E1`)
 | `P2-newcli` | A, B, C (`newcli`, 5 cycles) |
 | `P2-newshell-from-nil` | A, B, C (`newshell_from_nil`, 5 cycles) |
 | `P3-requester-command` | B, C (`newshell`, 5 cycles). Added by amendment 1 (section 8) |
+| `P3-requester-command-resident` | B, C (`newshell`, 5 cycles), R. Added by amendment 2 (section 8) |
 
 All Shell cycles of a plan run in the same boot. Each target runs exactly one plan, in one run.
 
@@ -176,6 +177,14 @@ Committed and pushed before target 2 was provisioned.
 | No loss | None |
 
 **Correction.** Section 7's description of halt handling is corrected; see the note there.
+
+### Amendment 2 (after target 2, before target 3)
+
+Committed and pushed before target 3 was provisioned.
+
+**What target 2 showed.** `P2-route-first` on `indep-9` reproduced the first-cycle loss (−1,360 bytes) with cycles 2–5 stable. Under amendment 1, target 3 runs the requester-command plan.
+
+**Change.** Target 3 runs `P3-requester-command-resident` (B, five `newshell` cycles, then R) instead of `P3-requester-command`. R appears only in `P1`, which halted before reaching it, so without this change the authorised `C:Resident` cross-check would not run at all. R runs last, after every measured B and C unit, so it cannot affect their deltas or the stability evaluation. No other plan, branch or rule changes. Target 3 is the last target under the limit of three.
 
 ## 9. `C:Resident` expectations
 
