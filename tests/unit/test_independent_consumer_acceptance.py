@@ -22,6 +22,9 @@ FIXTURES = ROOT / "docs" / "discovery" / "fixtures" / "independent-disposable-ta
 RETAINED = FIXTURES / "retained-evidence"
 INDEP5_RUN = "3134c1b5-f02f-4e1f-94c0-1ecff770e535"
 INDEP5 = "amigaos31-a4000-indep-5"
+FRESH = ROOT / "docs" / "discovery" / "fixtures" / "fresh-disposable-live-acceptance"
+INDEP6 = "amigaos31-a4000-indep-6"
+INDEP6_RUN = "3f9056f2-14a2-4d33-a0ba-7996d9763457"
 
 sys.path.insert(0, str(EXAMPLE))
 import acceptance  # noqa: E402
@@ -433,3 +436,32 @@ def test_reassess_command_is_write_once_and_read_only(indep5, tmp_path: Path):
     with pytest.raises(SystemExit, match="refusing to overwrite"):
         workflow.main(args)
     assert {p: p.read_bytes() for p in disp.rglob("*") if p.is_file()} == before
+
+
+def test_fresh_indep6_run_rejected_for_masked_outside_session_probe():
+    summary = json.loads((FRESH / "summary-run1.json").read_text(encoding="utf-8"))
+    disp = FRESH / "retained-evidence" / INDEP6 / "disposition"
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert result["primary_run_id"] == INDEP6_RUN
+    assert result["unsatisfied"] == [
+        "outside_session_refused_before_contact",
+        "functional_pass_clean_transition",
+        "reclamation_within_sealed_tolerance",
+        "wrong_expected_followup_clean_fail",
+    ]
+    nosess = summary["prelaunch_negatives"]["outside_managed_session_attempt"]
+    assert nosess["infrastructure"] == "PREREQUISITE_BLOCKED"
+    assert nosess["messages"] == [f"missing objective authorisation for target {INDEP6!r}"]
+    recorded = json.loads((FRESH / "acceptance-run1-reassessed.json").read_text(encoding="utf-8"))
+    assert recorded["verdict"] == result["verdict"]
+    assert recorded["unsatisfied"] == result["unsatisfied"]
+
+
+def test_outside_session_probe_names_the_objective():
+    from atestframework.admit.disposable_registry import ACTIVE_OBJECTIVE_ENV
+
+    env = workflow.outside_session_probe_env({"PYTHONPATH": "x", "KEEP": "1"}, "OBJ")
+    assert env[ACTIVE_OBJECTIVE_ENV] == "OBJ"
+    assert "PYTHONPATH" not in env
+    assert env["KEEP"] == "1"

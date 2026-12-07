@@ -1,0 +1,54 @@
+{
+  "machine_id": "amigaos31-a4000-indep-6",
+  "objective_id": "FRESH_DISPOSABLE_LIVE_ACCEPTANCE",
+  "session_id": "disposable-amigaos31-a4000-indep-6-ef07368be334",
+  "endpoint": {
+    "host": "127.0.0.1",
+    "port": 16807
+  },
+  "command": [
+    "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0dfa9fc-lf\\Scripts\\python.exe",
+    "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\src-0dfa9fc-lf\\examples\\amigaos31-independent-consumer\\workflow.py",
+    "_inner",
+    "--target",
+    "amigaos31-a4000-indep-6",
+    "--amigent",
+    "D:\\Development\\per\\amigent\\src",
+    "--invocation-dir",
+    "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\fresh-live-acceptance\\invocations\\00534ed3de0e48cda0ceb1d0085d7a97"
+  ],
+  "session_record": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\sessions\\disposable-amigaos31-a4000-indep-6-ef07368be334.json",
+  "reaped_orphans": [],
+  "process_verification": {
+    "ok": true,
+    "pid": 55088,
+    "creation_token": "win:134411134561176266",
+    "detail": "verified pid=55088 config=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-6\\amigaos31-a4000-indep-6.uae"
+  },
+  "teardown": {
+    "session_id": "disposable-amigaos31-a4000-indep-6-ef07368be334",
+    "reason": "completed",
+    "verified": true,
+    "pid": 55088,
+    "graceful_method": "window_close",
+    "graceful_result": "wm_close_posted",
+    "forced": false,
+    "force_result": "",
+    "exit_code": 0,
+    "process_gone": true,
+    "descendants_gone": true,
+    "endpoint": {
+      "host": "127.0.0.1",
+      "port": 16807
+    },
+    "endpoint_released": true,
+    "endpoint_listeners_after": [],
+    "errors": [],
+    "record_persisted": true,
+    "record_errors": [],
+    "started_at": "2026-12-07T10:38:24.572999+00:00",
+    "finished_at": "2026-12-07T10:38:25.416630+00:00"
+  },
+  "command_rc": 0,
+  "status": "COMPLETED_TEARDOWN_VERIFIED"
+}

@@ -1,0 +1,114 @@
+{
+  "name": "application_lifecycle_final",
+  "stage": 8,
+  "payload": {
+    "evidence": {
+      "startup": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "readiness": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "execution": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "shutdown": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "reclamation": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "target_health": {
+        "observed": true,
+        "healthy": true,
+        "software_failure_detected": false,
+        "software_failure_code": null,
+        "alert_text": "verified_healthy",
+        "observer": "disposable.lifecycle.winuae.final"
+      },
+      "termination": {
+        "observed": true,
+        "classification": "ORDERLY",
+        "listen_port_open": false,
+        "orderly_shutdown_acknowledged": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "echo_shell_route_mechanism_demo"
+      },
+      "filesystem": {
+        "observed": true,
+        "owned_paths": [
+          "RAM:atest/lifecycle-disposable/"
+        ],
+        "still_present": [],
+        "observer": "disposable.lifecycle.winuae.final"
+      },
+      "resources": {
+        "observed": true,
+        "baseline_free_bytes": 9556400,
+        "final_free_bytes": 9554920,
+        "tolerance_bytes": 64,
+        "observer": "disposable.lifecycle.winuae.final"
+      },
+      "provenance": "observed",
+      "verification_stage": "post_cleanup",
+      "run_id": "3f9056f2-14a2-4d33-a0ba-7996d9763457",
+      "objective_id": "FRESH_DISPOSABLE_LIVE_ACCEPTANCE",
+      "target_id": "consumer-amigaos31-avail-workload",
+      "session_id": "disposable-amigaos31-a4000-indep-6-ef07368be334",
+      "session_owned_paths": [
+        "RAM:atest/lifecycle-disposable/"
+      ],
+      "observation_artefacts": [
+        {
+          "domain": "target_health",
+          "artefact_id": "art-target_health-b09fdcf7eaefe7b8",
+          "content_digest": "af142b52d63aac74a93441ca11f7dc350b6c465d5af2caf229fee9b84e2326c4",
+          "captured_seq": 6
+        },
+        {
+          "domain": "process_termination",
+          "artefact_id": "art-process_termination-cd1b2c19cde56faf",
+          "content_digest": "4d7e34292a41b8829c1b3aaf4ae0e983d6a8474b3e6577878557075847f65677",
+          "captured_seq": 7
+        },
+        {
+          "domain": "filesystem",
+          "artefact_id": "art-filesystem-783069a88f8e658b",
+          "content_digest": "ea319fe5dcc4632624733ff8123ef4fd91a99853103e0f784d140c3504905623",
+          "captured_seq": 8
+        },
+        {
+          "domain": "resources",
+          "artefact_id": "art-resources-0483149619087c5e",
+          "content_digest": "f93c20ebee3f87555f3444bea290e9900d930b9860f288ef7a6fc7a8e531fcea",
+          "captured_seq": 9
+        }
+      ],
+      "adapter_declared_success": true,
+      "notes": "Echo Shell-route is an observation-mechanism demonstration; not long-running application lifecycle proof"
+    },
+    "issues": [
+      "free memory not restored to baseline (baseline=9556400, final=9554920)"
+    ],
+    "cleanup_disposition": "CLEANUP_FAILED",
+    "runner_session_owned_paths": [
+      "RAM:atest/lifecycle-disposable/"
+    ]
+  },
+  "note": ""
+}

@@ -1856,6 +1856,65 @@ def test_real_target_adapter_runs_bind_authoritative_disposition_and_grant(tmp_p
     assert any("not permitted for target" in m for m in res.messages), res.messages
 
 
+def test_outside_session_refusal_reaches_session_gate_only_with_objective(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A consumer names no objective; only ``session.cli run`` sets it.
+
+    Outside a session the objective gate refuses first, so the managed-session
+    gate is reached only when the objective is named.
+    """
+    from atestframework.lifecycle.runner import LifecycleRunner
+
+    harness = _FixtureHarness(tmp_path)
+    port = _free_port()
+    grant_echo = ObjectiveAuthorisationGrant(
+        objective_id=_OBJECTIVE,
+        authorised_under="ADR-0012",
+        permitted_capabilities=DEFAULT_CAPS,
+        allowed_commands=(ORACLE_COMMAND_ABSOLUTE,),
+        permitted_execute_ops=("observe_amiga_dos_command",),
+    )
+    reg, _ = harness.build_registration(
+        "amigaos31-gate-order",
+        port=port,
+        grants=(grant_echo,),
+        adapters=("disposable_lifecycle", "confined_echo_shell"),
+    )
+    harness.registry.register(reg)
+
+    def run():
+        adapter = PhysicalEchoShellAdapter(
+            host="127.0.0.1",
+            port=port,
+            roster="127.0.0.1",
+            key="dummy",
+            amigent_src=harness.amigent_stub,
+            objective_authorised=True,
+            require_tls=False,
+            expected_machine_id=reg.machine_id,
+        )
+        runner = LifecycleRunner(
+            DispositionStore(Path(reg.authoritative_disposition_dir)),
+            adapter,
+            target_id=reg.machine_id,
+            machine_id=reg.machine_id,
+        )
+        return runner.run(_echo_defn()), adapter
+
+    res, adapter = run()
+    assert res.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert any("missing objective authorisation" in m for m in res.messages), res.messages
+    assert not any("managed session verification failed" in m for m in res.messages)
+    assert adapter._contact_count == 0
+
+    monkeypatch.setenv(ACTIVE_OBJECTIVE_ENV, _OBJECTIVE)
+    res, adapter = run()
+    assert res.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert any("managed session verification failed" in m for m in res.messages), res.messages
+    assert adapter._contact_count == 0
+
+
 def test_execute_operation_outside_grant_refused(tmp_path: Path):
     harness = _FixtureHarness(tmp_path)
     reg, _ = harness.build_registration(

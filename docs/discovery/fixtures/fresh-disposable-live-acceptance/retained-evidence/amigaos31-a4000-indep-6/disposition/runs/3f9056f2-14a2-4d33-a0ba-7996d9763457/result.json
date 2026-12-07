@@ -1,0 +1,71 @@
+{
+  "run_id": "3f9056f2-14a2-4d33-a0ba-7996d9763457",
+  "test_id": "amigaos31.indep.avail_lifecycle",
+  "target_id": "consumer-amigaos31-avail-workload",
+  "functional": "FAIL",
+  "infrastructure": "COMPLETED",
+  "cleanup": "CLEANUP_FAILED",
+  "evidence_completeness": "COMPLETE",
+  "stages": [
+    {
+      "stage": 1,
+      "name": "capability_and_prerequisite_checks",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 2,
+      "name": "resource_and_safety_checks",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 3,
+      "name": "capture_initial_state",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 4,
+      "name": "prepare_test_environment",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 5,
+      "name": "execute_test",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 6,
+      "name": "evaluate_assertions",
+      "status": "completed",
+      "detail": "assertions satisfied"
+    },
+    {
+      "stage": 7,
+      "name": "retrieve_evidence",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 8,
+      "name": "cleanup_and_verify",
+      "status": "failed",
+      "detail": "free_bytes variation unexplained: final=9554920 baseline=9556400 delta=1480 tolerance=64"
+    },
+    {
+      "stage": 9,
+      "name": "record_result",
+      "status": "completed",
+      "detail": ""
+    }
+  ],
+  "messages": [
+    "post-cleanup lifecycle verification failed: free memory not restored to baseline (baseline=9556400, final=9554920)"
+  ],
+  "tainted": true,
+  "taint_reason": "application lifecycle evidence failed: free memory not restored to baseline (baseline=9556400, final=9554920)",
+  "disposition_persist_failed": false
+}

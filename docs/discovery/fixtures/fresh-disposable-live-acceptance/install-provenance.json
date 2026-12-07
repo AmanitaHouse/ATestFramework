@@ -1,0 +1,36 @@
+{
+  "schema": "atestframework.fresh_live_acceptance.install_provenance.v1",
+  "observed_at": "2026-12-07T10:34:07Z",
+  "commit": "0dfa9fc7530fa757ff8ca50dbd2921caec9b7a6c",
+  "interpreter": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0dfa9fc-lf\\Scripts\\python.exe",
+  "base_interpreter": "%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\python.exe",
+  "python_version": "3.13.14",
+  "prefix": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0dfa9fc-lf",
+  "base_prefix": "C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0",
+  "pythonpath_env": null,
+  "wheel": {
+    "file": "atestframework-0.1.0rc3.dev0-py3-none-any.whl",
+    "sha256": "c5c3adf9527f74fd59c368a5f7453ba7894798c7c1769a457cf38eb3272070aa",
+    "size": 438257
+  },
+  "installed_version": "0.1.0rc3.dev0",
+  "direct_url": {
+    "archive_info": {
+      "hash": "sha256=c5c3adf9527f74fd59c368a5f7453ba7894798c7c1769a457cf38eb3272070aa",
+      "hashes": {
+        "sha256": "c5c3adf9527f74fd59c368a5f7453ba7894798c7c1769a457cf38eb3272070aa"
+      }
+    },
+    "url": "file:///D:/Development/per/ATestFramework/.atestframework/host-state/independent-disposable/dist-0dfa9fc-lf/atestframework-0.1.0rc3.dev0-py3-none-any.whl"
+  },
+  "direct_url_archive_sha256": "sha256=c5c3adf9527f74fd59c368a5f7453ba7894798c7c1769a457cf38eb3272070aa",
+  "module_file": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0dfa9fc-lf\\Lib\\site-packages\\atestframework\\__init__.py",
+  "module_version": "0.1.0rc3.dev0",
+  "record_files_verified": 127,
+  "tree_files_at_commit": 118,
+  "installed_files_identical_to_commit": 118,
+  "installed_files_not_in_tree": [],
+  "wheel_members": 124,
+  "problems": [],
+  "verified": true
+}
