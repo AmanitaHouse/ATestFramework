@@ -12,12 +12,26 @@ anchored root. Without an anchor, admission is refused.
 The anchor location comes from the operating system's per-user state folder
 (the Windows known-folder API, or the account's home directory on Linux) rather
 than from environment variables a consumer process could redirect.
+
+Every interpreter must see the same anchor. On Windows, interpreters running
+inside an app package (for example the Microsoft Store Python, however it is
+launched, and virtual environments created from it) are subject to MSIX file
+system virtualisation: new folders they create under the per-user folder are
+redirected to a package-private copy, which packaged readers then prefer over
+the real file. Admission and establishment therefore share one location
+boundary: any package-private copy of the authority folder is a conflicting
+anchor and refuses; every anchor read (and the establishment write) must
+resolve, through its open handle, to the real per-user location; packaged
+interpreters may read the anchor but never establish it. WSL interpreters
+resolve a different per-user location on the same host and are refused.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import platform
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -39,7 +53,11 @@ from atestframework.admit.disposable_registry import (
 )
 
 AUTHORITY_SCHEMA = "atestframework.host_admission_authority.v1"
+AUTHORITY_DIRNAME = "ATestFramework"
 AUTHORITY_FILENAME = "host-admission-authority.json"
+
+_APPMODEL_ERROR_NO_PACKAGE = 15700
+_ERROR_INSUFFICIENT_BUFFER = 122
 
 
 def _utc_now() -> str:
@@ -89,11 +107,197 @@ def _windows_local_appdata() -> Path:
 def authority_file_path() -> Path:
     """Per-user host anchor location (not configurable by consumer processes)."""
     if os.name == "nt":
-        return _windows_local_appdata() / "ATestFramework" / AUTHORITY_FILENAME
+        return _windows_local_appdata() / AUTHORITY_DIRNAME / AUTHORITY_FILENAME
     import pwd
 
     home = Path(pwd.getpwuid(os.getuid()).pw_dir)
     return home / ".local" / "state" / "atestframework" / AUTHORITY_FILENAME
+
+
+def _interpreter_package_family() -> str | None:
+    """Windows app package family of this process, or ``None`` when unpackaged."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    query = kernel32.GetCurrentPackageFamilyName
+    query.argtypes = [ctypes.POINTER(wintypes.UINT), wintypes.LPWSTR]
+    query.restype = wintypes.LONG
+    length = wintypes.UINT(0)
+    rc = query(ctypes.byref(length), None)
+    if rc == _APPMODEL_ERROR_NO_PACKAGE:
+        return None
+    if rc == _ERROR_INSUFFICIENT_BUFFER:
+        buffer = ctypes.create_unicode_buffer(length.value)
+        rc = query(ctypes.byref(length), buffer)
+        if rc == 0 and buffer.value:
+            return buffer.value
+    raise TargetAdmissionError(
+        f"cannot determine whether this interpreter runs inside an app package "
+        f"(error {rc}); host admission authority unavailable"
+    )
+
+
+def _package_private_root() -> Path | None:
+    """Folder holding MSIX package-private copies of the per-user folder."""
+    if os.name != "nt":
+        return None
+    return _windows_local_appdata() / "Packages"
+
+
+def _running_under_wsl() -> bool:
+    if os.name == "nt":
+        return False
+    return "microsoft" in platform.uname().release.lower() or os.path.exists(
+        "/proc/sys/fs/binfmt_misc/WSLInterop"
+    )
+
+
+def _package_private_authority_copies() -> tuple[str, ...]:
+    """Package-private copies of the authority folder, in any app package."""
+    root = _package_private_root()
+    if root is None:
+        return ()
+    try:
+        packages = list(os.scandir(root))
+    except FileNotFoundError:
+        return ()
+    except OSError as exc:
+        raise TargetAdmissionError(
+            f"cannot inspect package-private folders under {root}: {exc}; "
+            "host admission authority unavailable"
+        ) from exc
+    found: list[str] = []
+    for package in packages:
+        candidate = os.path.join(package.path, "LocalCache", "Local", AUTHORITY_DIRNAME)
+        try:
+            os.lstat(candidate)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as exc:
+            raise TargetAdmissionError(
+                f"cannot inspect package-private location {candidate}: {exc}; "
+                "host admission authority unavailable"
+            ) from exc
+        found.append(candidate)
+    return tuple(sorted(found))
+
+
+def _strip_extended_prefix(path: str) -> str:
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    if path.startswith("\\\\?\\"):
+        return path[4:]
+    return path
+
+
+def _opened_final_path(handle: Any) -> str | None:
+    """Path the operating system actually opened for ``handle``."""
+    fd = handle.fileno()
+    if os.name == "nt":
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        query = kernel32.GetFinalPathNameByHandleW
+        query.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+        query.restype = wintypes.DWORD
+        os_handle = msvcrt.get_osfhandle(fd)
+        size = 512
+        while True:
+            buffer = ctypes.create_unicode_buffer(size)
+            length = query(os_handle, buffer, size, 0)
+            if length == 0:
+                raise TargetAdmissionError(
+                    f"cannot resolve the opened host admission authority path "
+                    f"(error {ctypes.get_last_error()})"
+                )
+            if length < size:
+                return _strip_extended_prefix(buffer.value)
+            size = length + 1
+    link = f"/proc/self/fd/{fd}"
+    if os.path.islink(link):
+        return os.readlink(link)
+    return None
+
+
+def _expected_anchor_path(anchor: Path) -> str:
+    return os.path.join(os.path.realpath(anchor.parent.parent), anchor.parent.name, anchor.name)
+
+
+def _same_path(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+@dataclass(frozen=True)
+class AuthorityLocation:
+    """The verified per-user anchor location as seen by this interpreter."""
+
+    anchor_path: Path
+    interpreter_package: str | None
+
+    def report(self) -> dict[str, Any]:
+        return {
+            "anchor": str(self.anchor_path),
+            "interpreter": sys.executable,
+            "interpreter_package_family": self.interpreter_package,
+            "package_private_authority_copies": [],
+        }
+
+
+def verify_authority_location(*, establishing: bool) -> AuthorityLocation:
+    """The location boundary shared by admission, verification and establishment.
+
+    Refuses WSL, any package-private copy of the authority folder and, when
+    ``establishing``, a packaged interpreter whose writes may be virtualised.
+    """
+    if _running_under_wsl():
+        raise TargetAdmissionError(
+            "WSL resolves a different per-user anchor location from the Windows "
+            "host it shares; host admission authority is held by the Windows "
+            "per-user anchor and is not supported from WSL; refused"
+        )
+    anchor = authority_file_path()
+    package = _interpreter_package_family()
+    copies = _package_private_authority_copies()
+    if copies:
+        raise TargetAdmissionError(
+            f"package-private host admission authority location(s) {list(copies)} "
+            f"conflict with the per-user anchor {anchor}: packaged interpreters "
+            "would read them instead of the anchor; refused until they are removed"
+        )
+    if establishing and package is not None:
+        raise TargetAdmissionError(
+            f"this interpreter runs inside the Windows app package {package!r}, whose "
+            f"writes under the per-user folder may be redirected to a package-private "
+            f"copy; host admission authority cannot be established from it. Use a "
+            f"conventional (unpackaged) Python interpreter"
+        )
+    return AuthorityLocation(anchor_path=anchor, interpreter_package=package)
+
+
+def _read_verified_anchor(anchor: Path) -> str:
+    """Read the anchor, refusing a read the system redirected elsewhere."""
+    expected = _expected_anchor_path(anchor)
+    try:
+        with open(anchor, "rb") as handle:
+            actual = _opened_final_path(handle)
+            raw = handle.read()
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise TargetAdmissionError(f"corrupt host admission authority {anchor}: {exc}") from exc
+    if actual is None:
+        actual = os.path.realpath(anchor)
+    if not _same_path(actual, expected):
+        raise TargetAdmissionError(
+            f"host admission authority {anchor} resolves to {actual}, not the per-user "
+            f"anchor location {expected}; redirected anchors (file system "
+            "virtualisation, links or junctions) are refused"
+        )
+    return text
 
 
 @dataclass(frozen=True)
@@ -234,16 +438,16 @@ def verify_protected_boundaries(
 
 
 def load_host_authority() -> HostAdmissionAuthority:
-    """Load the host anchor; refuse when absent, corrupt or aliased."""
-    anchor = authority_file_path()
+    """Load the host anchor; refuse when absent, corrupt, redirected or aliased."""
+    anchor = verify_authority_location(establishing=False).anchor_path
     if not anchor.is_file():
         raise TargetAdmissionError(
             f"no authoritative host registry is established on this host "
             f"(anchor {anchor} absent); disposable admission refused"
         )
     try:
-        data = json.loads(anchor.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        data = json.loads(_read_verified_anchor(anchor))
+    except json.JSONDecodeError as exc:
         raise TargetAdmissionError(
             f"corrupt host admission authority {anchor}: {exc}"
         ) from exc
@@ -723,22 +927,9 @@ def establish_host_authority(
     completeness_scan_roots: Sequence[str] = (),
 ) -> HostAdmissionAuthority:
     """Create the host anchor once; never re-anchor to a different root."""
-    anchor = authority_file_path()
-    if anchor.exists():
-        existing = load_host_authority()
-        req = canonicalise_host_path(str(registry_root), must_exist=False)
-        if req.norm_key != existing.registry_identity().norm_key:
-            raise TargetAdmissionError(
-                f"host admission authority already anchored to "
-                f"{existing.registry_root!r}; re-anchoring to {str(registry_root)!r} refused"
-            )
-        if {p.machine_id for p in protected_targets} - {
-            p.machine_id for p in existing.protected_targets
-        }:
-            raise TargetAdmissionError(
-                "host admission authority already established; protected target "
-                "declarations cannot be changed by re-establishment"
-            )
+    anchor = verify_authority_location(establishing=True).anchor_path
+    existing = _existing_authority(anchor, registry_root, protected_targets)
+    if existing is not None:
         return existing
 
     _canonical_scan_roots(completeness_scan_roots)
@@ -762,11 +953,80 @@ def establish_host_authority(
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
+            written = _opened_final_path(handle)
     except FileExistsError as exc:
         raise TargetAdmissionError(
             f"host admission authority {anchor} was created concurrently; refusing"
         ) from exc
-    return authority
+    expected = _expected_anchor_path(anchor)
+    if written is not None and not _same_path(written, expected):
+        os.remove(anchor)
+        raise TargetAdmissionError(
+            f"the host admission authority write to {anchor} was redirected to "
+            f"{written}, not {expected}; the written copy was removed and "
+            "establishment refused"
+        )
+    return load_host_authority()
+
+
+def _existing_authority(
+    anchor: Path,
+    registry_root: Path | str,
+    protected_targets: Sequence[ProtectedTargetDeclaration],
+) -> HostAdmissionAuthority | None:
+    """The established authority, if any; refuse a request that would change it."""
+    if not (anchor.exists() or anchor.is_symlink()):
+        return None
+    existing = load_host_authority()
+    req = canonicalise_host_path(str(registry_root), must_exist=False)
+    if req.norm_key != existing.registry_identity().norm_key:
+        raise TargetAdmissionError(
+            f"host admission authority already anchored to "
+            f"{existing.registry_root!r}; re-anchoring to {str(registry_root)!r} refused"
+        )
+    if {p.machine_id for p in protected_targets} - {
+        p.machine_id for p in existing.protected_targets
+    }:
+        raise TargetAdmissionError(
+            "host admission authority already established; protected target "
+            "declarations cannot be changed by re-establishment"
+        )
+    return existing
+
+
+def verify_host_authority_establishment(
+    registry_root: Path | str,
+    *,
+    protected_targets: Sequence[ProtectedTargetDeclaration] = (),
+    completeness_scan_roots: Sequence[str] = (),
+) -> dict[str, Any]:
+    """Run the establishment checks without writing; report what it would do.
+
+    Applies the same location boundary and existing-anchor handling as
+    :func:`establish_host_authority`, so a configuration that verifies here is
+    one that establishment would accept from this interpreter.
+    """
+    location = verify_authority_location(establishing=True)
+    existing = _existing_authority(location.anchor_path, registry_root, protected_targets)
+    if existing is not None:
+        return {
+            **location.report(),
+            "anchor_present": True,
+            "installation": "existing_anchor_retained",
+            "existing_anchor": existing.to_dict(),
+        }
+    prepared = prepare_host_authority(
+        registry_root,
+        protected_targets=protected_targets,
+        completeness_scan_roots=completeness_scan_roots,
+    )
+    return {
+        **location.report(),
+        "anchor_present": False,
+        "installation": "anchor_would_be_written",
+        **prepared.report(),
+        "anchor_payload": prepared.anchor_payload(),
+    }
 
 
 def resolve_authoritative_registry_root(

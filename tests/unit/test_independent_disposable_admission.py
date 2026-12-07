@@ -173,6 +173,11 @@ class _StandInFakeEmulatorVerifier:
 
 register_emulator_verifier("fake_winuae", _StandInFakeEmulatorVerifier())
 
+# The real platform probes, captured before the isolation fixture replaces them.
+_REAL_AUTHORITY_FILE_PATH = host_authority.authority_file_path
+_REAL_PACKAGE_FAMILY = host_authority._interpreter_package_family
+_STORE_PACKAGE = "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0"
+
 
 @pytest.fixture
 def tmp_path(tmp_path: Path) -> Path:
@@ -182,9 +187,18 @@ def tmp_path(tmp_path: Path) -> Path:
 
 @pytest.fixture(autouse=True)
 def _isolated_host_authority(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point the per-user host authority anchor at a per-test location."""
+    """Point the per-user host authority anchor at a per-test location.
+
+    The interpreter is treated as unpackaged and outside WSL, and package-private
+    copies are looked for under the test directory, whatever runs the tests.
+    """
     anchor = tmp_path / "host-authority" / host_authority.AUTHORITY_FILENAME
     monkeypatch.setattr(host_authority, "authority_file_path", lambda: anchor)
+    monkeypatch.setattr(host_authority, "_interpreter_package_family", lambda: None)
+    monkeypatch.setattr(
+        host_authority, "_package_private_root", lambda: tmp_path / "isolated-packages"
+    )
+    monkeypatch.setattr(host_authority, "_running_under_wsl", lambda: False)
     monkeypatch.delenv(TARGET_REGISTRY_ENV, raising=False)
     monkeypatch.delenv(ACTIVE_OBJECTIVE_ENV, raising=False)
     return anchor
@@ -2632,3 +2646,237 @@ def test_production_tool_cannot_exclude_framework_legacy_target(
         text = (ROOT / "tools" / tool_name).read_text(encoding="utf-8")
         assert '"disposable-lifecycle-acceptance"' in text
         assert 'DISPOSITION_ROOT = EVIDENCE_ROOT / "disposition"' in text
+
+
+# ---------------------------------------------------------------------------
+# Host admission authority portability: one anchor for every interpreter
+# ---------------------------------------------------------------------------
+
+
+def _portability_setup(tmp_path: Path):
+    absent = tmp_path / "no-framework-host-state"
+    tool = _establish_tool(absent, absent / "disposition")
+    decl, _, _ = _held_declaration(tmp_path)
+    root = tmp_path / "registry"
+    root.mkdir()
+    prepared = _write_prepared(tmp_path / "prepared.json", root, decl, [tmp_path])
+    return tool, prepared, root, ProtectedTargetDeclaration.from_dict(decl)
+
+
+def _private_authority_dir(tmp_path: Path) -> Path:
+    return (
+        tmp_path
+        / "isolated-packages"
+        / _STORE_PACKAGE
+        / "LocalCache"
+        / "Local"
+        / host_authority.AUTHORITY_DIRNAME
+    )
+
+
+def test_packaged_interpreter_reads_but_never_establishes_authority(
+    tmp_path: Path,
+    _isolated_host_authority: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+):
+    tool, prepared, root, declared = _portability_setup(tmp_path)
+    anchor = _isolated_host_authority
+
+    # Verify-only reports the real location and what installation would do.
+    assert tool.main(["--config", str(prepared), "--verify-only"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["anchor"] == str(anchor)
+    assert report["interpreter_package_family"] is None
+    assert report["installation"] == "anchor_would_be_written"
+    assert report["anchor_present"] is False and report["anchor_written"] is False
+
+    # A packaged interpreter is refused on every establishment path, writing nothing.
+    monkeypatch.setattr(host_authority, "_interpreter_package_family", lambda: _STORE_PACKAGE)
+    before = sorted(tmp_path.rglob("*"))
+    for extra in (["--verify-only"], []):
+        assert tool.main(["--config", str(prepared), *extra]) == 2
+        assert "cannot be established from it" in capsys.readouterr().out
+    with pytest.raises(TargetAdmissionError, match="app package"):
+        establish_host_authority(
+            root, protected_targets=(declared,), completeness_scan_roots=(str(tmp_path),)
+        )
+    assert sorted(tmp_path.rglob("*")) == before
+    with pytest.raises(TargetAdmissionError, match="absent"):
+        DisposableTargetRegistry()
+
+    # A conventional interpreter establishes; the packaged one then admits through it.
+    monkeypatch.setattr(host_authority, "_interpreter_package_family", lambda: None)
+    assert tool.main(["--config", str(prepared)]) == 0
+    capsys.readouterr()
+    anchor_bytes = anchor.read_bytes()
+    monkeypatch.setattr(host_authority, "_interpreter_package_family", lambda: _STORE_PACKAGE)
+    assert DisposableTargetRegistry().root == root
+    assert host_authority.load_host_authority().registry_root == str(root)
+    assert tool.main(["--config", str(prepared), "--verify-only"]) == 2
+    assert "cannot be established from it" in capsys.readouterr().out
+
+    # Unpackaged verify-only reports that installation would retain the anchor.
+    monkeypatch.setattr(host_authority, "_interpreter_package_family", lambda: None)
+    assert tool.main(["--config", str(prepared), "--verify-only"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["installation"] == "existing_anchor_retained"
+    assert report["anchor_present"] is True
+    assert report["existing_anchor"]["registry_root"] == str(root)
+    assert anchor.read_bytes() == anchor_bytes
+
+
+def test_package_private_authority_copy_conflicts_on_every_path(
+    tmp_path: Path,
+    _isolated_host_authority: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+):
+    tool, prepared, root, _ = _portability_setup(tmp_path)
+    anchor = _isolated_host_authority
+    private = _private_authority_dir(tmp_path)
+
+    # The discovered state: a packaged write landed only in the package-private
+    # copy. It is not an authority, and it blocks establishing another one.
+    private.mkdir(parents=True)
+    other_root = tmp_path / "other-registry"
+    other_root.mkdir()
+    (private / host_authority.AUTHORITY_FILENAME).write_text(
+        json.dumps(
+            {
+                "schema": host_authority.AUTHORITY_SCHEMA,
+                "registry_root": str(other_root),
+                "established_at": "2026-12-07T02:24:57Z",
+                "protected_targets": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    for packaged in (None, _STORE_PACKAGE):
+        monkeypatch.setattr(host_authority, "_interpreter_package_family", lambda p=packaged: p)
+        with pytest.raises(TargetAdmissionError, match="package-private"):
+            DisposableTargetRegistry()
+        with pytest.raises(TargetAdmissionError, match="package-private"):
+            host_authority.load_host_authority()
+    monkeypatch.setattr(host_authority, "_interpreter_package_family", lambda: None)
+    for extra in (["--verify-only"], []):
+        assert tool.main(["--config", str(prepared), *extra]) == 2
+        assert "package-private" in capsys.readouterr().out
+    assert not anchor.exists()
+
+    # A conflicting copy beside an established anchor refuses admission and
+    # re-establishment until it is removed; the anchor itself is untouched.
+    shutil.rmtree(private)
+    assert tool.main(["--config", str(prepared)]) == 0
+    capsys.readouterr()
+    anchor_bytes = anchor.read_bytes()
+    private.mkdir(parents=True)
+    for packaged in (None, _STORE_PACKAGE):
+        monkeypatch.setattr(host_authority, "_interpreter_package_family", lambda p=packaged: p)
+        with pytest.raises(TargetAdmissionError, match="conflict with the per-user anchor"):
+            DisposableTargetRegistry()
+    monkeypatch.setattr(host_authority, "_interpreter_package_family", lambda: None)
+    assert tool.main(["--config", str(prepared)]) == 2
+    assert "package-private" in capsys.readouterr().out
+    shutil.rmtree(private)
+    assert DisposableTargetRegistry().root == root
+    assert anchor.read_bytes() == anchor_bytes
+
+    # A package-private area that cannot be listed cannot be shown clear.
+    not_a_folder = tmp_path / "packages-not-a-folder"
+    not_a_folder.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(host_authority, "_package_private_root", lambda: not_a_folder)
+    with pytest.raises(TargetAdmissionError, match="cannot inspect package-private folders"):
+        DisposableTargetRegistry()
+
+
+def test_redirected_anchor_write_and_read_refused(
+    tmp_path: Path,
+    _isolated_host_authority: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+):
+    tool, prepared, root, _ = _portability_setup(tmp_path)
+    anchor = _isolated_host_authority
+    redirected = str(_private_authority_dir(tmp_path) / host_authority.AUTHORITY_FILENAME)
+    real_final_path = host_authority._opened_final_path
+
+    # A write the system redirects elsewhere is removed and refused.
+    monkeypatch.setattr(host_authority, "_opened_final_path", lambda handle: redirected)
+    assert tool.main(["--config", str(prepared)]) == 2
+    assert "was redirected to" in capsys.readouterr().out
+    assert not anchor.exists()
+
+    # A read the system redirects elsewhere is refused.
+    monkeypatch.setattr(host_authority, "_opened_final_path", real_final_path)
+    assert tool.main(["--config", str(prepared)]) == 0
+    capsys.readouterr()
+    monkeypatch.setattr(host_authority, "_opened_final_path", lambda handle: redirected)
+    with pytest.raises(TargetAdmissionError, match="redirected anchors"):
+        DisposableTargetRegistry()
+    assert tool.main(["--config", str(prepared), "--verify-only"]) == 2
+    assert "redirected anchors" in capsys.readouterr().out
+
+
+def test_linked_anchor_location_refused_by_the_operating_system_path(
+    tmp_path: Path, _isolated_host_authority: Path, capsys: pytest.CaptureFixture
+):
+    tool, prepared, root, _ = _portability_setup(tmp_path)
+    anchor = _isolated_host_authority
+    assert tool.main(["--config", str(prepared)]) == 0
+    capsys.readouterr()
+    assert DisposableTargetRegistry().root == root
+
+    # The real final-path query sees through a directory link or junction.
+    elsewhere = tmp_path / "elsewhere"
+    anchor.parent.rename(elsewhere)
+    _dir_link(anchor.parent, elsewhere)
+    assert anchor.is_file()
+    with pytest.raises(TargetAdmissionError, match="redirected anchors"):
+        DisposableTargetRegistry()
+    assert tool.main(["--config", str(prepared)]) == 2
+    assert "redirected anchors" in capsys.readouterr().out
+
+
+def test_wsl_interpreters_cannot_establish_or_admit(
+    tmp_path: Path,
+    _isolated_host_authority: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+):
+    tool, prepared, root, _ = _portability_setup(tmp_path)
+    assert tool.main(["--config", str(prepared)]) == 0
+    capsys.readouterr()
+    monkeypatch.setattr(host_authority, "_running_under_wsl", lambda: True)
+    with pytest.raises(TargetAdmissionError, match="not supported from WSL"):
+        DisposableTargetRegistry()
+    for extra in (["--verify-only"], []):
+        assert tool.main(["--config", str(prepared), *extra]) == 2
+        assert "not supported from WSL" in capsys.readouterr().out
+
+
+def test_authority_location_is_independent_of_interpreter_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Genuine platform calls on the interpreter running the tests."""
+    resolved = _REAL_AUTHORITY_FILE_PATH()
+    for name in ("LOCALAPPDATA", "APPDATA", "USERPROFILE", "HOME", "XDG_STATE_HOME"):
+        monkeypatch.setenv(name, str(tmp_path / "redirected"))
+    assert _REAL_AUTHORITY_FILE_PATH() == resolved
+    assert resolved.name == host_authority.AUTHORITY_FILENAME
+
+    package = _REAL_PACKAGE_FAMILY()
+    if sys.platform == "win32":
+        assert resolved.parent.name == host_authority.AUTHORITY_DIRNAME
+        base = str(getattr(sys, "_base_executable", sys.executable))
+        assert (package is not None) == ("WindowsApps" in base or "WindowsApps" in sys.executable)
+    else:
+        assert package is None
+
+    probe = tmp_path / "probe" / "final-path.json"
+    probe.parent.mkdir()
+    probe.write_text("{}", encoding="utf-8")
+    with open(probe, "rb") as handle:
+        opened = host_authority._opened_final_path(handle)
+    if opened is not None:
+        assert host_authority._same_path(opened, host_authority._expected_anchor_path(probe))
