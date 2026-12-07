@@ -224,8 +224,27 @@ def _opened_final_path(handle: Any) -> str | None:
     return None
 
 
+def _expected_folder_path(folder: Path) -> str:
+    return os.path.join(os.path.realpath(folder.parent), folder.name)
+
+
 def _expected_anchor_path(anchor: Path) -> str:
-    return os.path.join(os.path.realpath(anchor.parent.parent), anchor.parent.name, anchor.name)
+    return os.path.join(_expected_folder_path(anchor.parent), anchor.name)
+
+
+def _require_real_authority_folder(anchor: Path) -> None:
+    """Refuse an existing authority folder that is not a real directory in place."""
+    folder = anchor.parent
+    if not os.path.lexists(folder):
+        return
+    expected = _expected_folder_path(folder)
+    actual = os.path.realpath(folder)
+    if _is_reparse_or_symlink(folder) or not folder.is_dir() or not _same_path(actual, expected):
+        raise TargetAdmissionError(
+            f"host admission authority folder {folder} is not a real directory at "
+            f"{expected} (it resolves to {actual}); redirected anchors (links or "
+            "junctions) are refused"
+        )
 
 
 def _same_path(a: str, b: str) -> bool:
@@ -269,6 +288,7 @@ def verify_authority_location(*, establishing: bool) -> AuthorityLocation:
             f"conflict with the per-user anchor {anchor}: packaged interpreters "
             "would read them instead of the anchor; refused until they are removed"
         )
+    _require_real_authority_folder(anchor)
     if establishing and package is not None:
         raise TargetAdmissionError(
             f"this interpreter runs inside the Windows app package {package!r}, whose "
@@ -947,26 +967,56 @@ def establish_host_authority(
         protected_targets=tuple(protected_targets),
     )
     anchor.parent.mkdir(parents=True, exist_ok=True)
+    _require_real_authority_folder(anchor)
     payload = json.dumps(authority.to_dict(), indent=2) + "\n"
     try:
-        with open(anchor, "x", encoding="utf-8") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-            written = _opened_final_path(handle)
+        handle = open(anchor, "x", encoding="utf-8")
     except FileExistsError as exc:
         raise TargetAdmissionError(
             f"host admission authority {anchor} was created concurrently; refusing"
         ) from exc
-    expected = _expected_anchor_path(anchor)
-    if written is not None and not _same_path(written, expected):
-        os.remove(anchor)
-        raise TargetAdmissionError(
-            f"the host admission authority write to {anchor} was redirected to "
-            f"{written}, not {expected}; the written copy was removed and "
-            "establishment refused"
+    created = os.fstat(handle.fileno())
+    try:
+        # The location is verified while the file is still empty, so a file
+        # left behind by a failed attempt never holds a loadable anchor.
+        with handle:
+            written = _opened_final_path(handle) or os.path.realpath(anchor)
+            expected = _expected_anchor_path(anchor)
+            if not _same_path(written, expected):
+                raise TargetAdmissionError(
+                    f"the host admission authority created at {anchor} resolves to "
+                    f"{written}, not {expected}; redirected anchors are refused"
+                )
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except BaseException as exc:
+        leftover = _discard_created_anchor(anchor, created)
+        if not isinstance(exc, Exception):
+            raise
+        outcome = (
+            "the file created by this attempt was removed"
+            if leftover is None
+            else f"the file created by this attempt could not be removed ({leftover}) "
+            "and is refused as corrupt until it is removed"
         )
+        raise TargetAdmissionError(
+            f"host admission authority establishment did not complete: {exc}; {outcome}"
+        ) from exc
     return load_host_authority()
+
+
+def _discard_created_anchor(anchor: Path, created: os.stat_result) -> str | None:
+    """Remove the file this attempt created, and nothing else; return any failure."""
+    try:
+        if not os.path.samestat(created, os.lstat(anchor)):
+            return "the path no longer refers to the file this attempt created"
+        os.remove(anchor)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        return str(exc)
+    return None
 
 
 def _existing_authority(

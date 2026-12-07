@@ -135,7 +135,8 @@ identity, and what installation would do (`anchor_would_be_written`, or
 the same location boundary as installation, and refuses any of the following:
 
 - a packaged interpreter, WSL, a package-private copy of the authority
-  folder, or an anchor read that resolves elsewhere;
+  folder, an authority folder that is a link or junction (even before any
+  anchor exists), or an anchor read that resolves elsewhere;
 
 - a registry root that does not exist, or is an alias;
 - a missing disposition record;

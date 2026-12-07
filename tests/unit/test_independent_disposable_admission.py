@@ -2804,7 +2804,9 @@ def test_redirected_anchor_write_and_read_refused(
     # A write the system redirects elsewhere is removed and refused.
     monkeypatch.setattr(host_authority, "_opened_final_path", lambda handle: redirected)
     assert tool.main(["--config", str(prepared)]) == 2
-    assert "was redirected to" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "redirected anchors are refused" in out
+    assert "the file created by this attempt was removed" in out
     assert not anchor.exists()
 
     # A read the system redirects elsewhere is refused.
@@ -2836,6 +2838,102 @@ def test_linked_anchor_location_refused_by_the_operating_system_path(
         DisposableTargetRegistry()
     assert tool.main(["--config", str(prepared)]) == 2
     assert "redirected anchors" in capsys.readouterr().out
+
+
+def test_linked_authority_folder_refused_before_any_establishment_write(
+    tmp_path: Path,
+    _isolated_host_authority: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+):
+    tool, prepared, root, declared = _portability_setup(tmp_path)
+    anchor = _isolated_host_authority
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    _dir_link(anchor.parent, elsewhere)
+    assert not anchor.exists()
+    created: list[str] = []
+    real_final_path = host_authority._opened_final_path
+
+    def record(handle):
+        created.append(handle.name)
+        return real_final_path(handle)
+
+    monkeypatch.setattr(host_authority, "_opened_final_path", record)
+
+    # Verify-only identifies the redirected location without writing.
+    assert tool.main(["--config", str(prepared), "--verify-only"]) == 2
+    assert "redirected anchors" in capsys.readouterr().out
+    # Establishment refuses before creating anything through the link.
+    assert tool.main(["--config", str(prepared)]) == 2
+    assert "redirected anchors" in capsys.readouterr().out
+    with pytest.raises(TargetAdmissionError, match="redirected anchors"):
+        establish_host_authority(
+            root, protected_targets=(declared,), completeness_scan_roots=(str(tmp_path),)
+        )
+    assert created == []
+    assert list(elsewhere.iterdir()) == []
+    with pytest.raises(TargetAdmissionError, match="redirected anchors"):
+        DisposableTargetRegistry()
+
+
+def test_incomplete_establishment_never_leaves_an_authoritative_anchor(
+    tmp_path: Path,
+    _isolated_host_authority: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+):
+    tool, prepared, root, _ = _portability_setup(tmp_path)
+    anchor = _isolated_host_authority
+    real_final_path = host_authority._opened_final_path
+    real_remove = os.remove
+
+    def query_fails(handle):
+        raise TargetAdmissionError("simulated final-path query failure (error 6)")
+
+    def query_raises_oserror(handle):
+        raise OSError(6, "simulated invalid handle")
+
+    # The final-path query fails after exclusive creation: the attempt's own
+    # file is removed, so no anchor remains to become authoritative later.
+    for failure in (query_fails, query_raises_oserror):
+        monkeypatch.setattr(host_authority, "_opened_final_path", failure)
+        assert tool.main(["--config", str(prepared)]) == 2
+        assert "simulated" in capsys.readouterr().out
+        assert not anchor.exists()
+        monkeypatch.setattr(host_authority, "_opened_final_path", real_final_path)
+        with pytest.raises(TargetAdmissionError, match="absent"):
+            DisposableTargetRegistry()
+
+    # If that file cannot be removed, it holds no content and is refused as
+    # corrupt on every path until it is removed.
+    def remove_fails(path):
+        raise PermissionError(13, "simulated removal failure", str(path))
+
+    monkeypatch.setattr(host_authority, "_opened_final_path", query_fails)
+    monkeypatch.setattr(os, "remove", remove_fails)
+    assert tool.main(["--config", str(prepared)]) == 2
+    assert "could not be removed" in capsys.readouterr().out
+    monkeypatch.setattr(os, "remove", real_remove)
+    monkeypatch.setattr(host_authority, "_opened_final_path", real_final_path)
+    assert anchor.read_bytes() == b""
+    with pytest.raises(TargetAdmissionError, match="corrupt"):
+        DisposableTargetRegistry()
+    for extra in (["--verify-only"], []):
+        assert tool.main(["--config", str(prepared), *extra]) == 2
+        assert "corrupt" in capsys.readouterr().out
+    anchor.unlink()
+
+    # Completed establishment still works, and a pre-existing anchor is never
+    # removed by a failed attempt, even one that reaches exclusive creation.
+    assert tool.main(["--config", str(prepared)]) == 0
+    capsys.readouterr()
+    anchor_bytes = anchor.read_bytes()
+    monkeypatch.setattr(host_authority, "_existing_authority", lambda *args: None)
+    monkeypatch.setattr(host_authority, "_opened_final_path", query_fails)
+    assert tool.main(["--config", str(prepared)]) == 2
+    assert "created concurrently" in capsys.readouterr().out
+    assert anchor.read_bytes() == anchor_bytes
 
 
 def test_wsl_interpreters_cannot_establish_or_admit(

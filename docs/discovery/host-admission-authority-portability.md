@@ -46,6 +46,21 @@ Observed behaviour:
 - **WSL is refused** on every path.
 - **Verify-only mirrors installation.** It reports the real anchor location, the interpreter and its package identity, and the installation outcome: `anchor_would_be_written`, or `existing_anchor_retained`, which is what establishment does with an existing anchor.
 
+### 3.1 Establishment-Path Corrections (Merge Review of `69cf0ee`)
+
+The review raised two cases. Both were reproduced at `69cf0ee` in isolated scratch environments and corrected narrowly.
+
+- **Linked authority folder with no anchor.**
+  - *Reproduced:* verify-only reported `anchor_would_be_written` (exit 0). Establishment wrote the anchor through the link, detected the redirection afterwards and removed the file.
+  - *Corrected:* the shared location boundary now requires an existing authority folder to be a real directory in place. Verify-only refuses without writing, and establishment refuses before creating anything. The folder is checked again immediately before the exclusive create.
+- **Final-path query fails after exclusive creation.**
+  - *Reproduced:* the query ran after the payload had been written and flushed to disk. Its failure propagated without cleanup, leaving a complete 211-byte anchor that a later `DisposableTargetRegistry()` accepted, although its location had never been verified.
+  - *Corrected:*
+    - the location is verified through the handle while the file is still empty, and the content is written only afterwards;
+    - any failure after the exclusive create removes the file this attempt created, and only while the path still refers to that same file (identity compared against the handle);
+    - a pre-existing anchor is never touched: the exclusive create refuses it, and the attempt stops there;
+    - a file that cannot be removed is empty, and is refused as corrupt on every path until it is removed.
+
 ## 4. Supported Platform Boundary
 
 | Environment | Admission | Verify-only and installation |
@@ -60,7 +75,18 @@ Observed behaviour:
 
 ### 5.1 Simulated Regression Coverage
 
-There are six new cases in `tests/unit/test_independent_disposable_admission.py`, making 46 in the module. Four of them substitute package identity, the package-private area and WSL detection inside the test process:
+There are eight new cases in `tests/unit/test_independent_disposable_admission.py`, making 48 in the module. Two cover the establishment-path corrections in section 3.1:
+
+- `test_linked_authority_folder_refused_before_any_establishment_write`: a real NTFS junction on Windows, or a symbolic link on Linux, points the authority folder elsewhere before any anchor exists.
+  - Verify-only, the tool and the library establishment all refuse.
+  - No file is ever created (the final-path query is never reached), and the link target stays empty.
+- `test_incomplete_establishment_never_leaves_an_authoritative_anchor`:
+  - after a simulated final-path query failure, raised either as `TargetAdmissionError` or `OSError`, no anchor remains and admission reports it absent;
+  - when removal also fails, the leftover is empty and refused as corrupt by admission, verify-only and establishment;
+  - a completed establishment still succeeds afterwards;
+  - a failed attempt that reaches the exclusive create while an anchor already exists leaves that anchor's bytes unchanged.
+
+Four substitute package identity, the package-private area and WSL detection inside the test process:
 
 - `test_packaged_interpreter_reads_but_never_establishes_authority`: a packaged interpreter is refused on every establishment path and writes nothing, yet admits through an anchor that a conventional interpreter established. Verify-only reports `anchor_would_be_written`, then `existing_anchor_retained`, and the anchor bytes are unchanged.
 - `test_package_private_authority_copy_conflicts_on_every_path`: this covers the discovered state, where an anchor exists only in a package-private copy. Neither packaged nor conventional interpreters admit, verify or establish. A conflicting copy beside an established anchor refuses until it is removed, and the anchor is untouched. An uninspectable package area refuses.
