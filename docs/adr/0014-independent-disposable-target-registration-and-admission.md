@@ -91,6 +91,20 @@ The following requirements correct weaknesses demonstrated during review of the 
     - `FUNCTIONAL_PASS` requires satisfied assertions, a target verified healthy, orderly termination, confirmed filesystem cleanup, and measured reclamation within the sealed tolerance (at most 64 bytes), with no lifecycle issue, failed stage or message.
     - `DEFECT_DETECTION_DEMONSTRATED` requires the same healthy, orderly and cleaned-up evidence, with reclamation beyond the sealed tolerance as the only failure. The single lifecycle issue, the Stage 8 detail, the run message and the taint reason must each be exactly the reclamation failure for the measured values. Any additional failure is `REJECTED`, so defect detection cannot mask it.
 
+### Authority location amendment (`HOST_ADMISSION_AUTHORITY_PORTABILITY`)
+
+14. **One authority location for every interpreter:**
+    - The anchor location is the real per-user location in requirement 9 for every interpreter. Normal admission, `--verify-only` and establishment apply one shared location boundary (`verify_authority_location`).
+    - On Windows, an interpreter with app package identity is subject to MSIX file system virtualisation. This covers the Microsoft Store Python however it is launched (alias, full install path, or a virtual environment created from it). A folder it creates under the per-user folder is redirected into the package-private `LocalCache`, and its later reads prefer that private copy over the real file. Conventional interpreters see only the real file. This was verified on the operator's host ([`discovery/host-admission-authority-portability.md`](../discovery/host-admission-authority-portability.md)).
+    - Any package-private copy of the authority folder (`Packages\<package>\LocalCache\Local\ATestFramework`) in any app package is a conflicting anchor. It refuses admission, verification and establishment until it is removed, whether or not a real anchor exists. A virtualised anchor therefore can neither act as an authority nor allow another one to be established. A package-private area that cannot be inspected refuses.
+    - Every anchor read must resolve, through its open handle (`GetFinalPathNameByHandleW` on Windows, `/proc/self/fd` on Linux), to the real per-user location. Links, junctions and virtualisation that relocate the anchor or its folder are refused.
+    - An existing authority folder must be a real directory in place. A link, junction or non-directory there is refused by the shared boundary. Verify-only therefore refuses it without writing, and establishment refuses it before creating anything, checking again immediately before the exclusive create.
+    - Establishment checks the created file's location through its handle while the file is still empty, and writes the anchor content only after that check. If anything fails after the exclusive create (the location check, the final-path query itself, the write or the flush to disk), establishment removes the file this attempt created and refuses. It removes the file only while that path still refers to the same file, and never removes a pre-existing anchor. If that file cannot be removed, it holds no verified content and is refused as corrupt on every path until it is removed.
+    - Packaged interpreters may read the anchor and admit through it, but establishment and `--verify-only` refuse them, because their writes cannot be guaranteed to reach the real location. The supported installation interpreter on Windows is a conventional (unpackaged) Python.
+    - WSL interpreters resolve a different per-user location on the same Windows host, so admission, verification and establishment refuse under WSL.
+    - `--verify-only` reports the real anchor location, the interpreter and its package identity, and what establishment would do: write a new anchor, or retain an existing one unchanged.
+    - An anchor installed before this amendment is used unchanged. It is never relocated, recreated or re-anchored to suit the implementation.
+
 ## Rationale
 
 - **Registry over caller-supplied overrides:** Widening `require_disposable_endpoint` to accept arbitrary `machine_id` and `port` values from consumer JSON would permit silent hold evasion and shared-disk corruption.
@@ -109,6 +123,7 @@ The following requirements correct weaknesses demonstrated during review of the 
 - Provisioning a new disposable target requires explicit host-side registration and objective grant metadata before `atest` or `ManagedSession` will admit it.
 - Writable directory mounts containing symlinks or Windows junctions pointing outside the mount root or into another target's storage are refused rather than silently followed.
 - Each host requires a one-time admission authority anchor, installed as routine authorised configuration after verify-only preparation, before any disposable target is admitted.
+- On Windows the anchor can be established only from a conventional (unpackaged) Python interpreter; packaged interpreters such as the Microsoft Store Python can admit through it but not install it. Disposable admission is not available from WSL. The authority is per Windows user account.
 - Registrations created before requirement 10 (`amigaos31-a4000-indep-1` to `indep-5`) lack durable initialisation and are refused. They are held or uninitialised in any case and are preserved unchanged; they are not migrated.
 
 ### Operational Implications
@@ -135,3 +150,4 @@ The following requirements correct weaknesses demonstrated during review of the 
 - [`ADR-0012`](0012-objective-level-operator-authorisation.md)
 - [`ADR-0013`](0013-application-lifecycle-acceptance-contract.md)
 - [`docs/targets/amigaos31-winuae-reference-profile.md`](../targets/amigaos31-winuae-reference-profile.md)
+- [`docs/discovery/host-admission-authority-portability.md`](../discovery/host-admission-authority-portability.md)

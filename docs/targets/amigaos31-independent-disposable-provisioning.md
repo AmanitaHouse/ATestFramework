@@ -84,6 +84,24 @@ anchor pins:
 Neither environment variables nor consumer configuration can relocate it.
 Until it exists, every disposable admission is refused.
 
+Every interpreter uses the same real anchor location. The supported platform
+boundary is:
+
+- **Installing the anchor** (and `--verify-only`) on Windows requires a
+  conventional, unpackaged Python interpreter. The Microsoft Store Python is
+  refused however it is launched, including from a virtual environment
+  created from it. Windows may redirect its writes under the per-user folder
+  into a package-private copy (`%LOCALAPPDATA%\Packages\<package>\LocalCache`)
+  that other interpreters cannot see.
+- **Admission** works from conventional and packaged interpreters alike. Each
+  read of the anchor must resolve to the real per-user file.
+- **A package-private copy** of the `ATestFramework` authority folder, in any
+  app package, refuses admission, verification and installation until it is
+  removed. So do anchors relocated by links or junctions.
+- **WSL** resolves a different per-user location on the same host, so
+  disposable admission and installation are refused there.
+- **The authority is per Windows user account.**
+
 Installing the anchor is routine authorised configuration carried out by the
 local agent (Cursor) within an authorised objective
 ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)). It is
@@ -111,7 +129,14 @@ The prepared file has schema
 
 `--verify-only` runs every establishment check and reports the anchor that
 would be written. It writes nothing: not the anchor, not the registry root.
-It refuses any of the following:
+It reports the real anchor location, the interpreter and its package
+identity, and what installation would do (`anchor_would_be_written`, or
+`existing_anchor_retained` when an anchor is already installed). It applies
+the same location boundary as installation, and refuses any of the following:
+
+- a packaged interpreter, WSL, a package-private copy of the authority
+  folder, an authority folder that is a link or junction (even before any
+  anchor exists), or an anchor read that resolves elsewhere;
 
 - a registry root that does not exist, or is an alias;
 - a missing disposition record;

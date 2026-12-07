@@ -29,6 +29,13 @@ legacy target out of the anchor.
 ``--verify-only`` performs every establishment check and reports the anchor
 that would be written, without creating the anchor, the registry root or any
 other file. Nothing in any declared target's state is created or modified.
+It reports the real anchor location and the interpreter, and applies the same
+location boundary as establishment: it refuses from WSL, from a packaged
+Windows interpreter (for example the Microsoft Store Python), and while any
+package-private copy of the authority folder exists. When an anchor already
+exists it reports that establishment would retain it unchanged.
+
+Run this tool with a conventional (unpackaged) Python interpreter on Windows.
 
 Usage::
 
@@ -59,7 +66,6 @@ from atestframework.admit.host_authority import (  # noqa: E402
     ProtectedTargetDeclaration,
     establish_host_authority,
     load_prepared_configuration,
-    prepare_host_authority,
 )
 
 # The framework's own host state, where its tools keep sessions, the physical
@@ -137,26 +143,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scan-root", type=Path, action="append", default=[])
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args(argv)
-    anchor = host_authority.authority_file_path()
     try:
         registry_root, declarations, scan_roots = _configuration(args)
         scan_roots = _framework_boundary(declarations, scan_roots)
         if args.verify_only:
-            prepared = prepare_host_authority(
+            report = host_authority.verify_host_authority_establishment(
                 registry_root,
                 protected_targets=declarations,
                 completeness_scan_roots=scan_roots,
             )
             print(
                 json.dumps(
-                    {
-                        "status": "verified",
-                        "anchor": str(anchor),
-                        "anchor_present": anchor.exists(),
-                        "anchor_written": False,
-                        **prepared.report(),
-                        "anchor_payload": prepared.anchor_payload(),
-                    },
+                    {"status": "verified", "anchor_written": False, **report},
                     indent=2,
                 )
             )
@@ -173,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
         json.dumps(
             {
                 "status": "established",
-                "anchor": str(anchor),
+                "anchor": authority.anchor_path,
                 **authority.to_dict(),
             },
             indent=2,

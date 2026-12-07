@@ -360,12 +360,24 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   `DEFECT_DETECTION_DEMONSTRATED` verdict of run `3134c1b5`, which is unchanged
   and is not a functional application PASS.
 
-**Remaining in Phase 5:**
+**Under `HOST_ADMISSION_AUTHORITY_PORTABILITY` (returned for merge review):**
 
-- Hardening: detect or refuse a packaged (MSIX) Python interpreter when
-  writing the host admission authority anchor. On this host, Windows
-  virtualised the anchor write; the anchor was moved to the real per-user
-  location.
+- One host admission authority location for every interpreter
+  ([`ADR-0014`](adr/0014-independent-disposable-target-registration-and-admission.md),
+  requirement 14):
+  - admission, verify-only and establishment share one location boundary;
+  - a package-private (MSIX) copy of the authority folder refuses every path;
+  - anchor reads and the establishment write must resolve to the real
+    per-user location;
+  - packaged interpreters such as the Microsoft Store Python may admit but
+    never establish;
+  - WSL is refused.
+- Verified on the operator's host under conventional and packaged
+  interpreters, including a genuine reproduction of the virtualised write. The
+  installed anchor is unchanged. Record:
+  [`discovery/host-admission-authority-portability.md`](discovery/host-admission-authority-portability.md).
+
+**Remaining in Phase 5:**
 
 - Separately authorised diagnosis of the `1,480`-byte reclamation failure on
   Commodore AmigaOS 3.1 (cause not determined), and functional-pass
