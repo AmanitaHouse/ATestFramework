@@ -472,8 +472,16 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   The DOS resident list is confirmed genuinely empty.
 - Delivered as proposals only: the existing route as a candidate
   initialisation route, and a qualification policy for the AmigaOS 3.1
-  profile. Ratifying ADR-0015 and deciding whether an unidentified allocation
-  may back an application-ready baseline are reserved for the operator.
+  profile. Operator policy direction (2026-12-08) revises ADR-0015 (still
+  Proposed): independent cold/init/qualification/application results; bounded
+  profiles may support a future application-ready baseline for an unidentified
+  allocation without establishing legitimacy; five post-initialisation cycles
+  required (four demonstrated); disposition compatibility with ADR-0013/0014.
+  Next proposed objective:
+  [`discovery/qualified-application-lifecycle-acceptance-proposal.md`](discovery/qualified-application-lifecycle-acceptance-proposal.md).
+- Offline evidence-contract correction: the independent consumer evaluator now
+  distinguishes the historical nine-artefact contract from the current
+  ten-artefact contract (exactly one verified `baseline_observation`).
 
 **Remaining in Phase 5:**
 - Functional-pass application lifecycle acceptance on AmigaOS 3.1, without

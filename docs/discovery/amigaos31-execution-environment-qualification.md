@@ -348,47 +348,81 @@ The **existing route** (Workbench Execute Command requester → `NewShell` → `
 2. Run **one initialisation cycle** of the route, recorded in the initialisation account.
 3. Run **at least five qualification cycles** of the same route, evaluated under ADR-0015 section 4.
 
-Reasons: it is the only route measured; its first-use cost was reproduced exactly; its later cycles were stable; and it uses only operations already admitted. It is a **documented candidate**. It is not an avoiding route, and it does not make the 1,360 bytes legitimate.
+Reasons: it is the only route measured; its first-use cost was reproduced exactly; its later cycles were stable within the measured window; and it uses only operations already admitted. It is a **documented candidate**. It is not an avoiding route, and it does not make the 1,360 bytes legitimate.
 
-Not established: whether `NewCLI` or `NewShell FROM NIL:` retains less (untested, blocked by AD-2), and whether five qualification cycles after initialisation stay stable (`indep-9` had four).
+**Incomplete against the proposed contract:** `indep-9` demonstrated four stable post-initialisation cycles, not the five required by ADR-0015. Untested alternatives (`NewCLI`, `NewShell FROM NIL:`) are not disproved.
 
 ---
 
 ## 7. Proposed qualification policy (proposal only; ADR-0015 remains Proposed)
 
-For the AmigaOS 3.1 disposable A4000 profile:
+Operator policy direction of 2026-12-08 revises ADR-0015. Separation of cold-start, qualification and application accounting is accepted in principle. An unidentified first-use allocation need not permanently prevent application testing, but a qualified environment does **not** establish that the allocation is benign. Summary:
 
 | Element | Proposal |
 | --- | --- |
-| Initialisation account | The route's first cycle. Reported as: *"Initialisation retained 1,360 bytes (Chip 1,040, Fast 320); the owning structure is unidentified. Stable, not shown legitimate."* Its figure is a reading per run, never a constant |
-| Qualification | At least five further cycles of the same route; per-cycle and cumulative \|Δ\| ≤ 64 for total, Chip and Fast; no drift; no framework resource left after any cycle |
-| Application-ready baseline | A fresh live reading after a passing qualification, same boot and `ManagedSession`, current-run provenance; recorded beside the cold baseline; never cold minus 1,360 |
-| Cold-start | Always reported; its `CLEANUP_FAILED` against the cold baseline stays as the cold-start result |
-| Tolerance | 64 bytes everywhere; no allowance |
-| Invalidation and binding | As ADR-0015 sections 6 to 8 |
+| Independent results | Cold-start, initialisation, qualification and application results are separately identifiable. A qualified application PASS never overwrites, suppresses or reclassifies a cold-start failure |
+| Initialisation | Allowed to support a future application-ready baseline only under an explicitly approved, bounded profile. No unrestricted allowance; no hard-coded 1,360-byte exception. Every measurement retains: *"owner unidentified; stability demonstrated where supported; legitimacy not established"* |
+| Qualification | At least five complete cycles **after** the separately recorded initialisation cycle; absolute per-cycle and cumulative total/Chip/Fast ≤ 64; no drift; no accumulating framework resources; complete durable evidence. ApolloOS repeated loss remains the negative reference |
+| Disposition | Failed cold-start lifecycle runs still taint under ADR-0013/ADR-0014. Qualification must not continue after a mandatory hold or use an application-ready baseline to bypass a failed lifecycle verdict |
+| Application-ready baseline | Fresh live reading; bound to qualification evidence, target, OS, route, boot and session; beside the cold baseline; established once; no successive absorption of losses |
+| Cold-start | Always reported independently |
 
-**Operator decisions this proposal needs (not resolved here):**
-
-- whether an allocation that remains unidentified may back an application-ready baseline at all, or identification (AmiGent dependency AD-1) is a precondition (ADR-0015, unresolved matter 2);
-- ratification of ADR-0015, and any implementation of an application-ready baseline;
-- whether to admit a requester cancellation path (AD-2) or the internal `Resident`, in a later objective.
+**Next practical objective (proposal only):**
+[`qualified-application-lifecycle-acceptance-proposal.md`](qualified-application-lifecycle-acceptance-proposal.md).
+Implementation and live validation remain subject to separate authorisation.
 
 ---
 
-## 8. Dependencies and limitations
+## 8. Dependencies, deferred investigations and limitations
+
+Do not open a standalone reverse-engineering objective solely to identify the
+1,360 bytes. Retain as open findings or dependencies (to be investigated later
+only where they materially improve application testing):
 
 | Item | Status |
 | --- | --- |
-| **AD-1** (AmiGent): read-only allocation or free-list view to identify the owner | Recorded; not raised; not assumed |
-| **AD-2** (AmiGent): GadTools button labels in the UI tree, or an admitted cancellation key | Recorded; not raised |
-| Sequence A, the alternative routes and B not measured | Limitation; reported as not tested |
-| `C:Resident` not run | Limitation; the resident question is settled by the `di_DevInfo` read |
-| Only four post-initialisation cycles measured | Limitation for the proposed five-cycle minimum |
-| Target 3 consumed by an invocation error | Recorded in section 4.6; pre-launch check added |
+| Structural identity of the retained allocation | Open; AmiGent dependency **AD-1** (read-only allocation or free-list view) recorded, not raised |
+| Requester cancellation support | Open; AmiGent dependency **AD-2** recorded, not raised. Sequence A not achievable as authorised |
+| Alternative Shell-opening routes | Not tested; **not disproved** |
+| Independent `C:Resident` cross-check | Unperformed (target 3 lost to invocation error). The validated `DosInfo` pointer supports the empty resident-list reading, but the command cross-check remains open |
+| Sequence B as a separate unit | Not measured on its own target |
+| Only four post-initialisation cycles measured | Incomplete against the five-cycle qualification contract |
+| Target 3 consumed by an invocation error | Recorded in section 4.6; pre-launch `amigent_src` check added and verified against the installed package |
 
 ---
 
-## 9. Evidence
+## 9. Offline evidence-contract correction (2026-12-08)
+
+Independent source review identified an incompatibility between current-run live
+baseline provenance and the independent consumer acceptance evaluator.
+
+**Reproduction (offline, no emulator):** historical application lifecycle
+evidence retains nine durable artefacts and is still accepted
+(`DEFECT_DETECTION_DEMONSTRATED` on indep-5). The disposable adapter now also
+retains one `baseline_observation` at Stage 3. Adding that artefact through the
+actual `build_live_baseline_artefact` / `DurableRetainedArtefactStore.retain`
+path produced ten verified artefacts; the evaluator with
+`EXPECTED_DURABLE_ARTEFACTS = 9` then rejected otherwise valid evidence.
+
+**Correction:** `examples/amigaos31-independent-consumer/acceptance.py`
+distinguishes the historical nine-artefact contract from the current
+ten-artefact contract. The current contract requires exactly one
+`baseline_observation` whose digest, schema, measurement, run/session/target
+binding and Stage 3 markers agree, and whose raw `sysinfo` entails the Stage 3
+reading. Missing, duplicate, inconsistent, fabricated or foreign-domain
+artefacts are refused. Historical fixtures and verdicts are preserved byte for
+byte. Integration regressions cover current-format defect detection and
+`FUNCTIONAL_PASS`.
+
+**Preflight (installed package, no launch):** a wheel built from the branch head
+was installed non-editable; package provenance verified (122/122 modules, 131
+`RECORD` hashes). The disposable factory refuses an AmiGent checkout root
+(`amigent_src` without `amigent/__init__.py`) as a `TargetConfigError` before
+any emulator launch. The correct source root passes that check.
+
+---
+
+## 10. Evidence
 
 Fixtures: [`fixtures/amigaos31-execution-environment-qualification/`](fixtures/amigaos31-execution-environment-qualification/) (marked `-text`; `MANIFEST.json` lists the source and fixture SHA-256 of each file):
 
