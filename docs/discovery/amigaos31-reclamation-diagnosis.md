@@ -1,6 +1,6 @@
 # AmigaOS 3.1 Reclamation Diagnosis (A4000)
 
-> **Status:** In progress under `AMIGAOS31_RECLAMATION_DIAGNOSIS` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md), [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md)). Sections 1 to 3 (offline findings, corrections and the pre-registered plan) are committed and pushed **before** any emulator launch under this objective, and are not revised after execution. Results are added in section 4.
+> **Status:** Diagnosis executed under `AMIGAOS31_RECLAMATION_DIAGNOSIS` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md), [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md)); returned for independent merge review. Sections 1 to 3 (offline findings, corrections and the pre-registered plan) were committed and pushed as `f1faaea` **before** any emulator launch under this objective and are not revised after execution. Results are in section 4.
 > **Base revision:** `main` `1c9d85f` (PR #45, which closed `FRESH_DISPOSABLE_LIVE_ACCEPTANCE` with outcome `REJECTED`).
 > **Diagnostic only:** nothing in this record is an application acceptance result.
 
@@ -225,4 +225,159 @@ Contributions are reported as measured differences between labelled readings. At
 
 ## 4. Results
 
-To be added after execution.
+Each statement is labelled as **measured** (read directly from the retained evidence) or **inference**. All figures are bytes. One diagnostic run was made; "reproduced consistently" refers only to the historical runs on `indep-4`, `indep-5` and `indep-6`.
+
+### 4.1 Provenance and identifiers
+
+| Item | Value |
+| --- | --- |
+| Merged base | `main` `1c9d85f` (PR #45) |
+| Plan and implementation commit | `f1faaea506b8320081c02d02a863b7944a55d025`, pushed before launch |
+| Package | `atestframework-0.1.0rc3.dev0-py3-none-any.whl`, SHA-256 `e05970aed320171e7b0b6db457857caa748debac080f8439cf3d7ec7f52c7f74`, built with `git -c core.autocrlf=false archive` from `f1faaea`; non-editable install into the fresh venv `venv-consumer-f1faaea-lf`; 128 `RECORD` hashes verified; 119 of 119 package modules identical to the commit |
+| Target | `amigaos31-a4000-indep-7`, `127.0.0.1:16808`, provisioned 11:39:31Z with `--permit-reclamation-diagnosis`; UAE configuration SHA-256 `97cd2903…d555`; WinUAE SHA-256 `f3e55700fd811cd543fdfebf6c3221cfaa3d385828f110c6d3eb534c64503123` |
+| Pre-launch | `verify-prelaunch` admissible, disposition `CLEAN`; endpoint free; no `winuae*` process |
+| Harness invocation | `3b46479e45714a27ae6fe9664414d32d` (11:39:55Z to 11:41:32Z) |
+| Managed session | `disposable-amigaos31-a4000-indep-7-f52e8b581a47`, PID 15300 (one launch) |
+| Diagnostic run | `c16114d2-21bd-4904-8ac3-b03c48d7455b` (11:40:13Z to 11:41:31Z) |
+| Probe runs | `blocked-965e3be5-0809-402d-9061-57611bc5f20a` (consumer), `blocked-54316cd4-8b03-473d-8576-27c8c8c6df9a` (diagnostic definition) |
+| Retained diagnostic artefacts | prepare `art-reclamation_diagnostic-f0faa7f676d6bd11` (`4c53d347…`), execute `…-4fd1b29788e5a4f5` (`9bbc272d…`), cleanup `…-329e76974606835f` (`3bec60d0…`) |
+
+### 4.2 Outside-session probe validation (measured)
+
+Both probes ran outside any session with the objective named, after provisioning and before launch. Both reached the managed-session gate and were refused there, before any contact: `PREREQUISITE_BLOCKED` / `NOT_EXECUTED`, "managed session verification failed for 'amigaos31-a4000-indep-7': ATEST_MANAGED_SESSION_RECORD not set". The disposition stayed `CLEAN` after both, and the diagnostic run was then admitted normally inside the session.
+
+### 4.3 Run outcome (measured)
+
+| Item | Result |
+| --- | --- |
+| Functional | `PASS` (`C:Avail` return code 0; "Type  Available" present). Diagnostic only; not an acceptance result |
+| Infrastructure | `COMPLETED`; evidence `COMPLETE` |
+| Stage 8 | `failed`: "free_bytes variation unexplained: final=9555040 baseline=9556400 delta=1360 tolerance=64" |
+| Cleanup | `CLEANUP_FAILED`; tainted |
+| Disposition | `CLEAN` → `TAINTED` ("cleanup verification failed", taint run `c16114d2`). The target is held; it was not contacted again, recovered or cleared |
+
+The disposition was predicted in section 3.7 and is retained as it is.
+
+### 4.4 Per-operation breakdown (measured)
+
+The Stage 3 baseline is Chip 2,027,528, Fast 7,528,872, total 9,556,400; Chip largest 2,027,040, Fast largest 7,512,024. Each row is the difference from the previous labelled reading. The route rows are read with the route's screen link open; `R0` is their reference.
+
+| Reading | Operation | Δ Chip | Δ Fast | Δ total | Total vs baseline |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Runtime verification (Stage 3, screen link open) | — | 0 | −82,072 | −82,072 | −82,072 |
+| `P0`, `P1#1–3` (10 s) | Baseline, settling | 0 | 0 | 0 | 0 |
+| `P2_after_parent` | Prepare's screen link opened; `RAM:atest` created | 0 | −82,192 | −82,192 | −82,192 |
+| `P3_after_leaf_mkdir` | `RAM:atest/lifecycle-disposable/` | 0 | −120 | −120 | −82,312 |
+| `P4_after_marker_put` | 20-byte marker | 0 | −152 | −152 | −82,464 |
+| `P5_after_prepare` | Screen link closed | 0 | +82,072 | +82,072 | −392 |
+| `E0#1–3`, `E1`, `E2` | Observation only | 0 | 0 | 0 | −392 |
+| cold `R0` | Route screen link opened | 0 | −82,072 | −82,072 | −82,464 |
+| cold `S1`, `S2` | Staging drawer; script | 0 | −120, −264 | −384 | −82,848 |
+| cold `U0_shell_ready` | Execute Command requester, `NewShell` | **−5,144** | **−31,248** | **−36,392** | −119,240 |
+| cold `I0_cd` | `cd RAM:` | 0 | 0 | 0 | −119,240 |
+| cold `O3_results_read` | `C:Avail` executed; `stdout`, `rc` written | 0 | −456 | −456 | −119,696 |
+| cold `R1_shell_terminated` | `EndShell` | +4,104 | +30,928 | +35,032 | −84,664 |
+| cold `C1` (×4), `C2` | `stdout`, `rc`, script, drawer removed; absence listed | 0 | +320, +136, +264, +120 | +840 | −83,824 |
+| `E3_after_cold_route` | Screen link closed | 0 | +82,072 | +82,072 | **−1,752** |
+| warm `R0` | Route screen link opened | 0 | −82,072 | −82,072 | −83,824 |
+| warm `S1`, `S2` | Staging | 0 | −384 | −384 | −84,208 |
+| warm `U0_shell_ready` | Execute Command requester, `NewShell` | **−4,104** | **−30,928** | **−35,032** | −119,240 |
+| warm `I0`, `O3` | `cd`; `C:Avail` | 0 | 0, −456 | −456 | −119,696 |
+| warm `R1_shell_terminated` | `EndShell` | +4,104 | +30,928 | +35,032 | −84,664 |
+| warm `C1` (×4), `C2` | Staging removed | 0 | +840 | +840 | −83,824 |
+| `E3_after_warm_route` | Screen link closed | 0 | +82,072 | +82,072 | **−1,752** |
+| `K1_after_marker_delete` | Cleanup's screen link opened; marker removed | 0 | −81,920 | −81,920 | −83,672 |
+| `K2_after_leaf_delete` | Workspace directory removed | 0 | +120 | +120 | −83,552 |
+| `K3_after_parent_release` | `RAM:atest` removed (`created_owned` → `removed`) | 0 | +120 | +120 | −83,432 |
+| `K4_final_observation` | Screen link closed | 0 | +82,072 | +82,072 | **−1,360** |
+| Stage 8 read | Unchanged reclaim verification | — | — | — | −1,360 |
+
+Final: Chip 2,026,488 (−1,040), Fast 7,528,552 (−320), total 9,555,040 (−1,360).
+
+**Fragmentation (measured):** the Fast largest block is 7,512,024 at the baseline and at `K4`, with each screen-link opening lowering it to 7,430,088 temporarily. The Chip largest block falls from 2,027,040 to 2,025,992 (−1,048) across the cold route and ends at 2,026,288 (−752). During the routes the Chip largest block also changes by ±296 at `S1`, `I0` and `R1` while Chip free is unchanged. That fluctuation is not explained (section 4.7). The exec free-list map could not be read (section 4.6).
+
+### 4.5 Inventories, ownership and structural comparisons (measured)
+
+| Comparison | `RAM:` inventory (names, sizes, dates, protection) | Tasks | Loaded libraries, devices, resources (with open counts) | Public ports | DOS residents, task array, CLI tables |
+| --- | --- | --- | --- | --- | --- |
+| `P0` (after baseline) → `P5` (after preparation) | +`atest`, +`atest/lifecycle-disposable`, +`owned-marker` (20 bytes) | unchanged | unchanged | unchanged | unchanged |
+| `E1` → `E3_after_cold_route` | unchanged (staging created and removed inside the route) | unchanged | unchanged | unchanged | unchanged |
+| `E3_after_cold_route` → `E3_after_warm_route` | unchanged | unchanged | unchanged | unchanged | unchanged |
+| `P0` → `K4` (final) | **identical** | identical set | identical | identical (`AMIGENT`, `ConClip.rendezvous`) | identical (20-slot task array, 2 used; no residents read) |
+
+- **Inventory at the four points:** before preparation (`P0`): 48 entries (`ENV` with its 45 files and drawers, `Clipboards`, `T`), all pre-existing and system-owned. After preparation (`P5`): 51, the three framework entries added. After execution (`E3`, both routes): 51, unchanged. After cleanup (`K4`): 48, identical to `P0` in every recorded field. Nothing was created in `RAM:T`, `ENV:` or `Clipboards` by the routes. No resource of unestablished ownership appeared, so nothing was retained, deleted or refused on ownership grounds.
+- **Ownership events:** the parent was observed absent and created (`created_owned`, 11:40:37Z) and removed by the corrected release path (`removed`, 11:41:28Z). The route staging drawer and its three files were created and removed on both routes and listed absent.
+- **Tasks:** 16 entries at every full observation; the sets are identical. Raw lines differ only in order. The "amigentd channel" process is per connection and is present in every observation.
+- **Volumes:** `Ram Disk:` usage is 93,184 at `P0` and `K4`. `System:` and `Work:` are host-backed directories whose free space follows the host disk; their changes are not target memory.
+- **Allocation versus file size:** framework file sizes are not their allocation. The 20-byte marker cost 152 bytes and the empty directories 120 bytes each; `stdout` (184 bytes read) and `rc` cost 320 and 136 bytes. Every framework allocation was returned in full (P3/P4 against K1/K2; S1/S2/O3 against C1).
+- **Observation effects:** every full observation's bracketing `sysinfo` readings are equal before and after (`P0`, `P5`, `E1`, `E3` ×2, `K4`). Three back-to-back light samples (`E0`) and three settling samples 5 s apart (`P1`) are identical. The hook flags (`text`, `debug`, `note`) are `1` at every reading. The screen link costs 82,072 bytes of Fast memory whenever it is open, and the amount is returned in full each time it closes.
+
+### 4.6 Hypotheses
+
+| Id | Verdict | Evidence for | Evidence against | Basis |
+| --- | --- | --- | --- | --- |
+| H1 parent | **Supported: 120 bytes; corrected** | `P2` includes −120 beyond the screen link; `K3` restores +120 after the parent is removed | — | Measured |
+| H2 first Shell | **Supported: 1,360 bytes (Chip 1,040, Fast 320)** | Cold `U0` takes 1,360 more than warm `U0`; both `R1` return exactly 35,032; the cold route retains −1,360 and the warm route 0 | No CLI-table, task-array, task, port, library or resident change explains the amount | Measured amount; attribution to a one-time allocation in the first Shell creation path is inference |
+| H3 loaded modules | Not supported | — | `LOADED` identical, open counts included | Measured |
+| H4 `RAM:` files | Not supported | — | Inventory identical at `P0` and `K4`; no `RAM:T`, `ENV:` or `Clipboards` change after either route | Measured |
+| H5 residents | Not supported, under the implemented read | — | Resident list, task array and CLI tables identical | Measured; the resident list read as empty throughout and is not independently cross-checked (section 4.7) |
+| H6 observation interference | Not supported | — | `E0`, `E1`/`E2` and every full observation's bracket identical | Measured at `sysinfo` granularity |
+| H7 settling or screen link | **Settling: not supported. Screen link: confirmed as the 82,072-byte runtime-verification difference; no effect on the reclaim figure** | Runtime verification (link open) reads 9,474,328; `R0`, `P2` and `K1` each show the same 82,072 Fast decrease, released in full | `P1` stable; the baseline and the final reading are both taken with the link closed | Measured |
+| H8 actual leak | Weakened | — | The warm route retains 0; the shortfall occurs once, not per execution | Measured. A one-time loss inside the OS cannot be distinguished from a cache without the free list (section 4.7) |
+| H9 tasks or ports | Not supported | — | Task set and public ports identical at `P0` and `K4` | Measured |
+
+### 4.7 Attribution and classification
+
+**The historical 1,480 bytes (inference from measured parts).** Under the same Echo Shell route with `C:Avail`, run once with the parent left in place, the measured components are:
+
+- 120 bytes: the `RAM:atest` parent. **Incomplete framework cleanup.** Measured on `indep-7`, corrected in section 2.1 and verified live (`K3`).
+- 1,360 bytes: the first Shell creation (Workbench "Execute Command" requester, then `NewShell`), Chip 1,040 and Fast 320. **OS allocations or caching**, by inference. It is retained after `EndShell`, is not repeated by a second identical Shell in the same boot, and corresponds to no framework-owned, application-owned or other observable structure.
+
+\(120 + 1{,}360 = 1{,}480\), the historical figure. That the historical runs had the same composition is an inference; only `indep-7` was measured at this granularity.
+
+**Not supported by the evidence:**
+
+- **Incomplete application cleanup:** `C:Avail`'s only footprint is its redirected output, returned in full.
+- **Measurement interference:** none detected.
+- **Legitimately retained framework resources:** none remain.
+- **Actual leak per execution:** the warm route retains 0.
+
+**Remaining unexplained difference.** The structural identity of the 1,360 bytes (Chip 1,040, Fast 320) is not established. Its allocation occurs during `U0` on first use. The extra is visible before `C:Avail` runs and it outlives `EndShell`. The available observations cannot say which component owns it: the Execute Command requester, the console window, `NewShell`, the console handler or something else. Specific limitations:
+
+- **The free-list walk was refused, as predicted.** "only RAM exec manages and the Kickstart ROM, at most 64 KB", `unsupported` at every full observation. No block address, size or contents were obtained.
+- **The DOS resident list read as empty.** On AmigaOS 3.1 the `Resident` command would normally show internal entries. The read (`rn_Info` → `di_ResList`) is consistent across the run but not independently cross-checked, so H5 is "no change under the implemented read".
+- **Chip largest-block fluctuation:** the ±296-byte changes with Chip free unchanged are not explained. `sysinfo` reads `AvailMem` without `Forbid()`.
+- **A single run:** cold and warm routes once each. Whether a third Shell also retains 0 bytes was not measured.
+
+Discriminating further between "OS cache" and "one-time OS loss" needs either an exec free-list read that `PEEK` currently refuses, or Shell-opening variations such as `NewShell` without the requester. Neither is within this objective's grant, and neither is proposed here.
+
+### 4.8 Separately recorded defects (not corrected under this objective)
+
+- **`_free_port` race** in `tests/unit/test_independent_disposable_admission.py` (section 1.3, finding 7). No change in this pull request.
+- **Baseline evidence labelled `fictional: true`.** The disposable lifecycle adapter provides no `public_baseline_metadata`, so the runner's Stage 3 evidence (`03_baseline.json`) falls back to its default `fictional: true`. The 9,556,400 figure is a live `sysinfo` reading. The same label is in `indep-6` run `3f9056f2`. It does not change any measured figure or verdict. It is recorded here and not corrected, because correcting it would alter evidence semantics outside this objective.
+
+### 4.9 Teardown and preservation (measured)
+
+- **Teardown:** `COMPLETED_TEARDOWN_VERIFIED`. Graceful `window_close`, not forced; exit code 0; process and descendants gone; endpoint released with no listeners; session record persisted. 0 `winuae*` processes after the run (11:45:03Z).
+- **Unchanged after the run** (`protected-after.json`):
+  - the installed authority anchor (`d4fa3f88…3577`);
+  - all 13 protected records: legacy, preserved copy, the `indep-2` to `indep-6` dispositions and the `indep-1` to `indep-6` registry entries;
+  - local and remote tags `v0.1.0rc1` (`a2c483e` → `43efdd7`) and `v0.1.0rc2` (`6c5259a` → `468cf49`);
+  - `ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES = 64`.
+- **Not done:** no hold cleared, no historical target modified or recovered, no physical ApolloOS contact, no `EXEC`, no parallel orchestration, no authority re-establishment and no release.
+
+### 4.10 Retained evidence
+
+`docs/discovery/fixtures/amigaos31-reclamation-diagnosis/` (`-text`):
+
+- **Normalised:** `install-provenance.json` and `admission-after-provision.json`, with the user-profile path replaced by `%USERPROFILE%`.
+- **Byte-for-byte copies:**
+  - `provision-stdout.json`, `protected-before.json` and `protected-after.json`;
+  - `summary-diagnosis.json` (SHA-256 `f53e2603…8077`);
+  - the invocation's session envelope, inner report and target configurations;
+  - the `indep-7` disposition evidence for both probe runs and run `c16114d2`, including the three diagnostic artefacts.
+- **Not included:** the per-target key; captured memory has it redacted.
+
+### 4.11 Conclusion
+
+The 1,480-byte shortfall reproduced consistently on earlier targets decomposes, on `indep-7`, into 120 bytes of incomplete framework cleanup (corrected) and 1,360 bytes retained once by the first Shell creation (OS allocation or caching, by inference; structure unidentified). With the correction, this workload still exceeds the unchanged 64-byte tolerance by the first-Shell amount whenever the route is the first Shell after the baseline. This record makes no functional acceptance claim. Any acceptance run needs a separately authorised target and objective. How to treat a one-time OS allocation made by the route itself is a requirements question for the operator. It is not resolved here, and the tolerance and baseline remain unchanged.

@@ -401,7 +401,7 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
 - Record:
   [`discovery/fresh-disposable-live-acceptance.md`](discovery/fresh-disposable-live-acceptance.md).
 
-**Under `AMIGAOS31_RECLAMATION_DIAGNOSIS` (in progress):**
+**Under `AMIGAOS31_RECLAMATION_DIAGNOSIS` (executed; returned for merge review):**
 
 - Offline review of the measurement, preparation, execution and cleanup
   paths. The workspace parent `RAM:atest` was created after the baseline and
@@ -413,19 +413,33 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   indicators, `RAM:` inventories, tasks, libraries, ports, DOS residents and
   CLI tables. It is never an acceptance result, and the unchanged Stage 8
   reclaim verification still applies.
-- Plan pre-registered before any launch: at most one fresh target, one
-  diagnostic run. Record:
+- Plan pre-registered and pushed (`f1faaea`) before any launch: one fresh
+  target, one diagnostic run. Record:
   [`discovery/amigaos31-reclamation-diagnosis.md`](discovery/amigaos31-reclamation-diagnosis.md).
+- Executed on `amigaos31-a4000-indep-7` (run `c16114d2`, session
+  `disposable-amigaos31-a4000-indep-7-f52e8b581a47`, teardown verified). The
+  corrected outside-session probe was validated live: it reached the
+  managed-session gate and was refused before contact.
+- Measured: the 1,480 bytes on this route decompose into 120 bytes for the
+  `RAM:atest` parent (framework cleanup defect, corrected and verified live)
+  and 1,360 bytes (Chip 1,040, Fast 320) retained once by the first Shell
+  creation. A second identical Shell retains 0. No file, task, port, library
+  or resident change accounts for the 1,360 bytes. Their classification as
+  OS allocation or caching is inference, and their structure is unidentified.
+  No observation interference was measured.
+- Outcome: `CLEANUP_FAILED` (Δ 1,360 against the unchanged 64-byte
+  tolerance); `indep-7` held `TAINTED`, not recovered. Diagnostic only; no
+  acceptance claim.
 
 **Remaining in Phase 5:**
 
-- Attribution of the `1,480`-byte reclamation shortfall on Commodore AmigaOS
-  3.1, reproduced consistently on `indep-4`, `indep-5` and `indep-6`
-  (`AMIGAOS31_RECLAMATION_DIAGNOSIS`, in progress).
+- Identification of the 1,360 bytes retained by the first Shell creation on
+  Commodore AmigaOS 3.1, and an operator decision on how the reclamation
+  requirement treats a one-time OS allocation caused by the route itself
+  (tolerance and baseline unchanged until then).
 - Functional-pass application lifecycle acceptance on AmigaOS 3.1, without
-  weakening the 64-byte reclamation gate or pre-warming the Shell.
-- Live validation of the corrected outside-session probe on a fresh target
-  (scheduled in the diagnosis pre-launch checks).
+  weakening the 64-byte reclamation gate or pre-warming the Shell (requires
+  a separately authorised target).
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.

@@ -1,0 +1,147 @@
+{
+  "name": "prepare",
+  "stage": 4,
+  "payload": {
+    "phase": "prepare",
+    "paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "owned_paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "free_bytes": 9556400,
+    "workspace_parent": {
+      "path": "RAM:atest",
+      "owned": true,
+      "events": [
+        {
+          "event": "acquire",
+          "path": "RAM:atest",
+          "observed_at": "2026-12-07T11:40:37Z",
+          "outcome": "created_owned"
+        }
+      ]
+    },
+    "reclamation_diagnostic": {
+      "schema": "atestframework.reclamation_diagnostic.v1",
+      "diagnostic_only": true,
+      "stage": "prepare",
+      "artefacts": [
+        {
+          "stage": "prepare",
+          "artefact_id": "art-reclamation_diagnostic-f0faa7f676d6bd11",
+          "content_digest": "4c53d347f291bd06a2b9280e47df9b21cb417c2377fbcaa67d1e8ccd4ad1d367"
+        }
+      ],
+      "timeline": [
+        {
+          "seq": 1,
+          "label": "P0_after_baseline",
+          "kind": "full",
+          "chip_free": 2027528,
+          "fast_free": 7528872,
+          "total_free": 9556400,
+          "chip_largest": 2027040,
+          "fast_largest": 7512024,
+          "delta_from_baseline": 0,
+          "delta_from_previous": null,
+          "error": null
+        },
+        {
+          "seq": 2,
+          "label": "P1_settling#1",
+          "kind": "light",
+          "chip_free": 2027528,
+          "fast_free": 7528872,
+          "total_free": 9556400,
+          "chip_largest": 2027040,
+          "fast_largest": 7512024,
+          "delta_from_baseline": 0,
+          "delta_from_previous": 0,
+          "error": null
+        },
+        {
+          "seq": 3,
+          "label": "P1_settling#2",
+          "kind": "light",
+          "chip_free": 2027528,
+          "fast_free": 7528872,
+          "total_free": 9556400,
+          "chip_largest": 2027040,
+          "fast_largest": 7512024,
+          "delta_from_baseline": 0,
+          "delta_from_previous": 0,
+          "error": null
+        },
+        {
+          "seq": 4,
+          "label": "P1_settling#3",
+          "kind": "light",
+          "chip_free": 2027528,
+          "fast_free": 7528872,
+          "total_free": 9556400,
+          "chip_largest": 2027040,
+          "fast_largest": 7512024,
+          "delta_from_baseline": 0,
+          "delta_from_previous": 0,
+          "error": null
+        },
+        {
+          "seq": 5,
+          "label": "P2_after_parent",
+          "kind": "light",
+          "chip_free": 2027528,
+          "fast_free": 7446680,
+          "total_free": 9474208,
+          "chip_largest": 2027040,
+          "fast_largest": 7430088,
+          "delta_from_baseline": -82192,
+          "delta_from_previous": -82192,
+          "error": null
+        },
+        {
+          "seq": 6,
+          "label": "P3_after_leaf_mkdir",
+          "kind": "light",
+          "chip_free": 2027528,
+          "fast_free": 7446560,
+          "total_free": 9474088,
+          "chip_largest": 2027040,
+          "fast_largest": 7430088,
+          "delta_from_baseline": -82312,
+          "delta_from_previous": -120,
+          "error": null
+        },
+        {
+          "seq": 7,
+          "label": "P4_after_marker_put",
+          "kind": "light",
+          "chip_free": 2027528,
+          "fast_free": 7446408,
+          "total_free": 9473936,
+          "chip_largest": 2027040,
+          "fast_largest": 7430088,
+          "delta_from_baseline": -82464,
+          "delta_from_previous": -152,
+          "error": null
+        },
+        {
+          "seq": 8,
+          "label": "P5_after_prepare",
+          "kind": "full",
+          "chip_free": 2027528,
+          "fast_free": 7528480,
+          "total_free": 9556008,
+          "chip_largest": 2027040,
+          "fast_largest": 7512024,
+          "delta_from_baseline": -392,
+          "delta_from_previous": 82072,
+          "error": null
+        }
+      ]
+    }
+  },
+  "note": ""
+}

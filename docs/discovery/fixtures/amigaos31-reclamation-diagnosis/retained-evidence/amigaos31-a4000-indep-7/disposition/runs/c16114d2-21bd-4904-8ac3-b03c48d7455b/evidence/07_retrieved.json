@@ -1,0 +1,121 @@
+{
+  "name": "retrieved",
+  "stage": 7,
+  "payload": {
+    "stdout": "Type  Available    In-Use   Maximum   Largest\nchip    2022384     70672   2093056   2021888\nfast    7429560    959048   8388608   7411008\ntotal   9451944   1029720  10481664   7411008",
+    "baseline": {
+      "free_bytes": 9556400,
+      "paths": [
+        "RAM:atest/lifecycle-disposable/",
+        "RAM:atest/lifecycle-disposable/owned-marker"
+      ],
+      "environment": "workbench",
+      "runtime_verification": {
+        "verified_at": "2026-12-07T11:40:21Z",
+        "os_sysinfo": {
+          "chip_free": "2027528",
+          "chip_total": "2093056",
+          "chip_largest": "2027336",
+          "fast_free": "7446800",
+          "fast_total": "8388608",
+          "fast_largest": "7430088",
+          "total_free": "9474328",
+          "screen_paused": "0",
+          "uptime": "18",
+          "daemon_uptime": "8",
+          "exec_version": "40.10",
+          "kickstart": "40.68",
+          "bsdsocket": "4.1",
+          "graphics": "40.24",
+          "cpu": "68040",
+          "attn_flags": "32895",
+          "deflate_fast": "13970",
+          "deflate_best": "6178",
+          "inflate": "16351",
+          "text": "1",
+          "debug": "1",
+          "note": "1",
+          "readfrom": "1",
+          "loaded": "1",
+          "poke": "0",
+          "probe": "1",
+          "emu68": "0",
+          "execbase": "07800810",
+          "self": "System:C/amigentd",
+          "zz9000": "0",
+          "ports": "AMIGENT|ConClip.rendezvous",
+          "tasks": "console.device|UAE fs automounter|\u00ab ConClip \u00bb|amigentd reader|ramlib|\u00ab IPrefs \u00bb|DF0|Workbench|RAM|DH1|input.device|trackdisk.device|DH0|amigentd|UAE fs worker"
+        },
+        "os_identity_markers": {
+          "kickstart": "40.68",
+          "cpu": "68040",
+          "chip_free": "2027528",
+          "fast_free": "7446800",
+          "total_free": "9474328",
+          "chip_total": "2093056",
+          "fast_total": "8388608"
+        },
+        "volumes": [
+          {
+            "name": "Ram Disk:",
+            "used": 93184,
+            "free": 0,
+            "capacity": 93184,
+            "blocksize": 1024
+          },
+          {
+            "name": "Work:",
+            "used": 398791213056,
+            "free": 601395068928,
+            "capacity": 1000186281984,
+            "blocksize": 32768
+          },
+          {
+            "name": "System:",
+            "used": 398791213056,
+            "free": 601395068928,
+            "capacity": 1000186281984,
+            "blocksize": 32768
+          }
+        ],
+        "amigent_capabilities_verified": [
+          "sysinfo",
+          "volumes",
+          "tasks",
+          "list_dir",
+          "screen_text",
+          "ui_tree"
+        ],
+        "screen_health": {
+          "quality": "verified_healthy",
+          "healthy": true,
+          "excerpt": "window '' 07802774 (0,11 640x245) active\n  (5,39) Ram Disk\n  (21,74) Work\n  (25,108) System\n  (8,143) DF0:????\nnote: text drawn as pictures (icons, many buttons, games) is not here; take a screenshot of the part you need when this is not enough"
+        },
+        "ui_window_count": 1,
+        "ram_entry_count": 3,
+        "tasks": {
+          "task_count": 16,
+          "interactive_shell_tasks": []
+        },
+        "resource_baseline": {
+          "free_bytes": 9474328,
+          "reserve_bytes": 1048576,
+          "source": "sysinfo.total_free"
+        }
+      },
+      "session_admission": {
+        "machine_id": "amigaos31-a4000-indep-7",
+        "objective_id": "AMIGAOS31_RECLAMATION_DIAGNOSIS",
+        "session_id": "disposable-amigaos31-a4000-indep-7-f52e8b581a47",
+        "session_pid": 15300,
+        "session_creation_token": "win:134411172006580408",
+        "process_cmdline_detail": "verified pid=15300 config=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-7\\amigaos31-a4000-indep-7.uae",
+        "endpoint": {
+          "host": "127.0.0.1",
+          "port": 16808
+        }
+      }
+    }
+  },
+  "note": ""
+}

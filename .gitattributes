@@ -6,3 +6,4 @@ tools/*.sh text eol=lf
 # Retained execution evidence is digest-verified and must be preserved byte for byte.
 docs/discovery/fixtures/independent-disposable-target-admission/** -text
 docs/discovery/fixtures/fresh-disposable-live-acceptance/** -text
+docs/discovery/fixtures/amigaos31-reclamation-diagnosis/** -text
