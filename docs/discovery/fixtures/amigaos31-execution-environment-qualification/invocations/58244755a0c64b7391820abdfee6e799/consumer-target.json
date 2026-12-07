@@ -1,0 +1,8 @@
+{
+  "adapter": "disposable_lifecycle",
+  "target_id": "consumer-amigaos31-environment-qualification",
+  "registered_target": "amigaos31-a4000-indep-10",
+  "adapter_options": {
+    "amigent_src": "D:\\Development\\per\\amigent"
+  }
+}

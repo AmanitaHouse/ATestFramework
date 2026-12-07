@@ -36,6 +36,7 @@ KNOWN_OPS = frozenset({
     "observe_confined_shell_app",
     "observe_application_lifecycle",
     "diagnose_reclamation",
+    "qualify_execution_environment",
 })
 
 # Read-only structured observation ops (never mutate target scratch).
@@ -59,6 +60,7 @@ LIFECYCLE_OPS = frozenset({
 # Reclamation diagnostics: instrumented disposable workload, never acceptance.
 DIAGNOSTIC_OPS = frozenset({
     "diagnose_reclamation",
+    "qualify_execution_environment",
 })
 
 KNOWN_ASSERTIONS = frozenset({

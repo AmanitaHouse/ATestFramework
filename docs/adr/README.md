@@ -108,3 +108,4 @@ Open questions, uncertainties, or follow-up decisions intentionally deferred.
 | [ADR-0012](0012-objective-level-operator-authorisation.md) | Objective-Level Operator Authorisation | Accepted | Agreed Requirement | 2026-12-05 |
 | [ADR-0013](0013-application-lifecycle-acceptance-contract.md) | Application Lifecycle Acceptance Contract | Accepted (offline foundation) | Agreed Requirement | 2026-12-06 |
 | [ADR-0014](0014-independent-disposable-target-registration-and-admission.md) | Independent Disposable Target Registration and Admission | Accepted | Agreed Requirement | 2026-12-06 |
+| [ADR-0015](0015-execution-environment-initialisation-and-qualification.md) | Execution Environment Initialisation and Qualification | Proposed (draft; not ratified) | Proposal | 2026-12-07 |

@@ -1,0 +1,53 @@
+{
+  "run_id": "d0134671-8bf0-43f2-a873-b6f948b962e7",
+  "test_id": "amigaos31.indep.environment_qualification",
+  "target_id": "consumer-amigaos31-environment-qualification",
+  "functional": "NOT_EXECUTED",
+  "infrastructure": "SETUP_FAILED",
+  "cleanup": "UNCERTAIN",
+  "evidence_completeness": "COMPLETE",
+  "stages": [
+    {
+      "stage": 1,
+      "name": "capability_and_prerequisite_checks",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 2,
+      "name": "resource_and_safety_checks",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 3,
+      "name": "capture_initial_state",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 4,
+      "name": "prepare_test_environment",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 5,
+      "name": "execute_test",
+      "status": "failed",
+      "detail": "qualification plan 'P1' halted: Q1A: UNCERTAIN-HALT requester Cancel gadget not uniquely identified (0 found)"
+    },
+    {
+      "stage": 9,
+      "name": "record_result",
+      "status": "completed",
+      "detail": ""
+    }
+  ],
+  "messages": [
+    "qualification plan 'P1' halted: Q1A: UNCERTAIN-HALT requester Cancel gadget not uniquely identified (0 found)"
+  ],
+  "tainted": true,
+  "taint_reason": "qualification plan 'P1' halted: Q1A: UNCERTAIN-HALT requester Cancel gadget not uniquely identified (0 found)",
+  "disposition_persist_failed": false
+}

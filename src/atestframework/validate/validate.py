@@ -279,6 +279,25 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                 raise ValidationError(
                     f"{field}: diagnose_reclamation is only admitted in execute"
                 )
+        elif name == "qualify_execution_environment":
+            from atestframework.qualification_plans import PLANS
+
+            unknown = set(op.args) - {"plan"}
+            if unknown:
+                raise ValidationError(
+                    f"{field}: qualify_execution_environment unknown args "
+                    f"refused: {sorted(unknown)}"
+                )
+            _require_arg(op, field, "plan")
+            if op.args["plan"] not in PLANS:
+                raise ValidationError(
+                    f"{field}: qualify_execution_environment plan "
+                    f"{op.args['plan']!r} is not pre-registered"
+                )
+            if field in {"prepare", "cleanup"}:
+                raise ValidationError(
+                    f"{field}: qualify_execution_environment is only admitted in execute"
+                )
         elif name == "observe_amiga_dos_regression":
             unknown = set(op.args) - OBSERVE_AMIGA_DOS_REGRESSION_ARGS
             if unknown:
@@ -400,14 +419,15 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
                 "behavioural ops (no micro-app admission exception)"
             )
 
-    if any(op.op.lower() in DIAGNOSTIC_OPS for op in defn.execute):
+    diagnostic = [op.op.lower() for op in defn.execute if op.op.lower() in DIAGNOSTIC_OPS]
+    if diagnostic:
         if lifecycle:
             raise ValidationError(
-                "diagnose_reclamation cannot be an application lifecycle test"
+                f"{diagnostic[0]} cannot be an application lifecycle test"
             )
         if len(defn.execute) != 1:
             raise ValidationError(
-                "diagnose_reclamation must be the only execute operation"
+                f"{diagnostic[0]} must be the only execute operation"
             )
 
     observation_ops = [

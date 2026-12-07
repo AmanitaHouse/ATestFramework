@@ -1,0 +1,211 @@
+{
+  "schema": "atestframework.amigaos31_environment_qualification.v1",
+  "diagnostic_only": true,
+  "acceptance_result": null,
+  "recorded_at": "2026-12-07T13:28:02Z",
+  "expected_git_commit": "b8ae29703108b101c44e9e62e80ee90c0e00601b",
+  "objective_id": "AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION",
+  "plan": "P3-requester-command-resident",
+  "plan_spec_sha256": "c28e074895e869aa3a53dca787db435618475eb7e8cf2700a87cf069fbd6eea2",
+  "registered_target": {
+    "machine_id": "amigaos31-a4000-indep-10",
+    "endpoint": "127.0.0.1:16811",
+    "emulator_exe": "D:\\Program Files\\WinUAE\\winuae64.exe",
+    "emulator_sha256": "f3e55700fd811cd543fdfebf6c3221cfaa3d385828f110c6d3eb534c64503123",
+    "config_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-10\\amigaos31-a4000-indep-10.uae",
+    "config_sha256": "e9f980d841f8baf9c93e46ab49635fadf127d3b5fb1e12ef625ef1766d8a251d",
+    "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-10\\disposition",
+    "provenance": {
+      "source_kind": "clean_commodore_amigaos31_host_tree",
+      "source_description": "Provisioned from read-only Commodore AmigaOS 3.1 (Kickstart 40.68 / Workbench 40.42, Cloanto Classic Support Startup-Sequence 40.5) host tree with workstation developer customisations excluded, dedicated amigentd binary and fresh per-target key; not cloned from held target.",
+      "base_os_reference": "Commodore AmigaOS 3.1 (Kickstart 40.68 A4000 / Workbench 40.42)",
+      "provisioned_at": "2026-12-07T13:27:15Z",
+      "daemon_sha256": "6d5f6d0e9e91b37eeb75c1d5fd379781826e587d82bd93fbf414656bd5d8466a",
+      "source_paths": [
+        "D:\\Development\\per\\amiga\\A4000Test\\DH0",
+        "D:\\Development\\per\\amiga\\amiga-os-310-a4000.rom",
+        "D:\\Development\\per\\amigent\\src\\amigent\\amiga\\bin\\amigentd",
+        "D:\\Program Files\\WinUAE\\winuae64.exe"
+      ],
+      "cloned_from_held_target": false,
+      "notes": [
+        "copied_files=363",
+        "excluded_dev_files=['S/UserStartup', 'S/sasc', 'WBStartup/StormScreenManager', 'WBStartup/StormScreenManager.info']",
+        "base_avail_sha256=8989be3d11118c5a028bdd9179dac4f2e7ebf3ef692a4632b1c9b37fff5c1ccd",
+        "base_version_sha256=3d9492e2bc4241ecfb3009fa362442766a96c624ff8be27c437558e6290f00c7"
+      ]
+    }
+  },
+  "installation": {
+    "installed_version": "0.1.0rc3.dev0",
+    "published_rc2_version": "0.1.0rc2",
+    "wheel_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\dist-b8ae297-lf\\atestframework-0.1.0rc3.dev0-py3-none-any.whl",
+    "wheel_sha256": "748e1e166da3543985757866d2f405a2eadba7190497711b7df7c67aaf69e7dd",
+    "published_rc2_wheel_sha256": "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225",
+    "distinct_from_rc2": true,
+    "editable": false,
+    "module_file": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-b8ae297-lf\\Lib\\site-packages\\atestframework\\__init__.py",
+    "venv_prefix": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-b8ae297-lf"
+  },
+  "prelaunch": {
+    "verify_prelaunch_exit_code": 0,
+    "verify_prelaunch_stdout": "{\n  \"status\": \"admissible\",\n  \"machine_id\": \"amigaos31-a4000-indep-10\",\n  \"objective_id\": \"AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION\",\n  \"endpoint\": {\n    \"host\": \"127.0.0.1\",\n    \"port\": 16811\n  },\n  \"authoritative_disposition_dir\": \"D:\\\\Development\\\\per\\\\ATestFramework\\\\.atestframework\\\\host-state\\\\independent-disposable\\\\amigaos31-a4000-indep-10\\\\disposition\",\n  \"writable_paths\": [\n    \"D:\\\\Development\\\\per\\\\ATestFramework\\\\.atestframework\\\\host-state\\\\independent-disposable\\\\amigaos31-a4000-indep-10\\\\DH0\",\n    \"D:\\\\Development\\\\per\\\\ATestFramework\\\\.atestframework\\\\host-state\\\\independent-disposable\\\\amigaos31-a4000-indep-10\\\\DH1\"\n  ]\n}",
+    "verify_prelaunch_stderr": "",
+    "endpoint_listeners_before": 0,
+    "consumer_outside_session_probe": {
+      "exit_code": 1,
+      "run_id": "blocked-11bd6443-5177-4fc8-a2bb-d11e52fb6fc8",
+      "infrastructure": "PREREQUISITE_BLOCKED",
+      "functional": "NOT_EXECUTED",
+      "messages": [
+        "managed session verification failed for 'amigaos31-a4000-indep-10': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+      ],
+      "stderr": "run_id=blocked-11bd6443-5177-4fc8-a2bb-d11e52fb6fc8\nadapter=disposable_lifecycle\ntarget_id=amigaos31-a4000-indep-10\nmachine_id=amigaos31-a4000-indep-10\nevidence_dir=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-10\\disposition\\runs\\blocked-11bd6443-5177-4fc8-a2bb-d11e52fb6fc8",
+      "refused_at_session_gate_before_contact": true,
+      "refusal": "managed session verification failed for 'amigaos31-a4000-indep-10': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+    },
+    "qualification_outside_session_probe": {
+      "exit_code": 1,
+      "run_id": "blocked-d5362611-93dd-4952-bde6-7903b91a0443",
+      "infrastructure": "PREREQUISITE_BLOCKED",
+      "functional": "NOT_EXECUTED",
+      "messages": [
+        "managed session verification failed for 'amigaos31-a4000-indep-10': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+      ],
+      "stderr": "run_id=blocked-d5362611-93dd-4952-bde6-7903b91a0443\nadapter=disposable_lifecycle\ntarget_id=amigaos31-a4000-indep-10\nmachine_id=amigaos31-a4000-indep-10\nevidence_dir=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-10\\disposition\\runs\\blocked-d5362611-93dd-4952-bde6-7903b91a0443",
+      "refused_at_session_gate_before_contact": true,
+      "refusal": "managed session verification failed for 'amigaos31-a4000-indep-10': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+    }
+  },
+  "protected_records_before": {
+    "disposable-amigaos-a4000": "6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b",
+    "amigaos31-a4000-indep-2": "14f717e69f8c81d922c4bb7f206ea653136dfd7529e6bea758b4c73e6a74a864",
+    "amigaos31-a4000-indep-3": "8a90cb0581dbb44119f42f55d1a9ad16515df18f58aeb47884f888b038765776",
+    "amigaos31-a4000-indep-4": "ea93bda9c0b5be28415b091fd7954bac7f250ed895bd8961d38df00b564fe723",
+    "amigaos31-a4000-indep-5": "29f189308b053723ec5a92b7125da1b99091b96f4ad7f5bbb1fde7607f4c6cc9",
+    "amigaos31-a4000-indep-6": "3bbab63c25090b1543250f8e03b70964fb1b3563f9a34f873db221c441565e58",
+    "amigaos31-a4000-indep-7": "2cd1d99aa8d6d5e02d7eb61362f8b12c0ffdfaf3d64963e801582d675cf7e6cb",
+    "amigaos31-a4000-indep-8": "505611b38bd59b2967d9ec7458f42fbef391afda113a0991bb76ff3bab130a19",
+    "amigaos31-a4000-indep-9": "d6567df3876530fa78cd24f4b90d8b4fbbbd41af5b521212201279a6e97465a6"
+  },
+  "launched": true,
+  "managed_session": {
+    "cli_exit_code": 0,
+    "status": "COMPLETED_TEARDOWN_VERIFIED",
+    "session_id": "disposable-amigaos31-a4000-indep-10-e2d66adbbb5f",
+    "process_verification": {
+      "ok": true,
+      "pid": 30448,
+      "creation_token": "win:134411236838906759",
+      "detail": "verified pid=30448 config=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-10\\amigaos31-a4000-indep-10.uae"
+    },
+    "teardown": {
+      "session_id": "disposable-amigaos31-a4000-indep-10-e2d66adbbb5f",
+      "reason": "completed",
+      "verified": true,
+      "pid": 30448,
+      "graceful_method": "window_close",
+      "graceful_result": "wm_close_posted",
+      "forced": false,
+      "force_result": "",
+      "exit_code": 0,
+      "process_gone": true,
+      "descendants_gone": true,
+      "endpoint": {
+        "host": "127.0.0.1",
+        "port": 16811
+      },
+      "endpoint_released": true,
+      "endpoint_listeners_after": [],
+      "errors": [],
+      "record_persisted": true,
+      "record_errors": [],
+      "started_at": "2026-12-07T13:28:20.006158+00:00",
+      "finished_at": "2026-12-07T13:28:20.840269+00:00"
+    },
+    "post_check_endpoint_free": true,
+    "teardown_verified": true
+  },
+  "qualification_run": {
+    "consumer_target_config": {
+      "adapter": "disposable_lifecycle",
+      "target_id": "consumer-amigaos31-environment-qualification",
+      "registered_target": "amigaos31-a4000-indep-10",
+      "adapter_options": {
+        "amigent_src": "D:\\Development\\per\\amigent"
+      }
+    },
+    "run_started_at": "2026-12-07T13:28:16Z",
+    "run_finished_at": "2026-12-07T13:28:19Z",
+    "run_exit_code": 1,
+    "run_stderr": "run_id=ddfe2bac-e726-4bbc-85cb-4ea48812b0e0\nadapter=disposable_lifecycle\ntarget_id=consumer-amigaos31-environment-qualification\nmachine_id=amigaos31-a4000-indep-10\nevidence_dir=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-10\\disposition\\runs\\ddfe2bac-e726-4bbc-85cb-4ea48812b0e0",
+    "run_result": {
+      "run_id": "ddfe2bac-e726-4bbc-85cb-4ea48812b0e0",
+      "test_id": "amigaos31.indep.environment_qualification",
+      "target_id": "consumer-amigaos31-environment-qualification",
+      "functional": "NOT_EXECUTED",
+      "infrastructure": "INTERRUPTED",
+      "cleanup": "CLEANUP_NOT_REQUIRED",
+      "evidence_completeness": "NONE",
+      "stages": [
+        {
+          "stage": 1,
+          "name": "capability_and_prerequisite_checks",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 9,
+          "name": "record_result",
+          "status": "completed",
+          "detail": ""
+        }
+      ],
+      "messages": [
+        "runner error: No module named 'amigent'"
+      ],
+      "tainted": true,
+      "taint_reason": "runner error: No module named 'amigent'",
+      "disposition_persist_failed": false
+    },
+    "disposition_before": "CLEAN",
+    "disposition_before_admissible": true,
+    "disposition_before_reason": "clean",
+    "disposition_after": "TAINTED",
+    "disposition_after_admissible": false,
+    "disposition_after_reason": "target amigaos31-a4000-indep-10 blocked by authoritative disposition TAINTED: runner error: No module named 'amigent'",
+    "disposition_record_after": {
+      "target_id": "amigaos31-a4000-indep-10",
+      "disposition": "TAINTED",
+      "reason": "runner error: No module named 'amigent'",
+      "recovery_verified": false,
+      "operator_confirmed": false,
+      "recovery_evidence_path": "",
+      "incomplete_run_ids": [],
+      "recovery_requirements": [],
+      "taint_run_id": "ddfe2bac-e726-4bbc-85cb-4ea48812b0e0",
+      "updated_at": "2026-12-07T13:28:19.946967+00:00",
+      "registration_binding": {
+        "machine_id": "amigaos31-a4000-indep-10",
+        "registry_root": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\target-registry",
+        "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-10\\disposition",
+        "registered_at": "2026-12-07T13:27:15Z",
+        "initialised_at": "2026-12-07T13:27:15Z"
+      }
+    },
+    "retained_artefacts": []
+  },
+  "protected_records_after": {
+    "disposable-amigaos-a4000": "6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b",
+    "amigaos31-a4000-indep-2": "14f717e69f8c81d922c4bb7f206ea653136dfd7529e6bea758b4c73e6a74a864",
+    "amigaos31-a4000-indep-3": "8a90cb0581dbb44119f42f55d1a9ad16515df18f58aeb47884f888b038765776",
+    "amigaos31-a4000-indep-4": "ea93bda9c0b5be28415b091fd7954bac7f250ed895bd8961d38df00b564fe723",
+    "amigaos31-a4000-indep-5": "29f189308b053723ec5a92b7125da1b99091b96f4ad7f5bbb1fde7607f4c6cc9",
+    "amigaos31-a4000-indep-6": "3bbab63c25090b1543250f8e03b70964fb1b3563f9a34f873db221c441565e58",
+    "amigaos31-a4000-indep-7": "2cd1d99aa8d6d5e02d7eb61362f8b12c0ffdfaf3d64963e801582d675cf7e6cb",
+    "amigaos31-a4000-indep-8": "505611b38bd59b2967d9ec7458f42fbef391afda113a0991bb76ff3bab130a19",
+    "amigaos31-a4000-indep-9": "d6567df3876530fa78cd24f4b90d8b4fbbbd41af5b521212201279a6e97465a6"
+  },
+  "protected_records_unchanged": true,
+  "invocation_dir": "58244755a0c64b7391820abdfee6e799"
+}

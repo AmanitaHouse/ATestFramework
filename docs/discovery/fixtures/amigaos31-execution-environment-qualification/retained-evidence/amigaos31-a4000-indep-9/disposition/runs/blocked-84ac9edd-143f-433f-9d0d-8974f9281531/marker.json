@@ -1,0 +1,8 @@
+{
+  "run_id": "blocked-84ac9edd-143f-433f-9d0d-8974f9281531",
+  "target_id": "amigaos31-a4000-indep-9",
+  "test_id": "amigaos31.indep.environment_qualification",
+  "started_at": "2026-12-07T13:21:02.713287+00:00",
+  "status": "blocked",
+  "pid": 31784
+}

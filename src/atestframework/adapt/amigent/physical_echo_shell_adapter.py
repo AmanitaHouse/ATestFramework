@@ -139,6 +139,7 @@ class PhysicalEchoShellAdapter:
                 open_channel,
                 scratch_used_bytes=self.scratch_used_bytes,
                 reserve_bytes=1024 * 1024,
+                on_sysinfo=getattr(self, "_observe_sysinfo", None),
             )
         except CommunicationsError:
             raise

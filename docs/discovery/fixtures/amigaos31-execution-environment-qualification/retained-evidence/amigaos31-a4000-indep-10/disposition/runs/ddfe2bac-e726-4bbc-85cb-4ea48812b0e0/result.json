@@ -1,0 +1,29 @@
+{
+  "run_id": "ddfe2bac-e726-4bbc-85cb-4ea48812b0e0",
+  "test_id": "amigaos31.indep.environment_qualification",
+  "target_id": "consumer-amigaos31-environment-qualification",
+  "functional": "NOT_EXECUTED",
+  "infrastructure": "INTERRUPTED",
+  "cleanup": "CLEANUP_NOT_REQUIRED",
+  "evidence_completeness": "NONE",
+  "stages": [
+    {
+      "stage": 1,
+      "name": "capability_and_prerequisite_checks",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 9,
+      "name": "record_result",
+      "status": "completed",
+      "detail": ""
+    }
+  ],
+  "messages": [
+    "runner error: No module named 'amigent'"
+  ],
+  "tainted": true,
+  "taint_reason": "runner error: No module named 'amigent'",
+  "disposition_persist_failed": false
+}

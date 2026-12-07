@@ -1,0 +1,156 @@
+{
+  "schema": "atestframework.fresh_live_acceptance.admission_capture.v1",
+  "observed_at": "2026-12-07T13:27:16Z",
+  "interpreter": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-b8ae297-lf\\Scripts\\python.exe",
+  "base_interpreter": "%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\python.exe",
+  "module_file": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-b8ae297-lf\\Lib\\site-packages\\atestframework\\__init__.py",
+  "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+  "anchor_sha256": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+  "authority_location": {
+    "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "interpreter": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-b8ae297-lf\\Scripts\\python.exe",
+    "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+    "package_private_authority_copies": []
+  },
+  "inspect_all": {
+    "argv": [
+      "inspect"
+    ],
+    "exit_code": 0,
+    "stdout": {
+      "registry_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\target-registry",
+      "targets": [
+        {
+          "machine_id": "amigaos31-a4000-indep-1",
+          "endpoint": "127.0.0.1:16802",
+          "disposition": "UNKNOWN",
+          "admissible": false,
+          "detail": "target amigaos31-a4000-indep-1 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused"
+        },
+        {
+          "machine_id": "amigaos31-a4000-indep-10",
+          "endpoint": "127.0.0.1:16811",
+          "disposition": "CLEAN",
+          "admissible": true,
+          "detail": "clean"
+        },
+        {
+          "machine_id": "amigaos31-a4000-indep-2",
+          "endpoint": "127.0.0.1:16803",
+          "disposition": "UNKNOWN",
+          "admissible": false,
+          "detail": "target amigaos31-a4000-indep-2 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused"
+        },
+        {
+          "machine_id": "amigaos31-a4000-indep-3",
+          "endpoint": "127.0.0.1:16804",
+          "disposition": "UNKNOWN",
+          "admissible": false,
+          "detail": "target amigaos31-a4000-indep-3 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused"
+        },
+        {
+          "machine_id": "amigaos31-a4000-indep-4",
+          "endpoint": "127.0.0.1:16805",
+          "disposition": "UNKNOWN",
+          "admissible": false,
+          "detail": "target amigaos31-a4000-indep-4 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused"
+        },
+        {
+          "machine_id": "amigaos31-a4000-indep-5",
+          "endpoint": "127.0.0.1:16806",
+          "disposition": "UNKNOWN",
+          "admissible": false,
+          "detail": "target amigaos31-a4000-indep-5 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused"
+        },
+        {
+          "machine_id": "amigaos31-a4000-indep-6",
+          "endpoint": "127.0.0.1:16807",
+          "disposition": "TAINTED",
+          "admissible": false,
+          "detail": "target amigaos31-a4000-indep-6 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=9556400, final=9554920)"
+        },
+        {
+          "machine_id": "amigaos31-a4000-indep-7",
+          "endpoint": "127.0.0.1:16808",
+          "disposition": "TAINTED",
+          "admissible": false,
+          "detail": "target amigaos31-a4000-indep-7 blocked by authoritative disposition TAINTED: cleanup verification failed"
+        },
+        {
+          "machine_id": "amigaos31-a4000-indep-8",
+          "endpoint": "127.0.0.1:16809",
+          "disposition": "TAINTED",
+          "admissible": false,
+          "detail": "target amigaos31-a4000-indep-8 blocked by authoritative disposition TAINTED: qualification plan 'P1' halted: Q1A: UNCERTAIN-HALT requester Cancel gadget not uniquely identified (0 found)"
+        },
+        {
+          "machine_id": "amigaos31-a4000-indep-9",
+          "endpoint": "127.0.0.1:16810",
+          "disposition": "TAINTED",
+          "admissible": false,
+          "detail": "target amigaos31-a4000-indep-9 blocked by authoritative disposition TAINTED: cleanup verification failed"
+        }
+      ]
+    },
+    "stderr": ""
+  },
+  "verify_prelaunch": [
+    {
+      "argv": [
+        "verify-prelaunch",
+        "--target",
+        "amigaos31-a4000-indep-10",
+        "--objective",
+        "AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION"
+      ],
+      "exit_code": 0,
+      "stdout": {
+        "status": "admissible",
+        "machine_id": "amigaos31-a4000-indep-10",
+        "objective_id": "AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION",
+        "endpoint": {
+          "host": "127.0.0.1",
+          "port": 16811
+        },
+        "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-10\\disposition",
+        "writable_paths": [
+          "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-10\\DH0",
+          "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-10\\DH1"
+        ]
+      },
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "verify-prelaunch",
+        "--target",
+        "amigaos31-a4000-indep-9",
+        "--objective",
+        "AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION"
+      ],
+      "exit_code": 1,
+      "stdout": {
+        "status": "refused",
+        "target": "amigaos31-a4000-indep-9",
+        "reason": "pre-launch admission refused for 'amigaos31-a4000-indep-9': target amigaos31-a4000-indep-9 blocked by authoritative disposition TAINTED: cleanup verification failed"
+      },
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "verify-prelaunch",
+        "--target",
+        "amigaos31-a4000-indep-8",
+        "--objective",
+        "AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION"
+      ],
+      "exit_code": 1,
+      "stdout": {
+        "status": "refused",
+        "target": "amigaos31-a4000-indep-8",
+        "reason": "pre-launch admission refused for 'amigaos31-a4000-indep-8': target amigaos31-a4000-indep-8 blocked by authoritative disposition TAINTED: qualification plan 'P1' halted: Q1A: UNCERTAIN-HALT requester Cancel gadget not uniquely identified (0 found)"
+      },
+      "stderr": ""
+    }
+  ]
+}

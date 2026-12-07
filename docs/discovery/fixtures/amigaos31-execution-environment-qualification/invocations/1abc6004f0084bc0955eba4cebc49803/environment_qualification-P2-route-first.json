@@ -1,0 +1,55 @@
+{
+  "id": "amigaos31.indep.environment_qualification",
+  "description": "Diagnostic only (AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION): one pre-registered plan of requester, Shell-route and C:Resident sequences with fresh per-operation memory, RAM: inventory, task, library, port, DOS resident, DOS list and CLI-table observations. Never an application acceptance result or an approved baseline; the unchanged Stage 8 cleanup and reclaim verification still applies.",
+  "environment": "workbench",
+  "required_capabilities": [
+    "diag.environment_qualification",
+    "obs.amiga_dos_command",
+    "sim.baseline",
+    "sim.cleanup",
+    "sim.filesystem"
+  ],
+  "resources": {
+    "min_free_bytes": 1048576,
+    "max_scratch_bytes": 65536
+  },
+  "safety": {
+    "write_scope": "ram_volatile",
+    "allow_unclassified_writes": false
+  },
+  "prepare": [
+    {
+      "op": "mkdir",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ],
+  "execute": [
+    {
+      "op": "qualify_execution_environment",
+      "plan": "P2-route-first"
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "return_code_equals",
+      "value": 0
+    }
+  ],
+  "evidence": [
+    {
+      "kind": "baseline"
+    }
+  ],
+  "cleanup": [
+    {
+      "op": "rmdir",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ],
+  "cleanup_verify": [
+    {
+      "kind": "path_absent",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ]
+}

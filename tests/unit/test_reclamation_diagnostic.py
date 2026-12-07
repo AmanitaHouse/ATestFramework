@@ -228,6 +228,50 @@ def test_read_dos_state_residents_and_cli_tables():
     ]
     assert state["task_array"] == {"address": "00006200", "slots": 4, "used": 2}
     assert state["cli_tables"][0]["slots"] == 3 and state["cli_tables"][0]["used"] == 1
+    assert state["dos_info"] == {
+        "address": "00006300",
+        "res_list": "00006600",
+        "dev_info": "00000000",
+        "shell_segment": "00000000",
+    }
+    assert state["dos_list"] == []
+
+
+def test_read_dos_state_records_dos_info_and_device_list():
+    m = FakeMemory()
+    dos, root, info = 0x6000, 0x6100, 0x6300
+    m.u32(dos + 34, root)
+    m.u32(root + 24, info >> 2)
+    m.u32(root + 48, 0x7F00 >> 2)  # rn_ShellSegment
+    m.u32(info, 0)  # empty resident list
+    m.u32(info + 4, 0x6800 >> 2)  # di_DevInfo
+    for node, nxt, kind, name_at, name in (
+        (0x6800, 0x6900, 0, 0x6A00, "DH0"),
+        (0x6900, 0, 2, 0x6A10, "System"),
+    ):
+        m.u32(node, nxt >> 2)
+        m.u32(node + 4, kind)
+        m.u32(node + 40, name_at >> 2)
+        m.mem[name_at] = len(name)
+        m.mem[name_at + 1 : name_at + 1 + len(name)] = name.encode()
+    state = read_dos_state(m.peek, dos)
+    assert state["residents"] == []
+    assert state["dos_info"]["res_list"] == "00000000"
+    assert state["dos_info"]["dev_info"] == "00006800"
+    assert state["dos_info"]["shell_segment"] == "00007f00"
+    assert [(e["type"], e["name"]) for e in state["dos_list"]] == [(0, "DH0"), (2, "System")]
+
+
+def test_read_dos_state_device_list_failure_keeps_other_reads():
+    m = FakeMemory()
+    dos, root, info = 0x6000, 0x6100, 0x6300
+    m.u32(dos + 34, root)
+    m.u32(root + 24, info >> 2)
+    m.u32(info + 4, 0x6800 >> 2)
+    m.u32(0x6800, 0x6800 >> 2)  # cycles onto itself
+    state = read_dos_state(m.peek, dos)
+    assert "cycles" in state["dos_list"]["error"]
+    assert state["residents"] == []
 
 
 def test_dos_base_from_loaded_lines():

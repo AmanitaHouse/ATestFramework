@@ -465,3 +465,205 @@ def test_outside_session_probe_names_the_objective():
     assert env[ACTIVE_OBJECTIVE_ENV] == "OBJ"
     assert "PYTHONPATH" not in env
     assert env["KEEP"] == "1"
+
+
+def _upgrade_to_current_live_baseline(
+    disp: Path,
+    *,
+    run_id: str = INDEP5_RUN,
+    target_id: str = INDEP5,
+    session_id: str = "disposable-amigaos31-a4000-indep-5-testsession",
+    objective_id: str = "INDEPENDENT_DISPOSABLE_TARGET_ADMISSION",
+    observed_at: str = "2026-12-06T12:00:00Z",
+) -> dict:
+    """Add the tenth artefact the disposable adapter now retains at Stage 3."""
+    from atestframework.adapt.live_baseline import (
+        LIVE_BASELINE_DOMAIN,
+        LIVE_PROVENANCE_SOURCE,
+        LIVE_PROVENANCE_TIER,
+        build_live_baseline_artefact,
+    )
+    from atestframework.lifecycle.durable_artefacts import DurableRetainedArtefactStore
+
+    run_dir = disp / "runs" / run_id
+    baseline_path = run_dir / "evidence" / "03_baseline.json"
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    payload = baseline.get("payload") or baseline
+    free_bytes = int(payload["free_bytes"])
+    sysinfo = {
+        "total_free": str(free_bytes),
+        "chip_free": "2027528",
+        "fast_free": str(free_bytes - 2027528),
+    }
+    store = DurableRetainedArtefactStore.load(disp / "artefacts" / run_id)
+    record = store.retain(
+        domain=LIVE_BASELINE_DOMAIN,
+        payload=build_live_baseline_artefact(
+            run_id=run_id,
+            session_id=session_id,
+            target_id=target_id,
+            objective_id=objective_id,
+            observer="sysinfo.total_free",
+            observed_at=observed_at,
+            free_bytes=free_bytes,
+            sysinfo=sysinfo,
+        ),
+    )
+    live = {
+        "live_current_run_observation": True,
+        "live_baseline_provenance_tier": LIVE_PROVENANCE_TIER,
+        "live_baseline_provenance_source": LIVE_PROVENANCE_SOURCE,
+        "live_baseline_run_id": run_id,
+        "live_baseline_session_id": session_id,
+        "live_baseline_target_id": target_id,
+        "live_baseline_observer": "sysinfo.total_free",
+        "live_baseline_observed_at_utc": observed_at,
+        "live_baseline_artefact_id": record.artefact_id,
+        "live_baseline_content_digest": record.content_digest,
+    }
+    payload = dict(payload)
+    payload["fictional"] = False
+    payload.update(live)
+    if "payload" in baseline:
+        baseline["payload"] = payload
+    else:
+        baseline = payload
+    baseline_path.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
+    return live
+
+
+def test_historical_nine_artefact_contract_still_accepted(indep5):
+    summary, disp = indep5
+    facts, problems = acceptance.inspect_run_evidence(disp, INDEP5_RUN)
+    assert problems == []
+    assert facts["verified_artefact_count"] == acceptance.HISTORICAL_DURABLE_ARTEFACTS
+    assert facts["durable_artefact_contract"] == "historical"
+    assert acceptance.LIVE_BASELINE_DOMAIN not in facts["durable_artefact_domains"]
+    assert _assess(summary, disp)["verdict"] == acceptance.VERDICT_DEFECT_DETECTION
+
+
+def test_current_format_defect_detection_is_accepted(indep5):
+    """The tenth live-baseline artefact is required under the current contract."""
+    summary, disp = indep5
+    _upgrade_to_current_live_baseline(disp)
+    facts, problems = acceptance.inspect_run_evidence(disp, INDEP5_RUN)
+    assert facts["verified_artefact_count"] == acceptance.CURRENT_DURABLE_ARTEFACTS
+    assert facts["durable_artefact_contract"] == "current"
+    assert problems == []
+    assert _assess(summary, disp)["verdict"] == acceptance.VERDICT_DEFECT_DETECTION
+
+
+def test_current_format_functional_pass_is_accepted(indep5):
+    summary, disp = indep5
+    _upgrade_to_current_live_baseline(disp)
+    summary = _make_within_tolerance_pass(summary, disp, final_free=9556400 - 64)
+    facts, problems = acceptance.inspect_run_evidence(disp, INDEP5_RUN)
+    assert problems == []
+    assert facts["durable_artefact_contract"] == "current"
+    assert facts["verified_artefact_count"] == acceptance.CURRENT_DURABLE_ARTEFACTS
+    passed = _assess(summary, disp)
+    assert passed["verdict"] == acceptance.VERDICT_FUNCTIONAL_PASS, passed["unsatisfied"]
+    assert passed["functional_application_pass"] is True
+
+
+def test_missing_live_baseline_artefact_with_live_markers_is_refused(indep5):
+    summary, disp = indep5
+    live = _upgrade_to_current_live_baseline(disp)
+    art_dir = disp / "artefacts" / INDEP5_RUN
+    index = json.loads((art_dir / "index.json").read_text(encoding="utf-8"))
+    index["artefacts"] = [
+        e for e in index["artefacts"] if e["domain"] != acceptance.LIVE_BASELINE_DOMAIN
+    ]
+    (art_dir / "index.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
+    (art_dir / f"{live['live_baseline_artefact_id']}.bin").unlink()
+    (art_dir / f"{live['live_baseline_artefact_id']}.json").unlink()
+    facts, problems = acceptance.inspect_run_evidence(disp, INDEP5_RUN)
+    assert facts["durable_artefact_contract"] == "historical"
+    assert any("must not declare current-run live baseline" in p for p in problems)
+    assert _assess(summary, disp)["verdict"] == acceptance.VERDICT_REJECTED
+
+
+def test_fabricated_live_baseline_digest_is_refused(indep5):
+    summary, disp = indep5
+    _upgrade_to_current_live_baseline(disp)
+    baseline_path = disp / "runs" / INDEP5_RUN / "evidence" / "03_baseline.json"
+
+    def mutate(data: dict) -> None:
+        data["payload"]["live_baseline_content_digest"] = "0" * 64
+
+    _edit_json(baseline_path, mutate)
+    facts, problems = acceptance.inspect_run_evidence(disp, INDEP5_RUN)
+    assert any("content digest does not match" in p for p in problems)
+    assert _assess(summary, disp)["verdict"] == acceptance.VERDICT_REJECTED
+
+
+def test_duplicate_live_baseline_artefact_is_refused(indep5):
+    summary, disp = indep5
+    _upgrade_to_current_live_baseline(disp)
+    from atestframework.adapt.live_baseline import (
+        LIVE_BASELINE_DOMAIN,
+        build_live_baseline_artefact,
+    )
+    from atestframework.lifecycle.durable_artefacts import DurableRetainedArtefactStore
+
+    store = DurableRetainedArtefactStore.load(disp / "artefacts" / INDEP5_RUN)
+    store.retain(
+        domain=LIVE_BASELINE_DOMAIN,
+        payload=build_live_baseline_artefact(
+            run_id=INDEP5_RUN,
+            session_id="other-session",
+            target_id=INDEP5,
+            objective_id="OBJ",
+            observer="sysinfo.total_free",
+            observed_at="2026-12-06T12:00:01Z",
+            free_bytes=9556400,
+            sysinfo={"total_free": "9556400"},
+        ),
+    )
+    facts, problems = acceptance.inspect_run_evidence(disp, INDEP5_RUN)
+    assert facts["durable_artefact_contract"] == "invalid"
+    assert any("duplicate" in p for p in problems)
+    assert _assess(summary, disp)["verdict"] == acceptance.VERDICT_REJECTED
+
+
+def test_inconsistent_sysinfo_measurement_is_refused(indep5):
+    summary, disp = indep5
+    live = _upgrade_to_current_live_baseline(disp)
+    art_dir = disp / "artefacts" / INDEP5_RUN
+    body = art_dir / f"{live['live_baseline_artefact_id']}.bin"
+    payload = json.loads(body.read_bytes().decode("utf-8"))
+    payload["raw"]["sysinfo"]["total_free"] = "1"
+    content = json.dumps(payload, sort_keys=True).encode("utf-8")
+    body.write_bytes(content)
+    index = json.loads((art_dir / "index.json").read_text(encoding="utf-8"))
+    for entry in index["artefacts"]:
+        if entry["artefact_id"] == live["live_baseline_artefact_id"]:
+            entry["content_digest"] = hashlib.sha256(content).hexdigest()
+    (art_dir / "index.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
+    # Keep Stage 3 markers pointing at the new digest so the refusal is about
+    # measurement entailment, not a digest mismatch.
+    def mutate(data: dict) -> None:
+        data["payload"]["live_baseline_content_digest"] = hashlib.sha256(content).hexdigest()
+
+    _edit_json(disp / "runs" / INDEP5_RUN / "evidence" / "03_baseline.json", mutate)
+    facts, problems = acceptance.inspect_run_evidence(disp, INDEP5_RUN)
+    assert any("does not entail the Stage 3 reading" in p for p in problems)
+    assert _assess(summary, disp)["verdict"] == acceptance.VERDICT_REJECTED
+
+
+def test_arbitrary_extra_artefact_domain_is_refused(indep5):
+    summary, disp = indep5
+    from atestframework.lifecycle.durable_artefacts import DurableRetainedArtefactStore
+
+    store = DurableRetainedArtefactStore.load(disp / "artefacts" / INDEP5_RUN)
+    store.retain(
+        domain="foreign_domain",
+        payload={
+            "binding": {"run_id": INDEP5_RUN, "verification_stage": "post_cleanup"},
+            "raw": {},
+            "semantic": {},
+        },
+    )
+    facts, problems = acceptance.inspect_run_evidence(disp, INDEP5_RUN)
+    assert any("unexpected durable artefact domains" in p for p in problems)
+    assert _assess(summary, disp)["verdict"] == acceptance.VERDICT_REJECTED

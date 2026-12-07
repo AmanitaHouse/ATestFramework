@@ -11,9 +11,10 @@ wheel), this consumer installs a **non-editable wheel built from the exact
 host target (`registered_target`), launches WinUAE exclusively inside
 `ManagedSession`, executes Commodore AmigaOS 3.1 `C:Avail` (`avail 40.1`) on the
 live Workbench environment, evaluates an independent memory-pool conservation
-oracle, inspects all 9 durable lifecycle artefacts, verifies `RAM:` cleanup and
-memory reclamation, and verifies process termination and loopback endpoint
-release on exit.
+oracle, inspects the durable lifecycle artefacts (the historical nine-artefact
+contract, or the current ten-artefact contract that adds one verified
+`baseline_observation`), verifies `RAM:` cleanup and memory reclamation, and
+verifies process termination and loopback endpoint release on exit.
 
 ## Install the development revision wheel (non-editable)
 
@@ -92,7 +93,10 @@ Every verdict other than `REJECTED` requires all of the following:
 - each pre-launch refusal is for its stated reason, not merely a non-zero exit;
 - the held legacy target is refused and preserved byte for byte;
 - every evidence index item is durably persisted;
-- all 9 durable artefacts reload with verified digests;
+- durable artefacts reload with verified digests under the historical
+  nine-artefact contract or the current ten-artefact contract (exactly one
+  verified current-run `baseline_observation`, bound to the Stage 3 reading);
+  missing, duplicate, inconsistent or fabricated baseline evidence is refused;
 - evidence completeness is `COMPLETE`, and the retained `result.json` matches the reported result;
 - the **actual** command return code recorded in `05_execute` evidence is 0, and the independent `C:Avail` oracle is satisfied;
 - the disposition was `CLEAN` before the run;
@@ -124,3 +128,16 @@ both outside-session probes to be refused at the managed-session gate. It never
 produces an acceptance verdict; the unchanged Stage 8 reclaim verification
 still decides the target's disposition. The plan and results are in
 [`docs/discovery/amigaos31-reclamation-diagnosis.md`](../../docs/discovery/amigaos31-reclamation-diagnosis.md).
+
+## Execution environment qualification (diagnostic only)
+
+`qualify_execution_environment.py --plan <id>` runs
+`specs/environment_qualification.json`, with only its pre-registered plan
+identifier set, once inside one `ManagedSession`. The target's grant must name
+`qualify_execution_environment` and every command the plan types (provision
+with `--permit-environment-qualification`). The operation admits only the
+sequences, command texts and plans fixed in
+[`docs/discovery/amigaos31-execution-environment-qualification-plan.md`](../../docs/discovery/amigaos31-execution-environment-qualification-plan.md);
+it never uses `EXEC` and never produces an acceptance verdict or an approved
+baseline. Pre-launch probes and the unchanged Stage 8 verification apply as for
+the reclamation diagnosis.

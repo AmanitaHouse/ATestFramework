@@ -15,6 +15,7 @@ from atestframework.amiga_dos_oracle import (
     ORACLE_COMMAND_ABSOLUTE,
     require_admitted_disposable_lifecycle_command,
     require_admitted_oracle_command,
+    require_admitted_qualification_shell_command,
 )
 
 STAGING_DIR = "RAM:atest-apollo-behav"
@@ -59,6 +60,24 @@ def build_confined_shell_script(
         f"Echo >{RC_PATH} 0\n"
         "ENDIF\n"
     )
+
+def build_qualification_shell_script(command: str) -> str:
+    """Script for an admitted qualification command that may fail.
+
+    ``FailAt 21`` keeps a failing command (for example an unknown command)
+    from aborting the script before the return code is recorded.
+    """
+    require_admitted_qualification_shell_command(command)
+    return (
+        "FailAt 21\n"
+        f"{command} >{STDOUT_PATH}\n"
+        "IF WARN\n"
+        f"Echo >{RC_PATH} 10\n"
+        "ELSE\n"
+        f"Echo >{RC_PATH} 0\n"
+        "ENDIF\n"
+    )
+
 
 ECHO_SHELL_ROUTE_STEPS = (
     "P0_list_ram",
