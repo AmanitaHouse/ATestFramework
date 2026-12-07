@@ -11,9 +11,10 @@ wheel), this consumer installs a **non-editable wheel built from the exact
 host target (`registered_target`), launches WinUAE exclusively inside
 `ManagedSession`, executes Commodore AmigaOS 3.1 `C:Avail` (`avail 40.1`) on the
 live Workbench environment, evaluates an independent memory-pool conservation
-oracle, inspects all 9 durable lifecycle artefacts, verifies `RAM:` cleanup and
-memory reclamation, and verifies process termination and loopback endpoint
-release on exit.
+oracle, inspects the durable lifecycle artefacts (the historical nine-artefact
+contract, or the current ten-artefact contract that adds one verified
+`baseline_observation`), verifies `RAM:` cleanup and memory reclamation, and
+verifies process termination and loopback endpoint release on exit.
 
 ## Install the development revision wheel (non-editable)
 
@@ -92,7 +93,10 @@ Every verdict other than `REJECTED` requires all of the following:
 - each pre-launch refusal is for its stated reason, not merely a non-zero exit;
 - the held legacy target is refused and preserved byte for byte;
 - every evidence index item is durably persisted;
-- all 9 durable artefacts reload with verified digests;
+- durable artefacts reload with verified digests under the historical
+  nine-artefact contract or the current ten-artefact contract (exactly one
+  verified current-run `baseline_observation`, bound to the Stage 3 reading);
+  missing, duplicate, inconsistent or fabricated baseline evidence is refused;
 - evidence completeness is `COMPLETE`, and the retained `result.json` matches the reported result;
 - the **actual** command return code recorded in `05_execute` evidence is 0, and the independent `C:Avail` oracle is satisfied;
 - the disposition was `CLEAN` before the run;

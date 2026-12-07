@@ -55,7 +55,21 @@ REQUIRED_EVIDENCE_ITEMS = (
     "cleanup",
     "application_lifecycle_final",
 )
-EXPECTED_DURABLE_ARTEFACTS = 9
+# Historical application lifecycle evidence (before current-run live baseline
+# provenance) retained nine durable artefacts and no baseline_observation.
+# Current genuine disposable runs retain that set plus exactly one verified
+# baseline_observation. The evaluator distinguishes the two contracts; it does
+# not accept an arbitrary additional artefact.
+HISTORICAL_DURABLE_ARTEFACTS = 9
+CURRENT_DURABLE_ARTEFACTS = 10
+EXPECTED_DURABLE_ARTEFACTS = HISTORICAL_DURABLE_ARTEFACTS  # retained alias
+HISTORICAL_DOMAIN_COUNTS = {
+    "filesystem": 3,
+    "target_health": 2,
+    "process_termination": 2,
+    "resources": 2,
+}
+LIVE_BASELINE_DOMAIN = "baseline_observation"
 RECLAIM_TAINT_TEXT = "free memory not restored to baseline"
 
 LIMITATION_REFUSAL = "observe_amiga_dos_command admits only"
@@ -84,6 +98,194 @@ class _Criteria:
     def all_satisfied(self, names: tuple[str, ...] | None = None) -> bool:
         selected = [c for c in self.items if names is None or c["criterion"] in names]
         return bool(selected) and all(c["satisfied"] for c in selected)
+
+
+def _domain_counts(records: list) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for rec in records:
+        counts[str(rec.domain)] = counts.get(str(rec.domain), 0) + 1
+    return counts
+
+
+def _baseline_evidence_payload(run_dir: Path) -> dict:
+    doc = _load_json(run_dir / "evidence" / "03_baseline.json") or {}
+    payload = doc.get("payload")
+    return payload if isinstance(payload, dict) else doc if isinstance(doc, dict) else {}
+
+
+def _extract_live_markers(baseline_payload: dict) -> dict | None:
+    """Return the Stage 3 live markers, or None when none are declared."""
+    from atestframework.adapt.live_baseline import PUBLIC_LIVE_BASELINE_FIELDS
+
+    nested = baseline_payload.get("live")
+    if isinstance(nested, dict):
+        return dict(nested)
+    flat = {k: baseline_payload[k] for k in PUBLIC_LIVE_BASELINE_FIELDS if k in baseline_payload}
+    if not flat:
+        return None
+    return flat
+
+
+def _validate_current_live_baseline(
+    *,
+    run_id: str,
+    baseline_payload: dict,
+    store,
+    records: list,
+) -> list[str]:
+    """Refuse missing, duplicate, inconsistent or fabricated current-run baseline evidence."""
+    from atestframework.adapt.amigent.resource_measure import snapshot_from_sysinfo
+    from atestframework.adapt.live_baseline import (
+        LIVE_BASELINE_DOMAIN,
+        LIVE_BASELINE_SCHEMA,
+        validate_live_markers,
+    )
+    from atestframework.lifecycle.durable_artefacts import decode_observation_payload
+
+    problems: list[str] = []
+    baselines = [r for r in records if r.domain == LIVE_BASELINE_DOMAIN]
+    if len(baselines) != 1:
+        problems.append(
+            f"current-format evidence requires exactly one {LIVE_BASELINE_DOMAIN} "
+            f"artefact, got {len(baselines)}"
+        )
+        return problems
+    record = baselines[0]
+    if baseline_payload.get("fictional") is not False:
+        problems.append(
+            "current-format Stage 3 baseline must declare fictional=false with live provenance"
+        )
+    markers = _extract_live_markers(baseline_payload)
+    if markers is None:
+        problems.append("current-format Stage 3 baseline is missing live provenance markers")
+        return problems
+    try:
+        checked = validate_live_markers(markers)
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"live baseline markers refused: {exc}")
+        return problems
+    free_bytes = baseline_payload.get("free_bytes")
+    if not _is_int(free_bytes) or free_bytes <= 0:
+        problems.append("Stage 3 baseline free_bytes must be a positive int")
+        return problems
+    if checked["live_baseline_run_id"] != run_id:
+        problems.append("live baseline run_id does not match the retained run")
+    if checked["live_baseline_artefact_id"] != record.artefact_id:
+        problems.append("live baseline artefact_id does not match the retained artefact")
+    if checked["live_baseline_content_digest"] != record.content_digest:
+        problems.append("live baseline content digest does not match the retained artefact")
+    issues = store.verify(
+        artefact_id=record.artefact_id,
+        expected_digest=record.content_digest,
+        domain=LIVE_BASELINE_DOMAIN,
+    )
+    if issues:
+        problems.append(f"live baseline artefact digest verification failed: {issues}")
+        return problems
+    try:
+        payload = decode_observation_payload(record.content)
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"live baseline artefact undecodable: {exc}")
+        return problems
+    bound = payload.get("binding") if isinstance(payload.get("binding"), dict) else {}
+    raw = payload.get("raw") if isinstance(payload.get("raw"), dict) else {}
+    semantic = payload.get("semantic") if isinstance(payload.get("semantic"), dict) else {}
+    expected_binding = {
+        "run_id": run_id,
+        "session_id": checked["live_baseline_session_id"],
+        "target_id": checked["live_baseline_target_id"],
+        "verification_stage": "baseline",
+    }
+    for key, value in expected_binding.items():
+        if bound.get(key) != value:
+            problems.append(f"live baseline artefact binding {key} does not match Stage 3 markers")
+    if not isinstance(bound.get("objective_id"), str) or not str(bound.get("objective_id")).strip():
+        problems.append("live baseline artefact binding objective_id must be a non-empty string")
+    if raw.get("schema") != LIVE_BASELINE_SCHEMA:
+        problems.append("live baseline artefact schema not admitted")
+    if raw.get("free_bytes") != free_bytes or semantic.get("free_bytes") != free_bytes:
+        problems.append("live baseline artefact free_bytes does not match Stage 3")
+    if raw.get("observer") != checked["live_baseline_observer"]:
+        problems.append("live baseline artefact observer does not match Stage 3 markers")
+    if raw.get("observed_at") != checked["live_baseline_observed_at_utc"]:
+        problems.append("live baseline artefact timestamp does not match Stage 3 markers")
+    if semantic.get("current_run_observation") is not True:
+        problems.append("live baseline artefact must declare current_run_observation=true")
+    sysinfo = raw.get("sysinfo")
+    if not isinstance(sysinfo, dict):
+        problems.append("live baseline artefact carries no raw sysinfo")
+        return problems
+    try:
+        snap, source = snapshot_from_sysinfo(sysinfo)
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"live baseline raw sysinfo unusable: {exc}")
+        return problems
+    if snap.free_bytes != free_bytes or source != checked["live_baseline_observer"]:
+        problems.append("live baseline raw sysinfo does not entail the Stage 3 reading")
+    return problems
+
+
+def _validate_durable_artefact_contract(
+    *,
+    run_id: str,
+    run_dir: Path,
+    store,
+    records: list,
+) -> tuple[str | None, list[str]]:
+    """Return (contract_name, problems) for historical or current durable evidence."""
+    counts = _domain_counts(records)
+    unexpected = sorted(set(counts) - set(HISTORICAL_DOMAIN_COUNTS) - {LIVE_BASELINE_DOMAIN})
+    problems: list[str] = []
+    if unexpected:
+        problems.append(f"unexpected durable artefact domains: {unexpected}")
+    baseline_payload = _baseline_evidence_payload(run_dir)
+    live_markers = _extract_live_markers(baseline_payload)
+    baseline_count = counts.get(LIVE_BASELINE_DOMAIN, 0)
+
+    if baseline_count == 0:
+        if len(records) != HISTORICAL_DURABLE_ARTEFACTS:
+            problems.append(
+                f"historical evidence expects {HISTORICAL_DURABLE_ARTEFACTS} verified "
+                f"durable artefacts, got {len(records)}"
+            )
+        for domain, expected in HISTORICAL_DOMAIN_COUNTS.items():
+            if counts.get(domain, 0) != expected:
+                problems.append(
+                    f"historical evidence expects {expected} {domain} artefacts, "
+                    f"got {counts.get(domain, 0)}"
+                )
+        if live_markers is not None or baseline_payload.get("fictional") is False:
+            problems.append(
+                "historical nine-artefact evidence must not declare current-run live baseline provenance"
+            )
+        return ("historical", problems)
+
+    if baseline_count != 1:
+        problems.append(
+            f"duplicate {LIVE_BASELINE_DOMAIN} artefacts refused ({baseline_count} found)"
+        )
+        return ("invalid", problems)
+
+    if len(records) != CURRENT_DURABLE_ARTEFACTS:
+        problems.append(
+            f"current evidence expects {CURRENT_DURABLE_ARTEFACTS} verified durable "
+            f"artefacts (nine lifecycle + one live baseline), got {len(records)}"
+        )
+    for domain, expected in HISTORICAL_DOMAIN_COUNTS.items():
+        if counts.get(domain, 0) != expected:
+            problems.append(
+                f"current evidence expects {expected} {domain} artefacts, "
+                f"got {counts.get(domain, 0)}"
+            )
+    problems.extend(
+        _validate_current_live_baseline(
+            run_id=run_id,
+            baseline_payload=baseline_payload,
+            store=store,
+            records=records,
+        )
+    )
+    return ("current", problems)
 
 
 def inspect_run_evidence(disposition_dir: Path, run_id: str) -> tuple[dict, list[str]]:
@@ -166,18 +368,26 @@ def inspect_run_evidence(disposition_dir: Path, run_id: str) -> tuple[dict, list
 
     artefact_dir = disposition_dir / "artefacts" / run_id
     records = []
+    store = None
     try:
         store = DurableRetainedArtefactStore.load(artefact_dir)
         records = sorted(store._records.values(), key=lambda r: int(r.captured_seq))
     except Exception as exc:  # noqa: BLE001
         problems.append(f"durable artefact reload or digest verification failed: {exc}")
     facts["verified_artefact_count"] = len(records)
-    if len(records) != EXPECTED_DURABLE_ARTEFACTS:
-        problems.append(
-            f"expected {EXPECTED_DURABLE_ARTEFACTS} verified durable artefacts, got {len(records)}"
+    facts["durable_artefact_domains"] = _domain_counts(records)
+    if store is not None:
+        contract, contract_problems = _validate_durable_artefact_contract(
+            run_id=run_id, run_dir=run_dir, store=store, records=records
         )
+        facts["durable_artefact_contract"] = contract
+        problems.extend(contract_problems)
+    else:
+        facts["durable_artefact_contract"] = None
     post_cleanup: dict[str, list[dict]] = {}
     for rec in records:
+        if rec.domain == LIVE_BASELINE_DOMAIN:
+            continue
         try:
             payload = decode_observation_payload(rec.content)
         except Exception as exc:  # noqa: BLE001
