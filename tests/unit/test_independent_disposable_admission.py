@@ -224,7 +224,8 @@ class _FixtureHarness:
         self.fake_exe.write_bytes(b"MZ-WINUAE64-FIXTURE-" * 4096)
 
         self.amigent_stub = tmp_path / "amigent-stub"
-        self.amigent_stub.mkdir(parents=True, exist_ok=True)
+        (self.amigent_stub / "amigent").mkdir(parents=True, exist_ok=True)
+        (self.amigent_stub / "amigent" / "__init__.py").write_text("", encoding="utf-8")
 
         # Simulated held legacy target sentinel so tests remain deterministic everywhere.
         self.held_root = tmp_path / "held-legacy"

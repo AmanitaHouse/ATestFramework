@@ -230,6 +230,13 @@ def _factory_disposable_lifecycle(options: Mapping[str, Any]) -> Any:
         raise TargetConfigError(
             f"adapter_options.amigent_src is not a directory: {amigent_src}"
         )
+    # A wrong source root only fails at the first client import, after launch,
+    # which taints the target; refuse it while the configuration is loaded.
+    if not (amigent_src / "amigent" / "__init__.py").is_file():
+        raise TargetConfigError(
+            "adapter_options.amigent_src must be the AmiGent source root "
+            f"containing amigent/__init__.py: {amigent_src}"
+        )
     port_raw = options.get(
         "port", bound_reg.endpoint_port if bound_reg is not None else 16801
     )

@@ -794,3 +794,22 @@ def test_newcli_route_opens_its_shell_with_the_admitted_command(_route_env, monk
     )
     assert ev.outcome == "PASS", (ev.reason, ev.steps)
     assert amiga.opened_with == "NewCLI"
+
+
+def test_disposable_factory_refuses_amigent_root_without_package(tmp_path):
+    from atestframework.adapt.builtins import _factory_disposable_lifecycle
+    from atestframework.target_config import TargetConfigError
+
+    key = tmp_path / "key"
+    key.write_text("k", encoding="utf-8")
+    checkout = tmp_path / "amigent"
+    (checkout / "src" / "amigent").mkdir(parents=True)
+    (checkout / "src" / "amigent" / "__init__.py").write_text("", encoding="utf-8")
+    options = {"host": "127.0.0.1", "port": 16801, "key_path": str(key)}
+
+    with pytest.raises(TargetConfigError, match="AmiGent source root"):
+        _factory_disposable_lifecycle({**options, "amigent_src": str(checkout)})
+    try:
+        _factory_disposable_lifecycle({**options, "amigent_src": str(checkout / "src")})
+    except TargetConfigError as exc:
+        assert "AmiGent source root" not in str(exc)

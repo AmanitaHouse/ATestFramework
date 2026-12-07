@@ -309,7 +309,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--objective", default="AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION"
     )
-    parser.add_argument("--amigent", required=True)
+    parser.add_argument(
+        "--amigent", required=True,
+        help="AmiGent source root: the directory containing the amigent package",
+    )
     parser.add_argument("--summary", required=True, help="New write-once JSON summary path")
     parser.add_argument(
         "--protected", action="append", default=[],
