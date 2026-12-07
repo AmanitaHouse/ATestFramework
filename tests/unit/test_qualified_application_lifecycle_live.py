@@ -24,6 +24,13 @@ def _harness():
     return module
 
 
+def test_preflight_requires_amigent_host_dependencies():
+    harness = _harness()
+    assert "PIL" in harness.REQUIRED_PREFLIGHT_IMPORTS
+    assert "PIL.Image" in harness.REQUIRED_PREFLIGHT_IMPORTS
+    assert "capstone" in harness.REQUIRED_PREFLIGHT_IMPORTS
+
+
 def test_preflight_refuses_wrong_amigent_source_root(tmp_path):
     harness = _harness()
     checkout = tmp_path / "amigent"

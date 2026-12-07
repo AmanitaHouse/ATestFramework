@@ -50,6 +50,17 @@ PLAN = "Q-amigaos31-a4000-workbench-newshell"
 SCHEMA = "atestframework.qualified_application_lifecycle_invocation.v1"
 PREFLIGHT_SCHEMA = "atestframework.qualified_application_lifecycle_preflight.v1"
 MAX_SESSION_SECONDS = 1800
+# Host-side imports that must resolve in the selected interpreter before any
+# emulator launch. AmiGent screen capture requires Pillow; Capstone is required
+# by AmiGent analysis helpers used on the disposable path.
+REQUIRED_PREFLIGHT_IMPORTS = (
+    "atestframework",
+    "atestframework.session.cli",
+    "atestframework.qualification_profile",
+    "PIL",
+    "PIL.Image",
+    "capstone",
+)
 
 
 def _check(checks: list[dict[str, Any]], name: str, ok: bool, detail: Any) -> bool:
@@ -647,11 +658,9 @@ def run_preflight(
 
     imports: dict[str, str] = {}
     import_ok = True
-    for name in (
-        "atestframework",
-        "atestframework.session.cli",
-        "atestframework.qualification_profile",
-    ):
+    # See REQUIRED_PREFLIGHT_IMPORTS. Missing Pillow tainted
+    # amigaos31-a4000-qualified-1 during screen capture before this check.
+    for name in REQUIRED_PREFLIGHT_IMPORTS:
         try:
             module = importlib.import_module(name)
             imports[name] = str(getattr(module, "__file__", ""))

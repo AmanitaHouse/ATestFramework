@@ -1,8 +1,20 @@
 # Qualified application lifecycle acceptance — live plan
 
-> **Status:** Pre-registered; implementation and offline verification only.
-> No target is provisioned or launched by this plan document. Objective:
+> **Status:** Live gate in progress. Objective:
 > `QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE`.
+>
+> **Primary target outcome (2026-12-08):** `amigaos31-a4000-qualified-1`
+> (`127.0.0.1:16812`) was provisioned after committed offline work and a
+> registered-target preflight that reported `live_launch_ready=true`. The
+> ManagedSession launched, then the qualification run halted with
+> `runner error: No module named 'PIL'`. The target disposition is
+> **TAINTED**; teardown verified; application phase not contacted; protected
+> records for `indep-8`/`indep-9`/`indep-10` unchanged. This is a host-side
+> package/preflight defect (AmiGent requires Pillow and Capstone; see the
+> consumer README), not a qualification or application result. Contact with
+> `qualified-1` has ceased. The second target is authorised only after the
+> preflight is corrected to refuse launch when those imports are missing, the
+> fix is committed, and a fresh registered-target preflight passes.
 
 ## 1. Fixed scope and budget
 
@@ -69,7 +81,8 @@ The write-once invocation JSON must record:
 1. exact non-editable wheel provenance, archive digest, byte-for-byte package
    source match, clean expected Git commit and imported `atestframework`
    location;
-2. required imports and host execution capability;
+2. required imports and host execution capability, including AmiGent host-side
+   dependencies `PIL`/`PIL.Image` and `capstone` (refuse launch if absent);
 3. the AmiGent source directory containing `amigent/__init__.py`, with the
    imported module resolving beneath that directory;
 4. valid registered-target configuration (or the committed dry template before
