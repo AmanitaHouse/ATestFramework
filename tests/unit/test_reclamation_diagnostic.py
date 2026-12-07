@@ -33,7 +33,7 @@ from atestframework.adapt.amigent.reclamation_diagnostic import (
     read_free_map,
     read_ports,
 )
-from atestframework.adapt.errors import CleanupError
+from atestframework.adapt.errors import AdapterError, CleanupError
 from atestframework.admit.disposable_registry import (
     ObjectiveAuthorisationGrant,
     TargetAdmissionError,
@@ -44,6 +44,7 @@ from atestframework.lifecycle.application_lifecycle import (
     ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
 )
 from atestframework.model.types import Operation
+from atestframework.results.types import CleanupDisposition
 from atestframework.validate.validate import ValidationError, load_and_validate
 
 REPO = Path(__file__).resolve().parents[2]
@@ -484,6 +485,13 @@ class FakeRam:
         self.dirs: set[str] = {d.lower() for d in (existing or set())}
         self.files: dict[str, bytes] = {}
         self.list_fails = list_fails
+        self.list_fails_for: set[str] = set()
+        self.malformed_listing = False
+        # path -> True: fails after creating; False: fails without effect.
+        self.mkdir_fails: dict[str, bool] = {}
+        self.put_fails_leaving: str | None = None
+        self.put_fails = False
+        self.mutations: list[str] = []
         self.deleted: list[str] = []
 
     @staticmethod
@@ -491,22 +499,42 @@ class FakeRam:
         return path.rstrip("/").lower()
 
     def list_dir(self, path: str) -> list[dict[str, str]]:
-        if self.list_fails:
-            raise ConnectionError("list failed")
         p = self._n(path)
+        if self.list_fails or p in self.list_fails_for:
+            raise ConnectionError("list failed")
         prefix = p + ("" if p.endswith(":") else "/")
         names = {
             e[len(prefix):].split("/", 1)[0]
             for e in (*self.dirs, *self.files)
             if e.startswith(prefix) and e != p
         }
-        return [{"name": n} for n in sorted(names)]
+        out = [
+            {"name": n, "type": "DIR" if prefix + n in self.dirs else "FILE"}
+            for n in sorted(names)
+        ]
+        if self.malformed_listing:
+            out.append({"type": "DIR"})
+        return out
 
     def mkdir(self, path: str) -> None:
-        self.dirs.add(self._n(path))
+        p = self._n(path)
+        self.mutations.append(f"mkdir {p}")
+        if p in self.mkdir_fails:
+            if self.mkdir_fails[p]:
+                self.dirs.add(p)
+            raise ConnectionError("mkdir reply lost")
+        if p in self.dirs or p in self.files:
+            raise RuntimeError("object exists")
+        self.dirs.add(p)
 
     def put_bytes(self, data: bytes, path: str) -> None:
-        self.files[self._n(path)] = data
+        p = self._n(path)
+        self.mutations.append(f"put {p}")
+        if self.put_fails:
+            if self.put_fails_leaving:
+                self.files[self._n(self.put_fails_leaving)] = b"tmp"
+            raise ConnectionError("write failed")
+        self.files[p] = data
 
     def delete(self, path: str) -> None:
         p = self._n(path)
@@ -573,16 +601,159 @@ def test_pre_existing_parent_is_never_claimed_or_removed(monkeypatch, tmp_path):
     assert "ram:atest" in ram.dirs and "ram:atest" not in ram.deleted
 
 
-def test_parent_with_unestablished_ownership_is_never_removed(monkeypatch, tmp_path):
+def _runner_cleanup_after_prepare(a, tmp_path: Path, ram: FakeRam):
+    """Stage 4 failure path: prepare raises, then the runner's own cleanup."""
+    from atestframework.disposition.store import DispositionStore
+    from atestframework.evidence.bundle import EvidenceBundle
+    from atestframework.lifecycle.runner import LifecycleRunner
+    from atestframework.results.types import RunResult
+
+    defn = load_and_validate(_spec())
+    with pytest.raises(AdapterError) as refused:
+        a.prepare(defn.prepare, max_scratch_bytes=65536)
+    store = DispositionStore(tmp_path / "disposition")
+    runner = LifecycleRunner(store, a, target_id="indep-test")
+    result = RunResult(run_id="run-1", test_id="reclamation-diagnosis", target_id="indep-test")
+    runner._attempt_cleanup(
+        result, EvidenceBundle(run_dir=tmp_path / "evidence"), defn,
+        SimpleNamespace(free_bytes=5_000_000), mutated=True,
+    )
+    return str(refused.value), result
+
+
+@pytest.mark.parametrize("fault", ["root_listing_fails", "malformed_listing", "parent_is_file"])
+def test_unestablishable_parent_ownership_refuses_before_mutation(monkeypatch, tmp_path, fault):
     ram = FakeRam()
+    if fault == "root_listing_fails":
+        ram.list_fails_for.add("ram:")
+    elif fault == "malformed_listing":
+        ram.malformed_listing = True
+    else:
+        ram.files["ram:atest"] = b"foreign"
     a = _adapter(monkeypatch, tmp_path, ram)
-    ram.list_fails = True
-    a.prepare(PREP, max_scratch_bytes=65536)
-    ram.list_fails = False
-    assert a.workspace_parent_events[0]["outcome"] == "created_ownership_unestablished"
+    message, result = _runner_cleanup_after_prepare(a, tmp_path, ram)
+    assert "refusing prepare before mutation" in message
+    assert ram.mutations == []
+    assert a.workspace_parent_events[0]["outcome"] == "refused_ownership_unavailable"
+    assert a.owned_workspace_parent is None and not a.owned_paths
+    assert a.workspace_leaf_events[-1]["outcome"] == "not_acquired_skipped"
+    assert ram.deleted == []
+    assert result.cleanup == CleanupDisposition.CLEAN and not result.tainted
+    if fault == "parent_is_file":
+        assert ram.files["ram:atest"] == b"foreign"
+
+
+def test_pre_existing_parent_with_unlistable_contents_refuses_before_mutation(
+    monkeypatch, tmp_path
+):
+    ram = FakeRam({"ram:atest"})
+    ram.list_fails_for.add("ram:atest")
+    a = _adapter(monkeypatch, tmp_path, ram)
+    message, result = _runner_cleanup_after_prepare(a, tmp_path, ram)
+    assert "refusing prepare before mutation" in message
+    assert ram.mutations == [] and ram.deleted == []
+    assert a.workspace_parent_events[0]["outcome"] == "pre_existing_not_owned"
+    assert a.workspace_leaf_events[0]["outcome"] == "refused_ownership_unavailable"
+    assert "ram:atest" in ram.dirs
+    assert result.cleanup == CleanupDisposition.CLEAN and not result.tainted
+
+
+def test_pre_existing_workspace_is_refused_and_preserved(monkeypatch, tmp_path):
+    ram = FakeRam({"ram:atest", "ram:atest/lifecycle-disposable"})
+    ram.files["ram:atest/lifecycle-disposable/owned-marker"] = b"someone else's"
+    a = _adapter(monkeypatch, tmp_path, ram)
+    message, result = _runner_cleanup_after_prepare(a, tmp_path, ram)
+    assert "already exists and is not owned" in message
+    assert ram.mutations == [] and ram.deleted == []
+    assert a.workspace_leaf_events[0]["outcome"] == "refused_pre_existing"
+    assert ram.files["ram:atest/lifecycle-disposable/owned-marker"] == b"someone else's"
+    assert result.cleanup == CleanupDisposition.CLEAN and not result.tainted
+
+
+def test_partial_prepare_after_leaf_tracks_leaf_and_cleans_both(monkeypatch, tmp_path):
+    ram = FakeRam()
+    ram.put_fails = True
+    a = _adapter(monkeypatch, tmp_path, ram)
+    message, result = _runner_cleanup_after_prepare(a, tmp_path, ram)
+    assert "write failed" in message
+    assert ram.mutations[:2] == ["mkdir ram:atest", "mkdir ram:atest/lifecycle-disposable"]
+    assert [e["outcome"] for e in a.workspace_leaf_events][:1] == ["created_owned"]
+    assert ram.deleted[-2:] == ["ram:atest/lifecycle-disposable", "ram:atest"]
+    assert not ram.dirs and not a.owned_paths and a.owned_workspace_parent is None
+    assert result.cleanup == CleanupDisposition.CLEAN and not result.tainted
+
+
+def test_partial_prepare_with_pre_existing_parent_removes_only_owned_leaf(
+    monkeypatch, tmp_path
+):
+    ram = FakeRam({"ram:atest"})
+    ram.files["ram:atest/keep"] = b"pre-existing"
+    ram.put_fails = True
+    a = _adapter(monkeypatch, tmp_path, ram)
+    _, result = _runner_cleanup_after_prepare(a, tmp_path, ram)
+    assert a.workspace_leaf_events[0]["absence_basis"] == "observed_absent"
+    assert "ram:atest/lifecycle-disposable" in ram.deleted
+    assert "ram:atest" in ram.dirs and ram.files["ram:atest/keep"] == b"pre-existing"
+    assert "ram:atest" not in ram.deleted
+    assert result.cleanup == CleanupDisposition.CLEAN and not result.tainted
+
+
+def test_partial_prepare_failed_cleanup_retains_and_taints(monkeypatch, tmp_path):
+    ram = FakeRam()
+    ram.put_fails = True
+    ram.put_fails_leaving = "ram:atest/lifecycle-disposable/amigentd-1.tmp"
+    a = _adapter(monkeypatch, tmp_path, ram)
+    _, result = _runner_cleanup_after_prepare(a, tmp_path, ram)
+    assert "ram:atest/lifecycle-disposable/amigentd-1.tmp" in ram.files
+    assert {"ram:atest", "ram:atest/lifecycle-disposable"} <= ram.dirs
+    assert a.owned_paths == {dla.DISPOSABLE_LIFECYCLE_SESSION_PATH}
+    assert a.owned_workspace_parent == "RAM:atest"
+    assert [e["event"] for e in a.workspace_parent_events] == ["acquire"]
+    assert result.cleanup == CleanupDisposition.CLEANUP_FAILED and result.tainted
+    assert "retained" in result.taint_reason
+
+
+@pytest.mark.parametrize("created", [False, True])
+def test_leaf_creation_with_unknown_effect_is_never_removed_and_fails(
+    monkeypatch, tmp_path, created
+):
+    ram = FakeRam()
+    ram.mkdir_fails["ram:atest/lifecycle-disposable"] = created
+    a = _adapter(monkeypatch, tmp_path, ram)
+    message, result = _runner_cleanup_after_prepare(a, tmp_path, ram)
+    assert "presence and ownership are unestablished" in message
+    assert a.owned_workspace_parent in (None, "RAM:atest")
+    assert "ram:atest/lifecycle-disposable" not in ram.deleted
+    assert a.workspace_ownership_unestablished == ["RAM:atest/lifecycle-disposable"]
+    if created:
+        assert "ram:atest/lifecycle-disposable" in ram.dirs and "ram:atest" in ram.dirs
+        assert a.workspace_parent_events[-1]["outcome"] == "retained_not_empty"
+    else:
+        assert ram.deleted == ["ram:atest"] and not ram.dirs
+    assert result.cleanup == CleanupDisposition.CLEANUP_FAILED and result.tainted
+
+
+def test_parent_creation_with_unknown_effect_is_never_removed_and_fails(
+    monkeypatch, tmp_path
+):
+    ram = FakeRam()
+    ram.mkdir_fails["ram:atest"] = True
+    a = _adapter(monkeypatch, tmp_path, ram)
+    _, result = _runner_cleanup_after_prepare(a, tmp_path, ram)
+    assert a.workspace_parent_events[0]["outcome"] == "mkdir_failed_ownership_unestablished"
     assert a.owned_workspace_parent is None
-    a.cleanup(CLEAN)
-    assert "ram:atest" in ram.dirs and "ram:atest" not in ram.deleted
+    assert "ram:atest" in ram.dirs and ram.deleted == []
+    assert ram.mutations == ["mkdir ram:atest"]
+    assert result.cleanup == CleanupDisposition.CLEANUP_FAILED and result.tainted
+
+
+def test_cleanup_still_refuses_undeclared_unowned_paths(monkeypatch, tmp_path):
+    ram = FakeRam({"ram:other"})
+    a = _adapter(monkeypatch, tmp_path, ram)
+    a.prepare(PREP, max_scratch_bytes=65536)
+    with pytest.raises(CleanupError, match="unowned path"):
+        a.cleanup((Operation(op="rmdir", args={"path": "RAM:other/"}),))
+    assert "ram:other" in ram.dirs
 
 
 def test_non_empty_owned_parent_is_retained_and_fails_verification(monkeypatch, tmp_path):
@@ -614,8 +785,9 @@ def test_parent_retained_when_leaf_cleanup_fails(monkeypatch, tmp_path):
     a = _adapter(monkeypatch, tmp_path, ram)
     a.prepare(PREP, max_scratch_bytes=65536)
     ram.files["ram:atest/lifecycle-disposable/stray"] = b"x"
-    with pytest.raises(RuntimeError):
+    with pytest.raises(CleanupError, match="retained"):
         a.cleanup(CLEAN)
+    assert ram.files["ram:atest/lifecycle-disposable/stray"] == b"x"
     assert "ram:atest" in ram.dirs
     assert a.owned_workspace_parent == "RAM:atest"
     ok, details = a.verify_cleanup(SimpleNamespace(free_bytes=5_000_000))

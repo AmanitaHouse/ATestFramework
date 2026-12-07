@@ -106,6 +106,30 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+class _OwnershipUnavailable(Exception):
+    """The listing needed to establish ownership failed or was ambiguous."""
+
+
+def _directory_present(list_dir: Any, parent: str, name: str) -> bool:
+    """Whether directory ``name`` exists in ``parent``; raises when unclear."""
+    try:
+        entries = list(list_dir(parent))
+    except Exception as exc:  # noqa: BLE001
+        raise _OwnershipUnavailable(f"listing {parent} failed: {exc}") from exc
+    present = False
+    for entry in entries:
+        entry_name = entry.get("name") if isinstance(entry, dict) else None
+        if not isinstance(entry_name, str) or not entry_name:
+            raise _OwnershipUnavailable(f"unrecognised entry in {parent} listing")
+        if entry_name.lower() != name.lower():
+            continue
+        kind = entry.get("type")
+        if kind is not None and str(kind).upper() != "DIR":
+            raise _OwnershipUnavailable(f"{name} in {parent} exists and is not a directory")
+        present = True
+    return present
+
+
 @dataclass
 class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     """Live disposable WinUAE adapter for genuine lifecycle acceptance."""
@@ -144,6 +168,10 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     # Workspace parent created by this adapter after it was observed absent.
     owned_workspace_parent: str | None = None
     workspace_parent_events: list[dict[str, Any]] = field(default_factory=list)
+    workspace_leaf_events: list[dict[str, Any]] = field(default_factory=list)
+    # Paths whose creation failed with an unknown effect: never removed, and
+    # cleanup verification fails while any is recorded.
+    workspace_ownership_unestablished: list[str] = field(default_factory=list)
     # Reclamation diagnostics (``diagnose_reclamation`` only; never acceptance).
     reclamation_diagnostic_contract: bool = True
     reclamation_diagnostic_active: bool = False
@@ -427,21 +455,29 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                     raise AdapterError(
                         f"refusing prepare mkdir of unauthorised path {path}"
                     )
-                # AmigaDOS MakeDir is not mkdir -p. The parent becomes owned only
-                # when observed absent and then created here.
+                if path in self.owned_paths:
+                    raise AdapterError(f"refusing duplicate prepare of {path}")
+                # AmigaDOS MakeDir is not mkdir -p. Each directory becomes owned
+                # only when observed absent and then created here; nothing is
+                # created while ownership cannot be established.
                 self._acquire_workspace_parent(helpers)
                 if diag is not None:
                     diag.light("P2_after_parent")
-                helpers["mkdir"](path.rstrip("/"))
+                self._acquire_workspace_leaf(helpers, path)
                 if diag is not None:
                     diag.light("P3_after_leaf_mkdir")
                 marker = path + _MARKER_NAME
-                helpers["put_bytes"](_MARKER_BYTES, marker)
+                try:
+                    helpers["put_bytes"](_MARKER_BYTES, marker)
+                except Exception as exc:  # noqa: BLE001
+                    # AdapterError routes the runner to the authorised cleanup of
+                    # what this run has already acquired.
+                    raise AdapterError(
+                        f"workspace marker write failed after acquiring {path}: {exc}"
+                    ) from exc
                 if diag is not None:
                     diag.light("P4_after_marker_put")
-                self.paths.add(path)
                 self.paths.add(marker)
-                self.owned_paths.add(path)
                 self.owned_paths.add(marker)
                 self.allocations[marker] = len(_MARKER_BYTES)
                 self.scratch_used_bytes += len(_MARKER_BYTES)
@@ -486,32 +522,80 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         return out
 
     def _acquire_workspace_parent(self, helpers: dict[str, Any]) -> None:
+        if self.owned_workspace_parent is not None:
+            return
         event: dict[str, Any] = {"event": "acquire", "path": _WORKSPACE_PARENT, "observed_at": _utc_now()}
+        self.workspace_parent_events.append(event)
+        volume, parent_name = _WORKSPACE_PARENT.split(":", 1)
         try:
-            names = {
-                str(e.get("name") if isinstance(e, dict) else e).lower()
-                for e in helpers["list_dir"]("RAM:")
-            }
-        except Exception as exc:  # noqa: BLE001
-            names = None
-            event["listing_error"] = str(exc)
-        parent_name = _WORKSPACE_PARENT.split(":", 1)[1].lower()
-        if names is not None and parent_name in names:
+            present = _directory_present(helpers["list_dir"], volume + ":", parent_name)
+        except _OwnershipUnavailable as exc:
+            event["outcome"] = "refused_ownership_unavailable"
+            event["error"] = str(exc)
+            raise AdapterError(
+                f"refusing prepare before mutation: ownership of {_WORKSPACE_PARENT} "
+                f"cannot be established ({exc})"
+            ) from exc
+        if present:
             event["outcome"] = "pre_existing_not_owned"
+            return
+        try:
+            helpers["mkdir"](_WORKSPACE_PARENT)
+        except Exception as exc:  # noqa: BLE001
+            event["outcome"] = "mkdir_failed_ownership_unestablished"
+            event["error"] = str(exc)
+            self.workspace_ownership_unestablished.append(_WORKSPACE_PARENT)
+            raise AdapterError(
+                f"workspace parent {_WORKSPACE_PARENT} creation failed; its presence "
+                f"and ownership are unestablished ({exc})"
+            ) from exc
+        event["outcome"] = "created_owned"
+        self.owned_workspace_parent = _WORKSPACE_PARENT
+
+    def _acquire_workspace_leaf(self, helpers: dict[str, Any], path: str) -> None:
+        leaf = path.rstrip("/")
+        parent, name = leaf.rsplit("/", 1) if "/" in leaf else leaf.split(":", 1)
+        event: dict[str, Any] = {"event": "acquire", "path": leaf, "observed_at": _utc_now()}
+        self.workspace_leaf_events.append(event)
+        if self.owned_workspace_parent is not None:
+            # Created empty by this run just now.
+            event["absence_basis"] = "parent_created_by_run"
         else:
             try:
-                helpers["mkdir"](_WORKSPACE_PARENT)
-            except Exception as exc:  # noqa: BLE001
-                event["outcome"] = "mkdir_failed_not_owned"
+                present = _directory_present(helpers["list_dir"], parent, name)
+            except _OwnershipUnavailable as exc:
+                event["outcome"] = "refused_ownership_unavailable"
                 event["error"] = str(exc)
-            else:
-                if names is None:
-                    # Created without a prior absence observation: never claimed.
-                    event["outcome"] = "created_ownership_unestablished"
-                else:
-                    event["outcome"] = "created_owned"
-                    self.owned_workspace_parent = _WORKSPACE_PARENT
-        self.workspace_parent_events.append(event)
+                raise AdapterError(
+                    f"refusing prepare before mutation: ownership of {leaf} "
+                    f"cannot be established ({exc})"
+                ) from exc
+            if present:
+                event["outcome"] = "refused_pre_existing"
+                raise AdapterError(
+                    f"refusing prepare: {leaf} already exists and is not owned by this run"
+                )
+            event["absence_basis"] = "observed_absent"
+        try:
+            helpers["mkdir"](leaf)
+        except Exception as exc:  # noqa: BLE001
+            event["outcome"] = "mkdir_failed_ownership_unestablished"
+            event["error"] = str(exc)
+            self.workspace_ownership_unestablished.append(leaf)
+            raise AdapterError(
+                f"workspace {leaf} creation failed; its presence and ownership "
+                f"are unestablished ({exc})"
+            ) from exc
+        event["outcome"] = "created_owned"
+        self.paths.add(path)
+        self.owned_paths.add(path)
+
+    def _leaf_created_by_run(self, path: str) -> bool:
+        leaf = path.rstrip("/")
+        return any(
+            e.get("path") == leaf and e.get("outcome") == "created_owned"
+            for e in self.workspace_leaf_events
+        )
 
     def _release_workspace_parent(self, helpers: dict[str, Any]) -> None:
         parent = self.owned_workspace_parent
@@ -542,6 +626,8 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "path": _WORKSPACE_PARENT,
             "owned": self.owned_workspace_parent is not None,
             "events": [dict(e) for e in self.workspace_parent_events],
+            "leaf_events": [dict(e) for e in self.workspace_leaf_events],
+            "ownership_unestablished": list(self.workspace_ownership_unestablished),
         }
 
     def _open_diag_channel(self) -> Any:
@@ -941,6 +1027,21 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                         raise CleanupError("disposable lifecycle cleanup admits rmdir only")
                     path = _norm(str(op.args.get("path", "")))
                     if path not in self.owned_paths:
+                        if (
+                            path == DISPOSABLE_LIFECYCLE_SESSION_PATH
+                            and not self._leaf_created_by_run(path)
+                        ):
+                            # Never created by this run (preparation refused or
+                            # failed first): nothing of ours to remove.
+                            self.workspace_leaf_events.append(
+                                {
+                                    "event": "release",
+                                    "path": path.rstrip("/"),
+                                    "observed_at": _utc_now(),
+                                    "outcome": "not_acquired_skipped",
+                                }
+                            )
+                            continue
                         raise CleanupError(f"refusing cleanup of unowned path {path}")
                     # Delete owned children then directory.
                     marker = path + _MARKER_NAME
@@ -950,7 +1051,16 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                         pass
                     if diag is not None:
                         diag.light("K1_after_marker_delete")
-                    helpers["delete"](path.rstrip("/"))
+                    try:
+                        helpers["delete"](path.rstrip("/"))
+                    except OSError:
+                        raise
+                    except Exception as exc:  # noqa: BLE001
+                        # Target refused (for example, not empty): retained, never
+                        # emptied by recursive deletion.
+                        raise CleanupError(
+                            f"owned workspace {path} retained: {exc}"
+                        ) from exc
                     if diag is not None:
                         diag.light("K2_after_leaf_delete")
                     self.owned_paths.discard(marker)
@@ -1062,6 +1172,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         if self.owned_workspace_parent is not None:
             details.append(
                 f"owned workspace parent remains: {self.owned_workspace_parent}"
+            )
+        if self.workspace_ownership_unestablished:
+            details.append(
+                "workspace ownership unestablished after failed creation: "
+                f"{self.workspace_ownership_unestablished}"
             )
         # Fail closed on unexplained absolute free_bytes variation; do not widen
         # the clamp to conceal Echo Shell-route / NewShell jitter.
