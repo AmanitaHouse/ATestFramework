@@ -116,6 +116,32 @@ def test_grant_never_includes_exec_or_arbitrary_commands():
     }
 
 
+def test_qualified_objective_grants_qualification_and_application_only_to_that_scope():
+    tool = _provisioning_tool()
+    capabilities, execute_ops, commands = tool.objective_grant_scope(
+        "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE"
+    )
+    assert "diag.environment_qualification" in capabilities
+    assert set(execute_ops) == {
+        "qualify_execution_environment",
+        "observe_application_lifecycle",
+    }
+    assert {"C:Avail", "NewShell"}.issubset(commands)
+    _, execute_ops_with_unrelated_flag, _ = tool.objective_grant_scope(
+        "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+        permit_reclamation_diagnosis=True,
+    )
+    assert set(execute_ops_with_unrelated_flag) == {
+        "qualify_execution_environment",
+        "observe_application_lifecycle",
+    }
+
+    capabilities, execute_ops, commands = tool.objective_grant_scope("OTHER_OBJECTIVE")
+    assert "diag.environment_qualification" not in capabilities
+    assert execute_ops == ("observe_application_lifecycle",)
+    assert "NewShell" not in commands
+
+
 # --------------------------------------------------------------------------
 # Validation and admission gate
 # --------------------------------------------------------------------------
@@ -685,6 +711,239 @@ def test_qualified_plan_runs_one_initialisation_then_five_qualification_cycles(
     assert len(
         a.qualification_summary["stability"]["2"]["post_initialisation"]["cycles"]
     ) == 5
+
+
+def test_qualified_plan_stops_before_cycles_when_initialisation_is_rejected(
+    monkeypatch, tmp_path
+):
+    plan = "Q-amigaos31-a4000-workbench-newshell"
+    a = _qualifying_adapter(monkeypatch, tmp_path)
+    a._bind_qualification_scope(_ops(plan))
+    current_free = {"value": 5_000_000}
+    a._open_diag_channel = lambda: rd.FakeChannel(  # type: ignore[method-assign]
+        free=current_free["value"]
+    )
+    seen: list[str] = []
+
+    def fake_route(command, checkpoint=None, **kw):
+        seen.append(command)
+        current_free["value"] -= 1_000
+        return SimpleNamespace(
+            outcome="PASS",
+            reason="",
+            rc=0,
+            oracle_ok=True,
+            oracle_detail="",
+            steps=[],
+            stdout_raw="",
+        )
+
+    a._run_route = fake_route  # type: ignore[method-assign]
+    a.prepare(rd.PREP, max_scratch_bytes=65536)
+    with pytest.raises(dla.AdapterError, match="initialisation profile rejected"):
+        a.execute(_ops(plan), max_scratch_bytes=65536)
+    assert seen == ["C:Avail"]
+    assert [unit["label"] for unit in a.qualification_units] == ["Q1I"]
+    assert a.qualification_summary["halted"].startswith("Q1I:")
+
+
+def test_profile_aware_qualification_cleanup_accepts_signature_without_tainting(
+    monkeypatch, tmp_path
+):
+    a = _qualifying_adapter(monkeypatch, tmp_path)
+    a._bind_qualification_scope(_ops("Q-amigaos31-a4000-workbench-newshell"))
+    cold = {"total_free": 5_000_000, "chip_free": 2_000_000, "fast_free": 3_000_000}
+    ready = {"total_free": 4_998_640, "chip_free": 1_998_960, "fast_free": 2_999_680}
+
+    def full(label, memory):
+        return {
+            "label": label,
+            "memory_before": {"memory": dict(memory)},
+            "inventory": [],
+            "tasks": [],
+            "ports": [],
+            "dos": {"cli_tables": [], "task_array": {"slots": 4, "used": 1}},
+        }
+
+    observations = {
+        "P0_after_baseline": full("P0_after_baseline", cold),
+        "Q1I_after": full("Q1I_after", ready),
+        **{
+            f"Q2C{index}_after": full(f"Q2C{index}_after", ready)
+            for index in range(1, 6)
+        },
+        "K4_final_observation": full("K4_final_observation", ready),
+    }
+    a.qualification_units = [
+        {
+            "label": "Q1I",
+            "outcome": "PASS",
+            "before": "P0_after_baseline",
+            "after": "Q1I_after",
+        },
+        *[
+            {
+                "label": f"Q2C{index}",
+                "outcome": "PASS",
+                "before": "Q1I_after" if index == 1 else f"Q2C{index - 1}_after",
+                "after": f"Q2C{index}_after",
+            }
+            for index in range(1, 6)
+        ],
+    ]
+    assessment = a._assess_qualified_profile(
+        SimpleNamespace(observations=observations)
+    )
+    a.qualification_profile_assessment = assessment
+    a.free_bytes = ready["total_free"]
+    ok, details = a.verify_cleanup(SimpleNamespace(free_bytes=cold["total_free"]))
+    assert assessment["verdict"] == "ACCEPT"
+    assert assessment["cold_start_comparison"]["verdict"] == "REJECT"
+    assert assessment["initialisation"]["retained"] == {
+        "total_free": 1360,
+        "chip_free": 1040,
+        "fast_free": 320,
+    }
+    assert ok and details == []
+
+
+def test_qualified_profile_rejects_resource_retained_by_initialisation(
+    monkeypatch, tmp_path
+):
+    a = _qualifying_adapter(monkeypatch, tmp_path)
+    a._bind_qualification_scope(_ops("Q-amigaos31-a4000-workbench-newshell"))
+    cold = {"total_free": 5_000_000, "chip_free": 2_000_000, "fast_free": 3_000_000}
+    ready = {"total_free": 4_998_640, "chip_free": 1_998_960, "fast_free": 2_999_680}
+
+    def full(label, memory, *, tasks=None):
+        return {
+            "label": label,
+            "memory_before": {"memory": memory},
+            "inventory": [],
+            "tasks": list(tasks or []),
+            "ports": [],
+            "dos": {"cli_tables": [], "task_array": []},
+        }
+
+    observations = {
+        "P0_after_baseline": full("P0_after_baseline", cold),
+        "Q1I_after": full(
+            "Q1I_after", ready, tasks=["retained framework initialisation task"]
+        ),
+        **{
+            f"Q2C{index}_after": full(
+                f"Q2C{index}_after",
+                ready,
+                tasks=["retained framework initialisation task"],
+            )
+            for index in range(1, 6)
+        },
+        "K4_final_observation": full(
+            "K4_final_observation",
+            ready,
+            tasks=["retained framework initialisation task"],
+        ),
+    }
+    a.qualification_units = [
+        {
+            "label": "Q1I",
+            "outcome": "PASS",
+            "before": "P0_after_baseline",
+            "after": "Q1I_after",
+        },
+        *[
+            {
+                "label": f"Q2C{index}",
+                "outcome": "PASS",
+                "before": "Q1I_after" if index == 1 else f"Q2C{index - 1}_after",
+                "after": f"Q2C{index}_after",
+            }
+            for index in range(1, 6)
+        ],
+    ]
+    assessment = a._assess_qualified_profile(
+        SimpleNamespace(observations=observations)
+    )
+    assert assessment["verdict"] == "REJECT"
+    assert assessment["framework_resources"]["verdict"] == "REJECT"
+    assert any(
+        "cycle 1 retained framework_tasks" in failure
+        for failure in assessment["framework_resources"]["failures"]
+    )
+
+
+def test_profile_aware_qualification_cleanup_rejects_accumulating_resources(
+    monkeypatch, tmp_path
+):
+    a = _qualifying_adapter(monkeypatch, tmp_path)
+    a._bind_qualification_scope(_ops("Q-amigaos31-a4000-workbench-newshell"))
+    cold = {"total_free": 5_000_000, "chip_free": 2_000_000, "fast_free": 3_000_000}
+    ready = {"total_free": 4_998_640, "chip_free": 1_998_960, "fast_free": 2_999_680}
+
+    def full(label):
+        return {
+            "label": label,
+            "memory_before": {"memory": dict(ready)},
+            "inventory": [],
+            "tasks": [],
+            "ports": [],
+            "dos": {"cli_tables": [], "task_array": {"slots": 4, "used": 1}},
+        }
+
+    observations = {
+        "P0_after_baseline": {
+            **full("P0_after_baseline"),
+            "memory_before": {"memory": cold},
+        },
+        "Q1I_after": full("Q1I_after"),
+        **{f"Q2C{i}_after": full(f"Q2C{i}_after") for i in range(1, 6)},
+        "K4_final_observation": full("K4_final_observation"),
+    }
+    observations["Q2C3_after"]["tasks"] = ["retained framework task"]
+    a.qualification_units = [
+        {
+            "label": "Q1I",
+            "outcome": "PASS",
+            "before": "P0_after_baseline",
+            "after": "Q1I_after",
+        },
+        *[
+            {
+                "label": f"Q2C{i}",
+                "outcome": "PASS",
+                "before": "Q1I_after" if i == 1 else f"Q2C{i - 1}_after",
+                "after": f"Q2C{i}_after",
+            }
+            for i in range(1, 6)
+        ],
+    ]
+    assessment = a._assess_qualified_profile(
+        SimpleNamespace(observations=observations)
+    )
+    a.qualification_profile_assessment = assessment
+    a.free_bytes = ready["total_free"]
+    ok, details = a.verify_cleanup(SimpleNamespace(free_bytes=cold["total_free"]))
+    assert assessment["verdict"] == "REJECT"
+    assert assessment["framework_resources"]["verdict"] == "REJECT"
+    assert not ok
+    assert "did not pass" in details[0]
+
+
+def test_application_cleanup_reclaims_against_application_ready_not_cold(
+    monkeypatch, tmp_path
+):
+    a = rd._adapter(monkeypatch, tmp_path, rd.FakeRam())
+    a.lifecycle_max_tolerance = 64
+    a.free_bytes = 4_998_576
+    cold = SimpleNamespace(free_bytes=5_000_000)
+    cold_ok, _ = a.verify_cleanup(cold)
+    ready_ok, details = a.verify_cleanup(
+        cold,
+        reclaim_baseline_free_bytes=4_998_640,
+    )
+    assert cold_ok is False
+    assert ready_ok is True
+    assert details == []
 
 
 def test_a_halted_step_stops_the_plan_after_retaining_its_evidence(monkeypatch, tmp_path):

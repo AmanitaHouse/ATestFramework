@@ -121,13 +121,17 @@ The offline foundation is implemented on
   qualification, application, disposition and teardown.
 
 The offline implementation does not claim that a qualified environment has
-been demonstrated live. Runner/harness integration of the sealed
-application-ready baseline and the qualified-scope acceptance evaluator remain
-the next implementation step before any live validation.
+been demonstrated live. The sealed application-ready runner/harness path,
+qualified-scope acceptance evaluator and host-only preflight are implemented
+on the feature branch. The pre-registered live sequence and stopping rules are
+in the
+[qualified application lifecycle acceptance plan](qualified-application-lifecycle-acceptance-plan.md).
+No target has been provisioned or launched under this objective.
 
-## Authorisation required
+## Current gate
 
-1. Ratification or bounded adoption of ADR-0015 for this profile.
-2. Explicit authorisation of `QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE` before
-   any implementation that changes behaviour, and again before any live
-   provisioning or launch if the operator separates those gates.
+The bounded ADR-0015 adoption and this objective are authorised. This
+implementation turn stops after committed, pushed offline verification: no
+target provisioning or launch is included. Live work must begin with the
+registered-target installed-wheel preflight and follow the pre-registered
+target budget and branches.

@@ -62,6 +62,7 @@ REQUIRED_EVIDENCE_ITEMS = (
 # not accept an arbitrary additional artefact.
 HISTORICAL_DURABLE_ARTEFACTS = 9
 CURRENT_DURABLE_ARTEFACTS = 10
+QUALIFIED_DURABLE_ARTEFACTS = 11
 EXPECTED_DURABLE_ARTEFACTS = HISTORICAL_DURABLE_ARTEFACTS  # retained alias
 HISTORICAL_DOMAIN_COUNTS = {
     "filesystem": 3,
@@ -71,6 +72,8 @@ HISTORICAL_DOMAIN_COUNTS = {
 }
 LIVE_BASELINE_DOMAIN = "baseline_observation"
 LIVE_BASELINE_ADMISSION_FILENAME = "live_baseline_admission.json"
+APPLICATION_READY_DOMAIN = "application_ready_baseline"
+APPLICATION_READY_ADMISSION_FILENAME = "application_ready_baseline_admission.json"
 RECLAIM_TAINT_TEXT = "free memory not restored to baseline"
 
 LIMITATION_REFUSAL = "observe_amiga_dos_command admits only"
@@ -326,6 +329,290 @@ def _validate_current_live_baseline(
     return problems
 
 
+def _validate_application_ready_baseline(
+    *,
+    run_id: str,
+    run_dir: Path,
+    baseline_payload: dict,
+    store,
+    records: list,
+    identity: dict,
+    reclaim_baseline_free_bytes: int | None,
+) -> list[str]:
+    """Verify the qualified hand-off and fresh app-ready reading end to end."""
+    from atestframework.adapt.application_ready_baseline import (
+        APPLICATION_READY_ADMISSION_SCHEMA,
+        validate_application_ready_record,
+        validate_qualified_environment_admission,
+        validate_qualification_evidence,
+    )
+    from atestframework.lifecycle.durable_artefacts import decode_observation_payload
+    from atestframework.qualification_profile import (
+        PROFILE_OPERATING_SYSTEM,
+        PROFILE_ROUTE_ID,
+    )
+
+    problems: list[str] = []
+    sealed = _load_json(run_dir / "evidence" / APPLICATION_READY_ADMISSION_FILENAME)
+    if sealed is None:
+        return ["qualified evidence requires sealed application-ready baseline admission"]
+    if sealed.get("schema") != APPLICATION_READY_ADMISSION_SCHEMA:
+        problems.append("application-ready admission schema is not admitted")
+    if sealed.get("application_run_id") != run_id:
+        problems.append("application-ready admission application_run_id does not match")
+    try:
+        record = validate_application_ready_record(sealed.get("record"))
+    except Exception as exc:  # noqa: BLE001
+        return [f"application-ready baseline record refused: {exc}"]
+    try:
+        qualified_admission = validate_qualified_environment_admission(
+            sealed.get("qualified_environment_admission"),
+            profile_id=record["profile_id"],
+        )
+    except Exception as exc:  # noqa: BLE001
+        return [f"qualified environment admission refused: {exc}"]
+    for field in ("target_id", "session_id", "objective_id"):
+        expected = identity.get(
+            {"target_id": "machine_id"}.get(field, field)
+        )
+        if expected and record.get(field) != expected:
+            problems.append(f"application-ready baseline {field} does not match")
+    free_bytes = record["reading"]["total_free"]
+    if baseline_payload.get("free_bytes") != free_bytes:
+        problems.append(
+            "application-ready reading does not match fresh application Stage 3"
+        )
+    if (
+        reclaim_baseline_free_bytes is not None
+        and reclaim_baseline_free_bytes != free_bytes
+    ):
+        problems.append(
+            "application reclaim was not measured against the application-ready baseline"
+        )
+    application_records = [
+        item for item in records if item.domain == APPLICATION_READY_DOMAIN
+    ]
+    if len(application_records) != 1:
+        problems.append(
+            f"qualified evidence requires exactly one {APPLICATION_READY_DOMAIN} "
+            f"artefact, got {len(application_records)}"
+        )
+        return problems
+    artefact = sealed.get("artefact") or {}
+    retained = application_records[0]
+    if (
+        artefact.get("artefact_id") != retained.artefact_id
+        or artefact.get("content_digest") != retained.content_digest
+    ):
+        problems.append("application-ready admission does not match retained artefact")
+    issues = store.verify(
+        artefact_id=retained.artefact_id,
+        expected_digest=retained.content_digest,
+        domain=APPLICATION_READY_DOMAIN,
+    )
+    if issues:
+        problems.append(f"application-ready artefact verification failed: {issues}")
+        return problems
+    try:
+        payload = decode_observation_payload(retained.content)
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"application-ready artefact undecodable: {exc}")
+        return problems
+    binding = payload.get("binding") or {}
+    raw = payload.get("raw") or {}
+    semantic = payload.get("semantic") or {}
+    if binding.get("run_id") != run_id or binding.get("verification_stage") != "baseline":
+        problems.append("application-ready artefact is not bound to application Stage 3")
+    if raw.get("record") != record:
+        problems.append("application-ready artefact record does not match sealed admission")
+    qualification = raw.get("qualification_evidence")
+    if raw.get("qualified_environment_admission") != qualified_admission:
+        problems.append(
+            "application-ready artefact qualified environment admission does not match"
+        )
+    if (
+        raw.get("qualified_environment_admission_digest")
+        != qualified_admission.get("content_digest")
+    ):
+        problems.append("qualified environment admission digest does not match artefact")
+    try:
+        checked = validate_qualification_evidence(
+            qualification,
+            profile_id=record["profile_id"],
+            identities={
+                name: qualification.get(name)
+                for name in (
+                    "run_id",
+                    "objective_id",
+                    "target_id",
+                    "operating_system",
+                    "route_id",
+                    "boot_id",
+                    "session_id",
+                )
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"qualification evidence refused: {exc}")
+        checked = {}
+    if checked:
+        for field in (
+            "run_id",
+            "objective_id",
+            "target_id",
+            "operating_system",
+            "route_id",
+            "boot_id",
+            "session_id",
+        ):
+            if record.get(field) != checked.get(field):
+                problems.append(
+                    f"application-ready record {field} does not match qualification"
+                )
+        if checked != qualified_admission.get("qualification_evidence"):
+            problems.append(
+                "application-ready qualification evidence does not match "
+                "qualified environment admission"
+            )
+        if record.get("cold_baseline") != qualified_admission.get("cold_baseline"):
+            problems.append(
+                "application-ready cold baseline does not match qualified admission"
+            )
+        if (
+            checked.get("operating_system") != PROFILE_OPERATING_SYSTEM
+            or checked.get("route_id") != PROFILE_ROUTE_ID
+            or checked.get("boot_id") != checked.get("session_id")
+        ):
+            problems.append(
+                "qualification operating-system, route or boot binding is not admitted"
+            )
+        if record.get("qualification_evidence_id") != checked.get("evidence_id"):
+            problems.append("application-ready qualification evidence id does not match")
+        if record.get("qualification_evidence_digest") != checked.get("content_digest"):
+            problems.append("application-ready qualification evidence digest does not match")
+        qualification_run_id = str(checked.get("run_id") or "")
+        qualification_run = run_dir.parent / qualification_run_id
+        qualification_result = _load_json(qualification_run / "result.json") or {}
+        if not (
+            qualification_result.get("run_id") == qualification_run_id
+            and qualification_result.get("functional") == "PASS"
+            and qualification_result.get("infrastructure") == "COMPLETED"
+            and qualification_result.get("cleanup") == "CLEAN"
+            and qualification_result.get("tainted") is False
+            and qualification_result.get("evidence_completeness") == "COMPLETE"
+            and not qualification_result.get("messages")
+            and not _stage_failures(qualification_result)
+        ):
+            problems.append(
+                "qualification evidence is not backed by a retained clean passing run"
+            )
+        matched_profile = False
+        try:
+            qualification_store = type(store).load(
+                Path(store.root).parent / qualification_run_id
+            )
+            qualification_records = list(qualification_store._records.values())
+            qualification_identity, qualification_identity_problems = (
+                _independent_identity(
+                    run_dir=qualification_run,
+                    run_id=qualification_run_id,
+                    machine_id=str(checked.get("target_id") or "") or None,
+                    session_id=str(checked.get("session_id") or "") or None,
+                    objective_id=str(checked.get("objective_id") or "") or None,
+                )
+            )
+            problems.extend(qualification_identity_problems)
+            qualification_live = _load_sealed_live_admission(qualification_run)
+            if (
+                qualified_admission.get("cold_baseline_provenance")
+                != qualification_live
+            ):
+                problems.append(
+                    "qualified cold baseline provenance does not match the retained "
+                    "qualification Stage 3 admission"
+                )
+            problems.extend(
+                _validate_current_live_baseline(
+                    run_id=qualification_run_id,
+                    baseline_payload=_baseline_evidence_payload(qualification_run),
+                    store=qualification_store,
+                    records=qualification_records,
+                    identity=qualification_identity,
+                    sealed_admission=qualification_live,
+                    reclaim_baseline_free_bytes=(
+                        qualified_admission["cold_baseline"]["total_free"]
+                    ),
+                )
+            )
+            cold_records = [
+                item
+                for item in qualification_records
+                if item.domain == LIVE_BASELINE_DOMAIN
+            ]
+            if len(cold_records) == 1:
+                cold_payload = decode_observation_payload(cold_records[0].content)
+                sysinfo = (cold_payload.get("raw") or {}).get("sysinfo") or {}
+                try:
+                    observed_cold = {
+                        "total_free": int(str(sysinfo["total_free"]).strip()),
+                        "chip_free": int(str(sysinfo["chip_free"]).strip()),
+                        "fast_free": int(str(sysinfo["fast_free"]).strip()),
+                    }
+                except (KeyError, TypeError, ValueError):
+                    observed_cold = {}
+                if (
+                    observed_cold.get("total_free")
+                    != observed_cold.get("chip_free", 0)
+                    + observed_cold.get("fast_free", 0)
+                    or observed_cold != qualified_admission.get("cold_baseline")
+                ):
+                    problems.append(
+                        "qualified cold baseline memory does not match retained "
+                        "qualification Stage 3 sysinfo"
+                    )
+            for qualification_record in qualification_records:
+                if qualification_record.domain != "reclamation_diagnostic":
+                    continue
+                decoded = decode_observation_payload(qualification_record.content)
+                binding = decoded.get("binding") or {}
+                profile = (
+                    ((decoded.get("raw") or {}).get("qualification") or {}).get(
+                        "profile_assessment"
+                    )
+                    or {}
+                )
+                if (
+                    binding.get("run_id") == qualification_run_id
+                    and binding.get("target_id") == checked.get("target_id")
+                    and binding.get("session_id") == checked.get("session_id")
+                    and binding.get("objective_id") == checked.get("objective_id")
+                    and binding.get("verification_stage") == "cleanup"
+                    and profile.get("profile_id") == record.get("profile_id")
+                    and profile.get("verdict") == "ACCEPT"
+                    and profile.get("initialisation") == checked.get("initialisation")
+                    and profile.get("qualification") == checked.get("qualification")
+                    and profile.get("framework_resources")
+                    == checked.get("framework_resources")
+                ):
+                    matched_profile = True
+                    break
+        except Exception as exc:  # noqa: BLE001
+            problems.append(f"retained qualification artefacts refused: {exc}")
+        if not matched_profile:
+            problems.append(
+                "qualification evidence does not match a retained accepted profile assessment"
+            )
+    if semantic.get("fresh_live_reading") is not True:
+        problems.append("application-ready artefact is not a fresh live reading")
+    nested_live = sealed.get("live_baseline_admission")
+    current_live = _load_sealed_live_admission(run_dir)
+    if not isinstance(nested_live, dict) or nested_live != current_live:
+        problems.append(
+            "application-ready admission is not bound to sealed current-run Stage 3 provenance"
+        )
+    return problems
+
+
 def _validate_durable_artefact_contract(
     *,
     run_id: str,
@@ -347,7 +634,11 @@ def _validate_durable_artefact_contract(
     admission remains.
     """
     counts = _domain_counts(records)
-    unexpected = sorted(set(counts) - set(HISTORICAL_DOMAIN_COUNTS) - {LIVE_BASELINE_DOMAIN})
+    unexpected = sorted(
+        set(counts)
+        - set(HISTORICAL_DOMAIN_COUNTS)
+        - {LIVE_BASELINE_DOMAIN, APPLICATION_READY_DOMAIN}
+    )
     problems: list[str] = []
     if unexpected:
         problems.append(f"unexpected durable artefact domains: {unexpected}")
@@ -355,6 +646,10 @@ def _validate_durable_artefact_contract(
     live_markers = _extract_live_markers(baseline_payload)
     baseline_count = counts.get(LIVE_BASELINE_DOMAIN, 0)
     sealed = _load_sealed_live_admission(run_dir)
+    app_ready_sealed = _load_json(
+        run_dir / "evidence" / APPLICATION_READY_ADMISSION_FILENAME
+    )
+    app_ready_count = counts.get(APPLICATION_READY_DOMAIN, 0)
     identity, identity_problems = _independent_identity(
         run_dir=run_dir,
         run_id=run_id,
@@ -370,7 +665,8 @@ def _validate_durable_artefact_contract(
         or live_markers is not None
         or baseline_payload.get("fictional") is False
     )
-    if not current_signals:
+    qualified_signals = app_ready_sealed is not None or app_ready_count > 0
+    if not current_signals and not qualified_signals:
         if len(records) != HISTORICAL_DURABLE_ARTEFACTS:
             problems.append(
                 f"historical evidence expects {HISTORICAL_DURABLE_ARTEFACTS} verified "
@@ -390,10 +686,15 @@ def _validate_durable_artefact_contract(
         )
         return ("invalid", problems)
 
-    if len(records) != CURRENT_DURABLE_ARTEFACTS:
+    expected_count = (
+        QUALIFIED_DURABLE_ARTEFACTS
+        if qualified_signals
+        else CURRENT_DURABLE_ARTEFACTS
+    )
+    if len(records) != expected_count:
         problems.append(
-            f"current evidence expects {CURRENT_DURABLE_ARTEFACTS} verified durable "
-            f"artefacts (nine lifecycle + one live baseline), got {len(records)}"
+            f"{'qualified' if qualified_signals else 'current'} evidence expects "
+            f"{expected_count} verified durable artefacts, got {len(records)}"
         )
     for domain, expected in HISTORICAL_DOMAIN_COUNTS.items():
         if counts.get(domain, 0) != expected:
@@ -412,6 +713,19 @@ def _validate_durable_artefact_contract(
             reclaim_baseline_free_bytes=reclaim_baseline_free_bytes,
         )
     )
+    if qualified_signals:
+        problems.extend(
+            _validate_application_ready_baseline(
+                run_id=run_id,
+                run_dir=run_dir,
+                baseline_payload=baseline_payload,
+                store=store,
+                records=records,
+                identity=identity,
+                reclaim_baseline_free_bytes=reclaim_baseline_free_bytes,
+            )
+        )
+        return ("qualified", problems)
     return ("current", problems)
 
 
@@ -546,6 +860,46 @@ def inspect_run_evidence(
         )
         facts["durable_artefact_contract"] = contract
         problems.extend(contract_problems)
+        if contract == "qualified":
+            sealed_ready = _load_json(
+                run_dir / "evidence" / APPLICATION_READY_ADMISSION_FILENAME
+            ) or {}
+            qualified_admission = sealed_ready.get("qualified_environment_admission")
+            if isinstance(qualified_admission, dict):
+                facts["qualified_cold_baseline"] = qualified_admission.get(
+                    "cold_baseline"
+                )
+                facts["qualification_run_id"] = (
+                    (qualified_admission.get("qualification_evidence") or {}).get(
+                        "run_id"
+                    )
+                )
+                qualification_run_id = str(facts["qualification_run_id"] or "")
+                try:
+                    qualification_store = DurableRetainedArtefactStore.load(
+                        disposition_dir / "artefacts" / qualification_run_id
+                    )
+                    cold_comparisons = []
+                    for item in qualification_store._records.values():
+                        if item.domain != "reclamation_diagnostic":
+                            continue
+                        decoded = decode_observation_payload(item.content)
+                        profile = (
+                            ((decoded.get("raw") or {}).get("qualification") or {}).get(
+                                "profile_assessment"
+                            )
+                            or {}
+                        )
+                        if profile.get("verdict") == "ACCEPT":
+                            cold_comparisons.append(
+                                profile.get("cold_start_comparison")
+                            )
+                    if len(cold_comparisons) == 1:
+                        facts["qualified_cold_start_comparison"] = cold_comparisons[0]
+                except Exception as exc:  # noqa: BLE001
+                    problems.append(
+                        f"qualified cold comparison reload failed: {exc}"
+                    )
     else:
         facts["durable_artefact_contract"] = None
 
@@ -630,7 +984,7 @@ def inspect_run_evidence(
     facts["reclaim_measurement_consistent"] = (
         measured
         and not entailment_issues("resources", res_raw, res_sem)
-        and reclaim_delta == baseline - final
+        and reclaim_delta == abs(baseline - final)
         and res_sem.get("baseline_free_bytes") == baseline
         and res_sem.get("final_free_bytes") == final
     )
@@ -697,11 +1051,14 @@ def _find_retained_message(disposition_dir: Path | None, needle: str) -> str:
 def assess(summary: dict, *, disposition_dir: Path | None = None) -> dict:
     """Assess one workflow summary against retained evidence (read-only)."""
     c = _Criteria()
+    qualified_scope = summary.get("qualified_environment_scope") is True
     install = summary.get("installation") or {}
     pre = summary.get("prelaunch_negatives") or {}
     session = summary.get("managed_session") or {}
     genuine = summary.get("genuine_execution") or {}
     registered = summary.get("registered_target") or {}
+    protected_before = summary.get("protected_records_before")
+    protected_after = summary.get("protected_records_after")
     machine_id = str(registered.get("machine_id") or "")
     if disposition_dir is None and registered.get("authoritative_disposition_dir"):
         disposition_dir = Path(str(registered["authoritative_disposition_dir"]))
@@ -714,14 +1071,29 @@ def assess(summary: dict, *, disposition_dir: Path | None = None) -> dict:
     held = pre.get("held_legacy_target") or {}
     c.check(
         "held_legacy_target_refused_and_preserved",
-        held.get("checked") is True
-        and held.get("disposition") == "TAINTED"
-        and held.get("admissible") is False
-        and held.get("prelaunch_exit_code") not in (None, 0)
-        and held.get("preserved_byte_for_byte") is True
-        and bool(held.get("sha256_before"))
-        and held.get("sha256_before") == held.get("sha256_after"),
-        f"disposition={held.get('disposition')} sha256={held.get('sha256_after')}",
+        (
+            summary.get("protected_records_unchanged") is True
+            and isinstance(protected_before, dict)
+            and bool(protected_before)
+            and all(isinstance(value, str) and value for value in protected_before.values())
+            and protected_after == protected_before
+            if qualified_scope
+            else (
+                held.get("checked") is True
+                and held.get("disposition") == "TAINTED"
+                and held.get("admissible") is False
+                and held.get("prelaunch_exit_code") not in (None, 0)
+                and held.get("preserved_byte_for_byte") is True
+                and bool(held.get("sha256_before"))
+                and held.get("sha256_before") == held.get("sha256_after")
+            )
+        ),
+        (
+            "qualified scope protected records unchanged="
+            f"{summary.get('protected_records_unchanged')}"
+            if qualified_scope
+            else f"disposition={held.get('disposition')} sha256={held.get('sha256_after')}"
+        ),
     )
     for key, needle, name in (
         ("limitation_observe_amiga_dos_command_avail", LIMITATION_REFUSAL, "limitation_refused_for_stated_reason"),
@@ -731,17 +1103,29 @@ def assess(summary: dict, *, disposition_dir: Path | None = None) -> dict:
         stderr = str(entry.get("stderr") or "")
         c.check(
             name,
-            entry.get("exit_code") not in (None, 0) and needle in stderr,
-            stderr[-240:] or "no refusal text retained",
+            qualified_scope
+            or (entry.get("exit_code") not in (None, 0) and needle in stderr),
+            (
+                "not part of the qualified-environment preflight"
+                if qualified_scope
+                else stderr[-240:] or "no refusal text retained"
+            ),
         )
     bypass = pre.get("state_dir_bypass_attempt") or {}
     bypass_stderr = str(bypass.get("stderr") or "")
     c.check(
         "state_dir_bypass_refused",
-        bypass.get("exit_code") not in (None, 0)
-        and BYPASS_REFUSAL in bypass_stderr
-        and bypass.get("bypass_targets_created") is False,
-        bypass_stderr[-240:] or "no refusal text retained",
+        qualified_scope
+        or (
+            bypass.get("exit_code") not in (None, 0)
+            and BYPASS_REFUSAL in bypass_stderr
+            and bypass.get("bypass_targets_created") is False
+        ),
+        (
+            "registered target configuration supplies no state-dir override"
+            if qualified_scope
+            else bypass_stderr[-240:] or "no refusal text retained"
+        ),
     )
     nosess = pre.get("outside_managed_session_attempt") or {}
     nosess_msgs = [str(m) for m in nosess.get("messages") or []]
@@ -765,8 +1149,95 @@ def assess(summary: dict, *, disposition_dir: Path | None = None) -> dict:
     )
     c.check(
         "summary_held_target_preserved",
-        summary.get("held_target_preserved") is True,
-        str(summary.get("held_target_preserved")),
+        summary.get("held_target_preserved") is True
+        and (
+            not qualified_scope
+            or (
+                isinstance(protected_before, dict)
+                and bool(protected_before)
+                and all(
+                    isinstance(value, str) and value
+                    for value in protected_before.values()
+                )
+                and protected_after == protected_before
+            )
+        ),
+        (
+            f"preserved={summary.get('held_target_preserved')} "
+            f"protected_count={len(protected_before or {})}"
+        ),
+    )
+
+    sections = summary.get("result_sections") or {}
+    profile = (
+        ((summary.get("qualified_execution") or {}).get("qualification") or {}).get(
+            "profile_assessment"
+        )
+        or {}
+    )
+    expected_sections = {
+        "cold_start_comparison",
+        "initialisation_accounting",
+        "qualification",
+        "application_ready_baseline",
+        "application",
+        "disposition_and_teardown",
+    }
+    c.check(
+        "qualified_environment_scope_and_profile",
+        (
+            not qualified_scope
+            or (
+                summary.get("profile_id")
+                == "amigaos31-a4000-disposable-workbench-newshell-avail"
+                and profile.get("profile_id") == summary.get("profile_id")
+                and profile.get("verdict") == "ACCEPT"
+            )
+        ),
+        (
+            f"qualified={qualified_scope} profile_id={summary.get('profile_id')} "
+            f"profile_verdict={profile.get('verdict')}"
+        ),
+    )
+    c.check(
+        "six_independent_result_sections",
+        not qualified_scope or set(sections) == expected_sections,
+        f"sections={sorted(sections)}",
+    )
+    qualification_disposition = (
+        ((summary.get("qualified_execution") or {}).get("qualification") or {}).get(
+            "disposition_after"
+        )
+    )
+    application_executed = bool(
+        (((summary.get("qualified_execution") or {}).get("application") or {}).get("result") or {}).get(
+            "run_id"
+        )
+    )
+    c.check(
+        "mandatory_hold_stopped_contact",
+        (
+            not qualified_scope
+            or qualification_disposition not in {"TAINTED", "RECOVERY_REQUIRED"}
+            or not application_executed
+        ),
+        f"qualification_disposition={qualification_disposition} application_executed={application_executed}",
+    )
+    cold = sections.get("cold_start_comparison") or {}
+    c.check(
+        "cold_start_failure_preserved_independently",
+        (
+            not qualified_scope
+            or (
+                cold.get("independent") is True
+                and summary.get("cold_start_result_remains_independent") is True
+                and summary.get("historical_cold_start_failure_overwritten") is False
+            )
+        ),
+        (
+            f"cold_verdict={cold.get('verdict')} independent={cold.get('independent')} "
+            f"overwritten={summary.get('historical_cold_start_failure_overwritten')}"
+        ),
     )
 
     before = genuine.get("disposition_before_primary")
@@ -816,6 +1287,24 @@ def assess(summary: dict, *, disposition_dir: Path | None = None) -> dict:
             f"{facts.get('verified_artefact_count')} verified artefacts; "
             f"completeness={retained_result.get('evidence_completeness')}; "
             f"result.json consistent={consistent}"
+        ),
+    )
+    c.check(
+        "application_ready_and_qualification_evidence_integrity",
+        not qualified_scope or facts.get("durable_artefact_contract") == "qualified",
+        f"durable_artefact_contract={facts.get('durable_artefact_contract')}",
+    )
+    c.check(
+        "cold_start_section_matches_retained_qualification",
+        not qualified_scope
+        or (
+            cold == facts.get("qualified_cold_start_comparison")
+            and cold.get("cold") == facts.get("qualified_cold_baseline")
+            and bool(facts.get("qualification_run_id"))
+        ),
+        (
+            f"section_cold={cold.get('cold')} "
+            f"retained_cold={facts.get('qualified_cold_baseline')}"
         ),
     )
     rc = facts.get("recorded_command_rc")
@@ -874,6 +1363,7 @@ def assess(summary: dict, *, disposition_dir: Path | None = None) -> dict:
         and facts.get("final_resources_match_artefact") is True
         and _is_int(tolerance)
         and 0 <= tolerance <= ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES
+        and (not qualified_scope or tolerance == ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES)
         and facts.get("final_tolerance_bytes") == tolerance,
         f"baseline={facts.get('reclaim_baseline_free_bytes')} "
         f"final={facts.get('reclaim_final_free_bytes')} delta={delta} "
@@ -915,12 +1405,18 @@ def assess(summary: dict, *, disposition_dir: Path | None = None) -> dict:
     )
     c.check(
         pass_names[2],
-        followup.get("mode") == "wrong_expected_functional_fail_check"
-        and followup.get("exit_code") not in (None, 0)
-        and fu_result.get("functional") == "FAIL"
-        and fu_result.get("infrastructure") == "COMPLETED"
-        and fu_result.get("cleanup") == "CLEAN"
-        and followup.get("disposition_after") == "CLEAN",
+        (
+            qualified_scope
+            and followup.get("mode") == "qualified_scope_no_followup"
+        )
+        or (
+            followup.get("mode") == "wrong_expected_functional_fail_check"
+            and followup.get("exit_code") not in (None, 0)
+            and fu_result.get("functional") == "FAIL"
+            and fu_result.get("infrastructure") == "COMPLETED"
+            and fu_result.get("cleanup") == "CLEAN"
+            and followup.get("disposition_after") == "CLEAN"
+        ),
         f"mode={followup.get('mode')} result={fu_result.get('functional')}/"
         f"{fu_result.get('infrastructure')}/{fu_result.get('cleanup')}",
     )
@@ -996,7 +1492,13 @@ def assess(summary: dict, *, disposition_dir: Path | None = None) -> dict:
         verdict = VERDICT_REJECTED
         excluded = ()
     return {
-        "schema": "atestframework.independent_consumer_acceptance.v2",
+        "schema": (
+            "atestframework.independent_consumer_acceptance.v3"
+            if qualified_scope
+            else "atestframework.independent_consumer_acceptance.v2"
+        ),
+        "scope": "qualified_environment" if qualified_scope else "cold_start",
+        "profile_id": summary.get("profile_id") if qualified_scope else None,
         "machine_id": machine_id,
         "primary_run_id": run_id or None,
         "verdict": verdict,

@@ -84,10 +84,46 @@ ENVIRONMENT_QUALIFICATION_COMMANDS = (
     "NewCLI",
     "NewShell FROM NIL:",
 )
+QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVE = (
+    "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE"
+)
 
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def objective_grant_scope(
+    objective_id: str,
+    *,
+    permit_reclamation_diagnosis: bool = False,
+    permit_environment_qualification: bool = False,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Return capabilities, execute operations and commands for one objective."""
+    if objective_id == QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVE:
+        return (
+            (*PERMITTED_DISPOSABLE_CAPABILITIES, ENVIRONMENT_QUALIFICATION_CAPABILITY),
+            ("observe_application_lifecycle", ENVIRONMENT_QUALIFICATION_OP),
+            (
+                ORACLE_COMMAND_ABSOLUTE,
+                AVAIL_COMMAND_ABSOLUTE,
+                *ENVIRONMENT_QUALIFICATION_COMMANDS,
+            ),
+        )
+    capabilities = PERMITTED_DISPOSABLE_CAPABILITIES
+    execute_ops: tuple[str, ...] = ("observe_application_lifecycle",)
+    allowed_commands: tuple[str, ...] = (
+        ORACLE_COMMAND_ABSOLUTE,
+        AVAIL_COMMAND_ABSOLUTE,
+    )
+    if permit_reclamation_diagnosis:
+        capabilities = (*capabilities, RECLAMATION_DIAGNOSIS_CAPABILITY)
+        execute_ops = (*execute_ops, RECLAMATION_DIAGNOSIS_OP)
+    if permit_environment_qualification:
+        capabilities = (*capabilities, ENVIRONMENT_QUALIFICATION_CAPABILITY)
+        execute_ops = (*execute_ops, ENVIRONMENT_QUALIFICATION_OP)
+        allowed_commands = (*allowed_commands, *ENVIRONMENT_QUALIFICATION_COMMANDS)
+    return capabilities, execute_ops, allowed_commands
 
 
 def _verify_clean_commodore_source(
@@ -286,16 +322,13 @@ def provision_target(
     permit_reclamation_diagnosis: bool = False,
     permit_environment_qualification: bool = False,
 ) -> dict[str, object]:
-    capabilities = PERMITTED_DISPOSABLE_CAPABILITIES
-    execute_ops: tuple[str, ...] = ("observe_application_lifecycle",)
-    allowed_commands: tuple[str, ...] = (ORACLE_COMMAND_ABSOLUTE, AVAIL_COMMAND_ABSOLUTE)
-    if permit_reclamation_diagnosis:
-        capabilities = (*capabilities, RECLAMATION_DIAGNOSIS_CAPABILITY)
-        execute_ops = (*execute_ops, RECLAMATION_DIAGNOSIS_OP)
-    if permit_environment_qualification:
-        capabilities = (*capabilities, ENVIRONMENT_QUALIFICATION_CAPABILITY)
-        execute_ops = (*execute_ops, ENVIRONMENT_QUALIFICATION_OP)
-        allowed_commands = (*allowed_commands, *ENVIRONMENT_QUALIFICATION_COMMANDS)
+    # The qualified objective alone receives both phases automatically. Other
+    # objectives retain their existing narrower defaults and opt-in flags.
+    capabilities, execute_ops, allowed_commands = objective_grant_scope(
+        objective_id,
+        permit_reclamation_diagnosis=permit_reclamation_diagnosis,
+        permit_environment_qualification=permit_environment_qualification,
+    )
     if target_root.exists():
         raise TargetAdmissionError(
             f"target_root already exists and will never be overwritten: {target_root}"

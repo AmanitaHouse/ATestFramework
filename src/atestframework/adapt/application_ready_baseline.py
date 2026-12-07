@@ -17,6 +17,9 @@ from typing import Any, Mapping
 QUALIFICATION_EVIDENCE_SCHEMA = "atestframework.qualification_evidence.v1"
 APPLICATION_READY_BASELINE_SCHEMA = "atestframework.application_ready_baseline.v1"
 APPLICATION_READY_ADMISSION_SCHEMA = "atestframework.application_ready_baseline_admission.v1"
+QUALIFIED_ENVIRONMENT_ADMISSION_SCHEMA = "atestframework.qualified_environment_admission.v1"
+APPLICATION_READY_BASELINE_DOMAIN = "application_ready_baseline"
+APPLICATION_READY_ADMISSION_FILENAME = "application_ready_baseline_admission.json"
 
 IDENTITY_FIELDS = (
     "run_id",
@@ -167,6 +170,134 @@ def validate_qualification_evidence(
             raise ApplicationReadyBaselineError(
                 f"qualification evidence {name} is not accepted"
             )
+    return checked
+
+
+def _validate_cold_baseline_provenance(
+    provenance: Any,
+    *,
+    cold_baseline: Mapping[str, Any],
+    qualification_evidence: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Bind the cold reading to its retained qualification-run Stage 3 admission."""
+    from atestframework.adapt.live_baseline import (
+        LIVE_BASELINE_ADMISSION_SCHEMA,
+        validate_live_markers,
+    )
+
+    if not isinstance(provenance, Mapping):
+        raise ApplicationReadyBaselineError(
+            "cold baseline provenance must be a sealed live Stage 3 admission"
+        )
+    checked = dict(provenance)
+    if checked.get("schema") != LIVE_BASELINE_ADMISSION_SCHEMA:
+        raise ApplicationReadyBaselineError("cold baseline provenance schema is not admitted")
+    cold = _memory(cold_baseline, "cold baseline")
+    expected = {
+        "run_id": qualification_evidence.get("run_id"),
+        "target_id": qualification_evidence.get("target_id"),
+        "session_id": qualification_evidence.get("session_id"),
+        "objective_id": qualification_evidence.get("objective_id"),
+        "free_bytes": cold["total_free"],
+    }
+    for field, value in expected.items():
+        if checked.get(field) != value:
+            raise ApplicationReadyBaselineError(
+                f"cold baseline provenance {field} does not match qualification"
+            )
+    try:
+        markers = validate_live_markers(checked.get("markers"))
+    except Exception as exc:  # noqa: BLE001
+        raise ApplicationReadyBaselineError(
+            f"cold baseline provenance markers refused: {exc}"
+        ) from exc
+    for field, marker in (
+        ("run_id", "live_baseline_run_id"),
+        ("target_id", "live_baseline_target_id"),
+        ("session_id", "live_baseline_session_id"),
+    ):
+        if markers[marker] != checked[field]:
+            raise ApplicationReadyBaselineError(
+                f"cold baseline provenance marker {marker} does not match"
+            )
+    checked["markers"] = markers
+    return checked
+
+
+def build_qualified_environment_admission(
+    *,
+    qualification_evidence: Mapping[str, Any],
+    cold_baseline: Mapping[str, Any],
+    cold_baseline_provenance: Mapping[str, Any],
+    profile_id: str,
+) -> dict[str, Any]:
+    """Seal the accepted qualification and its unchanged cold reading for hand-off."""
+    if not isinstance(qualification_evidence, Mapping):
+        raise ApplicationReadyBaselineError("qualification evidence must be an object")
+    evidence = dict(qualification_evidence)
+    identities = {name: evidence.get(name) for name in IDENTITY_FIELDS}
+    checked = validate_qualification_evidence(
+        evidence,
+        profile_id=_non_empty(profile_id, "profile_id"),
+        identities=identities,
+    )
+    cold = _memory(cold_baseline, "cold baseline")
+    admission: dict[str, Any] = {
+        "schema": QUALIFIED_ENVIRONMENT_ADMISSION_SCHEMA,
+        "profile_id": profile_id,
+        "qualification_evidence": checked,
+        "cold_baseline": cold,
+        "cold_baseline_provenance": _validate_cold_baseline_provenance(
+            cold_baseline_provenance,
+            cold_baseline=cold,
+            qualification_evidence=checked,
+        ),
+    }
+    admission["content_digest"] = _canonical_digest(admission)
+    return admission
+
+
+def validate_qualified_environment_admission(
+    admission: Any,
+    *,
+    profile_id: str,
+) -> dict[str, Any]:
+    """Verify a sealed qualification hand-off without granting target contact."""
+    if not isinstance(admission, Mapping):
+        raise ApplicationReadyBaselineError(
+            "qualified environment admission must be an object"
+        )
+    checked = dict(admission)
+    if checked.get("schema") != QUALIFIED_ENVIRONMENT_ADMISSION_SCHEMA:
+        raise ApplicationReadyBaselineError(
+            "qualified environment admission schema is not admitted"
+        )
+    if checked.get("profile_id") != profile_id:
+        raise ApplicationReadyBaselineError(
+            "qualified environment admission profile does not match"
+        )
+    digest = checked.get("content_digest")
+    if not isinstance(digest, str) or digest != _canonical_digest(checked):
+        raise ApplicationReadyBaselineError(
+            "qualified environment admission digest does not match"
+        )
+    evidence = checked.get("qualification_evidence")
+    if not isinstance(evidence, Mapping):
+        raise ApplicationReadyBaselineError(
+            "qualified environment admission has no qualification evidence"
+        )
+    identities = {name: evidence.get(name) for name in IDENTITY_FIELDS}
+    checked["qualification_evidence"] = validate_qualification_evidence(
+        evidence,
+        profile_id=profile_id,
+        identities=identities,
+    )
+    checked["cold_baseline"] = _memory(checked.get("cold_baseline"), "cold baseline")
+    checked["cold_baseline_provenance"] = _validate_cold_baseline_provenance(
+        checked.get("cold_baseline_provenance"),
+        cold_baseline=checked["cold_baseline"],
+        qualification_evidence=checked["qualification_evidence"],
+    )
     return checked
 
 
