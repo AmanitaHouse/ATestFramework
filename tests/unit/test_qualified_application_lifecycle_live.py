@@ -29,6 +29,13 @@ def test_preflight_requires_amigent_host_dependencies():
     assert "PIL" in harness.REQUIRED_PREFLIGHT_IMPORTS
     assert "PIL.Image" in harness.REQUIRED_PREFLIGHT_IMPORTS
     assert "capstone" in harness.REQUIRED_PREFLIGHT_IMPORTS
+    assert "packaging" in harness.REQUIRED_PREFLIGHT_IMPORTS
+    assert {
+        "amigent.pictures",
+        "amigent.screentext",
+        "amigent.amigentd",
+        "amigent.channel",
+    }.issubset(harness.AMIGENT_LIFECYCLE_HELPER_IMPORTS)
 
 
 def test_preflight_refuses_wrong_amigent_source_root(tmp_path):
@@ -46,6 +53,38 @@ def test_preflight_refuses_wrong_amigent_source_root(tmp_path):
     assert Path(detail["module"]) == (
         checkout / "src" / "amigent" / "__init__.py"
     ).resolve()
+
+
+def test_dependency_preflight_imports_helpers_and_catches_transitive_failure(tmp_path):
+    harness = _harness()
+    root = tmp_path / "amigent"
+    source = root / "src"
+    package = source / "amigent"
+    package.mkdir(parents=True)
+    (root / "pyproject.toml").write_text(
+        """
+[project]
+name = "amigent"
+version = "1.0"
+dependencies = ["mcp>=1.2,<2", "pillow>=10", "capstone>=5"]
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    for module in ("__init__", "safety", "screentext", "amigentd", "channel"):
+        (package / f"{module}.py").write_text("", encoding="utf-8")
+    (package / "pictures.py").write_text(
+        "import missing_amigent_transitive_dependency\n",
+        encoding="utf-8",
+    )
+
+    ok, detail = harness.verify_amigent_host_dependencies(source)
+    assert ok is False
+    assert "ModuleNotFoundError" in detail["helper_imports"]["amigent.pictures"]
+    assert any(
+        "amigent.pictures import failed" in problem
+        for problem in detail["problems"]
+    )
 
 
 def test_qualified_outside_session_probe_requires_managed_session_refusal():

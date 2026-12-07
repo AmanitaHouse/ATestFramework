@@ -17,12 +17,7 @@
     "write_scope": "ram_volatile",
     "allow_unclassified_writes": false
   },
-  "prepare": [
-    {
-      "op": "mkdir",
-      "path": "RAM:atest/lifecycle-disposable/"
-    }
-  ],
+  "prepare": [],
   "execute": [
     {
       "op": "qualify_execution_environment",

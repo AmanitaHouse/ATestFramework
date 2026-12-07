@@ -385,3 +385,32 @@ def test_positive_end_to_end_offline_path_uses_simulated_avail_lifecycle():
     assert report["disposition"]["objective_verdict"] == "ACCEPT"
     assert report["offline_rehearsal_only"] is True
     assert report["live_environment_qualified"] is False
+
+
+def test_qualified_application_ready_admission_accepts_exact_64_byte_boundary():
+    final = {
+        "total_free": AFTER_INIT["total_free"] - 64,
+        "chip_free": AFTER_INIT["chip_free"] - 32,
+        "fast_free": AFTER_INIT["fast_free"] - 32,
+    }
+    report = run_offline_rehearsal(
+        identity=default_rehearsal_identity(run_id="offline-exact-64"),
+        cold=COLD,
+        after_initialisation=AFTER_INIT,
+        cycle_ends=STABLE_ENDS,
+        framework_resource_observations=_clean(),
+        application_ready=AFTER_INIT,
+        application_final=final,
+        observed_at=OBSERVED_AT,
+        adapter=SimulatedAdapter(),
+        cold_start_comparison={"verdict": "REJECT", "delta_bytes": 1360},
+    )
+    assert report["initialisation_accounting"]["verdict"] == "ACCEPT"
+    assert report["qualification"]["verdict"] == "ACCEPT"
+    assert report["application"]["verdict"] == "ACCEPT"
+    assert report["application"]["delta"] == {
+        "total_free": -64,
+        "chip_free": -32,
+        "fast_free": -32,
+    }
+    assert report["disposition"]["objective_verdict"] == "ACCEPT"

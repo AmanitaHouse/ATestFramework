@@ -17,8 +17,10 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 import uuid
 import zipfile
+from importlib.metadata import PackageNotFoundError, distribution, packages_distributions
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +62,14 @@ REQUIRED_PREFLIGHT_IMPORTS = (
     "PIL",
     "PIL.Image",
     "capstone",
+    "packaging",
+)
+AMIGENT_LIFECYCLE_HELPER_IMPORTS = (
+    "amigent.safety",
+    "amigent.screentext",
+    "amigent.amigentd",
+    "amigent.channel",
+    "amigent.pictures",
 )
 
 
@@ -531,6 +541,196 @@ def verify_amigent_source(amigent: Path) -> tuple[bool, dict[str, str]]:
     return ok, {"source": str(amigent), "module": imported}
 
 
+def verify_amigent_host_dependencies(amigent: Path) -> tuple[bool, dict[str, Any]]:
+    """Verify AmiGent's declared host dependencies and lifecycle helper imports.
+
+    This runs entirely on the selected host interpreter. It imports every
+    active dependency declared by AmiGent, checks its installed distribution
+    and version constraint, then imports and initialises the concrete screen
+    and channel helpers used by the disposable lifecycle adapter. No connect
+    method is called.
+    """
+    amigent = amigent.resolve()
+    package_dir = amigent / "amigent"
+    project_file = amigent.parent / "pyproject.toml"
+    detail: dict[str, Any] = {
+        "interpreter": sys.executable,
+        "source": str(amigent),
+        "declaration": str(project_file),
+        "declared_dependencies": [],
+        "helper_imports": {},
+        "helper_initialisation": {},
+        "problems": [],
+    }
+    problems: list[str] = detail["problems"]
+    try:
+        project = tomllib.loads(project_file.read_text(encoding="utf-8"))
+        declared = (project.get("project") or {}).get("dependencies")
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        declared = None
+        problems.append(f"cannot read AmiGent dependency declaration: {exc}")
+    if not isinstance(declared, list) or not declared:
+        problems.append("AmiGent project.dependencies is missing or empty")
+        declared = []
+
+    try:
+        from packaging.requirements import InvalidRequirement, Requirement
+        from packaging.utils import canonicalize_name
+    except Exception as exc:  # noqa: BLE001
+        InvalidRequirement = ValueError  # type: ignore[assignment,misc]
+        Requirement = None  # type: ignore[assignment,misc]
+        canonicalize_name = None  # type: ignore[assignment]
+        problems.append(f"requirement parser is unavailable: {exc}")
+
+    package_map = packages_distributions()
+    declared_names: set[str] = set()
+    for raw in declared:
+        row: dict[str, Any] = {"declaration": raw}
+        detail["declared_dependencies"].append(row)
+        if not isinstance(raw, str):
+            row["passed"] = False
+            row["error"] = "dependency declaration is not a string"
+            problems.append(row["error"])
+            continue
+        if Requirement is None or canonicalize_name is None:
+            row["passed"] = False
+            row["error"] = "requirement parser is unavailable"
+            continue
+        try:
+            requirement = Requirement(raw)
+        except InvalidRequirement as exc:
+            row["passed"] = False
+            row["error"] = f"invalid requirement: {exc}"
+            problems.append(f"{raw}: {row['error']}")
+            continue
+        if requirement.marker is not None and not requirement.marker.evaluate():
+            row.update(name=requirement.name, skipped_by_marker=True, passed=True)
+            continue
+        canonical = canonicalize_name(requirement.name)
+        declared_names.add(canonical)
+        row.update(name=requirement.name, specifier=str(requirement.specifier))
+        try:
+            dist = distribution(requirement.name)
+        except PackageNotFoundError:
+            row["passed"] = False
+            row["error"] = "distribution is not installed"
+            problems.append(f"{requirement.name}: distribution is not installed")
+            continue
+        installed = dist.version
+        distribution_location = Path(dist.locate_file("")).resolve()
+        top_levels = sorted(
+            name
+            for name, distributions in package_map.items()
+            if any(canonicalize_name(item) == canonical for item in distributions)
+        )
+        imported_locations: dict[str, str] = {}
+        import_errors: dict[str, str] = {}
+        location_ok = True
+        for top_level in top_levels:
+            try:
+                module = importlib.import_module(top_level)
+                module_path = (
+                    Path(str(module.__file__)).resolve()
+                    if getattr(module, "__file__", None)
+                    else None
+                )
+                imported_locations[top_level] = str(module_path or "")
+                if module_path is None or (
+                    module_path != distribution_location
+                    and distribution_location not in module_path.parents
+                ):
+                    location_ok = False
+            except Exception as exc:  # noqa: BLE001
+                import_errors[top_level] = f"{type(exc).__name__}: {exc}"
+        version_ok = not requirement.specifier or requirement.specifier.contains(
+            installed, prereleases=True
+        )
+        row.update(
+            installed_version=installed,
+            distribution_location=str(distribution_location),
+            top_level_packages=top_levels,
+            imported_locations=imported_locations,
+            import_errors=import_errors,
+            import_locations_match_distribution=location_ok,
+            version_satisfies_declaration=version_ok,
+        )
+        row["passed"] = bool(
+            top_levels and not import_errors and location_ok and version_ok
+        )
+        if not row["passed"]:
+            problems.append(
+                f"{requirement.name}: installed package does not satisfy its declaration"
+            )
+    for required in ("mcp", "pillow", "capstone"):
+        if required not in declared_names:
+            problems.append(f"AmiGent does not declare required dependency {required}")
+
+    old_path = list(sys.path)
+    previous_modules = {
+        name: module
+        for name, module in list(sys.modules.items())
+        if name == "amigent" or name.startswith("amigent.")
+    }
+    for name in previous_modules:
+        sys.modules.pop(name, None)
+    try:
+        sys.path.insert(0, str(amigent))
+        imported_helpers: dict[str, Any] = {}
+        for name in AMIGENT_LIFECYCLE_HELPER_IMPORTS:
+            try:
+                module = importlib.import_module(name)
+                imported_helpers[name] = module
+                module_path = Path(str(module.__file__)).resolve()
+                detail["helper_imports"][name] = str(module_path)
+                if package_dir.resolve() not in module_path.parents:
+                    problems.append(
+                        f"{name} imported from outside configured AmiGent source"
+                    )
+            except Exception as exc:  # noqa: BLE001
+                detail["helper_imports"][name] = f"{type(exc).__name__}: {exc}"
+                problems.append(f"{name} import failed: {exc}")
+        if len(imported_helpers) == len(AMIGENT_LIFECYCLE_HELPER_IMPORTS):
+            try:
+                from PIL import Image
+
+                pictures = imported_helpers["amigent.pictures"]
+                screentext = imported_helpers["amigent.screentext"]
+                screen_type = imported_helpers["amigent.amigentd"].Amigentd
+                channel_type = imported_helpers["amigent.channel"].AmigaChannel
+                screen = screen_type(
+                    "offline-preflight.invalid", 1, timeout=0.01, key="offline"
+                )
+                channel = channel_type(
+                    "offline-preflight.invalid",
+                    1,
+                    timeout=0.01,
+                    key="offline",
+                    address="127.0.0.1",
+                )
+                png = pictures.png(Image.new("RGB", (2, 2)))
+                rendered = screentext.render(
+                    screentext.parse(""), "", "", None, False
+                )
+                detail["helper_initialisation"] = {
+                    "screen_type": type(screen).__name__,
+                    "channel_type": type(channel).__name__,
+                    "picture_png_signature": png[:8].hex(),
+                    "screen_text_rendered": isinstance(rendered, str),
+                    "network_contact": False,
+                }
+            except Exception as exc:  # noqa: BLE001
+                problems.append(
+                    f"AmiGent lifecycle helper initialisation failed: {exc}"
+                )
+    finally:
+        sys.path[:] = old_path
+        for name in list(sys.modules):
+            if name == "amigent" or name.startswith("amigent."):
+                sys.modules.pop(name, None)
+        sys.modules.update(previous_modules)
+    return not problems, detail
+
+
 def verify_wheel_matches_workspace_source(wheel: Path) -> tuple[bool, dict[str, Any]]:
     """Compare every versioned package source file with the supplied wheel."""
     source_root = Path(__file__).resolve().parents[2] / "src" / "atestframework"
@@ -675,6 +875,13 @@ def run_preflight(
         "amigent_source_and_import_location",
         amigent_ok,
         amigent_detail,
+    )
+    dependencies_ok, dependencies_detail = verify_amigent_host_dependencies(amigent)
+    _check(
+        checks,
+        "amigent_dependency_contract_and_helpers",
+        dependencies_ok,
+        dependencies_detail,
     )
 
     authority = None
@@ -976,6 +1183,7 @@ def _require_live_preflight(
         "source_revision_and_wheel_content",
         "required_imports",
         "amigent_source_and_import_location",
+        "amigent_dependency_contract_and_helpers",
         "host_admission_authority_present",
         "target_configuration_shape",
         "objective_scope_and_permitted_operations",
