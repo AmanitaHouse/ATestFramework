@@ -37,6 +37,21 @@ ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS = frozenset(
     }
 )
 
+# Execution environment qualification only: the exact operator-authorised
+# resident cross-check, never a lifecycle workload.
+RESIDENT_COMMAND_ABSOLUTE = "C:Resident"
+RESIDENT_CAPTURE_CEILING_BYTES = 4096
+ADMITTED_QUALIFICATION_SHELL_COMMANDS = frozenset({RESIDENT_COMMAND_ABSOLUTE})
+
+
+def require_admitted_qualification_shell_command(command: str) -> str:
+    if command not in ADMITTED_QUALIFICATION_SHELL_COMMANDS:
+        raise ValueError(
+            f"qualification Shell command {command!r} refused; allowlist "
+            f"{sorted(ADMITTED_QUALIFICATION_SHELL_COMMANDS)}"
+        )
+    return command
+
 # Provider / transcript markers that must not satisfy the oracle body.
 _PROVIDER_MARKERS = ("AMIGENT_", "ERROR_", "AMIGENT_TESTING", "DIGEST_")
 

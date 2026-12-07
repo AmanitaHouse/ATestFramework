@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -225,6 +226,9 @@ class LifecycleRunner:
         self._defer_completion = False
         self._observed_admitted = False
         self._lifecycle_ownership_ledger: SessionOwnershipLedger | None = None
+        self._live_run_id: str | None = None
+        self._live_run_started_at: datetime | None = None
+        self._live_admission: Any = None
         validate_test_definition(defn, raw=raw)
 
         # Real-target transports on loopback bind to the registered target's
@@ -824,6 +828,7 @@ class LifecycleRunner:
                             ),
                             include_baseline=("baseline" in kinds),
                             allow_observed_retained=self._observed_admitted,
+                            live_admission=self._live_admission,
                         )
                     except ObservationError as e:
                         return self._observation_integrity_failure(
@@ -950,6 +955,8 @@ class LifecycleRunner:
         return None
 
     def _attach_registered_run(self, run_id: str) -> None:
+        self._live_run_id = run_id
+        self._live_run_started_at = datetime.now(timezone.utc)
         binding = getattr(self.adapter, "registered_loopback_binding", None)
         if binding is None:
             return
@@ -1070,9 +1077,12 @@ class LifecycleRunner:
 
         Ordinary adapters provide no metadata (fictional simulated baseline).
         Formal observation adapters describe a projected retained baseline.
+        Registered disposable adapters describe a current-run live reading,
+        which is published only after the runner verifies it independently.
         """
         fictional: Any = True
         retained: Any = None
+        live: Any = None
         meta_fn = getattr(self.adapter, "public_baseline_metadata", None)
         try:
             if callable(meta_fn):
@@ -1082,6 +1092,9 @@ class LifecycleRunner:
                         raise ObservationError("baseline metadata must be an object")
                     fictional = meta.get("fictional", True)
                     retained = meta.get("retained")
+                    live = meta.get("live")
+            if live is not None:
+                self._live_admission = self._verify_live_baseline(live, baseline)
             return build_public_baseline_payload(
                 free_bytes=baseline.free_bytes,
                 paths=baseline.paths,
@@ -1090,11 +1103,45 @@ class LifecycleRunner:
                 fictional=fictional,
                 retained=retained,
                 allow_observed_retained=self._observed_admitted,
+                live=live,
+                live_admission=self._live_admission if live is not None else None,
             )
         except ObservationError as e:
             if as_observation_error:
                 raise
             raise BaselineError(f"baseline evidence integrity failure: {e}") from e
+
+    def _verify_live_baseline(self, live: Any, baseline: BaselineSnapshot) -> Any:
+        """Independently admit a current-run live baseline or refuse it."""
+        from atestframework.adapt.live_baseline import LiveBaselineError, verify_live_baseline
+        from atestframework.admit.registered_binding import require_bound_loopback_contact
+
+        adapter = self.adapter
+        binding = getattr(adapter, "registered_loopback_binding", None)
+        store = getattr(adapter, "artefact_store", None)
+
+        def verify_session(b: Any) -> Any:
+            return require_bound_loopback_contact(
+                host=str(getattr(adapter, "host", "")),
+                port=int(getattr(adapter, "port", -1)),
+                adapter_name=str(
+                    getattr(adapter, "registered_adapter_name", type(adapter).__name__)
+                ),
+                binding=b,
+            )
+
+        try:
+            return verify_live_baseline(
+                live,
+                run_id=self._live_run_id or "",
+                free_bytes=baseline.free_bytes,
+                binding=binding,
+                artefact_root=getattr(store, "root", None),
+                verify_session=verify_session,
+                started_at=self._live_run_started_at,
+            )
+        except LiveBaselineError as e:
+            raise ObservationError(str(e)) from e
 
     def _verify_execution_lease(
         self, defn: TestDefinition, lease: object,
@@ -1179,6 +1226,7 @@ class LifecycleRunner:
             "adapter_declared_success",
             "session_ownership",
             "reclamation_diagnostic",
+            "environment_qualification",
         ):
             if key in exe:
                 out[key] = exe[key]

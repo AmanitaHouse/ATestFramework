@@ -42,6 +42,14 @@ from atestframework.admit.disposable_registry import (
     verify_no_state_dir_bypass,
 )
 from atestframework.admit.registered_binding import is_genuine_binding
+from atestframework.adapt.amigent.resource_measure import snapshot_from_sysinfo
+from atestframework.adapt.live_baseline import (
+    LIVE_BASELINE_DOMAIN,
+    LIVE_PROVENANCE_SOURCE,
+    LIVE_PROVENANCE_TIER,
+    build_live_baseline_artefact,
+)
+from atestframework.adapt.live_baseline import utc_timestamp as live_utc_timestamp
 from atestframework.amiga_dos_oracle import (
     AVAIL_COMMAND_ABSOLUTE,
     ORACLE_COMMAND_ABSOLUTE,
@@ -80,6 +88,21 @@ from atestframework.adapt.amigent.reclamation_diagnostic import (
     ReclamationDiagnosticRecorder,
     diff_observations,
     memory_timeline,
+)
+from atestframework.adapt.amigent.environment_qualification import (
+    MEMORY_SAFETY_MARGIN_BYTES,
+    QUALIFICATION_CAPABILITY,
+    QUALIFICATION_OP,
+    QUALIFICATION_SCHEMA,
+    RESIDENT_COMMAND,
+    SHELL_WORKLOAD_COMMAND,
+    guarded_requester_ui,
+    memory_of,
+    parse_plan,
+    require_admitted_plan,
+    run_requester_cancel,
+    run_requester_command,
+    summarise_qualification,
 )
 from atestframework.admit.registered_binding import bound_run_id
 from atestframework.lifecycle.application_lifecycle import (
@@ -179,6 +202,15 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     diagnostic_artefacts: list[dict[str, Any]] = field(default_factory=list)
     diagnostic_routes: list[dict[str, Any]] = field(default_factory=list)
     diagnostic_retained: set[str] = field(default_factory=set)
+    # Execution environment qualification (``qualify_execution_environment``).
+    environment_qualification_contract: bool = True
+    qualification_plan: str | None = None
+    qualification_units: list[dict[str, Any]] = field(default_factory=list)
+    qualification_summary: dict[str, Any] | None = None
+    diagnostic_schema: str = DIAGNOSTIC_SCHEMA
+    # Current-run live Stage 3 reading (published only after runner verification).
+    live_baseline_markers: dict[str, Any] | None = None
+    _last_sysinfo: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.registration is not None:
@@ -216,9 +248,12 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     def validate_run_scope(self, defn: Any) -> None:
         self._before_contact(pre_run=True)
         self.reclamation_diagnostic_active = False
+        self.qualification_plan = None
         execute_ops = tuple(getattr(defn, "execute", ()) or ()) if defn is not None else ()
         if any(op.op.lower() == DIAGNOSTIC_OP for op in execute_ops):
             self._bind_diagnostic_scope(execute_ops)
+        elif any(op.op.lower() == QUALIFICATION_OP for op in execute_ops):
+            self._bind_qualification_scope(execute_ops)
         if self.last_session_receipt is not None and defn is not None:
             grant = self.last_session_receipt.objective_grant
             for op in execute_ops:
@@ -255,6 +290,35 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 f"diagnose_reclamation command {command!r} is not permitted under "
                 f"objective {grant.objective_id!r}"
             )
+        self.reclamation_diagnostic_active = True
+        self.lifecycle_objective_id = grant.objective_id
+        self.lifecycle_target_id = self.expected_machine_id
+        self.lifecycle_session_id = receipt.session_id
+        self.lifecycle_max_tolerance = min(
+            int(grant.max_reclaim_tolerance_bytes), ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES
+        )
+
+    def _bind_qualification_scope(self, execute_ops: tuple[Operation, ...]) -> None:
+        """Qualification runs one pre-registered plan whose every command is granted."""
+        receipt = self.last_session_receipt
+        if receipt is None:
+            raise TargetAdmissionError(
+                f"{QUALIFICATION_OP} requires a live ManagedSession admission receipt"
+            )
+        grant = receipt.objective_grant
+        if len(execute_ops) != 1:
+            raise TargetAdmissionError(f"{QUALIFICATION_OP} must be the only execute op")
+        if QUALIFICATION_OP not in {p.lower() for p in grant.permitted_execute_ops}:
+            raise TargetAdmissionError(
+                f"{QUALIFICATION_OP} is not permitted under objective {grant.objective_id!r}"
+            )
+        plan = execute_ops[0].args.get("plan")
+        try:
+            require_admitted_plan(plan, grant.allowed_commands)
+        except ValueError as exc:
+            raise TargetAdmissionError(str(exc)) from exc
+        self.qualification_plan = str(plan)
+        self.diagnostic_schema = QUALIFICATION_SCHEMA
         self.reclamation_diagnostic_active = True
         self.lifecycle_objective_id = grant.objective_id
         self.lifecycle_target_id = self.expected_machine_id
@@ -305,10 +369,24 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 receipt.authoritative_disposition_dir / "artefacts"
             )
             if self.lifecycle_run_id:
-                self.artefact_store = DurableRetainedArtefactStore(
-                    root=self.durable_artefact_root / self.lifecycle_run_id
-                )
-                setattr(self.artefact_store, "require_semantic_payloads", True)
+                self._use_run_artefact_store(self.lifecycle_run_id)
+
+    def _use_run_artefact_store(self, run_id: str) -> None:
+        """Retain under ``<artefacts>/<run_id>``, keeping what the run already retained there."""
+        if self.durable_artefact_root is None:
+            return
+        root = Path(self.durable_artefact_root) / run_id
+        current = getattr(self.artefact_store, "root", None)
+        if current is not None and os.path.normcase(os.path.abspath(current)) == os.path.normcase(
+            os.path.abspath(root)
+        ):
+            return
+        if (root / "index.json").is_file():
+            store = DurableRetainedArtefactStore.load(root)
+        else:
+            store = DurableRetainedArtefactStore(root=root)
+        setattr(store, "require_semantic_payloads", True)
+        self.artefact_store = store
 
     def probe_capabilities(self) -> CapabilitySet:
         return CapabilitySet(
@@ -317,6 +395,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                     "lifecycle.application",
                     "obs.amiga_dos_command",
                     DIAGNOSTIC_CAPABILITY,
+                    QUALIFICATION_CAPABILITY,
                     "sim.baseline",
                     "sim.cleanup",
                     "sim.filesystem",
@@ -354,10 +433,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         self.lifecycle_target_id = target_id
         self.lifecycle_session_id = session_id
         self.lifecycle_max_tolerance = max_reclaim_tolerance_bytes
-        if self.durable_artefact_root is not None:
-            root = Path(self.durable_artefact_root) / run_id
-            self.artefact_store = DurableRetainedArtefactStore(root=root)
-            setattr(self.artefact_store, "require_semantic_payloads", True)
+        self._use_run_artefact_store(run_id)
 
     def seal_lifecycle_authorisation(self, defn: Any, *, target_id: str) -> Any:
         raise AdapterError(
@@ -410,7 +486,10 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 ) from exc
             self.last_runtime_verification = runtime_obs
 
+        self.live_baseline_markers = None
+        self._last_sysinfo = None
         snap = self.read_resources()
+        reading = self._last_sysinfo
         self.baseline = BaselineSnapshot(
             free_bytes=snap.free_bytes,
             paths=tuple(sorted(self.paths)),
@@ -418,7 +497,55 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             environment=self.environment,
             notes="disposable_lifecycle_winuae",
         )
+        if reading is not None:
+            self._retain_live_baseline(reading, snap.free_bytes)
         return self.baseline
+
+    def _observe_sysinfo(self, info: dict[str, Any]) -> None:
+        self._last_sysinfo = {"observed_at": live_utc_timestamp(), "sysinfo": dict(info)}
+
+    def _retain_live_baseline(self, reading: dict[str, Any], free_bytes: int) -> None:
+        """Durably retain the Stage 3 reading and describe it as current-run live.
+
+        The runner publishes it as ``fictional: false`` only after verifying the
+        binding, the managed session and this artefact independently.
+        """
+        binding = getattr(self, "registered_loopback_binding", None)
+        run_id = bound_run_id(binding)
+        if not run_id or not is_genuine_binding(binding):
+            return
+        _snap, observer = snapshot_from_sysinfo(reading["sysinfo"])
+        self._use_run_artefact_store(run_id)
+        record = self.artefact_store.retain(
+            domain=LIVE_BASELINE_DOMAIN,
+            payload=build_live_baseline_artefact(
+                run_id=run_id,
+                session_id=binding.session_id,
+                target_id=binding.machine_id,
+                objective_id=binding.objective_id,
+                observer=observer,
+                observed_at=reading["observed_at"],
+                free_bytes=free_bytes,
+                sysinfo=reading["sysinfo"],
+            ),
+        )
+        self.live_baseline_markers = {
+            "live_current_run_observation": True,
+            "live_baseline_provenance_tier": LIVE_PROVENANCE_TIER,
+            "live_baseline_provenance_source": LIVE_PROVENANCE_SOURCE,
+            "live_baseline_run_id": run_id,
+            "live_baseline_session_id": binding.session_id,
+            "live_baseline_target_id": binding.machine_id,
+            "live_baseline_observer": observer,
+            "live_baseline_observed_at_utc": reading["observed_at"],
+            "live_baseline_artefact_id": record.artefact_id,
+            "live_baseline_content_digest": record.content_digest,
+        }
+
+    def public_baseline_metadata(self) -> dict[str, Any] | None:
+        if self.live_baseline_markers is None:
+            return None
+        return {"fictional": False, "live": dict(self.live_baseline_markers)}
 
     def _with_helpers(self):
         """Bind channel helpers and always close the screen socket."""
@@ -656,11 +783,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             if not run_id:
                 raise AdapterError("reclamation diagnostics require a run-bound admission")
             self.lifecycle_run_id = run_id
-            if self.durable_artefact_root is not None:
-                self.artefact_store = DurableRetainedArtefactStore(
-                    root=Path(self.durable_artefact_root) / run_id
-                )
-                setattr(self.artefact_store, "require_semantic_payloads", True)
+            self._use_run_artefact_store(run_id)
             secrets = tuple(
                 s for s in (str(self.key or "").encode("iso-8859-1", "ignore"),) if s
             )
@@ -676,18 +799,25 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         baseline_free = self.baseline.free_bytes if self.baseline is not None else None
         labels = sorted(set(diag.observations) - self.diagnostic_retained)
         self.diagnostic_retained.update(labels)
+        raw: dict[str, Any] = {
+            "schema": self.diagnostic_schema,
+            "stage": stage,
+            "diagnostic_only": True,
+            "baseline_free_bytes": baseline_free,
+            "samples": list(diag.samples),
+            "observations": {k: diag.observations[k] for k in labels},
+            "routes": list(self.diagnostic_routes),
+            "workspace_parent": self._workspace_parent_summary(),
+        }
+        if self.qualification_plan is not None:
+            raw["qualification"] = {
+                "plan": self.qualification_plan,
+                "units": list(self.qualification_units),
+                "summary": self.qualification_summary,
+            }
         payload = {
             "binding": self._binding_dict(stage),
-            "raw": {
-                "schema": DIAGNOSTIC_SCHEMA,
-                "stage": stage,
-                "diagnostic_only": True,
-                "baseline_free_bytes": baseline_free,
-                "samples": list(diag.samples),
-                "observations": {k: diag.observations[k] for k in labels},
-                "routes": list(self.diagnostic_routes),
-                "workspace_parent": self._workspace_parent_summary(),
-            },
+            "raw": raw,
             "semantic": {
                 "diagnostic_only": True,
                 "acceptance_result": False,
@@ -704,7 +834,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         }
         self.diagnostic_artefacts.append(ref)
         return {
-            "schema": DIAGNOSTIC_SCHEMA,
+            "schema": self.diagnostic_schema,
             "diagnostic_only": True,
             "stage": stage,
             "artefacts": list(self.diagnostic_artefacts),
@@ -763,22 +893,120 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "reclamation_diagnostic": summary,
         }
 
-    def _run_route(self, command: str, checkpoint: Any = None):
-        """Disposable path: Echo Shell-route with Shell task-termination capability."""
-        from atestframework.adapt.amigent.echo_shell_route_runner import (
-            run_echo_shell_route,
-        )
-
+    def _run_requester_step(self, kind: str, label: str) -> dict[str, Any]:
+        """Sequence A or B over one screen link; nothing outside the guard is sent."""
         helpers = self._bind_channel_helpers()
-        if checkpoint is not None:
-            checkpoint("R0_screen_link_open")
         screen = helpers["screen"]
-        list_dir = helpers["list_dir"]
-        mkdir = helpers["mkdir"]
-        put_bytes = helpers["put_bytes"]
-        delete = helpers["delete"]
-        read_text = helpers["read_text"]
-        screen_text = helpers["screen_text"]
+        mark = self._route_checkpoint(label)
+        try:
+            tools = self._screen_tools(screen)
+            ui = guarded_requester_ui(
+                ui_tree=screen.ui_tree,
+                menu_select=tools["menu_select"],
+                type_text=screen.type_text,
+                key=screen.press,
+                click=screen.click,
+                screen_text=helpers["screen_text"],
+                activate_workbench=tools["activate_workbench"],
+            )
+            runner = run_requester_cancel if kind == "A" else run_requester_command
+            ev = runner(ui, mark)
+        finally:
+            try:
+                screen.close()
+            except Exception:  # noqa: BLE001
+                pass
+        return {"outcome": ev.outcome, "reason": ev.reason, "events": list(ev.events)}
+
+    def _run_qualification_execute(self, plan: str) -> dict[str, Any]:
+        """Run every step of one pre-registered plan, measuring before and after each."""
+        diag = self._diagnostic_recorder()
+        diag.series("E0_interference", 3, 0.0)
+        previous = "E1_observation_only"
+        diag.full(previous)
+        baseline_free = self.baseline.free_bytes if self.baseline is not None else None
+        halted: str | None = None
+        for index, step in enumerate(parse_plan(plan), start=1):
+            token = step.kind if step.kind != "C" else f"C:{step.shell}:{step.cycles}"
+            count = step.cycles if step.kind == "C" else 1
+            for cycle in range(1, count + 1):
+                label = f"Q{index}{step.kind}" + (f"{cycle}" if step.kind == "C" else "")
+                unit: dict[str, Any] = {
+                    "label": label,
+                    "step": token,
+                    "step_index": index,
+                    "cycle": cycle if step.kind == "C" else None,
+                    "before": previous,
+                }
+                if step.kind in {"A", "B"}:
+                    unit.update(self._run_requester_step(step.kind, label))
+                else:
+                    route = self._run_route(
+                        RESIDENT_COMMAND if step.kind == "R" else SHELL_WORKLOAD_COMMAND,
+                        checkpoint=self._route_checkpoint(label),
+                        shell_open_command=(
+                            step.shell_open_command
+                            if step.kind == "C" and step.shell != "newshell"
+                            else None
+                        ),
+                        diagnostic_command=step.kind == "R",
+                    )
+                    unit.update(
+                        {
+                            "outcome": route.outcome,
+                            "reason": route.reason,
+                            "rc": route.rc,
+                            "oracle_ok": route.oracle_ok,
+                            "oracle_detail": route.oracle_detail,
+                            "steps": list(route.steps),
+                        }
+                    )
+                    if step.kind == "R":
+                        unit["stdout_raw"] = route.stdout_raw
+                    self.last_route = route
+                diag.series(f"{label}_settle", 3, 2.0)
+                previous = f"{label}_after"
+                diag.full(previous)
+                unit["after"] = previous
+                self.qualification_units.append(unit)
+                if unit.get("outcome") != "PASS":
+                    halted = f"{label}: {unit.get('outcome')} {unit.get('reason')}"
+                elif step.kind == "C" and (unit.get("rc") != 0 or not unit.get("oracle_ok")):
+                    halted = f"{label}: workload rc={unit.get('rc')} oracle={unit.get('oracle_ok')}"
+                else:
+                    now = memory_of(diag.observations.get(previous))
+                    if (
+                        baseline_free is not None
+                        and now is not None
+                        and now["total_free"] < baseline_free - MEMORY_SAFETY_MARGIN_BYTES
+                    ):
+                        halted = f"{label}: free memory below the safety margin"
+                if halted:
+                    break
+            if halted:
+                break
+        self.qualification_summary = summarise_qualification(
+            self.qualification_units, diag.observations
+        )
+        self.qualification_summary["plan"] = plan
+        self.qualification_summary["halted"] = halted
+        self.last_output = ""
+        self.last_rc = 0 if halted is None else None
+        summary = self._retain_diagnostic_stage("execute")
+        if halted is not None:
+            raise AdapterError(f"qualification plan {plan!r} halted: {halted}")
+        return {
+            "phase": "execute",
+            "output": self.last_output,
+            "rc": self.last_rc,
+            "paths": sorted(self.paths),
+            "owned_paths": sorted(self.owned_paths),
+            "free_bytes": self.free_bytes,
+            "environment_qualification": summary,
+        }
+
+    def _screen_tools(self, screen: Any) -> dict[str, Any]:
+        """Menu selection, task listing and Workbench activation over one screen link."""
 
         def menu_select(path: str) -> str:
             parts = [p.strip().lower() for p in path.split("/") if p.strip()]
@@ -856,7 +1084,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 except Exception:  # noqa: BLE001
                     pass
 
-        try:
+        def activate_workbench() -> None:
             tree = screen.ui_tree()
             for w in tree if isinstance(tree, list) else []:
                 if (
@@ -872,6 +1100,42 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                     )
                     time.sleep(0.3)
                     break
+
+        return {
+            "menu_select": menu_select,
+            "tasks": tasks,
+            "activate_workbench": activate_workbench,
+        }
+
+    def _run_route(
+        self,
+        command: str,
+        checkpoint: Any = None,
+        *,
+        shell_open_command: str | None = None,
+        diagnostic_command: bool = False,
+    ):
+        """Disposable path: Echo Shell-route with Shell task-termination capability."""
+        from atestframework.adapt.amigent.echo_shell_route_runner import (
+            run_echo_shell_route,
+        )
+
+        helpers = self._bind_channel_helpers()
+        if checkpoint is not None:
+            checkpoint("R0_screen_link_open")
+        screen = helpers["screen"]
+        list_dir = helpers["list_dir"]
+        mkdir = helpers["mkdir"]
+        put_bytes = helpers["put_bytes"]
+        delete = helpers["delete"]
+        read_text = helpers["read_text"]
+        screen_text = helpers["screen_text"]
+        tools = self._screen_tools(screen)
+        menu_select = tools["menu_select"]
+        tasks = tools["tasks"]
+
+        try:
+            tools["activate_workbench"]()
             return run_echo_shell_route(
                 command=command,
                 list_dir=list_dir,
@@ -893,6 +1157,8 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 poll_seconds=90.0,
                 allow_disposable_utilities=True,
                 checkpoint=checkpoint,
+                shell_open_command=shell_open_command,
+                diagnostic_command=diagnostic_command,
             )
         finally:
             try:
@@ -915,6 +1181,18 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 raise AdapterError(f"diagnose_reclamation command {command!r} refused")
             self.last_executed_command = command
             return self._run_diagnostic_execute(command)
+        if (
+            len(ops) == 1
+            and ops[0].op.lower() == QUALIFICATION_OP
+            and self.qualification_plan is not None
+        ):
+            if DISPOSABLE_LIFECYCLE_SESSION_PATH not in self.owned_paths:
+                raise AdapterError("session path not acquired under prepare")
+            plan = ops[0].args.get("plan")
+            if plan != self.qualification_plan:
+                raise AdapterError(f"qualification plan {plan!r} differs from the admitted plan")
+            self.last_executed_command = f"plan:{plan}"
+            return self._run_qualification_execute(plan)
         if len(ops) != 1 or ops[0].op.lower() != "observe_application_lifecycle":
             raise AdapterError(
                 "disposable lifecycle execute admits observe_application_lifecycle only"
@@ -1118,6 +1396,16 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         }.items():
             if a in obs and b in obs:
                 comparisons[name] = diff_observations(obs[a], obs[b])
+        for unit in self.qualification_units:
+            a, b = str(unit.get("before")), str(unit.get("after"))
+            if a in obs and b in obs:
+                comparisons[f"unit:{unit.get('label')}"] = diff_observations(obs[a], obs[b])
+        if self.qualification_units:
+            last = str(self.qualification_units[-1].get("after"))
+            if last in obs and "K4_final_observation" in obs:
+                comparisons["qualification_cleanup"] = diff_observations(
+                    obs[last], obs["K4_final_observation"]
+                )
         retained = (comparisons.get("post_baseline_to_final") or {}).get("free_map") or {}
         try:
             contents = diag.retained_contents(retained)

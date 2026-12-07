@@ -1,0 +1,192 @@
+# `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION`
+
+> **Status:** **In progress** (authorised 2026-12-07 under [`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)).
+> **Predecessor:** [`AMIGAOS31_RECLAMATION_DIAGNOSIS`](amigaos31-reclamation-diagnosis.md) (closed; merged as `98370ab`, PR #46).
+> **Proposal followed:** [`amigaos31-execution-environment-qualification-proposal.md`](amigaos31-execution-environment-qualification-proposal.md).
+> **Draft ADR:** [`ADR-0015`](../adr/0015-execution-environment-initialisation-and-qualification.md) (**Proposed**, not ratified).
+> **Pre-registered plan:** [`amigaos31-execution-environment-qualification-plan.md`](amigaos31-execution-environment-qualification-plan.md).
+
+This objective localises, and where possible identifies, the 1,360-byte first-use allocation (Chip 1,040, Fast 320) measured on `indep-7`. It also measures the stability of repeated Shell cycles, and drafts how execution environment qualification would be accounted separately from cold-start testing and from application lifecycle reclamation. It does **not** implement or approve an application-ready baseline, and it claims no `FUNCTIONAL_PASS`.
+
+---
+
+## 1. Operator decisions (2026-12-07)
+
+| Decision | Category |
+| --- | --- |
+| Merge PR #46 at head `afead2a` once CI is green; close `AMIGAOS31_RECLAMATION_DIAGNOSIS`. Merged as `98370ab`; feature branches retained | Operator-confirmed; verified (merge commit `98370ab`) |
+| Run `c16114d2` keeps its actual outcome (`CLEANUP_FAILED`); `indep-7` stays `TAINTED` | Accepted decision |
+| The measured 120-byte framework cleanup defect is accepted as identified and corrected. The structural identity and legitimacy of the remaining 1,360-byte allocation remain unresolved | Accepted decision |
+| Separate resource accounting for (1) cold-start execution and initialisation, (2) environment qualification, and (3) application lifecycle execution and cleanup | Accepted architectural direction |
+| Cold-start testing stays independently available. A qualified environment may eventually provide an application-ready baseline, but never replaces or conceals cold-boot measurements | Accepted architectural direction |
+| The 64-byte requirement is unchanged. There is no allowance for the 1,360 bytes. Stability does not establish legitimacy | Accepted decision |
+| Draft an ADR before live investigation. Do not implement an alternative application reclamation baseline or ratify the proposed policy | Accepted decision |
+| Correct the live baseline `fictional: true` label before live investigation, through a narrowly admitted current-run live provenance. Preserve all historical evidence byte for byte | Accepted decision |
+| Offline investigation first. Do not weaken AmiGent's memory-access protections, and do not modify AmiGent's daemon or protocol. Record any needed AmiGent capability as a separate dependency | Accepted decision |
+| Approved operations: requester open and cancel; one explicitly admitted read-only diagnostic command through the requester; the existing `NewShell`/`EndShell` route; supported `NewShell`/`NewCLI` alternatives with narrowly defined commands and arguments; repeated Shell creation and termination; existing read-only observations; the exact command `C:Resident` without arguments | Accepted decision |
+| Confined and unrestricted `EXEC` are excluded. No arbitrary command execution as an alternative route | Accepted decision |
+| At most three fresh, independently provisioned disposable AmigaOS 3.1 A4000 targets; fewer if sufficient. One `ManagedSession` per target, verified teardown, no parallel orchestration, no additional reboots | Accepted decision |
+| Sequences A (requester isolation), B (console and alternative-route isolation) and C (existing route and stability, five Shell cycles in the same boot), chosen adaptively from a plan committed and pushed before live execution | Accepted decision |
+| No repeat after a verdict or disposition requires contact to cease. `TAINTED` or `RECOVERY_REQUIRED` means no further contact, recovery, hold clearance or baseline adjustment | Accepted decision |
+| Keep the ApolloOS `NewShell`/`EndShell` repeated loss (−53,208 bytes per cycle) as a negative reference case; no physical ApolloOS contact | Accepted decision |
+| Return a focused PR for merge review; do not merge or start application acceptance without authorisation | Accepted decision |
+
+---
+
+## 2. Offline investigation (§4 of the authorisation)
+
+No target, emulator or AmiGent daemon was contacted for this section. Sources were:
+
+- the operator's read-only reference library (`N:\Amiga\Development\Books`; see [`../reference/amiga-dev-library-inventory.md`](../reference/amiga-dev-library-inventory.md)):
+  - the *Amiga ROM Kernel Reference Manual: Includes and Autodocs* (RKRM-IA);
+  - *The AmigaDOS Manual*, 3rd edition (ADOS-M);
+- the ApolloKnowledgeBase search;
+- the clean Commodore AmigaOS 3.1 host tree from which every disposable target is provisioned (`D:\Development\per\amiga\A4000Test\DH0`), read on the host only;
+- the retained `indep-7` diagnostic evidence.
+
+### 2.1 DOS `RootNode` and `DosInfo` offsets
+
+| Finding | Category |
+| --- | --- |
+| The implemented reads use `dl_Root` at +34 (after the 34-byte `Library`), `rn_TaskArray` +0, `rn_Info` +24, `rn_CliList` +32, `di_McName` +0, and `Segment` `seg_Next` +0, `seg_UC` +4, `seg_Seg` +8, name BSTR at +12 | Verified in code (`reclamation_diagnostic.py`) |
+| RKRM-IA gives `rn_Info` at +0x18 (24) and `di_McName` at +0 of `DosInfo`, followed by `di_DevInfo` +4, `di_Devices` +8, `di_Handlers` +0xC and `di_NetHand` +0x10. `DosList` has `dol_Next` +0, `dol_Type` +4 and `dol_Name` at +0x28 (40) | Verified against the reference |
+| RKRM-IA's 1.3-era comment calls `di_McName` the "network name of this machine; currently 0". ADOS-M's 2.0 technical reference calls it the "pointer to the resident list" | Verified against the reference; the two editions differ |
+| On `indep-7`, `root_node` was `0780ef8c` and `rn_TaskArray` equalled the first `rn_CliList` table's array (`07802ad4`). That shows `dl_Root` and the `RootNode` reads are internally consistent | Independently verified observation (run `c16114d2`) |
+| The retained record does not include the `rn_Info` address or the raw `di_McName` value. An empty list cannot therefore be told apart from a mis-resolved `DosInfo` pointer using the retained evidence | Verified (retained record inspected) |
+
+**Conclusion:** the offsets match the documented layout. The pointer chain beyond `rn_Info` is not yet independently validated.
+
+### 2.2 The empty DOS resident list
+
+| Finding | Category |
+| --- | --- |
+| ADOS-M (`FindSegment`) documents that the resident list carries ordinary entries (`seg_UC` ≥ 0) and system entries: −1 "system module, such as a filesystem or shell", −2 "resident shell command", −999 "disabled internal command" | Verified against the reference |
+| ADOS-M (`RESIDENT`): "If RESIDENT is invoked with no options, it lists the programs on the resident list"; "To list SYSTEM files on the RESIDENT list, you must specify the SYSTEM option" | Verified against the reference |
+| The clean 3.1 `Startup-Sequence` makes `C:Assign` and `C:Execute` resident and removes both (`Resident Execute REMOVE`, `Resident Assign REMOVE`) before `LoadWB`. The provisioned `S:UserStartup` only starts `amigentd` | Verified on the host tree and in the provisioning tool |
+| No **user** resident entry is therefore expected at the baseline | Inference from the startup scripts |
+| The implemented walk does not filter by `seg_UC`. If system entries are kept on the same list, as `FindSegment` documents, a correct read on a booted system would be expected to show at least one of them | Inference from the reference |
+| The empty reading is therefore **not explained**. It is either a read defect beyond `rn_Info`, or system entries are kept elsewhere on 3.1 (undocumented in the available references) | Open; both hypotheses remain |
+
+**Offline action taken:** the DOS state read now also records the raw `rn_Info`, `di_McName` and `di_DevInfo` values and the `rn_ShellSegment` BPTR, plus a bounded walk of the `di_DevInfo` `DosList` chain (type and name only). It uses the same admitted `PEEK` reads; no protection is weakened. A device and volume list that matches the independently observed `volumes()` result validates the `DosInfo` pointer. In that case `di_McName` = 0 would be a genuine read rather than a defect. Regression tests cover the new reads.
+
+### 2.3 The exact command `C:Resident`
+
+| Finding | Category |
+| --- | --- |
+| The clean 3.1 `SYS:C` contains no `Resident`, `Echo`, `NewShell` or `NewCLI` file. ADOS-M lists `RESIDENT`, `ECHO` and `NEWCLI` as "Path: Internal" | Verified on the host tree and against the reference |
+| Whether the 3.1 Shell resolves the path-qualified name `C:Resident` to its internal command is not documented in the available references | Open |
+| Expected outcome: `C:Resident` fails with a Shell "unknown command" or "object not found" error, at a return code that may abort an `Execute` script at the default fail level | **Assumption**, to be observed |
+
+**Decision (routine, within the authorised scope):**
+
+- run the authorised command exactly as `C:Resident`, and do not substitute the internal `Resident`;
+- give it a dedicated, narrowly admitted script that raises the fail level (`FailAt 21`), so a failure is captured as a return code rather than aborting the script and leaving the Shell open;
+- record the Shell window text as evidence.
+
+If it fails, the resident cross-check through `C:Resident` is recorded as **not achievable as authorised**. Admitting the unqualified internal `Resident` would then be an operator decision. The `di_DevInfo` validation in section 2.2 still applies.
+
+### 2.4 The Workbench Execute Command requester
+
+| Finding | Category |
+| --- | --- |
+| None of the available references (RKRM-IA, ADOS-M, ApolloKnowledgeBase) documents Workbench 3.1's "Execute Command…" requester or its output window | Verified (searched) |
+| The existing route opens it by the menu `Workbench/Execute command...` and types into its string gadget. On `indep-7` it then produced an `AmigaShell` window for `NewShell` | Independently verified observation (run `c16114d2`) |
+| AmiGent's UI tree reports windows and their gadgets with labels (`kind: gadget`, `label`) | Verified in AmiGent's client source (read only) |
+| The requester has a gadget labelled "Cancel"; Workbench runs a requester command through `System()` with an output console that opens only on first output | **Assumptions**, to be observed |
+
+**Design consequence:**
+
+- the requester is cancelled only by clicking a gadget labelled exactly "Cancel" (case-insensitive) in the window that appeared after the menu selection;
+- if no such gadget exists, the sequence halts and records the UI tree, without guessing other gadgets;
+- the read-only command for sequence B is `C:Avail >NIL:`, with output redirected so that an output console is opened but, if it opens only on first output, has nothing to show. Any window that appears is recorded. Only a window that appeared during that step may be closed, through its close gadget, and the step halts if it does not close.
+
+### 2.5 `NewShell`, `NewCLI` and console creation
+
+| Finding | Category |
+| --- | --- |
+| ADOS-M: `NEWCLI` "is the same as using the NEWSHELL command"; `NEWSHELL [WINDOW] [FROM <file>]`; the default startup file is `S:Shell-Startup` | Verified against the reference |
+| The clean `S:Shell-Startup` sets `Prompt "%N.%S> "` and defines two aliases (`Clear`, `XCopy`) | Verified on the host tree |
+| Shell creation therefore involves the requester, a `System()` Shell, the console handler and window, the Shell process and CLI slot, and the startup script. Any of these could hold a first-use allocation | Inference |
+
+**Narrowly admitted alternatives for the plan:**
+
+- `NewCLI` (no arguments);
+- `NewShell FROM NIL:` (no startup script).
+
+No other command text is admitted in the requester.
+
+### 2.6 Alternative routes that could avoid the allocation
+
+| Finding | Category |
+| --- | --- |
+| Without a pre-existing Shell, the only admitted way to start a process under this objective is the Workbench requester. `EXEC` is excluded, and Workbench icon launches are not authorised | Verified against the authorisation |
+| Every Shell route admitted here therefore starts with the requester. A route can avoid the allocation only if the allocation belongs to a later component (console window, Shell process or startup script) | Inference |
+
+### 2.7 Read-only observations available
+
+| Observation | Status |
+| --- | --- |
+| `sysinfo` Chip, Fast and total free, and largest blocks | Available (fresh connection per reading) |
+| `RAM:` tree, volumes, tasks, loaded modules, exec public ports, DOS CLI tables and task array, DOS resident list | Available (existing `diag.reclamation` reads) |
+| `rn_Info`, `di_McName`, `di_DevInfo` and the `DosList` chain | Added offline (section 2.2) |
+| Intuition windows and gadgets (UI tree) | Available through the existing screen link; recorded at each sequence step |
+| The exec free list | **Refused** by AmiGent's `PEEK` limits; not weakened |
+
+**AmiGent dependency AD-1 (recorded, not raised under this objective):** identifying the owner of a retained allocation needs a read-only allocation or free-list view, which AmiGent's `PEEK` limits deliberately exclude. Such a capability would be an AmiGent design decision in that project. It is not assumed, and nothing here depends on it.
+
+---
+
+## 3. Live baseline provenance correction (§3 of the authorisation)
+
+*Completed offline before any live investigation, in the same commit as the pre-registered plan (section 3.4).*
+
+### 3.1 The historical defect
+
+| Finding | Category |
+| --- | --- |
+| The public baseline contract (`build_public_baseline_payload`) admitted `fictional: false` only for retained historical formal-observation baselines. A current-run live reading had no admitted representation, so the runner's Stage 3 evidence fell back to `fictional: true` | Verified in code |
+| Three historical runs carry the label on a live `sysinfo` reading of 9,556,400 bytes: `indep-5` run `3134c1b5`, `indep-6` run `3f9056f2` and `indep-7` run `c16114d2` | Verified in the retained fixtures |
+| Their `03_baseline.json` files are byte-identical (SHA-256 `1ccc4125f63e8acc…0c090b`) and unchanged by this objective | Verified (digest and `git status`) |
+| The label never changed a measured figure or verdict. It misdescribes the reading's provenance only | Verified (the Stage 8 comparison uses the reading, not the label) |
+
+The historical records are **not** rewritten or relabelled. They keep `fictional: true` byte for byte. This section is the record of the defect.
+
+### 3.2 The correction
+
+A Stage 3 reading is published as `fictional: false` only with **current-run live provenance** (`src/atestframework/adapt/live_baseline.py`):
+
+- **Retention:** the disposable lifecycle adapter retains the raw `sysinfo` reply as a durable `baseline_observation` artefact (`atestframework.live_baseline.v1`) in the run's artefact store. The artefact binds the run, session, target and objective, and records the observer and UTC timestamp. The adapter does this only when it holds a genuine registered loopback binding attached to that run.
+- **Markers:** it offers ten public markers (`live_current_run_observation`, tier `observed`, source `registered_disposable_current_run`, run, session and target ids, observer, timestamp, artefact id and digest).
+- **Verification:** the runner verifies the claim on the host side before publishing it (`verify_live_baseline`). Every check must hold:
+  - the binding is genuine and attached to this run;
+  - the run, session and target ids match the binding;
+  - a fresh ManagedSession receipt matches the session id, PID and creation token;
+  - the timestamp lies between the run start and now;
+  - the artefact store root is the binding's authoritative `artefacts/<run_id>` directory;
+  - the artefact loads, its digest verifies, and its domain, schema, binding, observer, timestamp and reading match;
+  - the retained raw `sysinfo` entails the published reading under the named observer.
+- **Admission token:** only then does a process-local admission token exist. `build_public_baseline_payload` publishes live markers only with a genuine token whose markers and reading match. An unverifiable claim fails Stage 3 (`BaselineError`); it is never silently relabelled.
+- **Simulated runs**, and live adapters without verified provenance, remain `fictional: true`.
+
+### 3.3 Regressions
+
+`tests/unit/test_live_baseline_provenance.py` (30 tests) covers:
+
+- simulated readings staying fictional, and verified live readings being published;
+- forged, mismatched or missing admissions, and malformed markers;
+- revoked, forged or unattached bindings, and unbound ids;
+- an outside or mismatched session receipt, and a foreign session;
+- a foreign artefact root, and a tampered or missing artefact;
+- a reading that the retained `sysinfo` does not entail, and timestamps out of bounds;
+- adapter retention and artefact store reuse;
+- the runner refusing an unverifiable claim, and leaving runs without metadata fictional.
+
+### 3.4 Registration
+
+To be recorded: the commit that carries this correction, the instrumentation and the pre-registered plan, pushed before any launch.
+
+---
+
+## 4. Live investigation
+
+To be completed after the pre-registered plan is committed and pushed.

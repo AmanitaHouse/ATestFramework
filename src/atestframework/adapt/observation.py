@@ -407,6 +407,30 @@ def retained_baseline_markers_from_payload(payload: Any) -> dict[str, Any] | Non
     return {k: payload[k] for k in present}
 
 
+def _validate_live_baseline_markers(
+    live: Any, *, fictional: Any, live_admission: Any, free_bytes: int
+) -> dict[str, Any]:
+    from atestframework.adapt.live_baseline import (
+        LiveBaselineError,
+        is_genuine_live_admission,
+        validate_live_markers,
+    )
+
+    if fictional is not False:
+        raise ObservationError("live current-run baseline must declare fictional=false")
+    try:
+        markers = validate_live_markers(live)
+    except LiveBaselineError as exc:
+        raise ObservationError(str(exc)) from exc
+    if not is_genuine_live_admission(live_admission):
+        raise ObservationError(
+            "live current-run baseline refused without a verified live admission"
+        )
+    if dict(live_admission.markers) != markers or live_admission.free_bytes != free_bytes:
+        raise ObservationError("live current-run baseline does not match its admission")
+    return markers
+
+
 def build_public_baseline_payload(
     *,
     free_bytes: Any,
@@ -416,12 +440,15 @@ def build_public_baseline_payload(
     fictional: Any = True,
     retained: Any = None,
     allow_observed_retained: bool = False,
+    live: Any = None,
+    live_admission: Any = None,
 ) -> dict[str, Any]:
     """Validate and construct an explicitly permitted public baseline payload.
 
     ``retained`` carries markers for a projected retained (historical) baseline.
-    ``fictional=False`` is admitted only with retained Observed markers and only
-    when the runner verified formal-observation ownership.
+    ``fictional=False`` is admitted only with retained Observed markers when the
+    runner verified formal-observation ownership, or with ``live`` current-run
+    markers carrying a ``LiveBaselineAdmission`` the runner issued.
     """
     if not isinstance(free_bytes, int) or isinstance(free_bytes, bool):
         raise ObservationError("baseline free_bytes must be int")
@@ -443,7 +470,13 @@ def build_public_baseline_payload(
     if not isinstance(environment, str) or not environment.strip():
         raise ObservationError("baseline environment must be a non-empty string")
     markers: dict[str, Any] = {}
-    if retained is None:
+    if live is not None:
+        if retained is not None:
+            raise ObservationError("live and retained baseline markers are exclusive")
+        markers = _validate_live_baseline_markers(
+            live, fictional=fictional, live_admission=live_admission, free_bytes=free_bytes
+        )
+    elif retained is None:
         if fictional is not True:
             raise ObservationError("baseline fictional must be true for simulated runs")
     else:
@@ -463,7 +496,14 @@ def build_public_baseline_payload(
         "fictional": fictional,
         **markers,
     }
-    unknown = set(payload) - PUBLIC_BASELINE_FIELDS - PUBLIC_RETAINED_BASELINE_FIELDS
+    from atestframework.adapt.live_baseline import PUBLIC_LIVE_BASELINE_FIELDS
+
+    unknown = (
+        set(payload)
+        - PUBLIC_BASELINE_FIELDS
+        - PUBLIC_RETAINED_BASELINE_FIELDS
+        - PUBLIC_LIVE_BASELINE_FIELDS
+    )
     if unknown:
         raise ObservationError(f"baseline payload unknown fields: {sorted(unknown)}")
     return payload
@@ -476,6 +516,7 @@ def build_observation_retrieved_evidence(
     include_observation: bool,
     include_baseline: bool,
     allow_observed_retained: bool = False,
+    live_admission: Any = None,
 ) -> dict[str, Any]:
     """Stage-7 retrieved evidence for observation-only tests.
 
@@ -491,6 +532,13 @@ def build_observation_retrieved_evidence(
         if baseline is None:
             raise ObservationError("baseline evidence required but baseline missing")
         # Re-validate permitted baseline shape; do not accept arbitrary dicts.
+        from atestframework.adapt.live_baseline import PUBLIC_LIVE_BASELINE_FIELDS
+
+        live = (
+            {k: baseline[k] for k in PUBLIC_LIVE_BASELINE_FIELDS if k in baseline}
+            if isinstance(baseline, dict)
+            else {}
+        )
         payload["baseline"] = build_public_baseline_payload(
             free_bytes=baseline.get("free_bytes") if isinstance(baseline, dict) else None,
             paths=baseline.get("paths") if isinstance(baseline, dict) else None,
@@ -499,6 +547,8 @@ def build_observation_retrieved_evidence(
             fictional=baseline.get("fictional") if isinstance(baseline, dict) else None,
             retained=retained_baseline_markers_from_payload(baseline),
             allow_observed_retained=allow_observed_retained,
+            live=live or None,
+            live_admission=live_admission,
         )
     unknown = set(payload) - PUBLIC_OBSERVATION_RETRIEVED_FIELDS
     if unknown:

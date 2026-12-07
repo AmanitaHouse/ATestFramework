@@ -25,7 +25,9 @@ from atestframework.adapt.amigent.echo_shell_route_admission import (
     STDOUT_PATH,
     assess_echo_shell_route_op,
     build_confined_shell_script,
+    build_qualification_shell_script,
 )
+from atestframework.adapt.amigent.environment_qualification import SHELL_OPEN_COMMANDS
 from atestframework.adapt.amigent.shell_command_delivery import (
     ShellCommandDeliveryError,
     command_visible_as_typed,
@@ -39,11 +41,13 @@ from atestframework.adapt.amigent.shell_command_delivery import (
 from atestframework.amiga_dos_oracle import (
     AVAIL_CAPTURE_CEILING_BYTES,
     AVAIL_COMMAND_ABSOLUTE,
+    RESIDENT_CAPTURE_CEILING_BYTES,
     evaluate_avail_oracle,
     evaluate_oracle_capture,
     normalise_amiga_dos_stdout,
     require_admitted_disposable_lifecycle_command,
     require_admitted_oracle_command,
+    require_admitted_qualification_shell_command,
 )
 
 
@@ -139,6 +143,8 @@ def run_echo_shell_route(
     evaluate_oracle: bool = True,
     allow_disposable_utilities: bool = False,
     checkpoint: Callable[[str], Any] | None = None,
+    shell_open_command: str | None = None,
+    diagnostic_command: bool = False,
 ) -> EchoShellRouteEvidence:
     """Run sealed Echo behavioural Shell-route. Requires AMIGENT_TESTING=1.
 
@@ -160,21 +166,41 @@ def run_echo_shell_route(
 
     ``checkpoint`` (diagnostics only) is called with a step label at quiescent
     points; its failures are noted and never alter the route.
+
+    ``shell_open_command`` (qualification only) selects an admitted
+    Shell-opening command instead of ``NewShell``. ``diagnostic_command`` runs
+    an admitted qualification command that may fail: its return code is
+    recorded rather than enforced, and a missing stdout file is not awaited.
     """
     if os.environ.get("AMIGENT_TESTING") != "1":
         raise EchoShellRouteHalt("ENV", "AMIGENT_TESTING=1 required")
-    if allow_disposable_utilities:
-        require_admitted_disposable_lifecycle_command(command)
+    if shell_open_command is not None and shell_open_command not in set(
+        SHELL_OPEN_COMMANDS.values()
+    ):
+        raise EchoShellRouteHalt(
+            "ADMISSION_REFUSED", f"Shell-opening command {shell_open_command!r} refused"
+        )
+    if diagnostic_command:
+        try:
+            require_admitted_qualification_shell_command(command)
+        except ValueError as exc:
+            raise EchoShellRouteHalt("ADMISSION_REFUSED", str(exc)) from exc
+        script_text = build_qualification_shell_script(command)
+        evaluate_oracle = False
+        max_capture_bytes = RESIDENT_CAPTURE_CEILING_BYTES
     else:
-        require_admitted_oracle_command(command)
-    script_text = build_confined_shell_script(
-        command, allow_disposable_utilities=allow_disposable_utilities
-    )
-    max_capture_bytes = (
-        AVAIL_CAPTURE_CEILING_BYTES
-        if command == AVAIL_COMMAND_ABSOLUTE
-        else RESULT_MAX_BYTES
-    )
+        if allow_disposable_utilities:
+            require_admitted_disposable_lifecycle_command(command)
+        else:
+            require_admitted_oracle_command(command)
+        script_text = build_confined_shell_script(
+            command, allow_disposable_utilities=allow_disposable_utilities
+        )
+        max_capture_bytes = (
+            AVAIL_CAPTURE_CEILING_BYTES
+            if command == AVAIL_COMMAND_ABSOLUTE
+            else RESULT_MAX_BYTES
+        )
 
     ev = EchoShellRouteEvidence()
 
@@ -230,6 +256,7 @@ def run_echo_shell_route(
                     "Workbench/Execute command...",
                 )
                 time.sleep(0.6)
+                mark("U0_requester_open")
                 opened = True
             elif menus is not None and move is not None and button is not None:
                 _require("U0_open_or_verify_shell", "amiga_menus", {})
@@ -275,7 +302,9 @@ def run_echo_shell_route(
                 )
 
             shell_open_cmd = "C:NewShell"
-            if allow_disposable_utilities:
+            if shell_open_command is not None:
+                shell_open_cmd = shell_open_command
+            elif allow_disposable_utilities:
                 try:
                     c_entries = {n.lower() for n in _entry_names(list_dir("C:"))}
                 except Exception:  # noqa: BLE001
@@ -296,6 +325,7 @@ def run_echo_shell_route(
                     "UNCERTAIN-HALT",
                     "C:NewShell not observed in Execute before Return",
                 )
+            mark("U0_command_typed")
             key("return")
             note("U0_return_NewShell", "amiga_key", "return")
             time.sleep(1.8)
@@ -305,6 +335,16 @@ def run_echo_shell_route(
                     "UNCERTAIN-HALT", "C:NewShell did not yield Shell window"
                 )
             note("U0_shell_ready", "amiga_ui_tree", str(shell.get("title")))
+            mark("U0_shell_window")
+            if checkpoint is not None:
+                ready_deadline = time.monotonic() + 5.0
+                ready = False
+                while time.monotonic() < ready_deadline:
+                    if is_command_line_empty(screen_text()):
+                        ready = True
+                        break
+                    time.sleep(0.25)
+                note("U0_prompt_ready", "amiga_screen_text", f"ready={ready}")
         mark("U0_shell_ready")
 
         shell = _find_shell(ui_tree())
@@ -393,6 +433,7 @@ def run_echo_shell_route(
 
         deadline = time.monotonic() + poll_seconds
         have_out = have_rc = False
+        stdout_present = False
         while time.monotonic() < deadline:
             _require(
                 "O1_wait_results",
@@ -404,6 +445,10 @@ def run_echo_shell_route(
             except Exception as exc:  # noqa: BLE001
                 note("O1_wait_results", "amiga_list", repr(exc))
                 staging_names = set()
+            if diagnostic_command and RC_NAME_OK(staging_names):
+                stdout_present = STDOUT_NAME_OK(staging_names)
+                have_out = have_rc = True
+                break
             if STDOUT_NAME_OK(staging_names) and RC_NAME_OK(staging_names):
                 try:
                     _require(
@@ -435,26 +480,49 @@ def run_echo_shell_route(
             )
         note("O1_wait_results", "amiga_list", f"out={have_out} rc={ev.rc}")
 
-        raw_bytes = ev.stdout_raw.encode("iso-8859-1", errors="replace")
-        if len(raw_bytes) > max_capture_bytes:
-            raise EchoShellRouteHalt(
-                "CAPTURE_CEILING",
-                f"stdout exceeds {max_capture_bytes} bytes",
+        if diagnostic_command:
+            if stdout_present:
+                _require("O2_read_stdout", "amiga_read_text", {"path": STDOUT_PATH})
+                ev.stdout_raw = read_text(STDOUT_PATH)
+            note(
+                "O2_read_stdout",
+                "amiga_read_text",
+                f"present={stdout_present} bytes={len(ev.stdout_raw)}",
             )
+            if len(ev.stdout_raw.encode("iso-8859-1", errors="replace")) > max_capture_bytes:
+                raise EchoShellRouteHalt(
+                    "CAPTURE_CEILING", f"stdout exceeds {max_capture_bytes} bytes"
+                )
+            _require("O3_read_rc", "amiga_read_text", {"path": RC_PATH})
+            rc_text = read_text(RC_PATH)
+            try:
+                ev.rc = int(normalise_amiga_dos_stdout(rc_text).strip())
+            except ValueError:
+                ev.rc = None
+            note("O3_read_rc", "amiga_read_text", f"rc={ev.rc} raw={rc_text[:40]!r}")
+        else:
+            raw_bytes = ev.stdout_raw.encode("iso-8859-1", errors="replace")
+            if len(raw_bytes) > max_capture_bytes:
+                raise EchoShellRouteHalt(
+                    "CAPTURE_CEILING",
+                    f"stdout exceeds {max_capture_bytes} bytes",
+                )
 
-        _require("O2_read_stdout", "amiga_read_text", {"path": STDOUT_PATH})
-        ev.stdout_raw = read_text(STDOUT_PATH)
-        note("O2_read_stdout", "amiga_read_text", f"bytes={len(ev.stdout_raw)}")
+            _require("O2_read_stdout", "amiga_read_text", {"path": STDOUT_PATH})
+            ev.stdout_raw = read_text(STDOUT_PATH)
+            note("O2_read_stdout", "amiga_read_text", f"bytes={len(ev.stdout_raw)}")
 
-        _require("O3_read_rc", "amiga_read_text", {"path": RC_PATH})
-        rc_text = read_text(RC_PATH)
-        ev.rc = int(normalise_amiga_dos_stdout(rc_text).strip())
-        note("O3_read_rc", "amiga_read_text", f"rc={ev.rc}")
+            _require("O3_read_rc", "amiga_read_text", {"path": RC_PATH})
+            rc_text = read_text(RC_PATH)
+            ev.rc = int(normalise_amiga_dos_stdout(rc_text).strip())
+            note("O3_read_rc", "amiga_read_text", f"rc={ev.rc}")
         mark("O3_results_read")
 
         ev.normalised_stdout = normalise_amiga_dos_stdout(ev.stdout_raw)
         # Typed-command visibility of ATEST_ORACLE_OK is not execution evidence.
         screen_now = screen_text()
+        if diagnostic_command or checkpoint is not None:
+            note("O4_screen_after_results", "amiga_screen_text", screen_now[-800:])
         if command_visible_as_typed(screen_now, command) or looks_concatenated(
             pending_command_body(screen_now) or "", command
         ):
@@ -564,7 +632,15 @@ def run_echo_shell_route(
             )
         mark("R1_shell_terminated")
 
-        for path in (STDOUT_PATH, RC_PATH, SCRIPT_PATH, STAGING_DIR):
+        to_delete: tuple[str, ...] = (STDOUT_PATH, RC_PATH, SCRIPT_PATH, STAGING_DIR)
+        if diagnostic_command:
+            _require("C1_delete_staging", "amiga_list", {"path": STAGING_DIR})
+            present = _entry_names(list_dir(STAGING_DIR))
+            to_delete = tuple(
+                p for p in (STDOUT_PATH, RC_PATH, SCRIPT_PATH) if p.rsplit("/", 1)[1] in present
+            ) + (STAGING_DIR,)
+            note("C1_delete_staging", "amiga_list", f"present={sorted(present)}")
+        for path in to_delete:
             _require("C1_delete_staging", "amiga_delete", {"path": path})
             try:
                 delete(path)

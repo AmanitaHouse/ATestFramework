@@ -73,6 +73,17 @@ PERMITTED_DISPOSABLE_CAPABILITIES = (
 # only when the operator's objective names them.
 RECLAMATION_DIAGNOSIS_CAPABILITY = "diag.reclamation"
 RECLAMATION_DIAGNOSIS_OP = "diagnose_reclamation"
+# Execution environment qualification (AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION):
+# every command text a pre-registered plan may type, and nothing else.
+ENVIRONMENT_QUALIFICATION_CAPABILITY = "diag.environment_qualification"
+ENVIRONMENT_QUALIFICATION_OP = "qualify_execution_environment"
+ENVIRONMENT_QUALIFICATION_COMMANDS = (
+    "C:Avail >NIL:",
+    "C:Resident",
+    "NewShell",
+    "NewCLI",
+    "NewShell FROM NIL:",
+)
 
 
 def _utc_now() -> str:
@@ -273,12 +284,18 @@ def provision_target(
     authorised_under: str,
     max_reclaim_tolerance_bytes: int = 64,
     permit_reclamation_diagnosis: bool = False,
+    permit_environment_qualification: bool = False,
 ) -> dict[str, object]:
     capabilities = PERMITTED_DISPOSABLE_CAPABILITIES
     execute_ops: tuple[str, ...] = ("observe_application_lifecycle",)
+    allowed_commands: tuple[str, ...] = (ORACLE_COMMAND_ABSOLUTE, AVAIL_COMMAND_ABSOLUTE)
     if permit_reclamation_diagnosis:
         capabilities = (*capabilities, RECLAMATION_DIAGNOSIS_CAPABILITY)
         execute_ops = (*execute_ops, RECLAMATION_DIAGNOSIS_OP)
+    if permit_environment_qualification:
+        capabilities = (*capabilities, ENVIRONMENT_QUALIFICATION_CAPABILITY)
+        execute_ops = (*execute_ops, ENVIRONMENT_QUALIFICATION_OP)
+        allowed_commands = (*allowed_commands, *ENVIRONMENT_QUALIFICATION_COMMANDS)
     if target_root.exists():
         raise TargetAdmissionError(
             f"target_root already exists and will never be overwritten: {target_root}"
@@ -363,7 +380,7 @@ def provision_target(
         objective_id=objective_id,
         authorised_under=authorised_under,
         permitted_capabilities=capabilities,
-        allowed_commands=(ORACLE_COMMAND_ABSOLUTE, AVAIL_COMMAND_ABSOLUTE),
+        allowed_commands=allowed_commands,
         permitted_prepare_ops=("mkdir",),
         permitted_cleanup_ops=("rmdir",),
         permitted_execute_ops=execute_ops,
@@ -479,6 +496,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Also grant the read-only diagnose_reclamation operation",
     )
+    parser.add_argument(
+        "--permit-environment-qualification",
+        action="store_true",
+        help="Also grant qualify_execution_environment and its plan commands",
+    )
     args = parser.parse_args(argv)
     try:
         manifest = provision_target(
@@ -494,6 +516,7 @@ def main(argv: list[str] | None = None) -> int:
             authorised_under=args.authorised_under,
             max_reclaim_tolerance_bytes=args.max_reclaim_tolerance_bytes,
             permit_reclamation_diagnosis=args.permit_reclamation_diagnosis,
+            permit_environment_qualification=args.permit_environment_qualification,
         )
     except Exception as exc:  # noqa: BLE001
         print(json.dumps({"status": "refused", "error": str(exc)}, indent=2))

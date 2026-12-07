@@ -58,13 +58,19 @@ def measure_via_channel(
     *,
     scratch_used_bytes: int = 0,
     reserve_bytes: int = 0,
+    on_sysinfo: Callable[[dict[str, Any]], None] | None = None,
 ) -> tuple[ResourceSnapshot, str]:
-    """Open a channel, read sysinfo (+ optional volumes), close, return snapshot."""
+    """Open a channel, read sysinfo (+ optional volumes), close, return snapshot.
+
+    ``on_sysinfo`` receives the raw reply the snapshot is computed from.
+    """
     ch = open_channel()
     try:
         info = ch.sysinfo()
         if not isinstance(info, dict):
             raise CommunicationsError("sysinfo did not return a mapping")
+        if on_sysinfo is not None:
+            on_sysinfo(dict(info))
         volumes: dict[str, int] = {}
         try:
             for row in ch.volumes():

@@ -112,6 +112,41 @@ def _verified_reclamation_diagnostic_ownership(
     )
 
 
+def _verified_environment_qualification_ownership(
+    defn: TestDefinition,
+    adapter: object | None,
+) -> bool:
+    """Disposable execution environment qualification under a registered binding.
+
+    Admits only the single ``qualify_execution_environment`` execute op naming
+    a pre-registered plan, on a disposable lifecycle adapter that holds a
+    genuine registered loopback binding. Never lifecycle acceptance, never EXEC.
+    """
+    from atestframework.admit.registered_binding import is_genuine_binding
+    from atestframework.qualification_plans import PLANS
+    from atestframework.lifecycle.application_lifecycle import lifecycle_required
+
+    if adapter is None or lifecycle_required(defn):
+        return False
+    if getattr(adapter, "environment_qualification_contract", False) is not True:
+        return False
+    if getattr(adapter, "disposable_lifecycle_observation", False) is not True:
+        return False
+    if not is_genuine_binding(getattr(adapter, "registered_loopback_binding", None)):
+        return False
+    allowed = getattr(adapter, "physical_contact_allowed", None)
+    if not callable(allowed) or allowed() is not True:
+        return False
+    if len(defn.execute) != 1:
+        return False
+    op = defn.execute[0]
+    return (
+        op.op.lower() == "qualify_execution_environment"
+        and set(op.args) == {"plan"}
+        and op.args.get("plan") in PLANS
+    )
+
+
 def verify_lifecycle_objective_authorisation(
     defn: TestDefinition,
     *,
@@ -269,6 +304,7 @@ def admit_capabilities(
         _verified_formal_observation_ownership(defn, adapter, execution_lease)
         or _verified_echo_shell_route_ownership(defn, adapter)
         or _verified_reclamation_diagnostic_ownership(defn, adapter)
+        or _verified_environment_qualification_ownership(defn, adapter)
         or _verified_application_lifecycle_ownership(
             defn,
             adapter,

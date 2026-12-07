@@ -124,3 +124,16 @@ both outside-session probes to be refused at the managed-session gate. It never
 produces an acceptance verdict; the unchanged Stage 8 reclaim verification
 still decides the target's disposition. The plan and results are in
 [`docs/discovery/amigaos31-reclamation-diagnosis.md`](../../docs/discovery/amigaos31-reclamation-diagnosis.md).
+
+## Execution environment qualification (diagnostic only)
+
+`qualify_execution_environment.py --plan <id>` runs
+`specs/environment_qualification.json`, with only its pre-registered plan
+identifier set, once inside one `ManagedSession`. The target's grant must name
+`qualify_execution_environment` and every command the plan types (provision
+with `--permit-environment-qualification`). The operation admits only the
+sequences, command texts and plans fixed in
+[`docs/discovery/amigaos31-execution-environment-qualification-plan.md`](../../docs/discovery/amigaos31-execution-environment-qualification-plan.md);
+it never uses `EXEC` and never produces an acceptance verdict or an approved
+baseline. Pre-launch probes and the unchanged Stage 8 verification apply as for
+the reclamation diagnosis.

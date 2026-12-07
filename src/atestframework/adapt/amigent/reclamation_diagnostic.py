@@ -36,6 +36,13 @@ DOSLIB_ROOT = 34
 ROOT_TASKARRAY = 0
 ROOT_INFO = 24
 ROOT_CLILIST = 32
+ROOT_SHELLSEGMENT = 48
+ROOT_READ_BYTES = 52
+DOSINFO_RESLIST = 0
+DOSINFO_DEVINFO = 4
+DOSLIST_TYPE = 4
+DOSLIST_NAME = 40
+MAX_DOSLIST_NODES = 64
 MEMHEADER_BYTES = 32
 MEM_BLOCKSIZE = 8
 
@@ -343,15 +350,62 @@ def dos_base_from_loaded(lines: Iterable[str]) -> int | None:
     return None
 
 
+def read_bstr(peek: Callable[[int, int], bytes], address: int) -> str | None:
+    if not address:
+        return None
+    length = peek(address, 1)[0]
+    if not length:
+        return ""
+    return peek(address + 1, min(length, MAX_NAME_BYTES)).decode("iso-8859-1", errors="replace")
+
+
+def read_dos_list(peek: Callable[[int, int], bytes], head: int) -> list[dict[str, Any]]:
+    """Bounded walk of the DosInfo device list (type and name only)."""
+    entries: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    node = head
+    while node:
+        if len(entries) >= MAX_DOSLIST_NODES or node in seen:
+            raise DiagnosticReadError("DOS device list exceeds bounds or cycles")
+        seen.add(node)
+        raw = peek(node, DOSLIST_NAME + 4)
+        entries.append(
+            {
+                "address": _hex(node),
+                "type": _s32(raw, DOSLIST_TYPE),
+                "name": read_bstr(peek, _u32(raw, DOSLIST_NAME) << 2),
+            }
+        )
+        node = _u32(raw, 0) << 2
+    return entries
+
+
 def read_dos_state(peek: Callable[[int, int], bytes], dos_base: int) -> dict[str, Any]:
-    """DOS resident segment list and CLI slot tables (rn_TaskArray, rn_CliList)."""
+    """DOS resident segment list and CLI slot tables (rn_TaskArray, rn_CliList).
+
+    Also records the raw ``DosInfo`` pointers and its device list, so that an
+    empty resident list can be told apart from a mis-resolved ``rn_Info``.
+    """
     root = _u32(peek(dos_base + DOSLIB_ROOT, 4))
-    root_raw = peek(root, 44)
+    root_raw = peek(root, ROOT_READ_BYTES)
     task_array = _u32(root_raw, ROOT_TASKARRAY) << 2
     info = _u32(root_raw, ROOT_INFO) << 2
+    info_raw = peek(info, 8)
+    res_list = _u32(info_raw, DOSINFO_RESLIST) << 2
+    dev_info = _u32(info_raw, DOSINFO_DEVINFO) << 2
+    dos_info = {
+        "address": _hex(info),
+        "res_list": _hex(res_list),
+        "dev_info": _hex(dev_info),
+        "shell_segment": _hex(_u32(root_raw, ROOT_SHELLSEGMENT) << 2),
+    }
+    try:
+        dos_list: Any = read_dos_list(peek, dev_info)
+    except Exception as exc:  # noqa: BLE001
+        dos_list = {"error": f"{type(exc).__name__}: {exc}"}
 
     residents = []
-    seg = _u32(peek(info, 4)) << 2
+    seg = res_list
     seen: set[int] = set()
     while seg:
         if len(residents) >= MAX_RESIDENT_SEGMENTS or seg in seen:
@@ -393,6 +447,8 @@ def read_dos_state(peek: Callable[[int, int], bytes], dos_base: int) -> dict[str
         "task_array": _slot_table(task_array),
         "cli_tables": cli_tables,
         "residents": residents,
+        "dos_info": dos_info,
+        "dos_list": dos_list,
     }
 
 

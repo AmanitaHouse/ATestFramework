@@ -401,7 +401,7 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
 - Record:
   [`discovery/fresh-disposable-live-acceptance.md`](discovery/fresh-disposable-live-acceptance.md).
 
-**Under `AMIGAOS31_RECLAMATION_DIAGNOSIS` (measured contributions accepted; returned for final merge review):**
+**Under `AMIGAOS31_RECLAMATION_DIAGNOSIS` (closed 2026-12-07; merged as `98370ab`, PR #46):**
 
 - Offline review of the measurement, preparation, execution and cleanup
   paths. The workspace parent `RAM:atest` was created after the baseline and
@@ -443,21 +443,26 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   direction** (not authorised) separates execution environment initialisation
   from application lifecycle accounting.
 
+**Under `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION` (authorised 2026-12-07; in progress):**
+
+- Scope: the proposal in
+  [`discovery/amigaos31-execution-environment-qualification-proposal.md`](discovery/amigaos31-execution-environment-qualification-proposal.md),
+  under the operator's decisions recorded in
+  [`discovery/amigaos31-execution-environment-qualification.md`](discovery/amigaos31-execution-environment-qualification.md).
+- Draft ADR for execution environment initialisation and qualification (not
+  ratified); current-run live baseline provenance correction; offline
+  investigation; then at most three fresh disposable AmigaOS 3.1 targets, one
+  `ManagedSession` each, under a pre-registered adaptive plan.
+- The 64-byte tolerance is unchanged; no application-ready baseline is
+  implemented or approved under this objective.
+- Offline work done before any launch: draft
+  [`ADR-0015`](adr/0015-execution-environment-initialisation-and-qualification.md)
+  (Proposed); current-run live baseline provenance with regressions (historical
+  `fictional: true` records preserved byte for byte); the extended DOS reads;
+  the narrowly admitted `qualify_execution_environment` operation; and the
+  [pre-registered plan](discovery/amigaos31-execution-environment-qualification-plan.md).
+
 **Remaining in Phase 5:**
-
-- `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION` (**proposal**, not
-  authorised):
-  - localise and, where possible, identify the 1,360-byte first-use
-    allocation;
-  - evaluate supported alternative routes;
-  - measure Chip and Fast stability over repeated cycles;
-  - cross-check the DOS resident list;
-  - define a reusable qualification contract with separate AmigaOS 3.1 and
-    ApolloOS profiles;
-  - correct the live baseline `fictional: true` label.
-
-  Record:
-  [`discovery/amigaos31-execution-environment-qualification-proposal.md`](discovery/amigaos31-execution-environment-qualification-proposal.md).
 - Functional-pass application lifecycle acceptance on AmigaOS 3.1, without
   weakening the 64-byte reclamation gate or pre-warming the Shell (requires
   a separately authorised target).
