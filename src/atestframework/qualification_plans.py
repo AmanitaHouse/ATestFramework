@@ -25,6 +25,8 @@ PLANS: Mapping[str, tuple[str, ...]] = {
     "P2-route-first": ("C:newshell:5",),
     "P2-newcli": ("A", "B", "C:newcli:5"),
     "P2-newshell-from-nil": ("A", "B", "C:newshell_from_nil:5"),
+    # Amendment 1 (after target 1, before target 2): B without A.
+    "P3-requester-command": ("B", "C:newshell:5"),
 }
 
 

@@ -81,6 +81,7 @@ Each unit's delta is its `_after` reading minus the preceding `_after` (or `E1`)
 | `P2-route-first` | C (`newshell`, 5 cycles) |
 | `P2-newcli` | A, B, C (`newcli`, 5 cycles) |
 | `P2-newshell-from-nil` | A, B, C (`newshell_from_nil`, 5 cycles) |
+| `P3-requester-command` | B, C (`newshell`, 5 cycles). Added by amendment 1 (section 8) |
 
 All Shell cycles of a plan run in the same boot. Each target runs exactly one plan, in one run.
 
@@ -138,7 +139,11 @@ Stop early when a branch says "None" or "only if" does not apply. Fewer targets 
 
 **Within a run:**
 
-- A halted step (`UNCERTAIN-HALT`, `ADMISSION_REFUSED`, route failure, or a C cycle whose `C:Avail` return code or oracle fails) stops the remaining steps. The run proceeds to cleanup and the mandatory Stage 8 assessment, which is never deferred.
+- A halted step (`UNCERTAIN-HALT`, `ADMISSION_REFUSED`, route failure, or a C cycle whose `C:Avail` return code or oracle fails) stops the remaining steps. The runner then assesses the run immediately; assessment is never deferred:
+  - a halt whose reason contains `UNCERTAIN` or `CLEANUP-FAIL` leaves the target's state unknown. The runner does **not** attempt cleanup; it records cleanup `UNCERTAIN` or `CLEANUP_FAILED` and taints the target (fail-closed);
+  - any other halt proceeds to cleanup and the Stage 8 verification.
+
+  *Corrected by amendment 1: the original text said every halt proceeds to cleanup and Stage 8, which misdescribed the runner's existing fail-closed handling.*
 - Free memory below the Stage 3 baseline minus 1 MiB after any unit stops the remaining steps.
 
 **Expected verdicts.** The unchanged Stage 8 verification compares the final reading with the Stage 3 baseline at a 64-byte tolerance. A retained first-use allocation therefore gives `CLEANUP_FAILED` and a `TAINTED` target. This is the expected, accepted negative result. The target is held and receives no further contact, recovery, hold clearance or baseline adjustment.
@@ -154,7 +159,25 @@ Stop early when a branch says "None" or "only if" does not apply. Fewer targets 
 
 ---
 
-## 8. `C:Resident` expectations
+## 8. Amendment 1 (after target 1, before target 2)
+
+Committed and pushed before target 2 was provisioned.
+
+**What target 1 showed.** `P1` on `indep-8` halted at its first step (A). The requester window ("Execute a File") reported two `button` gadgets with **empty labels**, so no gadget labelled "Cancel" existed. The pre-registered rule halted without guessing. The assumption in section 2.4 of the objective record is therefore refuted for AmiGent's UI tree. Sequence A is **not achievable as pre-registered**.
+
+**Branch followed, unchanged.** The table in section 6 gives `P2-route-first` for target 2 when A halts.
+
+**Addition.** Sequence B needs no gadget labels: it types into the string gadget and presses Return. A new plan, `P3-requester-command` (B, then five `newshell` cycles), uses only admitted operations and command texts. It is used only as follows:
+
+| Target 2 (`P2-route-first`) result | Target 3 |
+| --- | --- |
+| Loss at its first cycle (first use reproduced) | `P3-requester-command`, to separate the requester's command path from Shell creation |
+| Repeated loss (route rejected) | None. Both alternative-route plans (`P2-newcli`, `P2-newshell-from-nil`) start with A, which would halt. The alternative routes are reported as not tested |
+| No loss | None |
+
+**Correction.** Section 7's description of halt handling is corrected; see the note there.
+
+## 9. `C:Resident` expectations
 
 - The clean 3.1 `SYS:C` has no `Resident` file. The expected outcome is a Shell error and a return code of 10 or more, recorded through `FailAt 21`. This is an assumption to be observed.
 - If `C:Resident` fails, the resident cross-check through `C:Resident` is reported as **not achievable as authorised**. The internal `Resident` is not substituted. Admitting it would be an operator decision.
@@ -162,7 +185,7 @@ Stop early when a branch says "None" or "only if" does not apply. Fewer targets 
 
 ---
 
-## 9. Records
+## 10. Records
 
 - Summaries: `.atestframework/environment-qualification/summary-<target>.json` (write-once), with invocation directories beside them.
 - Sanitised copies (per-target key redacted) and retained evidence: `docs/discovery/fixtures/amigaos31-execution-environment-qualification/`, marked `-text`.

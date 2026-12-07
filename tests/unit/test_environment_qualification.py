@@ -86,6 +86,8 @@ def test_plan_p1_types_only_the_admitted_texts():
     assert set(plan_commands("P1")) == {"C:Avail >NIL:", "NewShell", "C:Avail", "C:Resident"}
     assert set(plan_commands("P2-newcli")) == {"C:Avail >NIL:", "NewCLI", "C:Avail"}
     assert "NewShell FROM NIL:" in plan_commands("P2-newshell-from-nil")
+    assert set(plan_commands("P3-requester-command")) == {"C:Avail >NIL:", "NewShell", "C:Avail"}
+    assert [s.kind for s in parse_plan("P3-requester-command")] == ["B", "C"]
 
 
 @pytest.mark.parametrize("plan", ["P9", "", "p1", None, 1])

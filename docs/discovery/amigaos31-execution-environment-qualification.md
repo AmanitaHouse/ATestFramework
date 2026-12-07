@@ -194,4 +194,33 @@ No target was provisioned or launched before both commits were pushed.
 
 ## 4. Live investigation
 
-To be completed after the pre-registered plan is committed and pushed.
+### 4.1 Package and preservation before launch
+
+| Item | Value | Category |
+| --- | --- | --- |
+| Wheel | `atestframework-0.1.0rc3.dev0-py3-none-any.whl`, SHA-256 `46d2f465…6499`, built from an LF archive of `5d21c2f` (zip SHA-256 `effdc903…c525`) | Verified |
+| Consumer install | Fresh venv `venv-consumer-5d21c2f-lf`, non-editable; 131 `RECORD` hashes verified; 122 of 122 package modules identical to `5d21c2f` | Verified |
+| Protected records before | Anchor `d4fa3f88…3577`; the 13 records of the previous objective unchanged; `indep-7`'s two records added (disposition `2cd1d99a…`); tags `v0.1.0rc1` `a2c483e`→`43efdd7`, `v0.1.0rc2` `6c5259a`→`468cf49`; no WinUAE process | Verified |
+
+### 4.2 Target 1: `amigaos31-a4000-indep-8`, plan `P1`
+
+| Item | Value | Category |
+| --- | --- | --- |
+| Provisioning | 13:16:22Z, `127.0.0.1:16809`, grant `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION` (op `qualify_execution_environment`; commands `C:Avail >NIL:`, `C:Resident`, `NewShell`, `NewCLI`, `NewShell FROM NIL:` added to the standing two); `CLEAN` and admissible; held targets refused before launch | Verified |
+| Outside-session probes | Consumer probe `blocked-f591c9d7…` and the qualification definition probe were both refused at the managed-session gate before contact | Verified |
+| Session | `disposable-amigaos31-a4000-indep-8-a488477cfede`, PID 47964; `COMPLETED_TEARDOWN_VERIFIED` (window close, process and descendants gone, endpoint released); no WinUAE process afterwards | Verified |
+| Run | `d0134671-8bf0-43f2-a873-b6f948b962e7`, 13:16:45–13:17:44Z | Verified |
+| Stage 3 | `fictional: false` with current-run live provenance (artefact `art-baseline_observation-44f07b60…`, observed 13:17:12Z); 9,556,400 bytes, the same reading as `indep-5` to `indep-7` | Verified (first live use of the correction) |
+| Outcome | Stage 5 failed: `Q1A: UNCERTAIN-HALT requester Cancel gadget not uniquely identified (0 found)`. Infrastructure `SETUP_FAILED`, functional `NOT_EXECUTED`, cleanup `UNCERTAIN`; **`indep-8` TAINTED and held**. No further contact | Verified |
+| Requester UI tree | Window "Execute a File" (400×67 at 0,11) with system gadgets `depth` and `drag`, a text gadget "Enter Command and its Arguments:", the string gadget "Command:", and two `button` gadgets **with empty labels** at x=8 and x=332 (60×14, y=58) | Verified |
+| Requester open | −2,592 bytes total (Chip −288, Fast −2,304) with the requester still open. An open window, not a retained allocation, so not comparable with the 1,360 bytes | Verified measurement; interpretation is inference |
+
+**Findings:**
+
+- The assumption that the requester has a gadget labelled "Cancel" is refuted for AmiGent's UI tree. Sequence A is not achievable as pre-registered. Identifying "Cancel" by position (the right-hand button) would be a guess, so it was not done.
+- **AmiGent dependency AD-2** (recorded, not raised): AmiGent's UI tree reports GadTools button gadgets without their text. Reliable requester cancellation would need the label, or an admitted key such as Escape. This is a separate AmiGent or authorisation matter.
+- The runner's fail-closed handling taints the target without cleanup when a halt reason contains `UNCERTAIN`. The plan's original halt description was wrong and is corrected in amendment 1 of the plan.
+
+### 4.3 Amendment and next target
+
+The pre-registered branch for "A halted" is followed: target 2 runs `P2-route-first`. Amendment 1 (plan, section 8) adds `P3-requester-command` for a third target only if target 2 reproduces a first-cycle loss. It was committed and pushed before target 2 was provisioned.
