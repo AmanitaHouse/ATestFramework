@@ -1,7 +1,11 @@
 # Qualified application lifecycle acceptance — live plan
 
-> **Status:** Live gate in progress. Objective:
-> `QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE`.
+> **Status:** **Closed** (2026-12-08). The two-target budget is exhausted. The
+> objective completed with an unsuccessful and incomplete demonstration;
+> acceptance verdict **`REJECTED`** with `qualified_environment` scope. No
+> qualified environment, application acceptance or `FUNCTIONAL_PASS` was
+> demonstrated. Full record:
+> [`qualified-application-lifecycle-acceptance.md`](qualified-application-lifecycle-acceptance.md).
 >
 > **Primary target outcome (2026-12-08):** `amigaos31-a4000-qualified-1`
 > (`127.0.0.1:16812`) was provisioned after committed offline work and a
@@ -12,9 +16,17 @@
 > records for `indep-8`/`indep-9`/`indep-10` unchanged. This is a host-side
 > package/preflight defect (AmiGent requires Pillow and Capstone; see the
 > consumer README), not a qualification or application result. Contact with
-> `qualified-1` has ceased. The second target is authorised only after the
-> preflight is corrected to refuse launch when those imports are missing, the
-> fix is committed, and a fresh registered-target preflight passes.
+> `qualified-1` ceased. Commit `2890000` corrected the preflight to require
+> those imports before launch.
+>
+> **Second target outcome:** `amigaos31-a4000-qualified-2`
+> (`127.0.0.1:16813`) passed the corrected registered preflight, then retained
+> Chip `1,040`, Fast `688`, total `1,728` during `I:newshell`. This matched
+> neither the reference signature (`1,040` / `320` / `1,360`, ±64) nor the
+> zero-retention branch. The profile rejected the initialisation and halted
+> before qualification cycles, application-ready baseline or application
+> contact. Cleanup verification failed; disposition **`TAINTED`**; teardown
+> verified and endpoint freed.
 
 ## 1. Fixed scope and budget
 
@@ -145,3 +157,21 @@ python examples/amigaos31-independent-consumer/qualified_application_lifecycle.p
   --protected amigaos31-a4000-indep-10 `
   --summary .atestframework\host-state\independent-disposable\qualified-application-lifecycle\summary-<target>.json
 ```
+
+## 7. Final plan accounting
+
+| Plan item | Final result |
+| --- | --- |
+| Target budget | Two of two used; exhausted |
+| Target 1 | Host package/preflight defect; application not contacted |
+| Preflight correction | `PIL`, `PIL.Image` and `capstone` required before launch at `2890000` |
+| Target 2 | Initialisation profile rejected; mandatory halt at `Q1I` |
+| Five qualification cycles | Not executed after the halt |
+| Application-ready baseline | Not established |
+| Application lifecycle | Not executed |
+| Dispositions | Both targets `TAINTED`; no recovery or further contact |
+| Teardown | Both `COMPLETED_TEARDOWN_VERIFIED`; endpoints freed |
+| Preservation | Protected records, historical verdicts, tags and 64-byte tolerance unchanged |
+
+This plan is closed. It does not authorise another target or a diagnostic
+investigation.

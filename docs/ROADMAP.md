@@ -46,8 +46,15 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > tainted the target and refused the follow-up run before contact. The
 > evidence-derived verdict is `DEFECT_DETECTION_DEMONSTRATED`, **not** a
 > functional application PASS, and every other target's run is `REJECTED`.
-> `disposable-amigaos-a4000` remains `TAINTED` and untouched. Multi-target compatibility suites and long-running AmigaOS
-> GUI/application campaigns remain open Phase 5 work. Area C / general
+> `disposable-amigaos-a4000` remains `TAINTED` and untouched. The bounded
+> ADR-0015 AmigaOS 3.1 qualification profile is now implemented and its live
+> objective is closed **`REJECTED`**: target 2 retained Chip `1,040`, Fast
+> `688`, total `1,728`, outside the approved `1,040` / `320` / `1,360`
+> signature at ±64, so no qualified environment or application acceptance was
+> demonstrated
+> ([`discovery/qualified-application-lifecycle-acceptance.md`](discovery/qualified-application-lifecycle-acceptance.md)).
+> Multi-target compatibility suites and long-running AmigaOS GUI/application
+> campaigns remain open Phase 5 work. Area C / general
 > physical EXEC remains gated. Verified operational baseline for the physical
 > target is **not** claimed solely from catalogue PASS counts.
 
@@ -69,7 +76,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
 | **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
-| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — independent disposable admission & genuine bounded AmigaOS 3.1 demo delivered** | Offline `0.1.0rc2` profile + ADR-0014 host-registered disposable admission, WinUAE 6.0.3.0 / AmigaOS 3.1 provisioning, genuine `C:Avail` + 9-artefact verification; verdict `DEFECT_DETECTION_DEMONSTRATED` (1,480 bytes not reclaimed, cause not determined; `fafc3781`) |
+| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — admission delivered; qualified-environment demonstration rejected** | ADR-0014 host-registered disposable admission and bounded ADR-0015 profile delivered; live qualified attempt rejected unexpected Fast retention (`688` vs `320` reference), before application contact; no qualified environment or `FUNCTIONAL_PASS` |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
 
 ---
@@ -265,7 +272,7 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
 
 ---
 
-## Phase 5: Multi-Target Support — AmigaOS and Compatibility Expansion (In progress — independent disposable admission delivered)
+## Phase 5: Multi-Target Support — AmigaOS and Compatibility Expansion (In progress — qualified-environment demonstration rejected)
 
 **Achieved under `AMIGAOS_REFERENCE_CONSUMER_WORKFLOW` (offline increment on `0.1.0rc2`):**
 
@@ -486,17 +493,40 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   ten-artefact contract (exactly one verified `baseline_observation`, sealed
   admission, independent identity and Stage 3 / reclamation baseline agreement).
 
-**Under `QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE` (authorised 2026-12-08):**
-- Implement and validate ADR-0015 within the AmigaOS 3.1 disposable A4000
-  qualification profile; offline rehearsal and installed-package preflight are
-  mandatory before any provisioning; at most two fresh targets; genuine
-  `C:Avail` lifecycle acceptance against a verified application-ready baseline
-  at the unchanged 64-byte tolerance; cold-start discrepancy remains visible.
+**Under `QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE` (closed 2026-12-08;
+complete but unsuccessful / demonstration incomplete):**
+
+- Implemented the bounded ADR-0015 AmigaOS 3.1 disposable A4000 profile,
+  offline rehearsal, sealed application-ready admission, qualified-scope
+  evaluator and strengthened evidence contract. Historical nine-artefact and
+  current ten-artefact contracts remain valid; qualified runs require their
+  additional independent evidence.
+- Target 1 halted on the host before application contact with
+  `No module named 'PIL'`. This exposed a package/preflight defect. Commit
+  `2890000` now requires `PIL`, `PIL.Image` and `capstone` imports before
+  launch.
+- Target 2 passed the corrected preflight, then explicit `I:newshell`
+  initialisation retained Chip `1,040`, Fast `688`, total `1,728`. The bounded
+  profile correctly rejected it because it matched neither the approved
+  `1,040` / `320` / `1,360` signature at ±64 nor the zero-retention branch.
+- The plan halted before the five qualification cycles, application-ready
+  baseline and application contact. The cold comparison remained independently
+  **`REJECT`**; cleanup verification failed; both targets are `TAINTED`; both
+  managed sessions completed verified teardown.
+- Final acceptance verdict: **`REJECTED`** with `qualified_environment` scope.
+  No qualified execution environment, application acceptance or
+  `FUNCTIONAL_PASS` was demonstrated. The 64-byte tolerance, historical holds,
+  protected `indep-8`/`indep-9`/`indep-10` records and release tags are
+  unchanged. Record:
+  [`discovery/qualified-application-lifecycle-acceptance.md`](discovery/qualified-application-lifecycle-acceptance.md).
 
 **Remaining in Phase 5:**
-- After a trustworthy qualified-environment acceptance result, further
-  substantive application testing (for example ApolloExplorer) under a separate
-  authorised objective.
+- Under a new authorised diagnostic objective, investigate the Fast `688`
+  versus `320` initialisation discrepancy. Retry qualification only after that
+  difference is understood and a new target budget is authorised.
+- After a trustworthy qualified-environment acceptance result, consider
+  substantive application testing (for example ApolloExplorer) under a
+  separate authorised objective.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.

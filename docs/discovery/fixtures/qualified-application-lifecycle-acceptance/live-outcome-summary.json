@@ -1,0 +1,83 @@
+{
+  "schema": "atestframework.qualified_application_lifecycle_closeout.v1",
+  "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+  "recorded_date": "2026-12-08",
+  "status": "closed_complete_but_unsuccessful",
+  "demonstration": "incomplete",
+  "acceptance": {
+    "verdict": "REJECTED",
+    "scope": "qualified_environment",
+    "qualified_environment_demonstrated": false,
+    "functional_pass": false,
+    "application_contacted": false
+  },
+  "targets": [
+    {
+      "machine_id": "amigaos31-a4000-qualified-1",
+      "endpoint": "127.0.0.1:16812",
+      "run_id": "4398759e-f619-4e5b-981f-7115a11fa3ef",
+      "session_id": "disposable-amigaos31-a4000-qualified-1-04dbc8721bd9",
+      "preflight_commit": "8b71ec9",
+      "preflight_live_launch_ready": true,
+      "halt": "runner error: No module named 'PIL'",
+      "classification": "host-side package/preflight defect",
+      "application_contacted": false,
+      "disposition": "TAINTED",
+      "teardown": "COMPLETED_TEARDOWN_VERIFIED"
+    },
+    {
+      "machine_id": "amigaos31-a4000-qualified-2",
+      "endpoint": "127.0.0.1:16813",
+      "run_id": "d843fcbc-38b7-4c5a-b9c1-812990b6e29b",
+      "session_id": "disposable-amigaos31-a4000-qualified-2-e43782f4c8e8",
+      "preflight_commit": "2890000b3c06e060a793836fd4c0dee7b3e84544",
+      "preflight_live_launch_ready": true,
+      "cold_baseline": {
+        "chip": 2027528,
+        "fast": 7528872,
+        "total": 9556400,
+        "result": "REJECT"
+      },
+      "initialisation": {
+        "route": "I:newshell",
+        "after": {
+          "chip": 2026488,
+          "fast": 7528184,
+          "total": 9554672
+        },
+        "retained": {
+          "chip": 1040,
+          "fast": 688,
+          "total": 1728
+        },
+        "reference_retained": {
+          "chip": 1040,
+          "fast": 320,
+          "total": 1360,
+          "tolerance": 64
+        },
+        "result": "REJECT"
+      },
+      "qualification": "NOT_EXECUTED_POST_HALT",
+      "application_ready_baseline": "NOT_ESTABLISHED",
+      "application": "NOT_EXECUTED",
+      "cleanup": "FAILED",
+      "disposition": "TAINTED",
+      "teardown": "COMPLETED_TEARDOWN_VERIFIED"
+    }
+  ],
+  "protected_record_sha256": {
+    "amigaos31-a4000-indep-8": "505611b38bd59b2967d9ec7458f42fbef391afda113a0991bb76ff3bab130a19",
+    "amigaos31-a4000-indep-9": "d6567df3876530fa78cd24f4b90d8b4fbbbd41af5b521212201279a6e97465a6",
+    "amigaos31-a4000-indep-10": "5f45543fa8ae083bf1990f6d29af48ec263b47814f4c3fa06f134c1b13d6e08f"
+  },
+  "preservation": {
+    "protected_records_unchanged": true,
+    "reclaim_tolerance_bytes": 64,
+    "release_tags_unchanged": true,
+    "target_budget_used": 2,
+    "target_budget_limit": 2,
+    "winuae_processes_after_closeout": 0
+  },
+  "sanitised_repository_copy": true
+}
