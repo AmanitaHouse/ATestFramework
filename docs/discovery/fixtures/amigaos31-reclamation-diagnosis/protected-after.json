@@ -1,0 +1,35 @@
+{
+    "observed_at":  "2026-12-07T11:45:03Z",
+    "anchor":  "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+    "anchor_unchanged":  true,
+    "records":  {
+                    "disposable-lifecycle-acceptance\\disposition\\targets\\disposable-amigaos-a4000.json":  "6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b",
+                    "disposable-lifecycle-acceptance\\preserved\\20261206T041750Z\\disposition\\targets\\disposable-amigaos-a4000.json":  "b82f3f6359af63f8cd267ef84f11a92de63057ad66ba8a9a6803a2c9e7686f0f",
+                    "independent-disposable\\amigaos31-a4000-indep-2\\disposition\\targets\\amigaos31-a4000-indep-2.json":  "14f717e69f8c81d922c4bb7f206ea653136dfd7529e6bea758b4c73e6a74a864",
+                    "independent-disposable\\amigaos31-a4000-indep-3\\disposition\\targets\\amigaos31-a4000-indep-3.json":  "8a90cb0581dbb44119f42f55d1a9ad16515df18f58aeb47884f888b038765776",
+                    "independent-disposable\\amigaos31-a4000-indep-4\\disposition\\targets\\amigaos31-a4000-indep-4.json":  "ea93bda9c0b5be28415b091fd7954bac7f250ed895bd8961d38df00b564fe723",
+                    "independent-disposable\\amigaos31-a4000-indep-5\\disposition\\targets\\amigaos31-a4000-indep-5.json":  "29f189308b053723ec5a92b7125da1b99091b96f4ad7f5bbb1fde7607f4c6cc9",
+                    "independent-disposable\\amigaos31-a4000-indep-6\\disposition\\targets\\amigaos31-a4000-indep-6.json":  "3bbab63c25090b1543250f8e03b70964fb1b3563f9a34f873db221c441565e58",
+                    "target-registry\\targets\\amigaos31-a4000-indep-1.json":  "e1d5567983556c947d64591d6b871f96e1be4db4befdeea78a9b28645236741f",
+                    "target-registry\\targets\\amigaos31-a4000-indep-2.json":  "e6d3eb94780263c6989daeefc65bcb94c5c29815fb57affa5d9e117b5a79bd3f",
+                    "target-registry\\targets\\amigaos31-a4000-indep-3.json":  "4679cb0d7568468e87bede986a7a51e12520a639f8cc095f9d3423539dec9a3c",
+                    "target-registry\\targets\\amigaos31-a4000-indep-4.json":  "2f246de4a640ae9193ba3b102a2018cfe0eb53938bf9be4262340b4d19506596",
+                    "target-registry\\targets\\amigaos31-a4000-indep-5.json":  "5c33ae1c71324700a134a9720ea555537eefd4178bab1e8d0b7bb97282d27789",
+                    "target-registry\\targets\\amigaos31-a4000-indep-6.json":  "d268a2fcf1e234218af0f64da280513bab98f711e2fd85c0f3d10ff6fc3cd0b9"
+                },
+    "records_unchanged":  true,
+    "tags":  [
+                 "v0.1.0rc1 a2c483e 43efdd7",
+                 "v0.1.0rc2 6c5259a 468cf49"
+             ],
+    "tags_unchanged":  true,
+    "tags_remote":  [
+                        "a2c483e91179c1c5607aca70dd207100da0602d1\trefs/tags/v0.1.0rc1",
+                        "43efdd771319486e8be4b70942690a7b6ae0a4ec\trefs/tags/v0.1.0rc1^{}",
+                        "6c5259a9dea78f79c8f8662897d945ea7f602ea8\trefs/tags/v0.1.0rc2",
+                        "468cf49deda5b11bc592c0d3a2207b1332f1b11c\trefs/tags/v0.1.0rc2^{}"
+                    ],
+    "tags_remote_unchanged":  true,
+    "tolerance_definition":  "src\\atestframework\\lifecycle\\application_lifecycle.py:24:ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES = 64",
+    "winuae_processes":  0
+}

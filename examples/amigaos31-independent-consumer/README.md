@@ -114,3 +114,13 @@ python workflow.py reassess \
 The retained summaries and evidence for every provisioned target (indep-1 to
 indep-5) and their reassessment reports are in
 [`docs/discovery/fixtures/independent-disposable-target-admission/`](../../docs/discovery/fixtures/independent-disposable-target-admission/).
+
+## Reclamation diagnosis (diagnostic only)
+
+`diagnose_reclamation.py` runs `specs/reclamation_diagnosis.json` once inside
+one `ManagedSession` on a target whose grant names `diagnose_reclamation`
+(provisioned with `--permit-reclamation-diagnosis`). Before launch it requires
+both outside-session probes to be refused at the managed-session gate. It never
+produces an acceptance verdict; the unchanged Stage 8 reclaim verification
+still decides the target's disposition. The plan and results are in
+[`docs/discovery/amigaos31-reclamation-diagnosis.md`](../../docs/discovery/amigaos31-reclamation-diagnosis.md).

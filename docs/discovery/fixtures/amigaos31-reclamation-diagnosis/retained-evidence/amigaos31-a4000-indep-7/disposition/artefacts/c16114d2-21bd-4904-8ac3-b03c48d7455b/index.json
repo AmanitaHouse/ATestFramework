@@ -1,0 +1,29 @@
+{
+  "artefacts": [
+    {
+      "artefact_id": "art-filesystem-d9e8fcbf2a1119a4",
+      "captured_seq": 1,
+      "content_digest": "b11f1f8f14a9147913ee7d5d2f681776d935c63249a5ff4327bc9ad6d5a7c737",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-reclamation_diagnostic-f0faa7f676d6bd11",
+      "captured_seq": 2,
+      "content_digest": "4c53d347f291bd06a2b9280e47df9b21cb417c2377fbcaa67d1e8ccd4ad1d367",
+      "domain": "reclamation_diagnostic"
+    },
+    {
+      "artefact_id": "art-reclamation_diagnostic-4fd1b29788e5a4f5",
+      "captured_seq": 3,
+      "content_digest": "9bbc272d5fe1c1bc665e3d88682717d1d32556255bb2559254e04e1e16bcdd51",
+      "domain": "reclamation_diagnostic"
+    },
+    {
+      "artefact_id": "art-reclamation_diagnostic-329e76974606835f",
+      "captured_seq": 4,
+      "content_digest": "3bec60d02e19ffe14ecfb6366b1da8cea298805de00a2566202cac708fe40150",
+      "domain": "reclamation_diagnostic"
+    }
+  ],
+  "current_seq": 4
+}

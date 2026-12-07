@@ -29,6 +29,7 @@ _BUILTIN_MUTATING = frozenset({
     "rmdir",
     "consume_memory",
     "observe_application_lifecycle",
+    "diagnose_reclamation",
 })
 
 _BUILTIN_OP_CAPS = {
@@ -44,6 +45,7 @@ _BUILTIN_OP_CAPS = {
     "observe_apolloos_native_coverage": "obs.amiga_dos_command",
     "observe_confined_shell_app": "obs.confined_shell_app",
     "observe_application_lifecycle": "lifecycle.application",
+    "diagnose_reclamation": "diag.reclamation",
 }
 
 

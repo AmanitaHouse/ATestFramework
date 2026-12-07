@@ -78,6 +78,40 @@ def _verified_echo_shell_route_ownership(
     return False
 
 
+def _verified_reclamation_diagnostic_ownership(
+    defn: TestDefinition,
+    adapter: object | None,
+) -> bool:
+    """Disposable reclamation diagnostics under a registered objective binding.
+
+    Admits only the single ``diagnose_reclamation`` execute op with the locked
+    ``C:Avail`` workload, on a disposable lifecycle adapter that holds a
+    genuine registered loopback binding. Never lifecycle acceptance, never EXEC.
+    """
+    from atestframework.admit.registered_binding import is_genuine_binding
+    from atestframework.amiga_dos_oracle import AVAIL_COMMAND_ABSOLUTE
+    from atestframework.lifecycle.application_lifecycle import lifecycle_required
+
+    if adapter is None or lifecycle_required(defn):
+        return False
+    if getattr(adapter, "reclamation_diagnostic_contract", False) is not True:
+        return False
+    if getattr(adapter, "disposable_lifecycle_observation", False) is not True:
+        return False
+    if not is_genuine_binding(getattr(adapter, "registered_loopback_binding", None)):
+        return False
+    allowed = getattr(adapter, "physical_contact_allowed", None)
+    if not callable(allowed) or allowed() is not True:
+        return False
+    if len(defn.execute) != 1:
+        return False
+    op = defn.execute[0]
+    return (
+        op.op.lower() == "diagnose_reclamation"
+        and op.args.get("command") == AVAIL_COMMAND_ABSOLUTE
+    )
+
+
 def verify_lifecycle_objective_authorisation(
     defn: TestDefinition,
     *,
@@ -234,6 +268,7 @@ def admit_capabilities(
     if not caps.fictional and not (
         _verified_formal_observation_ownership(defn, adapter, execution_lease)
         or _verified_echo_shell_route_ownership(defn, adapter)
+        or _verified_reclamation_diagnostic_ownership(defn, adapter)
         or _verified_application_lifecycle_ownership(
             defn,
             adapter,

@@ -277,6 +277,7 @@ class _FixtureHarness:
         cloned_from_held_target: bool = False,
         uae_dir: Path | None = None,
         adapters: tuple[str, ...] = ("disposable_lifecycle",),
+        caps: tuple[str, ...] = DEFAULT_CAPS,
     ) -> tuple[DisposableTargetRegistration, Path]:
         troot = self.base / "targets" / machine_id
         dh0 = dh0_dir or (troot / "DH0")
@@ -347,7 +348,7 @@ class _FixtureHarness:
                 provisioned_at="2026-12-06T00:00:00Z",
                 cloned_from_held_target=cloned_from_held_target,
             ),
-            permitted_capabilities=DEFAULT_CAPS,
+            permitted_capabilities=caps,
             permitted_adapters=adapters,
             objective_grants=default_grants if grants is None else grants,
             key_path=str(key_file),
@@ -1910,6 +1911,78 @@ def test_outside_session_refusal_reaches_session_gate_only_with_objective(
 
     monkeypatch.setenv(ACTIVE_OBJECTIVE_ENV, _OBJECTIVE)
     res, adapter = run()
+    assert res.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert any("managed session verification failed" in m for m in res.messages), res.messages
+    assert adapter._contact_count == 0
+
+
+def test_reclamation_diagnostic_outside_session_reaches_session_gate_without_contact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """``diagnose_reclamation`` is admitted only through the grant and the session gate."""
+    from atestframework.adapt.amigent.disposable_lifecycle_adapter import (
+        DisposableLifecycleAdapter,
+    )
+    from atestframework.lifecycle.runner import LifecycleRunner
+
+    spec = json.loads(
+        (
+            ROOT / "examples" / "amigaos31-independent-consumer" / "specs"
+            / "reclamation_diagnosis.json"
+        ).read_text(encoding="utf-8")
+    )
+    defn = load_and_validate(spec)
+    harness = _FixtureHarness(tmp_path)
+
+    def run(machine: str, grant: ObjectiveAuthorisationGrant):
+        port = _free_port()
+        reg, _ = harness.build_registration(
+            machine,
+            port=port,
+            grants=(grant,),
+            caps=(*DEFAULT_CAPS, "diag.reclamation"),
+            adapters=("disposable_lifecycle", "confined_echo_shell"),
+        )
+        harness.registry.register(reg)
+        adapter = DisposableLifecycleAdapter(
+            host="127.0.0.1",
+            port=port,
+            roster="127.0.0.1",
+            key="dummy",
+            amigent_src=harness.amigent_stub,
+            objective_authorised=True,
+            registration=reg,
+        )
+        runner = LifecycleRunner(
+            DispositionStore(Path(reg.authoritative_disposition_dir)),
+            adapter,
+            target_id=reg.machine_id,
+            machine_id=reg.machine_id,
+        )
+        return runner.run(defn), adapter
+
+    monkeypatch.setenv(ACTIVE_OBJECTIVE_ENV, _OBJECTIVE)
+    lifecycle_only = ObjectiveAuthorisationGrant(
+        objective_id=_OBJECTIVE,
+        authorised_under="ADR-0012",
+        permitted_capabilities=(*DEFAULT_CAPS, "diag.reclamation"),
+        allowed_commands=(AVAIL_COMMAND_ABSOLUTE,),
+        permitted_execute_ops=("observe_application_lifecycle",),
+    )
+    res, adapter = run("amigaos31-diag-ungranted", lifecycle_only)
+    assert res.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert any("diagnose_reclamation" in m for m in res.messages), res.messages
+    assert adapter._contact_count == 0
+
+    granted = ObjectiveAuthorisationGrant(
+        objective_id=_OBJECTIVE,
+        authorised_under="ADR-0012",
+        permitted_capabilities=(*DEFAULT_CAPS, "diag.reclamation"),
+        allowed_commands=(AVAIL_COMMAND_ABSOLUTE,),
+        permitted_execute_ops=("observe_application_lifecycle", "diagnose_reclamation"),
+        max_reclaim_tolerance_bytes=64,
+    )
+    res, adapter = run("amigaos31-diag-granted", granted)
     assert res.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
     assert any("managed session verification failed" in m for m in res.messages), res.messages
     assert adapter._contact_count == 0

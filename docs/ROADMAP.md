@@ -377,7 +377,7 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   installed anchor is unchanged. Record:
   [`discovery/host-admission-authority-portability.md`](discovery/host-admission-authority-portability.md).
 
-**Under `FRESH_DISPOSABLE_LIVE_ACCEPTANCE` (returned for merge review):**
+**Under `FRESH_DISPOSABLE_LIVE_ACCEPTANCE` (closed 2026-12-07 with outcome `REJECTED`; PR #45 squash-merged into `main` as `1c9d85f`; run `3f9056f2` not reclassified):**
 
 - A non-editable wheel was built from `main` `0dfa9fc`, with every installed
   module byte-identical to the commit. Host admission was verified under the
@@ -401,14 +401,66 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
 - Record:
   [`discovery/fresh-disposable-live-acceptance.md`](discovery/fresh-disposable-live-acceptance.md).
 
+**Under `AMIGAOS31_RECLAMATION_DIAGNOSIS` (measured contributions accepted; returned for final merge review):**
+
+- Offline review of the measurement, preparation, execution and cleanup
+  paths. The workspace parent `RAM:atest` was created after the baseline and
+  never removed, which is a framework cleanup defect; the correction removes it
+  only when this run observed it absent and created it, and only once empty.
+- A narrow, read-only `diagnose_reclamation` capability, admitted only
+  through an objective grant that names it and a live `ManagedSession`. It
+  records fresh per-operation Chip, Fast and total figures, fragmentation
+  indicators, `RAM:` inventories, tasks, libraries, ports, DOS residents and
+  CLI tables. It is never an acceptance result, and the unchanged Stage 8
+  reclaim verification still applies.
+- Plan pre-registered and pushed (`f1faaea`) before any launch: one fresh
+  target, one diagnostic run. Record:
+  [`discovery/amigaos31-reclamation-diagnosis.md`](discovery/amigaos31-reclamation-diagnosis.md).
+- Executed on `amigaos31-a4000-indep-7` (run `c16114d2`, session
+  `disposable-amigaos31-a4000-indep-7-f52e8b581a47`, teardown verified). The
+  corrected outside-session probe was validated live: it reached the
+  managed-session gate and was refused before contact.
+- Measured: the 1,480 bytes on this route decompose into 120 bytes for the
+  `RAM:atest` parent (framework cleanup defect, corrected and verified live)
+  and 1,360 bytes (Chip 1,040, Fast 320) retained once by the first Shell
+  creation. A second identical Shell retains 0. No file, task, port, library
+  or resident change accounts for the 1,360 bytes. Their structure is
+  unidentified and they are not classified as benign caching (operator
+  review). No observation interference was measured.
+- Outcome: `CLEANUP_FAILED` (Δ 1,360 against the unchanged 64-byte
+  tolerance); `indep-7` held `TAINTED`, not recovered. Diagnostic only; no
+  acceptance claim.
+- Post-review corrections (offline only):
+  - workspace preparation is refused before any mutation when ownership
+    cannot be established;
+  - each directory is tracked as owned the moment it is created;
+  - a partial preparation is cleaned through the runner's authorised
+    cleanup, without deleting pre-existing resources;
+  - a creation whose effect is unknown is never removed and fails
+    verification.
+- Reclamation policy: the 64-byte tolerance is unchanged. No fixed allowance,
+  platform exception or baseline adjustment is authorised. The **proposed
+  direction** (not authorised) separates execution environment initialisation
+  from application lifecycle accounting.
+
 **Remaining in Phase 5:**
 
-- Separately authorised diagnosis of the `1,480`-byte reclamation failure on
-  Commodore AmigaOS 3.1. The cause is not determined; the failure is
-  reproduced deterministically on `indep-4`, `indep-5` and `indep-6`.
+- `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION` (**proposal**, not
+  authorised):
+  - localise and, where possible, identify the 1,360-byte first-use
+    allocation;
+  - evaluate supported alternative routes;
+  - measure Chip and Fast stability over repeated cycles;
+  - cross-check the DOS resident list;
+  - define a reusable qualification contract with separate AmigaOS 3.1 and
+    ApolloOS profiles;
+  - correct the live baseline `fictional: true` label.
+
+  Record:
+  [`discovery/amigaos31-execution-environment-qualification-proposal.md`](discovery/amigaos31-execution-environment-qualification-proposal.md).
 - Functional-pass application lifecycle acceptance on AmigaOS 3.1, without
-  weakening the 64-byte reclamation gate or pre-warming the Shell.
-- Live validation of the corrected outside-session probe on a fresh target.
+  weakening the 64-byte reclamation gate or pre-warming the Shell (requires
+  a separately authorised target).
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.

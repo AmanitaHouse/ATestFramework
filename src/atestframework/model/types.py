@@ -35,6 +35,7 @@ KNOWN_OPS = frozenset({
     "observe_apolloos_native_coverage",
     "observe_confined_shell_app",
     "observe_application_lifecycle",
+    "diagnose_reclamation",
 })
 
 # Read-only structured observation ops (never mutate target scratch).
@@ -53,6 +54,11 @@ BEHAVIOURAL_OPS = frozenset({
 # Stateful application-lifecycle ops (generic contract; not micro-app locked).
 LIFECYCLE_OPS = frozenset({
     "observe_application_lifecycle",
+})
+
+# Reclamation diagnostics: instrumented disposable workload, never acceptance.
+DIAGNOSTIC_OPS = frozenset({
+    "diagnose_reclamation",
 })
 
 KNOWN_ASSERTIONS = frozenset({

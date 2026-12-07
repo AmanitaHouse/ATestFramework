@@ -1,0 +1,10 @@
+{
+  "run_id": "c16114d2-21bd-4904-8ac3-b03c48d7455b",
+  "target_id": "amigaos31-a4000-indep-7",
+  "test_id": "amigaos31.indep.reclamation_diagnosis",
+  "started_at": "2026-12-07T11:40:15.805777+00:00",
+  "status": "completed",
+  "pid": 15908,
+  "holder": "active",
+  "completed_at": "2026-12-07T11:41:31.346271+00:00"
+}

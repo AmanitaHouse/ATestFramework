@@ -1,0 +1,8 @@
+{
+  "run_id": "blocked-54316cd4-8b03-473d-8576-27c8c8c6df9a",
+  "target_id": "amigaos31-a4000-indep-7",
+  "test_id": "amigaos31.indep.reclamation_diagnosis",
+  "started_at": "2026-12-07T11:39:59.141203+00:00",
+  "status": "blocked",
+  "pid": 38396
+}

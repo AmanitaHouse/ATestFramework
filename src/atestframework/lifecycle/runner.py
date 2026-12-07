@@ -1178,6 +1178,7 @@ class LifecycleRunner:
             "application_lifecycle",
             "adapter_declared_success",
             "session_ownership",
+            "reclamation_diagnostic",
         ):
             if key in exe:
                 out[key] = exe[key]

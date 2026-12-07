@@ -73,6 +73,18 @@ from atestframework.adapt.amigent.disposable_observations import (
     observe_screen_health,
     verify_disposable_runtime_environment,
 )
+from atestframework.adapt.amigent.reclamation_diagnostic import (
+    DIAGNOSTIC_CAPABILITY,
+    DIAGNOSTIC_OP,
+    DIAGNOSTIC_SCHEMA,
+    ReclamationDiagnosticRecorder,
+    diff_observations,
+    memory_timeline,
+)
+from atestframework.admit.registered_binding import bound_run_id
+from atestframework.lifecycle.application_lifecycle import (
+    ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+)
 from atestframework.lifecycle.durable_artefacts import DurableRetainedArtefactStore
 from atestframework.model.types import Operation
 
@@ -92,6 +104,30 @@ def _norm(path: str) -> str:
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class _OwnershipUnavailable(Exception):
+    """The listing needed to establish ownership failed or was ambiguous."""
+
+
+def _directory_present(list_dir: Any, parent: str, name: str) -> bool:
+    """Whether directory ``name`` exists in ``parent``; raises when unclear."""
+    try:
+        entries = list(list_dir(parent))
+    except Exception as exc:  # noqa: BLE001
+        raise _OwnershipUnavailable(f"listing {parent} failed: {exc}") from exc
+    present = False
+    for entry in entries:
+        entry_name = entry.get("name") if isinstance(entry, dict) else None
+        if not isinstance(entry_name, str) or not entry_name:
+            raise _OwnershipUnavailable(f"unrecognised entry in {parent} listing")
+        if entry_name.lower() != name.lower():
+            continue
+        kind = entry.get("type")
+        if kind is not None and str(kind).upper() != "DIR":
+            raise _OwnershipUnavailable(f"{name} in {parent} exists and is not a directory")
+        present = True
+    return present
 
 
 @dataclass
@@ -129,6 +165,20 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     last_avail_report: dict[str, Any] | None = None
     # Measured free_bytes variation vs stage-3 baseline (investigation only).
     last_reclaim_delta_bytes: int | None = None
+    # Workspace parent created by this adapter after it was observed absent.
+    owned_workspace_parent: str | None = None
+    workspace_parent_events: list[dict[str, Any]] = field(default_factory=list)
+    workspace_leaf_events: list[dict[str, Any]] = field(default_factory=list)
+    # Paths whose creation failed with an unknown effect: never removed, and
+    # cleanup verification fails while any is recorded.
+    workspace_ownership_unestablished: list[str] = field(default_factory=list)
+    # Reclamation diagnostics (``diagnose_reclamation`` only; never acceptance).
+    reclamation_diagnostic_contract: bool = True
+    reclamation_diagnostic_active: bool = False
+    diagnostic: ReclamationDiagnosticRecorder | None = None
+    diagnostic_artefacts: list[dict[str, Any]] = field(default_factory=list)
+    diagnostic_routes: list[dict[str, Any]] = field(default_factory=list)
+    diagnostic_retained: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         if self.registration is not None:
@@ -165,9 +215,13 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
 
     def validate_run_scope(self, defn: Any) -> None:
         self._before_contact(pre_run=True)
+        self.reclamation_diagnostic_active = False
+        execute_ops = tuple(getattr(defn, "execute", ()) or ()) if defn is not None else ()
+        if any(op.op.lower() == DIAGNOSTIC_OP for op in execute_ops):
+            self._bind_diagnostic_scope(execute_ops)
         if self.last_session_receipt is not None and defn is not None:
             grant = self.last_session_receipt.objective_grant
-            for op in getattr(defn, "execute", ()) or ():
+            for op in execute_ops:
                 if op.op.lower() == "observe_application_lifecycle":
                     cmd = str(op.args.get("command") or ORACLE_COMMAND_ABSOLUTE)
                     require_admitted_disposable_lifecycle_command(cmd)
@@ -176,6 +230,38 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                             f"command {cmd!r} is not permitted under objective "
                             f"{grant.objective_id!r} (allowed: {list(grant.allowed_commands)})"
                         )
+
+    def _bind_diagnostic_scope(self, execute_ops: tuple[Operation, ...]) -> None:
+        """Diagnostics run only under a live session whose grant names them.
+
+        The Stage 8 reclaim check keeps the grant's tolerance, clamped to the
+        framework maximum, exactly as a lifecycle run would.
+        """
+        receipt = self.last_session_receipt
+        if receipt is None:
+            raise TargetAdmissionError(
+                "diagnose_reclamation requires a live ManagedSession admission receipt"
+            )
+        grant = receipt.objective_grant
+        if len(execute_ops) != 1:
+            raise TargetAdmissionError("diagnose_reclamation must be the only execute op")
+        if DIAGNOSTIC_OP not in {p.lower() for p in grant.permitted_execute_ops}:
+            raise TargetAdmissionError(
+                f"diagnose_reclamation is not permitted under objective {grant.objective_id!r}"
+            )
+        command = str(execute_ops[0].args.get("command") or "")
+        if command != AVAIL_COMMAND_ABSOLUTE or command not in set(grant.allowed_commands):
+            raise TargetAdmissionError(
+                f"diagnose_reclamation command {command!r} is not permitted under "
+                f"objective {grant.objective_id!r}"
+            )
+        self.reclamation_diagnostic_active = True
+        self.lifecycle_objective_id = grant.objective_id
+        self.lifecycle_target_id = self.expected_machine_id
+        self.lifecycle_session_id = receipt.session_id
+        self.lifecycle_max_tolerance = min(
+            int(grant.max_reclaim_tolerance_bytes), ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES
+        )
 
     def verify_authoritative_store(self, store: Any, *, ownership_id: str) -> None:
         if str(ownership_id) != str(self.expected_machine_id):
@@ -230,6 +316,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 {
                     "lifecycle.application",
                     "obs.amiga_dos_command",
+                    DIAGNOSTIC_CAPABILITY,
                     "sim.baseline",
                     "sim.cleanup",
                     "sim.filesystem",
@@ -355,6 +442,10 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
 
     def prepare(self, ops: tuple[Operation, ...], *, max_scratch_bytes: int) -> dict[str, Any]:
         self.pending_acquisitions.clear()
+        diag = self._diagnostic_recorder() if self.reclamation_diagnostic_active else None
+        if diag is not None:
+            diag.full("P0_after_baseline")
+            diag.series("P1_settling", 3, 5.0)
         with self._with_helpers() as helpers:
             for op in ops:
                 if op.op.lower() != "mkdir":
@@ -364,18 +455,29 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                     raise AdapterError(
                         f"refusing prepare mkdir of unauthorised path {path}"
                     )
-                # AmigaDOS MakeDir is not mkdir -p; ensure workspace parent exists.
-                # Parent is not session-owned (may pre-exist on disposable RAM:).
-                try:
-                    helpers["mkdir"](_WORKSPACE_PARENT)
-                except Exception:  # noqa: BLE001
-                    pass
-                helpers["mkdir"](path.rstrip("/"))
+                if path in self.owned_paths:
+                    raise AdapterError(f"refusing duplicate prepare of {path}")
+                # AmigaDOS MakeDir is not mkdir -p. Each directory becomes owned
+                # only when observed absent and then created here; nothing is
+                # created while ownership cannot be established.
+                self._acquire_workspace_parent(helpers)
+                if diag is not None:
+                    diag.light("P2_after_parent")
+                self._acquire_workspace_leaf(helpers, path)
+                if diag is not None:
+                    diag.light("P3_after_leaf_mkdir")
                 marker = path + _MARKER_NAME
-                helpers["put_bytes"](_MARKER_BYTES, marker)
-                self.paths.add(path)
+                try:
+                    helpers["put_bytes"](_MARKER_BYTES, marker)
+                except Exception as exc:  # noqa: BLE001
+                    # AdapterError routes the runner to the authorised cleanup of
+                    # what this run has already acquired.
+                    raise AdapterError(
+                        f"workspace marker write failed after acquiring {path}: {exc}"
+                    ) from exc
+                if diag is not None:
+                    diag.light("P4_after_marker_put")
                 self.paths.add(marker)
-                self.owned_paths.add(path)
                 self.owned_paths.add(marker)
                 self.allocations[marker] = len(_MARKER_BYTES)
                 self.scratch_used_bytes += len(_MARKER_BYTES)
@@ -406,20 +508,270 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                         authorised_op="mkdir",
                     )
                 )
-        return {
+        out: dict[str, Any] = {
             "phase": "prepare",
             "paths": sorted(self.paths),
             "owned_paths": sorted(self.owned_paths),
+            # Cached from the Stage 3 baseline read; prepare takes no fresh reading.
             "free_bytes": self.free_bytes,
+            "workspace_parent": self._workspace_parent_summary(),
+        }
+        if diag is not None:
+            diag.full("P5_after_prepare")
+            out["reclamation_diagnostic"] = self._retain_diagnostic_stage("prepare")
+        return out
+
+    def _acquire_workspace_parent(self, helpers: dict[str, Any]) -> None:
+        if self.owned_workspace_parent is not None:
+            return
+        event: dict[str, Any] = {"event": "acquire", "path": _WORKSPACE_PARENT, "observed_at": _utc_now()}
+        self.workspace_parent_events.append(event)
+        volume, parent_name = _WORKSPACE_PARENT.split(":", 1)
+        try:
+            present = _directory_present(helpers["list_dir"], volume + ":", parent_name)
+        except _OwnershipUnavailable as exc:
+            event["outcome"] = "refused_ownership_unavailable"
+            event["error"] = str(exc)
+            raise AdapterError(
+                f"refusing prepare before mutation: ownership of {_WORKSPACE_PARENT} "
+                f"cannot be established ({exc})"
+            ) from exc
+        if present:
+            event["outcome"] = "pre_existing_not_owned"
+            return
+        try:
+            helpers["mkdir"](_WORKSPACE_PARENT)
+        except Exception as exc:  # noqa: BLE001
+            event["outcome"] = "mkdir_failed_ownership_unestablished"
+            event["error"] = str(exc)
+            self.workspace_ownership_unestablished.append(_WORKSPACE_PARENT)
+            raise AdapterError(
+                f"workspace parent {_WORKSPACE_PARENT} creation failed; its presence "
+                f"and ownership are unestablished ({exc})"
+            ) from exc
+        event["outcome"] = "created_owned"
+        self.owned_workspace_parent = _WORKSPACE_PARENT
+
+    def _acquire_workspace_leaf(self, helpers: dict[str, Any], path: str) -> None:
+        leaf = path.rstrip("/")
+        parent, name = leaf.rsplit("/", 1) if "/" in leaf else leaf.split(":", 1)
+        event: dict[str, Any] = {"event": "acquire", "path": leaf, "observed_at": _utc_now()}
+        self.workspace_leaf_events.append(event)
+        if self.owned_workspace_parent is not None:
+            # Created empty by this run just now.
+            event["absence_basis"] = "parent_created_by_run"
+        else:
+            try:
+                present = _directory_present(helpers["list_dir"], parent, name)
+            except _OwnershipUnavailable as exc:
+                event["outcome"] = "refused_ownership_unavailable"
+                event["error"] = str(exc)
+                raise AdapterError(
+                    f"refusing prepare before mutation: ownership of {leaf} "
+                    f"cannot be established ({exc})"
+                ) from exc
+            if present:
+                event["outcome"] = "refused_pre_existing"
+                raise AdapterError(
+                    f"refusing prepare: {leaf} already exists and is not owned by this run"
+                )
+            event["absence_basis"] = "observed_absent"
+        try:
+            helpers["mkdir"](leaf)
+        except Exception as exc:  # noqa: BLE001
+            event["outcome"] = "mkdir_failed_ownership_unestablished"
+            event["error"] = str(exc)
+            self.workspace_ownership_unestablished.append(leaf)
+            raise AdapterError(
+                f"workspace {leaf} creation failed; its presence and ownership "
+                f"are unestablished ({exc})"
+            ) from exc
+        event["outcome"] = "created_owned"
+        self.paths.add(path)
+        self.owned_paths.add(path)
+
+    def _leaf_created_by_run(self, path: str) -> bool:
+        leaf = path.rstrip("/")
+        return any(
+            e.get("path") == leaf and e.get("outcome") == "created_owned"
+            for e in self.workspace_leaf_events
+        )
+
+    def _release_workspace_parent(self, helpers: dict[str, Any]) -> None:
+        parent = self.owned_workspace_parent
+        if parent is None:
+            return
+        event: dict[str, Any] = {"event": "release", "path": parent, "observed_at": _utc_now()}
+        try:
+            entries = list(helpers["list_dir"](parent))
+        except Exception as exc:  # noqa: BLE001
+            event["outcome"] = "retained_listing_failed"
+            event["error"] = str(exc)
+            self.workspace_parent_events.append(event)
+            return
+        if entries:
+            event["outcome"] = "retained_not_empty"
+            event["entries"] = sorted(
+                str(e.get("name") if isinstance(e, dict) else e) for e in entries
+            )
+            self.workspace_parent_events.append(event)
+            return
+        helpers["delete"](parent)
+        self.owned_workspace_parent = None
+        event["outcome"] = "removed"
+        self.workspace_parent_events.append(event)
+
+    def _workspace_parent_summary(self) -> dict[str, Any]:
+        return {
+            "path": _WORKSPACE_PARENT,
+            "owned": self.owned_workspace_parent is not None,
+            "events": [dict(e) for e in self.workspace_parent_events],
+            "leaf_events": [dict(e) for e in self.workspace_leaf_events],
+            "ownership_unestablished": list(self.workspace_ownership_unestablished),
         }
 
-    def _run_route(self, command: str):
+    def _open_diag_channel(self) -> Any:
+        self._before_contact()
+        self._contact_count += 1
+        self._env()
+        import sys as _sys
+
+        _sys.path.insert(0, str(self.amigent_src))
+        from amigent import safety
+        from amigent.channel import AmigaChannel
+
+        safety.resume(self.host)
+        ch = AmigaChannel(
+            self.roster, self.port, timeout=60.0, key=self.key, address=self.host
+        )
+        try:
+            ch.connect()
+        except Exception as exc:  # noqa: BLE001
+            raise CommunicationsError(f"diagnostic channel failed: {exc}") from exc
+        return ch
+
+    def _diagnostic_recorder(self) -> ReclamationDiagnosticRecorder:
+        if self.diagnostic is None:
+            run_id = bound_run_id(getattr(self, "registered_loopback_binding", None))
+            if not run_id:
+                raise AdapterError("reclamation diagnostics require a run-bound admission")
+            self.lifecycle_run_id = run_id
+            if self.durable_artefact_root is not None:
+                self.artefact_store = DurableRetainedArtefactStore(
+                    root=Path(self.durable_artefact_root) / run_id
+                )
+                setattr(self.artefact_store, "require_semantic_payloads", True)
+            secrets = tuple(
+                s for s in (str(self.key or "").encode("iso-8859-1", "ignore"),) if s
+            )
+            self.diagnostic = ReclamationDiagnosticRecorder(
+                open_channel=self._open_diag_channel, secrets=secrets
+            )
+        return self.diagnostic
+
+    def _retain_diagnostic_stage(self, stage: str) -> dict[str, Any]:
+        """Durably retain this stage's observations before any later verdict."""
+        diag = self.diagnostic
+        assert diag is not None
+        baseline_free = self.baseline.free_bytes if self.baseline is not None else None
+        labels = sorted(set(diag.observations) - self.diagnostic_retained)
+        self.diagnostic_retained.update(labels)
+        payload = {
+            "binding": self._binding_dict(stage),
+            "raw": {
+                "schema": DIAGNOSTIC_SCHEMA,
+                "stage": stage,
+                "diagnostic_only": True,
+                "baseline_free_bytes": baseline_free,
+                "samples": list(diag.samples),
+                "observations": {k: diag.observations[k] for k in labels},
+                "routes": list(self.diagnostic_routes),
+                "workspace_parent": self._workspace_parent_summary(),
+            },
+            "semantic": {
+                "diagnostic_only": True,
+                "acceptance_result": False,
+                "observations": labels,
+            },
+        }
+        record = self.artefact_store.retain(
+            domain="reclamation_diagnostic", payload=payload
+        )
+        ref = {
+            "stage": stage,
+            "artefact_id": record.artefact_id,
+            "content_digest": record.content_digest,
+        }
+        self.diagnostic_artefacts.append(ref)
+        return {
+            "schema": DIAGNOSTIC_SCHEMA,
+            "diagnostic_only": True,
+            "stage": stage,
+            "artefacts": list(self.diagnostic_artefacts),
+            "timeline": memory_timeline(diag.samples, baseline_free),
+        }
+
+    def _route_checkpoint(self, cycle: str):
+        diag = self.diagnostic
+
+        def checkpoint(label: str) -> None:
+            if diag is not None:
+                diag.light(f"{cycle}:{label}")
+
+        return checkpoint
+
+    def _run_diagnostic_execute(self, command: str) -> dict[str, Any]:
+        """Instrumented workload: cold route, then warm route, both recorded."""
+        diag = self._diagnostic_recorder()
+        diag.series("E0_interference", 3, 0.0)
+        diag.full("E1_observation_only")
+        diag.light("E2_after_observation_only")
+        routes = []
+        for cycle in ("cold", "warm"):
+            route = self._run_route(command, checkpoint=self._route_checkpoint(cycle))
+            entry = {
+                "cycle": cycle,
+                "outcome": route.outcome,
+                "reason": route.reason,
+                "rc": route.rc,
+                "oracle_ok": route.oracle_ok,
+                "oracle_detail": route.oracle_detail,
+                "steps": list(route.steps),
+            }
+            self.diagnostic_routes.append(entry)
+            routes.append(route)
+            diag.full(f"E3_after_{cycle}_route")
+            if route.outcome != "PASS" or route.rc != 0:
+                break
+        self.last_route = routes[-1]
+        self.last_output = routes[0].normalised_stdout or ""
+        self.last_rc = routes[-1].rc
+        summary = self._retain_diagnostic_stage("execute")
+        failed = [r for r in routes if r.outcome != "PASS" or r.rc != 0]
+        if failed or len(routes) != 2:
+            raise AdapterError(
+                f"reclamation diagnostic workload incomplete: "
+                f"{[(r.outcome, r.rc, r.reason) for r in routes]}"
+            )
+        return {
+            "phase": "execute",
+            "output": self.last_output,
+            "rc": self.last_rc,
+            "paths": sorted(self.paths),
+            "owned_paths": sorted(self.owned_paths),
+            "free_bytes": self.free_bytes,
+            "reclamation_diagnostic": summary,
+        }
+
+    def _run_route(self, command: str, checkpoint: Any = None):
         """Disposable path: Echo Shell-route with Shell task-termination capability."""
         from atestframework.adapt.amigent.echo_shell_route_runner import (
             run_echo_shell_route,
         )
 
         helpers = self._bind_channel_helpers()
+        if checkpoint is not None:
+            checkpoint("R0_screen_link_open")
         screen = helpers["screen"]
         list_dir = helpers["list_dir"]
         mkdir = helpers["mkdir"]
@@ -540,6 +892,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 require_shell_task_termination=True,
                 poll_seconds=90.0,
                 allow_disposable_utilities=True,
+                checkpoint=checkpoint,
             )
         finally:
             try:
@@ -550,6 +903,18 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     def execute(
         self, ops: tuple[Operation, ...], *, max_scratch_bytes: int
     ) -> dict[str, Any]:
+        if (
+            len(ops) == 1
+            and ops[0].op.lower() == DIAGNOSTIC_OP
+            and self.reclamation_diagnostic_active
+        ):
+            if DISPOSABLE_LIFECYCLE_SESSION_PATH not in self.owned_paths:
+                raise AdapterError("session path not acquired under prepare")
+            command = str(ops[0].args.get("command") or "")
+            if command != AVAIL_COMMAND_ABSOLUTE:
+                raise AdapterError(f"diagnose_reclamation command {command!r} refused")
+            self.last_executed_command = command
+            return self._run_diagnostic_execute(command)
         if len(ops) != 1 or ops[0].op.lower() != "observe_application_lifecycle":
             raise AdapterError(
                 "disposable lifecycle execute admits observe_application_lifecycle only"
@@ -654,35 +1019,116 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         }
 
     def cleanup(self, ops: tuple[Operation, ...]) -> dict[str, Any]:
+        diag = self.diagnostic if self.reclamation_diagnostic_active else None
         with self._with_helpers() as helpers:
-            for op in ops:
-                if op.op.lower() != "rmdir":
-                    raise CleanupError("disposable lifecycle cleanup admits rmdir only")
-                path = _norm(str(op.args.get("path", "")))
-                if path not in self.owned_paths:
-                    raise CleanupError(f"refusing cleanup of unowned path {path}")
-                # Delete owned children then directory.
-                marker = path + _MARKER_NAME
-                try:
-                    helpers["delete"](marker)
-                except Exception:  # noqa: BLE001
-                    pass
-                helpers["delete"](path.rstrip("/"))
-                self.owned_paths.discard(marker)
-                self.owned_paths.discard(path)
-                self.paths.discard(marker)
-                self.paths.discard(path)
-                self.scratch_used_bytes = max(
-                    0, self.scratch_used_bytes - self.allocations.pop(marker, 0)
-                )
-        # Refresh free bytes after cleanup.
+            try:
+                for op in ops:
+                    if op.op.lower() != "rmdir":
+                        raise CleanupError("disposable lifecycle cleanup admits rmdir only")
+                    path = _norm(str(op.args.get("path", "")))
+                    if path not in self.owned_paths:
+                        if (
+                            path == DISPOSABLE_LIFECYCLE_SESSION_PATH
+                            and not self._leaf_created_by_run(path)
+                        ):
+                            # Never created by this run (preparation refused or
+                            # failed first): nothing of ours to remove.
+                            self.workspace_leaf_events.append(
+                                {
+                                    "event": "release",
+                                    "path": path.rstrip("/"),
+                                    "observed_at": _utc_now(),
+                                    "outcome": "not_acquired_skipped",
+                                }
+                            )
+                            continue
+                        raise CleanupError(f"refusing cleanup of unowned path {path}")
+                    # Delete owned children then directory.
+                    marker = path + _MARKER_NAME
+                    try:
+                        helpers["delete"](marker)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    if diag is not None:
+                        diag.light("K1_after_marker_delete")
+                    try:
+                        helpers["delete"](path.rstrip("/"))
+                    except OSError:
+                        raise
+                    except Exception as exc:  # noqa: BLE001
+                        # Target refused (for example, not empty): retained, never
+                        # emptied by recursive deletion.
+                        raise CleanupError(
+                            f"owned workspace {path} retained: {exc}"
+                        ) from exc
+                    if diag is not None:
+                        diag.light("K2_after_leaf_delete")
+                    self.owned_paths.discard(marker)
+                    self.owned_paths.discard(path)
+                    self.paths.discard(marker)
+                    self.paths.discard(path)
+                    self.scratch_used_bytes = max(
+                        0, self.scratch_used_bytes - self.allocations.pop(marker, 0)
+                    )
+            finally:
+                # An owned parent goes only once empty, on every cleanup path.
+                if not self.owned_paths:
+                    try:
+                        self._release_workspace_parent(helpers)
+                    except Exception as exc:  # noqa: BLE001
+                        self.workspace_parent_events.append(
+                            {
+                                "event": "release",
+                                "path": self.owned_workspace_parent,
+                                "observed_at": _utc_now(),
+                                "outcome": "retained_delete_failed",
+                                "error": str(exc),
+                            }
+                        )
+                    if diag is not None:
+                        diag.light("K3_after_parent_release")
+        out: dict[str, Any] = {"phase": "cleanup"}
+        if diag is not None:
+            diag.full("K4_final_observation")
+            out["reclamation_diagnostic"] = self._final_diagnostic_comparison(diag)
+        # Fresh reading for the unchanged Stage 8 reclaim verification.
         self.read_resources()
-        return {
-            "phase": "cleanup",
-            "paths": sorted(self.paths),
-            "owned_paths": sorted(self.owned_paths),
-            "free_bytes": self.free_bytes,
+        out.update(
+            {
+                "paths": sorted(self.paths),
+                "owned_paths": sorted(self.owned_paths),
+                "free_bytes": self.free_bytes,
+                "workspace_parent": self._workspace_parent_summary(),
+            }
+        )
+        return out
+
+    def _final_diagnostic_comparison(
+        self, diag: ReclamationDiagnosticRecorder
+    ) -> dict[str, Any]:
+        comparisons: dict[str, Any] = {}
+        obs = diag.observations
+        for name, (a, b) in {
+            "post_baseline_to_final": ("P0_after_baseline", "K4_final_observation"),
+            "observation_only": ("P0_after_baseline", "E1_observation_only"),
+            "prepare": ("P0_after_baseline", "P5_after_prepare"),
+            "cold_route": ("E1_observation_only", "E3_after_cold_route"),
+            "warm_route": ("E3_after_cold_route", "E3_after_warm_route"),
+            "cleanup": ("E3_after_warm_route", "K4_final_observation"),
+        }.items():
+            if a in obs and b in obs:
+                comparisons[name] = diff_observations(obs[a], obs[b])
+        retained = (comparisons.get("post_baseline_to_final") or {}).get("free_map") or {}
+        try:
+            contents = diag.retained_contents(retained)
+        except Exception as exc:  # noqa: BLE001
+            contents = [{"error": str(exc)}]
+        diag.observations["K5_comparisons"] = {
+            "label": "K5_comparisons",
+            "comparisons": comparisons,
+            "retained_block_contents": contents,
         }
+        return self._retain_diagnostic_stage("cleanup")
 
     def fetch_evidence(self, kinds: tuple[str, ...]) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -723,6 +1169,15 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         details: list[str] = []
         if self.owned_paths:
             details.append(f"owned artefacts remain: {sorted(self.owned_paths)}")
+        if self.owned_workspace_parent is not None:
+            details.append(
+                f"owned workspace parent remains: {self.owned_workspace_parent}"
+            )
+        if self.workspace_ownership_unestablished:
+            details.append(
+                "workspace ownership unestablished after failed creation: "
+                f"{self.workspace_ownership_unestablished}"
+            )
         # Fail closed on unexplained absolute free_bytes variation; do not widen
         # the clamp to conceal Echo Shell-route / NewShell jitter.
         slack = max(int(self.lifecycle_max_tolerance), 0)
