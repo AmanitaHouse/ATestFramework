@@ -1,6 +1,6 @@
 # Phase 5 — Independent Disposable Target Admission and Genuine AmigaOS 3.1 Demonstration
 
-> **Status:** Returned for operator merge review under `INDEPENDENT_DISPOSABLE_TARGET_ADMISSION` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)) after a bounded admission-integrity and acceptance correction pass and a narrow final correction pass (run- and session-scoped admission, semantic acceptance, prepared host authority).  
+> **Status:** Closed (2026-12-07). `INDEPENDENT_DISPOSABLE_TARGET_ADMISSION` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)) was completed after a bounded admission-integrity and acceptance correction pass, a narrow final correction pass, and two host-authority establishment verifications. PR #42 was squash-merged into `main` as `c09bac75a3a9e663729846ed05e23c63a0a6de7b`, whose tree is identical to the reviewed head `16c11ab`. The host admission authority is installed (section 7).  
 > **Architectural decision:** [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md), including admission-integrity amendments 9–13  
 > **Target provisioning guide:** [`../targets/amigaos31-independent-disposable-provisioning.md`](../targets/amigaos31-independent-disposable-provisioning.md)  
 > **Consumer workflow:** [`../../examples/amigaos31-independent-consumer/`](../../examples/amigaos31-independent-consumer/README.md)  
@@ -18,6 +18,11 @@ On the independently provisioned Commodore AmigaOS 3.1 target `amigaos31-a4000-i
 Every other provisioned target's execution is `REJECTED` (section 4).
 
 The correction pass changed the admission implementation after these executions (section 2). The corrected implementation has been verified offline only, against the retained evidence and fixtures. No target was provisioned, no `Avail` execution was repeated, and no hold was cleared.
+
+Two results are distinct and must not be merged:
+
+- **Implementation acceptance.** The corrected admission layer (section 2) was accepted in the operator's independent merge review and merged as `c09bac7`. Its host admission authority is installed and verified (section 7). This acceptance rests on regression tests, CI, offline reassessment and read-only host checks, not on a new execution.
+- **Historical execution result.** Run `3134c1b5` remains `DEFECT_DETECTION_DEMONSTRATED`. That verdict was derived from evidence retained before the corrections, and it is unchanged by them. It is not a functional application PASS, and the corrected implementation has not yet executed a workload on a live target.
 
 ---
 
@@ -78,7 +83,7 @@ Every target from `indep-1` to `indep-5` is accounted for below. Every managed s
 | `indep-3` (`:16804`), first invocation | `genuine-demo-3f9cc9be-1` (`3f9cc9be`) | `6fd304a07791`: verified | None (`adapter_options.amigent_src` was not a directory) | No run recorded by this invocation | `REJECTED`: no run. The outside-session refusal and the follow-up were **not demonstrated** (exit 1 with no result). |
 | `indep-3` (`:16804`), second invocation | `genuine-demo-3f9cc9be-2` (`3f9cc9be`) | `0e4512ffe264`: verified | `a0c1fa3b`: `INTERRUPTED` / `NOT_EXECUTED` (`No module named 'PIL'` in the consumer environment) | `TAINTED` (runner error), `8a90cb05…5776` | `REJECTED`: no execution and no evidence |
 | `indep-4` (`:16805`) | `genuine-demo-3f9cc9be-3` (`3f9cc9be`) | `b91ed15f6e26`: PID 50376, verified | `bae2f9cd`: `FAIL` / `CLEANUP_FAILED`, `1,480` bytes not restored. Post-cleanup collection was refused by the run's own admission lock (a framework defect fixed in `fafc3781`). Only 5 durable artefacts; `application_lifecycle_final` missing. | `TAINTED`, with the reason citing the lock refusal rather than reclamation; `ea93bda9…e723` | `REJECTED`: incomplete evidence, taint reason not a reclamation reason |
-| `indep-5` (`:16806`) | `genuine-demo-fafc3781` (`fafc3781`) | `3794e1914bf3`: PID 28480, verified | `3134c1b5`: actual return code `0`, oracle satisfied, Stage 6 satisfied, 9 digest-verified artefacts, `COMPLETE`; `FAIL` / `CLEANUP_FAILED`, `1,480` bytes not restored | `TAINTED`, `taint_run_id` `3134c1b5`, reclamation reason; `29f18930…c4cc9` | `DEFECT_DETECTION_DEMONSTRATED`. The follow-up was refused before contact (`blocked-f394c43f`), and the outside-session attempt was refused (`blocked-1e157d70`). |
+| `indep-5` (`:16806`) | `genuine-demo-fafc3781` (`fafc3781`) | `3794e1914bf3`: PID 28480, verified | `3134c1b5`: actual return code `0`, oracle satisfied, Stage 6 satisfied, 9 digest-verified artefacts, `COMPLETE`; `FAIL` / `CLEANUP_FAILED`, `1,480` bytes not restored | `TAINTED`, `taint_run_id` `3134c1b5`, reclamation reason; `29f18930…c6cc9` | `DEFECT_DETECTION_DEMONSTRATED`. The follow-up was refused before contact (`blocked-f394c43f`), and the outside-session attempt was refused (`blocked-1e157d70`). |
 
 Every blocked-run record is preserved: `blocked-990302ee` (`indep-1`), `blocked-ce812b31` and `blocked-d0f54e3e` (`indep-2`), `blocked-7228c602` and `blocked-e9ed4642` (`indep-3`), `blocked-c610e062` and `blocked-e22b474b` (`indep-4`), and `blocked-1e157d70` and `blocked-f394c43f` (`indep-5`).
 
@@ -177,9 +182,11 @@ Any additional failure is `REJECTED`, so defect detection cannot mask it. Under 
 
 ---
 
-## 7. Prepared Host Authority (Not Yet Installed)
+## 7. Host Admission Authority (Installed)
 
-The exact host authority configuration has been prepared and verified on the operator's host, but the permanent anchor has **not** been installed. Installation is routine authorised configuration that Cursor will carry out within an authorised objective. It is not a manual operator task.
+The prepared host authority configuration was installed on the operator's host on 2026-12-07 (`established_at` `2026-12-07T02:24:57Z`). Cursor installed it as routine authorised configuration with `tools/establish_host_admission_authority.py --config`, from merged `main` `c09bac7`, immediately after a verify-only run. The prepared configuration was unchanged, and the installed anchor has SHA-256 `d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577`.
+
+The verified configuration is:
 
 - **Registry root:** the existing `.atestframework/host-state/target-registry`.
 - **Protected target:** `disposable-amigaos-a4000` on port `16801`, with its authoritative disposition directory and all three configurations that mount its storage:
@@ -190,7 +197,14 @@ The exact host authority configuration has been prepared and verified on the ope
   Its writable storage is `disposable-r92-a4000/DH0` and `DH1`.
 - **Completeness:** `--verify-only` scanned all 16 WinUAE configurations under the ATestFramework host state, the `mindlink` configurations and the WinUAE `Configurations` folder. No undeclared configuration mounts the protected storage. Omitting any one of the three declared configurations is refused as an incomplete boundary.
 - **Registered targets:** `indep-1` to `indep-5` were checked and are clear of the protected storage, configurations, disposition and port.
-- **Writes:** none. The anchor remains absent. The prepared configuration and the verification report are kept locally under `.atestframework/host-authority/` and are not committed.
+- **Pre-installation verify-only (merged `main`):** this repeated the checks for the registry root, the single protected target and port, the authoritative legacy store, the three configurations and the writable storage. It also scanned the framework host state and accounted for 6 held disposition records: the live legacy record, its preserved copy, and `indep-2` to `indep-5`.
+- **Packaged-Python virtualisation:** the host's Python is the Microsoft Store (MSIX) build. Windows redirected the anchor write into that package's private `LocalCache`, where only processes of that package could see it. Cursor moved the tool-generated anchor byte-for-byte to the real per-user known-folder path, `%LOCALAPPDATA%\ATestFramework\host-admission-authority.json`, and removed the virtualised copy. The anchor is therefore the single per-user anchor for every interpreter, and any other interpreter is refused re-anchoring. The framework does not yet detect packaged interpreters itself; this is recorded as an open finding.
+- **Post-installation verification (normal admission path):** the anchor loads, its protected boundary re-verifies, and the registry opens at the anchored root. Pre-launch admission refuses:
+  - `disposable-amigaos-a4000`, because of its authoritative `TAINTED` disposition;
+  - `indep-1` to `indep-5`, because they were registered without durable disposition initialisation (disposition `UNKNOWN`).
+
+  An alternative registry root, the `ATEST_TARGET_REGISTRY_DIR` override and re-anchoring to another root are all refused.
+- **State:** a digest of 8,992 files covered the registry, the legacy store and preserved copy, the independent targets, the physical-enablement disposition, `DH0` and `DH1`, and the three configurations. It was identical before installation and after verification. The prepared configuration and the reports stay local under `.atestframework/host-authority/` and are not committed.
 
 ---
 
@@ -206,3 +220,5 @@ The following are untouched:
 All `TAINTED` dispositions are preserved without reset, and no hold has been cleared: `disposable-amigaos-a4000` and `indep-2` to `indep-5`.
 
 The correction passes involved no target provisioning, no live target execution, no repeated `Avail` execution, no recovery, no physical target contact, no unrestricted `EXEC`, no parallel orchestration and no release publication. The only processes launched were test-owned fake emulators inside `ManagedSession`, each with verified teardown. The 64-byte reclaim clamp is unchanged.
+
+Installing and verifying the host admission authority likewise involved no emulator execution, provisioning, target contact, recovery, hold clearance or release publication. After installation, no WinUAE process was running.

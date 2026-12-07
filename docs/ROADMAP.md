@@ -348,8 +348,24 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
     `v0.1.0rc2` preserved untouched.
   - Acceptance record:
     [`discovery/independent-disposable-target-admission-acceptance.md`](discovery/independent-disposable-target-admission-acceptance.md).
+- Host-authority establishment verifications: establishment is complete or
+  refused on every path, scanning fails closed, authority is never conferred
+  by store location, and the production tool always scans the framework host
+  state and pins the reserved legacy store.
+- **Closed (2026-12-07).** PR #42 was squash-merged into `main` as `c09bac7`,
+  and the host admission authority was installed and verified through the
+  normal admission path. The legacy target stays refused as `TAINTED`, and
+  `indep-1` to `indep-5` stay refused as uninitialised. Implementation
+  acceptance of the admission layer is distinct from the historical
+  `DEFECT_DETECTION_DEMONSTRATED` verdict of run `3134c1b5`, which is unchanged
+  and is not a functional application PASS.
 
 **Remaining in Phase 5:**
+
+- Hardening: detect or refuse a packaged (MSIX) Python interpreter when
+  writing the host admission authority anchor. On this host, Windows
+  virtualised the anchor write; the anchor was moved to the real per-user
+  location.
 
 - Separately authorised diagnosis of the `1,480`-byte reclamation failure on
   Commodore AmigaOS 3.1 (cause not determined), and functional-pass
