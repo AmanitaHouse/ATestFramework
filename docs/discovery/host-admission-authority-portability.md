@@ -1,6 +1,6 @@
 # Host Admission Authority Portability
 
-> **Status:** Returned for operator merge review under `HOST_ADMISSION_AUTHORITY_PORTABILITY` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)). Branch `feature/host-admission-authority-portability`, based on `main` `04072a4`.
+> **Status:** Closed (2026-12-07). Delivered under `HOST_ADMISSION_AUTHORITY_PORTABILITY` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)) on branch `feature/host-admission-authority-portability` (based on `main` `04072a4`), independently reviewed, and squash-merged into `main` as `0dfa9fc` (PR #44, head `ea17f7e`, all required checks successful).
 > **Decision record:** [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md), requirement 14.
 > **Evidence:** [`fixtures/host-admission-authority-portability/`](fixtures/host-admission-authority-portability/). User-profile and repository paths are replaced by `%USERPROFILE%`, `<repo>` and `<apolloexplorer>`.
 

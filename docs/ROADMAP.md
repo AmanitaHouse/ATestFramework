@@ -360,7 +360,7 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   `DEFECT_DETECTION_DEMONSTRATED` verdict of run `3134c1b5`, which is unchanged
   and is not a functional application PASS.
 
-**Under `HOST_ADMISSION_AUTHORITY_PORTABILITY` (returned for merge review):**
+**Under `HOST_ADMISSION_AUTHORITY_PORTABILITY` (closed 2026-12-07; PR #44 squash-merged into `main` as `0dfa9fc`):**
 
 - One host admission authority location for every interpreter
   ([`ADR-0014`](adr/0014-independent-disposable-target-registration-and-admission.md),
