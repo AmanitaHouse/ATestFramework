@@ -12,8 +12,12 @@ The configuration comes either from a prepared file (``--config``, schema
 from ``--registry-root`` with ``--protected-declarations`` and ``--scan-root``.
 Protected declarations are objects with ``machine_id``, ``endpoint_port``,
 ``authoritative_disposition_dir``, ``config_paths``, ``writable_paths`` and
-optional ``emulator_kind``. Every configuration under a completeness scan
-root that mounts protected storage must be declared for that target.
+optional ``emulator_kind``. At least one completeness scan root is required,
+and the roots must cover the host state directory holding the registry root
+and every declared or registered path. Every configuration under them that
+mounts protected storage must be declared for that target, every held
+disposition record under them must belong to a declared or registered target,
+and any unreadable location refuses.
 
 ``--verify-only`` performs every establishment check and reports the anchor
 that would be written, without creating the anchor, the registry root or any
@@ -24,7 +28,7 @@ Usage::
     python tools/establish_host_admission_authority.py --config <prepared.json> [--verify-only]
     python tools/establish_host_admission_authority.py \\
         --registry-root <dir> [--protected-declarations <file.json>] \\
-        [--scan-root <dir> ...] [--verify-only]
+        --scan-root <dir> [--scan-root <dir> ...] [--verify-only]
 """
 
 from __future__ import annotations

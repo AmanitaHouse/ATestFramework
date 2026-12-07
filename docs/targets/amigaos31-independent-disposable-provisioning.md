@@ -105,7 +105,9 @@ The prepared file has schema
   emulator configuration in `config_paths`, and every writable path those
   configurations mount in `writable_paths`;
 - `completeness_scan_roots`: every directory on the host that holds emulator
-  configurations.
+  configurations or disposition state. At least one is required, and together
+  they must cover the directory containing the registry root and every
+  declared or registered configuration and disposition directory.
 
 `--verify-only` runs every establishment check and reports the anchor that
 would be written. It writes nothing: not the anchor, not the registry root.
@@ -120,9 +122,20 @@ It refuses any of the following:
 - declarations that repeat an identity or port;
 - a registry root, or a registered target, that overlaps protected storage,
   configurations, disposition or ports;
+- omitted or empty scan roots, or scan roots that do not cover the paths
+  above;
 - any configuration under a scan root that mounts protected storage without
   being declared for that target, or whose mounted storage cannot be
-  determined.
+  determined;
+- any held (not `CLEAN`) disposition record under a scan root that belongs to
+  neither a declared protected target nor a registered target. A preserved copy
+  of a protected target's store is accepted only inside the directory that
+  contains its declared disposition directory;
+- any directory, configuration or disposition record under a scan root that
+  cannot be read, and any link that resolves outside the scan roots.
+
+Omitting or emptying `protected_targets` therefore cannot install an anchor
+while a held target's state exists under the scan roots.
 
 Running the same command without `--verify-only` installs the anchor after
 repeating every check. The anchor is written once and exclusively.

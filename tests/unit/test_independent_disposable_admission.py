@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -44,6 +45,8 @@ from atestframework.admit.disposable_registry import (
     ReadOnlyMediaRef,
     TargetAdmissionError,
     WritableStorageMount,
+    canonicalise_host_path,
+    get_emulator_verifier,
     inspect_disposition_readonly,
     inspect_registered_disposition,
     register_emulator_verifier,
@@ -236,7 +239,9 @@ class _FixtureHarness:
             writable_paths=(str(self.held_dh0), str(self.held_dh1)),
         )
         establish_host_authority(
-            self.registry_dir, protected_targets=(self.held_declaration,)
+            self.registry_dir,
+            protected_targets=(self.held_declaration,),
+            completeness_scan_roots=(str(tmp_path),),
         )
         self.registry = DisposableTargetRegistry()
 
@@ -1618,6 +1623,7 @@ def test_protected_boundaries_fail_closed(tmp_path: Path, _isolated_host_authori
     rom.write_bytes(b"ROM" * 100)
     cfg = _write_clean_uae(held / "held.uae", rom_path=rom, dh0_dir=held / "DH0", dh1_dir=held / "DH1")
     disp = held / "disposition"
+    scan = (str(tmp_path),)
     decl = dict(
         machine_id=LEGACY_DISPOSABLE_MACHINE_ID,
         endpoint_port=LEGACY_DISPOSABLE_PORT,
@@ -1627,13 +1633,19 @@ def test_protected_boundaries_fail_closed(tmp_path: Path, _isolated_host_authori
     )
     # Historical disposition record absent: boundary unverifiable.
     with pytest.raises(TargetAdmissionError, match="unverifiable protected storage boundary"):
-        establish_host_authority(tmp_path / "reg", protected_targets=(ProtectedTargetDeclaration(**decl),))
+        establish_host_authority(
+            tmp_path / "reg",
+            protected_targets=(ProtectedTargetDeclaration(**decl),),
+            completeness_scan_roots=scan,
+        )
     DispositionStore(disp).mark_tainted(LEGACY_DISPOSABLE_MACHINE_ID, reason="held", run_id="h1")
 
     # Declared writable storage that does not match what the configuration mounts.
     partial = ProtectedTargetDeclaration(**{**decl, "writable_paths": (str(held / "DH0"),)})
     with pytest.raises(TargetAdmissionError, match="does not match configuration-mounted"):
-        establish_host_authority(tmp_path / "reg", protected_targets=(partial,))
+        establish_host_authority(
+            tmp_path / "reg", protected_targets=(partial,), completeness_scan_roots=scan
+        )
 
     # Configuration that includes another configuration file.
     inc = _write_clean_uae(
@@ -1647,11 +1659,17 @@ def test_protected_boundaries_fail_closed(tmp_path: Path, _isolated_host_authori
         establish_host_authority(
             tmp_path / "reg",
             protected_targets=(ProtectedTargetDeclaration(**{**decl, "config_paths": (str(inc),)}),),
+            completeness_scan_roots=scan,
         )
     assert not _isolated_host_authority.exists()
+    inc.unlink()
 
     # Once established, a later loss of the held record refuses all admission.
-    establish_host_authority(tmp_path / "reg", protected_targets=(ProtectedTargetDeclaration(**decl),))
+    establish_host_authority(
+        tmp_path / "reg",
+        protected_targets=(ProtectedTargetDeclaration(**decl),),
+        completeness_scan_roots=scan,
+    )
     DisposableTargetRegistry()
     record = disp / "targets" / f"{LEGACY_DISPOSABLE_MACHINE_ID}.json"
     saved = record.read_bytes()
@@ -2203,7 +2221,7 @@ def test_verify_only_checks_exact_configuration_and_writes_nothing(
     tool = _establish_tool()
     decl, configs, rom = _held_declaration(tmp_path)
     root = tmp_path / "registry"
-    prepared = _write_prepared(tmp_path / "prepared.json", root, decl, [configs])
+    prepared = _write_prepared(tmp_path / "prepared.json", root, decl, [tmp_path])
 
     # A registry root that does not exist is refused, never created.
     assert tool.main(["--config", str(prepared), "--verify-only"]) == 2
@@ -2253,7 +2271,7 @@ def test_verify_only_checks_exact_configuration_and_writes_nothing(
         host_authority.prepare_host_authority(
             root,
             protected_targets=(ProtectedTargetDeclaration.from_dict(decl),),
-            completeness_scan_roots=(str(configs),),
+            completeness_scan_roots=(str(tmp_path),),
         )
     assert not _isolated_host_authority.exists()
 
@@ -2266,25 +2284,30 @@ def test_prepared_authority_rejects_colliding_declarations_and_registrations(
     harness.registry.register(reg)
     held = harness.held_declaration
 
+    scan = (str(tmp_path),)
     prepared = host_authority.prepare_host_authority(
-        harness.registry_dir, protected_targets=(held,)
+        harness.registry_dir, protected_targets=(held,), completeness_scan_roots=scan
     )
     assert prepared.registered_targets == (reg.machine_id,)
 
     # Duplicate protected identities or ports are refused.
     with pytest.raises(TargetAdmissionError, match="repeat an identity or port"):
         host_authority.prepare_host_authority(
-            harness.registry_dir, protected_targets=(held, held)
+            harness.registry_dir, protected_targets=(held, held), completeness_scan_roots=scan
         )
     # The legacy target must keep its historical port.
     moved = ProtectedTargetDeclaration(**{**held.__dict__, "endpoint_port": 16899})
     with pytest.raises(TargetAdmissionError, match="must be declared on port"):
-        host_authority.prepare_host_authority(harness.registry_dir, protected_targets=(moved,))
+        host_authority.prepare_host_authority(
+            harness.registry_dir, protected_targets=(moved,), completeness_scan_roots=scan
+        )
     # A registry root inside protected storage is refused.
     inside = harness.held_dh1 / "registry"
     inside.mkdir()
     with pytest.raises(TargetAdmissionError, match="registry root overlaps protected"):
-        host_authority.prepare_host_authority(inside, protected_targets=(held,))
+        host_authority.prepare_host_authority(
+            inside, protected_targets=(held,), completeness_scan_roots=scan
+        )
 
     # A registered target that reuses the protected port is refused.
     record = harness.registry_dir / "targets" / f"{reg.machine_id}.json"
@@ -2293,4 +2316,190 @@ def test_prepared_authority_rejects_colliding_declarations_and_registrations(
         json.dumps({**data, "endpoint_port": LEGACY_DISPOSABLE_PORT}), encoding="utf-8"
     )
     with pytest.raises(TargetAdmissionError, match="reuses protected port"):
-        host_authority.prepare_host_authority(harness.registry_dir, protected_targets=(held,))
+        host_authority.prepare_host_authority(
+            harness.registry_dir, protected_targets=(held,), completeness_scan_roots=scan
+        )
+
+
+def _dir_link(link: Path, target: Path) -> None:
+    if sys.platform == "win32":
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+            check=True,
+            capture_output=True,
+        )
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+def test_incomplete_authority_establishment_refused_on_every_path(
+    tmp_path: Path, _isolated_host_authority: Path,     capsys: pytest.CaptureFixture
+):
+    tool = _establish_tool()
+    decl, configs, rom = _held_declaration(tmp_path)
+    held = tmp_path / "held"
+    root = tmp_path / "registry"
+    declared = ProtectedTargetDeclaration.from_dict(decl)
+
+    # Omitted or empty scan roots: API, CLI and prepared configuration.
+    with pytest.raises(TargetAdmissionError, match="completeness scan roots are required"):
+        establish_host_authority(root)
+    with pytest.raises(TargetAdmissionError, match="completeness scan roots are required"):
+        establish_host_authority(root, protected_targets=(declared,), completeness_scan_roots=())
+    assert tool.main(["--registry-root", str(root)]) == 2
+    assert "completeness scan roots are required" in capsys.readouterr().out
+    omitted = tmp_path / "omitted.json"
+    omitted.write_text(
+        json.dumps({"schema": host_authority.PREPARED_SCHEMA, "registry_root": str(root)}),
+        encoding="utf-8",
+    )
+    assert tool.main(["--config", str(omitted)]) == 2
+    assert "completeness scan roots are required" in capsys.readouterr().out
+    assert not root.exists()
+
+    # Empty or omitted declarations while a held target exists under the scan roots.
+    with pytest.raises(TargetAdmissionError, match="neither a declared protected target"):
+        establish_host_authority(root, completeness_scan_roots=(str(tmp_path),))
+    assert tool.main(["--registry-root", str(root), "--scan-root", str(tmp_path)]) == 2
+    assert "neither a declared protected target" in capsys.readouterr().out
+    omitted.write_text(
+        json.dumps(
+            {
+                "schema": host_authority.PREPARED_SCHEMA,
+                "registry_root": str(root),
+                "completeness_scan_roots": [str(tmp_path)],
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert tool.main(["--config", str(omitted)]) == 2
+    assert "neither a declared protected target" in capsys.readouterr().out
+
+    # Scan roots that do not cover the registry's host state or the declared state.
+    with pytest.raises(TargetAdmissionError, match="do not cover the registry host state"):
+        establish_host_authority(
+            root, protected_targets=(declared,), completeness_scan_roots=(str(configs),)
+        )
+    state = tmp_path / "state"
+    state.mkdir()
+    with pytest.raises(TargetAdmissionError, match="do not cover protected target"):
+        establish_host_authority(
+            state / "registry",
+            protected_targets=(declared,),
+            completeness_scan_roots=(str(state), str(configs)),
+        )
+
+    # Partial declaration: a second configuration mounts the held storage.
+    second = _write_clean_uae(
+        configs / "second.uae", rom_path=rom, dh0_dir=held / "DH0", dh1_dir=held / "DH1"
+    )
+    with pytest.raises(TargetAdmissionError, match="incomplete protected boundary"):
+        establish_host_authority(
+            root, protected_targets=(declared,), completeness_scan_roots=(str(tmp_path),)
+        )
+    second.unlink()
+
+    # Declaring a copy of the held store leaves the live store unaccounted for.
+    elsewhere = tmp_path / "elsewhere" / "disposition"
+    shutil.copytree(held / "disposition", elsewhere)
+    misdirected = ProtectedTargetDeclaration.from_dict(
+        {**decl, "authoritative_disposition_dir": str(elsewhere)}
+    )
+    with pytest.raises(TargetAdmissionError, match="neither a declared protected target"):
+        establish_host_authority(
+            root, protected_targets=(misdirected,), completeness_scan_roots=(str(tmp_path),)
+        )
+    shutil.rmtree(elsewhere.parent)
+
+    # Nothing was anchored, so admission stays refused.
+    assert not _isolated_host_authority.exists()
+    with pytest.raises(TargetAdmissionError, match="no authoritative host registry"):
+        DisposableTargetRegistry()
+
+    # A preserved copy kept alongside the declared store is accounted for.
+    shutil.copytree(held / "disposition", held / "preserved" / "20261206T000000Z" / "disposition")
+    authority = establish_host_authority(
+        root, protected_targets=(declared,), completeness_scan_roots=(str(tmp_path),)
+    )
+    assert [p.machine_id for p in authority.protected_targets] == [LEGACY_DISPOSABLE_MACHINE_ID]
+
+
+def test_completeness_scan_fails_closed_on_unreadable_locations(
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    _isolated_host_authority: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    decl, configs, rom = _held_declaration(tmp_path)
+    root = tmp_path / "registry"
+    root.mkdir()
+    declared = (ProtectedTargetDeclaration.from_dict(decl),)
+    scan = (str(tmp_path),)
+
+    def prepare():
+        return host_authority.prepare_host_authority(
+            root, protected_targets=declared, completeness_scan_roots=scan
+        )
+
+    assert prepare().scanned_configurations
+
+    # An unreadable directory refuses rather than being skipped.
+    blocked = tmp_path / "blocked"
+    blocked.mkdir()
+    real_scandir = os.scandir
+
+    def scandir(path="."):
+        if os.path.normcase(str(path)) == os.path.normcase(str(blocked)):
+            raise PermissionError(13, "Access is denied", str(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    with pytest.raises(TargetAdmissionError, match="cannot read directory"):
+        prepare()
+    monkeypatch.setattr(os, "scandir", real_scandir)
+
+    # An unreadable configuration refuses.
+    verifier_type = type(get_emulator_verifier("winuae"))
+    real_extract = verifier_type.extract_storage_boundary
+
+    def extract(self, config_path):
+        if Path(config_path).name == "locked.uae":
+            raise PermissionError(13, "Access is denied", str(config_path))
+        return real_extract(self, config_path)
+
+    monkeypatch.setattr(verifier_type, "extract_storage_boundary", extract)
+    locked = blocked / "locked.uae"
+    locked.write_text("use_gui=no\n", encoding="utf-8")
+    with pytest.raises(TargetAdmissionError, match="cannot read configuration"):
+        prepare()
+    locked.unlink()
+
+    # Unreadable or mislabelled disposition records refuse.
+    stray = tmp_path / "stray" / "disposition"
+    (stray / "in_progress").mkdir(parents=True)
+    (stray / "targets").mkdir()
+    record = stray / "targets" / "stray-target.json"
+    record.write_text("{not json", encoding="utf-8")
+    with pytest.raises(TargetAdmissionError, match="cannot read disposition record"):
+        prepare()
+    record.write_text(
+        json.dumps({"target_id": "other-target", "disposition": "TAINTED"}), encoding="utf-8"
+    )
+    with pytest.raises(TargetAdmissionError, match="names a different target"):
+        prepare()
+    shutil.rmtree(stray.parent)
+
+    # A link resolving outside the scan roots refuses; one inside is covered.
+    outside = tmp_path_factory.mktemp("outside-scan-roots")
+    _dir_link(tmp_path / "escape", outside)
+    with pytest.raises(TargetAdmissionError, match="resolving outside the scan roots"):
+        prepare()
+    if sys.platform == "win32":
+        os.rmdir(tmp_path / "escape")
+    else:
+        os.unlink(tmp_path / "escape")
+    _dir_link(tmp_path / "inner", configs)
+    assert prepare().scanned_configurations == (
+        str(canonicalise_host_path(str(configs / "held.uae")).canonical_path),
+    )
+    assert not _isolated_host_authority.exists()

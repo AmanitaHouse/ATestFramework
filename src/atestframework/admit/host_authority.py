@@ -31,6 +31,8 @@ from atestframework.admit.disposable_registry import (
     CanonicalStorageIdentity,
     ProtectedTargetSentinel,
     TargetAdmissionError,
+    _is_reparse_or_symlink,
+    _is_same_or_ancestor,
     canonicalise_host_path,
     get_emulator_verifier,
     storage_identities_overlap,
@@ -279,6 +281,7 @@ class PreparedHostAuthority:
     scan_roots: tuple[str, ...]
     scanned_configurations: tuple[str, ...]
     registered_targets: tuple[str, ...]
+    held_records: tuple[str, ...] = ()
 
     def anchor_payload(self) -> dict[str, Any]:
         return {
@@ -303,6 +306,7 @@ class PreparedHostAuthority:
             "completeness_scan_roots": list(self.scan_roots),
             "scanned_configurations": len(self.scanned_configurations),
             "registered_targets_checked": list(self.registered_targets),
+            "held_disposition_records_accounted": list(self.held_records),
         }
 
 
@@ -342,66 +346,192 @@ def _first_overlap(
     return None
 
 
-def _scan_undeclared_configurations(
-    sentinels: Sequence[ProtectedTargetSentinel],
-    decls: Sequence[ProtectedTargetDeclaration],
-    scan_roots: Sequence[str],
-) -> tuple[str, ...]:
-    """Refuse when any configuration under ``scan_roots`` mounts protected storage
-    without being declared for that protected target."""
-    scanned: list[str] = []
-    kinds = {d.emulator_kind for d in decls}
+def _canonical_scan_roots(scan_roots: Sequence[str]) -> list[CanonicalStorageIdentity]:
+    if not scan_roots:
+        raise TargetAdmissionError(
+            "completeness scan roots are required: without them undeclared held "
+            "targets cannot be excluded"
+        )
+    roots = []
     for raw_root in scan_roots:
-        root = canonicalise_host_path(raw_root, must_exist=True)
+        root = canonicalise_host_path(str(raw_root), must_exist=True)
         if not root.is_dir:
             raise TargetAdmissionError(f"completeness scan root {raw_root} is not a directory")
-        for kind in sorted(kinds):
-            pattern = _CONFIG_PATTERNS.get(kind)
-            if pattern is None:
-                raise TargetAdmissionError(
-                    f"no completeness scan is defined for emulator kind {kind!r}"
-                )
-            verifier = get_emulator_verifier(kind)
-            for cfg in sorted(Path(root.canonical_path).rglob(pattern)):
-                cfg_id = canonicalise_host_path(str(cfg), must_exist=True)
-                scanned.append(cfg_id.canonical_path)
-                try:
-                    mounted = verifier.extract_storage_boundary(Path(cfg_id.canonical_path))
-                except TargetAdmissionError as exc:
-                    if "mounts no writable storage" not in str(exc):
-                        raise TargetAdmissionError(
-                            f"completeness scan cannot determine the storage mounted by "
-                            f"{cfg_id.canonical_path}: {exc}"
-                        ) from exc
-                    mounted = ()
-                mounted_ids = _identity_set(mounted)
-                for sentinel in sentinels:
-                    reason = _first_overlap(
-                        mounted_ids,
-                        _identity_set(
-                            (*sentinel.writable_paths, sentinel.authoritative_disposition_dir)
-                        ),
+        roots.append(root)
+    return roots
+
+
+def _within_scan_roots(path: str, roots: Sequence[CanonicalStorageIdentity]) -> bool:
+    key = canonicalise_host_path(path, must_exist=False).norm_key
+    return any(_is_same_or_ancestor(root.norm_key, key) for root in roots)
+
+
+def _require_coverage(
+    label: str, paths: Sequence[str], roots: Sequence[CanonicalStorageIdentity]
+) -> None:
+    for path in paths:
+        if not _within_scan_roots(path, roots):
+            raise TargetAdmissionError(
+                f"completeness scan roots do not cover {label} {path}"
+            )
+
+
+def _walk_files(
+    root: CanonicalStorageIdentity, roots: Sequence[CanonicalStorageIdentity]
+) -> list[str]:
+    """Every regular file under ``root``; any unreadable location refuses.
+
+    Links are not followed: one resolving inside a scan root is covered by that
+    root's own walk, and one resolving elsewhere would hide storage, so refuses.
+    """
+    files: list[str] = []
+    pending = [root.canonical_path]
+    while pending:
+        current = pending.pop()
+        try:
+            with os.scandir(current) as entries:
+                listed = sorted(entries, key=lambda e: e.name)
+        except OSError as exc:
+            raise TargetAdmissionError(
+                f"completeness scan cannot read directory {current}: {exc}"
+            ) from exc
+        for entry in listed:
+            if _is_reparse_or_symlink(entry.path):
+                target = canonicalise_host_path(entry.path, must_exist=True)
+                if not any(_is_same_or_ancestor(r.norm_key, target.norm_key) for r in roots):
+                    raise TargetAdmissionError(
+                        f"completeness scan found link {entry.path} resolving outside "
+                        f"the scan roots to {target.canonical_path}"
                     )
-                    declared = {
-                        os.path.normcase(p) for p in sentinel.config_paths
-                    }
-                    if reason and os.path.normcase(cfg_id.canonical_path) not in declared:
-                        raise TargetAdmissionError(
-                            f"incomplete protected boundary for {sentinel.machine_id!r}: "
-                            f"undeclared configuration {cfg_id.canonical_path} mounts its "
-                            f"storage ({reason})"
-                        )
-    return tuple(scanned)
+                continue
+            try:
+                is_dir = entry.is_dir(follow_symlinks=False)
+            except OSError as exc:
+                raise TargetAdmissionError(
+                    f"completeness scan cannot inspect {entry.path}: {exc}"
+                ) from exc
+            if is_dir:
+                pending.append(entry.path)
+            else:
+                files.append(entry.path)
+    return sorted(files)
+
+
+def _held_record_identity(path: str) -> str | None:
+    """Machine id of a held disposition record at ``path``, or None if not held."""
+    targets = Path(path).parent
+    if (
+        targets.name != "targets"
+        or not path.lower().endswith(".json")
+        or not (targets.parent / "in_progress").is_dir()
+    ):
+        return None
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise TargetAdmissionError(
+            f"completeness scan cannot read disposition record {path}: {exc}"
+        ) from exc
+    if not isinstance(data, dict) or "target_id" not in data or "disposition" not in data:
+        raise TargetAdmissionError(f"completeness scan found malformed disposition record {path}")
+    target_id = str(data["target_id"])
+    if Path(path).stem != target_id:
+        raise TargetAdmissionError(
+            f"disposition record {path} names a different target {target_id!r}"
+        )
+    return None if data["disposition"] == "CLEAN" else target_id
+
+
+def _account_for_held_record(
+    path: str,
+    target_id: str,
+    sentinels: Sequence[ProtectedTargetSentinel],
+    registered_dirs: Mapping[str, str],
+) -> None:
+    store_key = canonicalise_host_path(
+        str(Path(path).parent.parent), must_exist=True
+    ).norm_key
+    for sentinel in sentinels:
+        if sentinel.machine_id != target_id:
+            continue
+        declared = canonicalise_host_path(sentinel.authoritative_disposition_dir, must_exist=True)
+        state_dir = os.path.dirname(declared.norm_key)
+        if store_key == declared.norm_key or _is_same_or_ancestor(state_dir, store_key):
+            return
+    registered = registered_dirs.get(target_id)
+    if registered is not None and (
+        canonicalise_host_path(registered, must_exist=False).norm_key == store_key
+    ):
+        return
+    raise TargetAdmissionError(
+        f"held target {target_id!r} recorded in {path} is neither a declared protected "
+        f"target nor a registered target"
+    )
+
+
+def _scan_completeness(
+    sentinels: Sequence[ProtectedTargetSentinel],
+    roots: Sequence[CanonicalStorageIdentity],
+    registered_dirs: Mapping[str, str],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Refuse unless every configuration mounting protected storage is declared
+    for that target and every held disposition record is accounted for.
+
+    Returns the scanned configurations and the accounted held records.
+    """
+    scanned: list[str] = []
+    held: list[str] = []
+    verifier = get_emulator_verifier("winuae")
+    suffix = _CONFIG_PATTERNS["winuae"].lstrip("*")
+    files = sorted({f for root in roots for f in _walk_files(root, roots)})
+    for path in files:
+        target_id = _held_record_identity(path)
+        if target_id is not None:
+            _account_for_held_record(path, target_id, sentinels, registered_dirs)
+            held.append(path)
+            continue
+        if not path.lower().endswith(suffix):
+            continue
+        cfg_id = canonicalise_host_path(path, must_exist=True)
+        scanned.append(cfg_id.canonical_path)
+        try:
+            mounted = verifier.extract_storage_boundary(Path(cfg_id.canonical_path))
+        except TargetAdmissionError as exc:
+            if "mounts no writable storage" not in str(exc):
+                raise TargetAdmissionError(
+                    f"completeness scan cannot determine the storage mounted by "
+                    f"{cfg_id.canonical_path}: {exc}"
+                ) from exc
+            mounted = ()
+        except (OSError, ValueError) as exc:
+            raise TargetAdmissionError(
+                f"completeness scan cannot read configuration {cfg_id.canonical_path}: {exc}"
+            ) from exc
+        mounted_ids = _identity_set(mounted)
+        for sentinel in sentinels:
+            reason = _first_overlap(
+                mounted_ids,
+                _identity_set((*sentinel.writable_paths, sentinel.authoritative_disposition_dir)),
+            )
+            declared = {os.path.normcase(p) for p in sentinel.config_paths}
+            if reason and os.path.normcase(cfg_id.canonical_path) not in declared:
+                raise TargetAdmissionError(
+                    f"incomplete protected boundary for {sentinel.machine_id!r}: "
+                    f"undeclared configuration {cfg_id.canonical_path} mounts its "
+                    f"storage ({reason})"
+                )
+    return tuple(scanned), tuple(held)
 
 
 def _check_registered_targets(
     root: CanonicalStorageIdentity,
     sentinels: Sequence[ProtectedTargetSentinel],
-) -> tuple[str, ...]:
+) -> tuple[tuple[str, str, str], ...]:
+    """Check each registration; return (machine id, configuration, disposition dir)."""
     from atestframework.admit.disposable_registry import DisposableTargetRegistration
 
     targets_dir = Path(root.canonical_path) / "targets"
-    checked: list[str] = []
+    checked: list[tuple[str, str, str]] = []
     if not targets_dir.is_dir():
         return ()
     for path in sorted(targets_dir.glob("*.json")):
@@ -443,7 +573,7 @@ def _check_registered_targets(
                     f"registered target {reg.machine_id!r} overlaps protected target "
                     f"{sentinel.machine_id!r}: {reason}"
                 )
-        checked.append(reg.machine_id)
+        checked.append((reg.machine_id, reg.config_path, reg.authoritative_disposition_dir))
     return tuple(checked)
 
 
@@ -458,12 +588,21 @@ def prepare_host_authority(
     The registry root must already exist canonically. Every protected
     declaration must verify against its configurations; declarations must not
     collide; the registry and every registered target must stay clear of
-    protected storage; and no configuration under ``completeness_scan_roots``
-    may mount protected storage unless it is declared for that target.
+    protected storage. ``completeness_scan_roots`` are mandatory and must cover
+    the host state directory holding the registry root and every declared or
+    registered path; within them no configuration may mount protected storage
+    unless declared for that target, every held disposition record must belong
+    to a declared or registered target, and any unreadable location refuses.
     """
     ident = canonicalise_host_path(str(registry_root), must_exist=True, refuse_alias=True)
     if not ident.is_dir:
         raise TargetAdmissionError(f"registry root {registry_root} is not a directory")
+    roots = _canonical_scan_roots(completeness_scan_roots)
+    unscanned = {p.emulator_kind for p in protected_targets} - set(_CONFIG_PATTERNS)
+    if unscanned:
+        raise TargetAdmissionError(
+            f"no completeness scan is defined for emulator kind(s) {sorted(unscanned)}"
+        )
     ids = [p.machine_id for p in protected_targets]
     ports = [int(p.endpoint_port) for p in protected_targets]
     if len(set(ids)) != len(ids) or len(set(ports)) != len(ports):
@@ -485,15 +624,33 @@ def prepare_host_authority(
             raise TargetAdmissionError(
                 f"registry root overlaps protected target {sentinel.machine_id!r}: {reason}"
             )
-    scanned = _scan_undeclared_configurations(sentinels, protected_targets, completeness_scan_roots)
     registered = _check_registered_targets(ident, sentinels)
+    _require_coverage(
+        "the registry host state directory",
+        (str(Path(ident.canonical_path).parent), ident.canonical_path),
+        roots,
+    )
+    for sentinel in sentinels:
+        _require_coverage(
+            f"protected target {sentinel.machine_id!r} path",
+            (*sentinel.config_paths, sentinel.authoritative_disposition_dir),
+            roots,
+        )
+    for machine_id, config_path, disposition_dir in registered:
+        _require_coverage(
+            f"registered target {machine_id!r} path", (config_path, disposition_dir), roots
+        )
+    scanned, held = _scan_completeness(
+        sentinels, roots, {mid: disp for mid, _, disp in registered}
+    )
     return PreparedHostAuthority(
         registry_root=ident.canonical_path,
         protected_targets=tuple(protected_targets),
         sentinels=sentinels,
-        scan_roots=tuple(completeness_scan_roots),
+        scan_roots=tuple(r.canonical_path for r in roots),
         scanned_configurations=scanned,
-        registered_targets=registered,
+        registered_targets=tuple(mid for mid, _, _ in registered),
+        held_records=held,
     )
 
 
@@ -522,6 +679,7 @@ def establish_host_authority(
             )
         return existing
 
+    _canonical_scan_roots(completeness_scan_roots)
     root = Path(str(registry_root))
     root.mkdir(parents=True, exist_ok=True)
     prepared = prepare_host_authority(
