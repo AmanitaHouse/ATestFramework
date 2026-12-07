@@ -1,6 +1,10 @@
 # `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION`
 
-> **Status:** **Delivered for operator review** (authorised 2026-12-07 under [`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)). Merge and any application acceptance objective are reserved for the operator.
+> **Status:** **Closed** (2026-12-08). Completed but **incomplete** diagnostic
+> investigation. Merged as `b40d514` (PR #47; reviewed tree `003c949`). Does
+> **not** demonstrate a qualified execution environment. Historical verdicts and
+> the held dispositions of `indep-8`, `indep-9` and `indep-10` are preserved.
+> Successor: [`QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE`](qualified-application-lifecycle-acceptance-proposal.md).
 > **Predecessor:** [`AMIGAOS31_RECLAMATION_DIAGNOSIS`](amigaos31-reclamation-diagnosis.md) (closed; merged as `98370ab`, PR #46).
 > **Proposal followed:** [`amigaos31-execution-environment-qualification-proposal.md`](amigaos31-execution-environment-qualification-proposal.md).
 > **Draft ADR:** [`ADR-0015`](../adr/0015-execution-environment-initialisation-and-qualification.md) (**Proposed**, not ratified).

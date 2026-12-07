@@ -70,6 +70,7 @@ HISTORICAL_DOMAIN_COUNTS = {
     "resources": 2,
 }
 LIVE_BASELINE_DOMAIN = "baseline_observation"
+LIVE_BASELINE_ADMISSION_FILENAME = "live_baseline_admission.json"
 RECLAIM_TAINT_TEXT = "free memory not restored to baseline"
 
 LIMITATION_REFUSAL = "observe_amiga_dos_command admits only"
@@ -126,12 +127,63 @@ def _extract_live_markers(baseline_payload: dict) -> dict | None:
     return flat
 
 
+def _load_sealed_live_admission(run_dir: Path) -> dict | None:
+    from atestframework.adapt.live_baseline import LIVE_BASELINE_ADMISSION_SCHEMA
+
+    doc = _load_json(run_dir / "evidence" / LIVE_BASELINE_ADMISSION_FILENAME)
+    if doc is None:
+        return None
+    if doc.get("schema") != LIVE_BASELINE_ADMISSION_SCHEMA:
+        return {"_invalid_schema": True, **doc}
+    return doc
+
+
+def _independent_identity(
+    *,
+    run_dir: Path,
+    run_id: str,
+    machine_id: str | None,
+    session_id: str | None,
+    objective_id: str | None,
+) -> tuple[dict, list[str]]:
+    """Identity taken from independently retained run records, not Stage 3 alone."""
+    problems: list[str] = []
+    marker = _load_json(run_dir / "marker.json") or {}
+    result = _load_json(run_dir / "result.json") or {}
+    identity = {
+        "run_id": run_id,
+        "marker_run_id": marker.get("run_id"),
+        "marker_target_id": marker.get("target_id"),
+        "result_run_id": result.get("run_id"),
+        "result_target_id": result.get("target_id"),
+        "machine_id": machine_id,
+        "session_id": session_id,
+        "objective_id": objective_id,
+    }
+    if marker.get("run_id") != run_id:
+        problems.append("run marker run_id does not match the retained run directory")
+    if result.get("run_id") not in (None, run_id):
+        problems.append("result.json run_id does not match the retained run directory")
+    if machine_id:
+        if marker.get("target_id") not in (None, machine_id):
+            problems.append("run marker target_id does not match the registered machine_id")
+        if result.get("target_id") not in (None, "", machine_id) and not str(
+            result.get("target_id") or ""
+        ).startswith("consumer-"):
+            # Consumer target_id may be the workload id; machine_id is authoritative.
+            pass
+    return identity, problems
+
+
 def _validate_current_live_baseline(
     *,
     run_id: str,
     baseline_payload: dict,
     store,
     records: list,
+    identity: dict,
+    sealed_admission: dict | None,
+    reclaim_baseline_free_bytes: int | None,
 ) -> list[str]:
     """Refuse missing, duplicate, inconsistent or fabricated current-run baseline evidence."""
     from atestframework.adapt.amigent.resource_measure import snapshot_from_sysinfo
@@ -151,6 +203,14 @@ def _validate_current_live_baseline(
         )
         return problems
     record = baselines[0]
+    if sealed_admission is None:
+        problems.append(
+            "current-format evidence requires sealed live_baseline_admission.json "
+            "beside Stage 3 evidence"
+        )
+    elif sealed_admission.get("_invalid_schema"):
+        problems.append("sealed live baseline admission schema not admitted")
+        sealed_admission = None
     if baseline_payload.get("fictional") is not False:
         problems.append(
             "current-format Stage 3 baseline must declare fictional=false with live provenance"
@@ -170,6 +230,37 @@ def _validate_current_live_baseline(
         return problems
     if checked["live_baseline_run_id"] != run_id:
         problems.append("live baseline run_id does not match the retained run")
+    if identity.get("marker_run_id") not in (None, run_id):
+        problems.append("live baseline run_id does not match the independently retained run marker")
+    if identity.get("machine_id") and checked["live_baseline_target_id"] != identity["machine_id"]:
+        problems.append("live baseline target_id does not match the registered machine_id")
+    if identity.get("session_id") and checked["live_baseline_session_id"] != identity["session_id"]:
+        problems.append("live baseline session_id does not match the independently retained session")
+    if sealed_admission is not None:
+        if sealed_admission.get("run_id") != run_id:
+            problems.append("sealed live baseline admission run_id does not match the retained run")
+        if sealed_admission.get("free_bytes") != free_bytes:
+            problems.append("sealed live baseline admission free_bytes does not match Stage 3")
+        sealed_markers = sealed_admission.get("markers")
+        if not isinstance(sealed_markers, dict) or sealed_markers != checked:
+            problems.append("sealed live baseline admission markers do not match Stage 3 markers")
+        if identity.get("machine_id") and sealed_admission.get("target_id") not in (
+            None,
+            identity["machine_id"],
+        ):
+            problems.append("sealed live baseline admission target_id does not match machine_id")
+        if identity.get("session_id") and sealed_admission.get("session_id") not in (
+            None,
+            identity["session_id"],
+        ):
+            problems.append("sealed live baseline admission session_id does not match session")
+        if identity.get("objective_id") and sealed_admission.get("objective_id") not in (
+            None,
+            identity["objective_id"],
+        ):
+            problems.append(
+                "sealed live baseline admission objective_id does not match the summary objective"
+            )
     if checked["live_baseline_artefact_id"] != record.artefact_id:
         problems.append("live baseline artefact_id does not match the retained artefact")
     if checked["live_baseline_content_digest"] != record.content_digest:
@@ -199,8 +290,13 @@ def _validate_current_live_baseline(
     for key, value in expected_binding.items():
         if bound.get(key) != value:
             problems.append(f"live baseline artefact binding {key} does not match Stage 3 markers")
-    if not isinstance(bound.get("objective_id"), str) or not str(bound.get("objective_id")).strip():
+    objective = bound.get("objective_id")
+    if not isinstance(objective, str) or not objective.strip():
         problems.append("live baseline artefact binding objective_id must be a non-empty string")
+    elif identity.get("objective_id") and objective != identity["objective_id"]:
+        problems.append(
+            "live baseline artefact objective_id does not match the independently retained objective"
+        )
     if raw.get("schema") != LIVE_BASELINE_SCHEMA:
         problems.append("live baseline artefact schema not admitted")
     if raw.get("free_bytes") != free_bytes or semantic.get("free_bytes") != free_bytes:
@@ -211,6 +307,11 @@ def _validate_current_live_baseline(
         problems.append("live baseline artefact timestamp does not match Stage 3 markers")
     if semantic.get("current_run_observation") is not True:
         problems.append("live baseline artefact must declare current_run_observation=true")
+    if reclaim_baseline_free_bytes is not None and reclaim_baseline_free_bytes != free_bytes:
+        problems.append(
+            "Stage 3 baseline free_bytes does not agree with the baseline used in "
+            "final reclamation assessment"
+        )
     sysinfo = raw.get("sysinfo")
     if not isinstance(sysinfo, dict):
         problems.append("live baseline artefact carries no raw sysinfo")
@@ -231,8 +332,20 @@ def _validate_durable_artefact_contract(
     run_dir: Path,
     store,
     records: list,
+    machine_id: str | None = None,
+    session_id: str | None = None,
+    objective_id: str | None = None,
+    reclaim_baseline_free_bytes: int | None = None,
 ) -> tuple[str | None, list[str]]:
-    """Return (contract_name, problems) for historical or current durable evidence."""
+    """Return (contract_name, problems) for historical or current durable evidence.
+
+    The applicable contract is established from trustworthy retained provenance:
+    the sealed live-baseline admission, the durable ``baseline_observation``
+    artefact and Stage 3 live markers. Any one of those signals selects the
+    current contract; current-format evidence cannot be downgraded to historical
+    merely by removing the artefact and its Stage 3 markers while a sealed
+    admission remains.
+    """
     counts = _domain_counts(records)
     unexpected = sorted(set(counts) - set(HISTORICAL_DOMAIN_COUNTS) - {LIVE_BASELINE_DOMAIN})
     problems: list[str] = []
@@ -241,8 +354,23 @@ def _validate_durable_artefact_contract(
     baseline_payload = _baseline_evidence_payload(run_dir)
     live_markers = _extract_live_markers(baseline_payload)
     baseline_count = counts.get(LIVE_BASELINE_DOMAIN, 0)
+    sealed = _load_sealed_live_admission(run_dir)
+    identity, identity_problems = _independent_identity(
+        run_dir=run_dir,
+        run_id=run_id,
+        machine_id=machine_id,
+        session_id=session_id,
+        objective_id=objective_id,
+    )
+    problems.extend(identity_problems)
 
-    if baseline_count == 0:
+    current_signals = (
+        sealed is not None
+        or baseline_count > 0
+        or live_markers is not None
+        or baseline_payload.get("fictional") is False
+    )
+    if not current_signals:
         if len(records) != HISTORICAL_DURABLE_ARTEFACTS:
             problems.append(
                 f"historical evidence expects {HISTORICAL_DURABLE_ARTEFACTS} verified "
@@ -254,13 +382,9 @@ def _validate_durable_artefact_contract(
                     f"historical evidence expects {expected} {domain} artefacts, "
                     f"got {counts.get(domain, 0)}"
                 )
-        if live_markers is not None or baseline_payload.get("fictional") is False:
-            problems.append(
-                "historical nine-artefact evidence must not declare current-run live baseline provenance"
-            )
         return ("historical", problems)
 
-    if baseline_count != 1:
+    if baseline_count > 1:
         problems.append(
             f"duplicate {LIVE_BASELINE_DOMAIN} artefacts refused ({baseline_count} found)"
         )
@@ -283,12 +407,22 @@ def _validate_durable_artefact_contract(
             baseline_payload=baseline_payload,
             store=store,
             records=records,
+            identity=identity,
+            sealed_admission=sealed,
+            reclaim_baseline_free_bytes=reclaim_baseline_free_bytes,
         )
     )
     return ("current", problems)
 
 
-def inspect_run_evidence(disposition_dir: Path, run_id: str) -> tuple[dict, list[str]]:
+def inspect_run_evidence(
+    disposition_dir: Path,
+    run_id: str,
+    *,
+    machine_id: str | None = None,
+    session_id: str | None = None,
+    objective_id: str | None = None,
+) -> tuple[dict, list[str]]:
     """Read-only inspection of one retained run's durable evidence."""
     from atestframework.amiga_dos_oracle import evaluate_avail_oracle
     from atestframework.lifecycle import durable_artefacts
@@ -376,14 +510,6 @@ def inspect_run_evidence(disposition_dir: Path, run_id: str) -> tuple[dict, list
         problems.append(f"durable artefact reload or digest verification failed: {exc}")
     facts["verified_artefact_count"] = len(records)
     facts["durable_artefact_domains"] = _domain_counts(records)
-    if store is not None:
-        contract, contract_problems = _validate_durable_artefact_contract(
-            run_id=run_id, run_dir=run_dir, store=store, records=records
-        )
-        facts["durable_artefact_contract"] = contract
-        problems.extend(contract_problems)
-    else:
-        facts["durable_artefact_contract"] = None
     post_cleanup: dict[str, list[dict]] = {}
     for rec in records:
         if rec.domain == LIVE_BASELINE_DOMAIN:
@@ -401,6 +527,27 @@ def inspect_run_evidence(disposition_dir: Path, run_id: str) -> tuple[dict, list
     duplicated = sorted(d for d, items in post_cleanup.items() if len(items) != 1)
     if duplicated:
         problems.append(f"ambiguous post-cleanup observations for domains: {duplicated}")
+    reclaim_baseline = None
+    resource_items = post_cleanup.get("resources") or []
+    if len(resource_items) == 1:
+        raw_res = resource_items[0].get("raw") or {}
+        if _is_int(raw_res.get("baseline_free_bytes")):
+            reclaim_baseline = raw_res.get("baseline_free_bytes")
+    if store is not None:
+        contract, contract_problems = _validate_durable_artefact_contract(
+            run_id=run_id,
+            run_dir=run_dir,
+            store=store,
+            records=records,
+            machine_id=machine_id,
+            session_id=session_id,
+            objective_id=objective_id,
+            reclaim_baseline_free_bytes=reclaim_baseline,
+        )
+        facts["durable_artefact_contract"] = contract
+        problems.extend(contract_problems)
+    else:
+        facts["durable_artefact_contract"] = None
 
     def single(domain: str) -> tuple[dict, dict]:
         items = post_cleanup.get(domain) or []
@@ -634,10 +781,22 @@ def assess(summary: dict, *, disposition_dir: Path | None = None) -> dict:
 
     pos = genuine.get("positive_run_result") or {}
     run_id = str(pos.get("run_id") or "")
+    session_id = session.get("session_id")
+    if not isinstance(session_id, str) or not session_id.strip():
+        session_id = None
+    objective_id = summary.get("objective_id")
+    if not isinstance(objective_id, str) or not objective_id.strip():
+        objective_id = None
     facts: dict = {}
     problems: list[str] = []
     if run_id and disposition_dir is not None:
-        facts, problems = inspect_run_evidence(disposition_dir, run_id)
+        facts, problems = inspect_run_evidence(
+            disposition_dir,
+            run_id,
+            machine_id=machine_id or None,
+            session_id=session_id,
+            objective_id=objective_id,
+        )
     else:
         problems = ["no primary run executed or retained"]
     retained_result = facts.get("result") or {}

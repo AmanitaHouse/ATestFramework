@@ -443,7 +443,7 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   direction** (not authorised) separates execution environment initialisation
   from application lifecycle accounting.
 
-**Under `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION` (authorised 2026-12-07; delivered for operator review):**
+**Under `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION` (authorised 2026-12-07; closed 2026-12-08 as completed but incomplete diagnostic investigation; PR #47 merge `b40d514`, reviewed tree `003c949`). Does not demonstrate a qualified execution environment. Holds on `indep-8`/`indep-9`/`indep-10` preserved:**
 
 - Scope: the proposal in
   [`discovery/amigaos31-execution-environment-qualification-proposal.md`](discovery/amigaos31-execution-environment-qualification-proposal.md),
@@ -477,16 +477,26 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   profiles may support a future application-ready baseline for an unidentified
   allocation without establishing legitimacy; five post-initialisation cycles
   required (four demonstrated); disposition compatibility with ADR-0013/0014.
-  Next proposed objective:
-  [`discovery/qualified-application-lifecycle-acceptance-proposal.md`](discovery/qualified-application-lifecycle-acceptance-proposal.md).
+  Next objective authorised:
+  [`discovery/qualified-application-lifecycle-acceptance-proposal.md`](discovery/qualified-application-lifecycle-acceptance-proposal.md)
+  under ADR-0015 **bounded adoption** for the AmigaOS 3.1 disposable A4000
+  profile.
 - Offline evidence-contract correction: the independent consumer evaluator now
   distinguishes the historical nine-artefact contract from the current
-  ten-artefact contract (exactly one verified `baseline_observation`).
+  ten-artefact contract (exactly one verified `baseline_observation`, sealed
+  admission, independent identity and Stage 3 / reclamation baseline agreement).
+
+**Under `QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE` (authorised 2026-12-08):**
+- Implement and validate ADR-0015 within the AmigaOS 3.1 disposable A4000
+  qualification profile; offline rehearsal and installed-package preflight are
+  mandatory before any provisioning; at most two fresh targets; genuine
+  `C:Avail` lifecycle acceptance against a verified application-ready baseline
+  at the unchanged 64-byte tolerance; cold-start discrepancy remains visible.
 
 **Remaining in Phase 5:**
-- Functional-pass application lifecycle acceptance on AmigaOS 3.1, without
-  weakening the 64-byte reclamation gate or pre-warming the Shell (requires
-  a separately authorised target).
+- After a trustworthy qualified-environment acceptance result, further
+  substantive application testing (for example ApolloExplorer) under a separate
+  authorised objective.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.

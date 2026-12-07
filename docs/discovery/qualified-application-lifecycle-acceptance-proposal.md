@@ -1,13 +1,12 @@
 # Proposal: `QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE`
 
-> **Status:** **Proposal**, pending operator ratification. Nothing here is
-> authorised. No implementation or live work under this objective has started.
+> **Status:** **Authorised** (2026-12-08) under
+> [`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md).
 > **Predecessor:** [`AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION`](amigaos31-execution-environment-qualification.md)
-> (PR #47).
-> **Policy draft:** [`ADR-0015`](../adr/0015-execution-environment-initialisation-and-qualification.md)
-> (Proposed; not ratified).
-> **Governance:** [`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md);
-> [`ADR-0013`](../adr/0013-application-lifecycle-acceptance-contract.md);
+> (closed; PR #47 merge `b40d514`).
+> **Policy:** [`ADR-0015`](../adr/0015-execution-environment-initialisation-and-qualification.md)
+> (**bounded adoption** for the AmigaOS 3.1 disposable A4000 profile).
+> **Governance:** [`ADR-0013`](../adr/0013-application-lifecycle-acceptance-contract.md);
 > [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md).
 
 ## Purpose

@@ -27,6 +27,8 @@ LIVE_PROVENANCE_TIER = "observed"
 LIVE_PROVENANCE_SOURCE = "registered_disposable_current_run"
 LIVE_BASELINE_DOMAIN = "baseline_observation"
 LIVE_BASELINE_SCHEMA = "atestframework.live_baseline.v1"
+LIVE_BASELINE_ADMISSION_SCHEMA = "atestframework.live_baseline_admission.v1"
+LIVE_BASELINE_ADMISSION_FILENAME = "live_baseline_admission.json"
 ADMITTED_LIVE_OBSERVERS = frozenset(
     {"sysinfo.total_free", "sysinfo.chip_free+fast_free"}
 )

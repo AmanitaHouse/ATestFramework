@@ -440,6 +440,7 @@ class LifecycleRunner:
                     for s in range(4, 9):
                         self._stage(result, s, "skipped", "baseline unavailable")
                     return self._finish(result, evidence, run_id, durable_complete)
+                self._seal_live_baseline_admission(run_id, baseline, item.payload)
                 self._stage(result, 3, "completed")
             except ClassifiedLifecycleError as e:
                 self._classified_failure(
@@ -1142,6 +1143,46 @@ class LifecycleRunner:
             )
         except LiveBaselineError as e:
             raise ObservationError(str(e)) from e
+
+    def _seal_live_baseline_admission(
+        self, run_id: str, baseline: BaselineSnapshot, payload: Any,
+    ) -> None:
+        """Durably seal current-run live baseline admission beside Stage 3 evidence.
+
+        The independent consumer evaluator uses this sealed record, together with
+        the durable artefact and Stage 3 markers, so current-format evidence
+        cannot be silently downgraded to the historical nine-artefact contract
+        merely by removing the artefact and rewriting the Stage 3 markers.
+        """
+        admission = getattr(self, "_live_admission", None)
+        if admission is None or not run_id:
+            return
+        from atestframework.adapt.live_baseline import (
+            LIVE_BASELINE_ADMISSION_SCHEMA,
+            is_genuine_live_admission,
+        )
+        from atestframework.persist import atomic_write_json
+
+        if not is_genuine_live_admission(admission):
+            return
+        if not isinstance(payload, dict) or payload.get("fictional") is not False:
+            return
+        binding = getattr(self.adapter, "registered_loopback_binding", None)
+        evidence_dir = self.store.runs / run_id / "evidence"
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+        markers = dict(getattr(admission, "markers", {}) or {})
+        sealed = {
+            "schema": LIVE_BASELINE_ADMISSION_SCHEMA,
+            "run_id": run_id,
+            "target_id": getattr(binding, "machine_id", None)
+            or markers.get("live_baseline_target_id"),
+            "session_id": getattr(binding, "session_id", None)
+            or markers.get("live_baseline_session_id"),
+            "objective_id": getattr(binding, "objective_id", None),
+            "free_bytes": int(baseline.free_bytes),
+            "markers": markers,
+        }
+        atomic_write_json(evidence_dir / "live_baseline_admission.json", sealed)
 
     def _verify_execution_lease(
         self, defn: TestDefinition, lease: object,

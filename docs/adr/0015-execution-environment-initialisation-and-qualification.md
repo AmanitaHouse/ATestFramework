@@ -1,24 +1,36 @@
 # ADR-0015: Execution Environment Initialisation and Qualification
 
-- **Status:** Proposed (**not ratified**)
-- **Decision Basis:** Operator policy direction of 2026-12-08 under
-  `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION`
-  ([`ADR-0012`](0012-objective-level-operator-authorisation.md)), revising the
-  draft of 2026-12-07 against the live investigation results
+- **Status:** **Bounded adoption approved** (2026-12-08) for the initial
+  AmigaOS 3.1 disposable A4000 qualification profile only. Not a general
+  ratification across other operating systems or execution routes.
+- **Decision Basis:** Operator merge authorisation and ADR-0015 bounded
+  adoption of 2026-12-08 under
+  [`ADR-0012`](0012-objective-level-operator-authorisation.md), following
+  `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION` (PR #47, merge `b40d514`,
+  reviewed tree `003c949`)
 - **Date:** 2026-12-08
-- **Amends (if ratified):** [`ADR-0013`](0013-application-lifecycle-acceptance-contract.md)
-  (which baseline a qualified-environment application phase is measured
-  against); [`ADR-0006`](0006-common-test-lifecycle.md) (an optional
-  qualification phase before the application Stage 3)
+- **Amends (within the bounded profile, once implemented):**
+  [`ADR-0013`](0013-application-lifecycle-acceptance-contract.md) (which
+  baseline a qualified-environment application phase is measured against);
+  [`ADR-0006`](0006-common-test-lifecycle.md) (an optional qualification phase
+  before the application Stage 3)
 - **Does not change:** `ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES = 64`; the existing
   ADR-0013 and ADR-0014 verdict and disposition rules for cold-start lifecycle
   runs; any historical record, hold or release tag
 
-> **Not in force.** Nothing in this ADR is implemented as policy. No
-> application-ready baseline exists or is approved. Application lifecycle
-> reclamation is still measured against the cold Stage 3 baseline.
-> Ratification, and any implementation or live validation of the qualification
-> policy, are reserved for explicit operator authorisation.
+> **Bounded adoption.** The architectural direction of this ADR is approved for
+> **implementation and validation** within the initial AmigaOS 3.1 disposable
+> A4000 qualification profile (Workbench Execute Command requester → `NewShell`
+> → `C:Avail` → `EndShell`), under the authorised objective
+> `QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE`. An unidentified first-use
+> allocation may support an application-ready baseline when the environment has
+> been explicitly initialised, independently measured and successfully
+> qualified under that approved profile. That does **not** establish that the
+> allocation is legitimate or benign. General adoption across other operating
+> systems and execution routes remains subject to their own qualification
+> evidence. Until the profile is implemented and a run qualifies under it,
+> application lifecycle reclamation remains measured against the cold Stage 3
+> baseline. No qualified execution environment has yet been demonstrated.
 
 ## Context
 
@@ -290,8 +302,10 @@ never reported against the environment.
    Shell-opening routes; an independent `C:Resident` cross-check. Untested
    alternatives are not disproved.
 3. The ApolloOS qualification profile, which needs a separate objective.
-4. Ratification of this ADR, and any implementation of sections 5 and 6, both
-   reserved for the operator.
+4. General ratification beyond the AmigaOS 3.1 disposable A4000 profile.
+5. Live demonstration of a qualified environment and application-ready baseline
+   under `QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE` (authorised; not yet
+   completed).
 
 ## Related Documents
 

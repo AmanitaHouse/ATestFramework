@@ -472,12 +472,15 @@ def _upgrade_to_current_live_baseline(
     *,
     run_id: str = INDEP5_RUN,
     target_id: str = INDEP5,
-    session_id: str = "disposable-amigaos31-a4000-indep-5-testsession",
+    session_id: str = "disposable-amigaos31-a4000-indep-5-3794e1914bf3",
     objective_id: str = "INDEPENDENT_DISPOSABLE_TARGET_ADMISSION",
     observed_at: str = "2026-12-06T12:00:00Z",
+    seal_admission: bool = True,
 ) -> dict:
     """Add the tenth artefact the disposable adapter now retains at Stage 3."""
     from atestframework.adapt.live_baseline import (
+        LIVE_BASELINE_ADMISSION_FILENAME,
+        LIVE_BASELINE_ADMISSION_SCHEMA,
         LIVE_BASELINE_DOMAIN,
         LIVE_PROVENANCE_SOURCE,
         LIVE_PROVENANCE_TIER,
@@ -529,6 +532,19 @@ def _upgrade_to_current_live_baseline(
     else:
         baseline = payload
     baseline_path.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
+    if seal_admission:
+        sealed = {
+            "schema": LIVE_BASELINE_ADMISSION_SCHEMA,
+            "run_id": run_id,
+            "target_id": target_id,
+            "session_id": session_id,
+            "objective_id": objective_id,
+            "free_bytes": free_bytes,
+            "markers": dict(live),
+        }
+        (run_dir / "evidence" / LIVE_BASELINE_ADMISSION_FILENAME).write_text(
+            json.dumps(sealed, indent=2) + "\n", encoding="utf-8"
+        )
     return live
 
 
@@ -578,8 +594,56 @@ def test_missing_live_baseline_artefact_with_live_markers_is_refused(indep5):
     (art_dir / f"{live['live_baseline_artefact_id']}.bin").unlink()
     (art_dir / f"{live['live_baseline_artefact_id']}.json").unlink()
     facts, problems = acceptance.inspect_run_evidence(disp, INDEP5_RUN)
-    assert facts["durable_artefact_contract"] == "historical"
-    assert any("must not declare current-run live baseline" in p for p in problems)
+    assert facts["durable_artefact_contract"] == "current"
+    assert any("exactly one baseline_observation" in p for p in problems)
+    assert _assess(summary, disp)["verdict"] == acceptance.VERDICT_REJECTED
+
+
+def test_cannot_downgrade_current_to_historical_by_removing_artefact_and_markers(indep5):
+    """Sealed admission keeps the current contract even after artefact/marker removal."""
+    summary, disp = indep5
+    live = _upgrade_to_current_live_baseline(disp)
+    art_dir = disp / "artefacts" / INDEP5_RUN
+    index = json.loads((art_dir / "index.json").read_text(encoding="utf-8"))
+    index["artefacts"] = [
+        e for e in index["artefacts"] if e["domain"] != acceptance.LIVE_BASELINE_DOMAIN
+    ]
+    (art_dir / "index.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
+    (art_dir / f"{live['live_baseline_artefact_id']}.bin").unlink()
+    (art_dir / f"{live['live_baseline_artefact_id']}.json").unlink()
+    baseline_path = disp / "runs" / INDEP5_RUN / "evidence" / "03_baseline.json"
+
+    def strip_live(data: dict) -> None:
+        payload = data["payload"]
+        payload["fictional"] = True
+        for key in list(payload):
+            if key.startswith("live_"):
+                del payload[key]
+
+    _edit_json(baseline_path, strip_live)
+    facts, problems = acceptance.inspect_run_evidence(disp, INDEP5_RUN)
+    assert facts["durable_artefact_contract"] == "current"
+    assert any("sealed live_baseline_admission.json" in p or "exactly one" in p for p in problems)
+    assert _assess(summary, disp)["verdict"] == acceptance.VERDICT_REJECTED
+
+
+def test_stage3_and_reclamation_baselines_must_agree(indep5):
+    summary, disp = indep5
+    _upgrade_to_current_live_baseline(disp)
+
+    def mutate_stage3(data: dict) -> None:
+        data["payload"]["free_bytes"] = 9556400 - 8
+
+    _edit_json(disp / "runs" / INDEP5_RUN / "evidence" / "03_baseline.json", mutate_stage3)
+    # Keep sealed admission free_bytes at the original Stage 3 value so the
+    # refusal is about Stage 3 vs reclamation disagreement / admission mismatch.
+    facts, problems = acceptance.inspect_run_evidence(disp, INDEP5_RUN)
+    assert any(
+        "does not agree with the baseline used in final reclamation" in p
+        or "admission free_bytes does not match Stage 3" in p
+        or "artefact free_bytes does not match Stage 3" in p
+        for p in problems
+    )
     assert _assess(summary, disp)["verdict"] == acceptance.VERDICT_REJECTED
 
 
@@ -667,3 +731,140 @@ def test_arbitrary_extra_artefact_domain_is_refused(indep5):
     facts, problems = acceptance.inspect_run_evidence(disp, INDEP5_RUN)
     assert any("unexpected durable artefact domains" in p for p in problems)
     assert _assess(summary, disp)["verdict"] == acceptance.VERDICT_REJECTED
+
+
+def test_end_to_end_current_format_via_actual_evidence_generation_path(indep5, tmp_path, monkeypatch):
+    """Positive path: retain + verify + publish + seal, then accept FUNCTIONAL_PASS."""
+    from types import SimpleNamespace
+
+    from atestframework.adapt import live_baseline as lb
+    from atestframework.adapt.live_baseline import (
+        LIVE_BASELINE_ADMISSION_FILENAME,
+        LIVE_BASELINE_ADMISSION_SCHEMA,
+        LIVE_BASELINE_DOMAIN,
+        build_live_baseline_artefact,
+        verify_live_baseline,
+    )
+    from atestframework.adapt.observation import build_public_baseline_payload
+    from atestframework.admit import registered_binding as rb
+    from atestframework.admit.registered_binding import (
+        RegisteredLoopbackBinding,
+        attach_binding_to_run,
+    )
+    from atestframework.lifecycle.durable_artefacts import DurableRetainedArtefactStore
+    from atestframework.lifecycle.runner import LifecycleRunner
+
+    summary, disp = indep5
+    session_id = summary["managed_session"]["session_id"]
+    objective_id = summary["objective_id"]
+    free_bytes = 9556400
+    sysinfo = {"total_free": str(free_bytes), "chip_free": "2027528", "fast_free": str(free_bytes - 2027528)}
+    observed_at = lb.utc_timestamp()
+
+    binding = RegisteredLoopbackBinding(
+        machine_id=INDEP5,
+        adapter_name="disposable_lifecycle",
+        objective_id=objective_id,
+        registry_root=str(tmp_path / "registry"),
+        authoritative_disposition_dir=str(disp),
+        endpoint_host="127.0.0.1",
+        endpoint_port=16808,
+        session_id=session_id,
+        session_pid=28800,
+        session_creation_token="token-e2e",
+    )
+    rb._GENUINE_BINDINGS.add(binding)
+    attach_binding_to_run(binding, INDEP5_RUN)
+
+    store = DurableRetainedArtefactStore.load(disp / "artefacts" / INDEP5_RUN)
+    record = store.retain(
+        domain=LIVE_BASELINE_DOMAIN,
+        payload=build_live_baseline_artefact(
+            run_id=INDEP5_RUN,
+            session_id=session_id,
+            target_id=INDEP5,
+            objective_id=objective_id,
+            observer="sysinfo.total_free",
+            observed_at=observed_at,
+            free_bytes=free_bytes,
+            sysinfo=sysinfo,
+        ),
+    )
+    markers = {
+        "live_current_run_observation": True,
+        "live_baseline_provenance_tier": lb.LIVE_PROVENANCE_TIER,
+        "live_baseline_provenance_source": lb.LIVE_PROVENANCE_SOURCE,
+        "live_baseline_run_id": INDEP5_RUN,
+        "live_baseline_session_id": session_id,
+        "live_baseline_target_id": INDEP5,
+        "live_baseline_observer": "sysinfo.total_free",
+        "live_baseline_observed_at_utc": observed_at,
+        "live_baseline_artefact_id": record.artefact_id,
+        "live_baseline_content_digest": record.content_digest,
+    }
+    admission = verify_live_baseline(
+        markers,
+        run_id=INDEP5_RUN,
+        free_bytes=free_bytes,
+        binding=binding,
+        artefact_root=disp / "artefacts" / INDEP5_RUN,
+        verify_session=lambda b: SimpleNamespace(
+            session_id=b.session_id,
+            session_pid=b.session_pid,
+            session_creation_token=b.session_creation_token,
+        ),
+    )
+    published = build_public_baseline_payload(
+        free_bytes=free_bytes,
+        paths=[],
+        owned_paths=[],
+        environment="workbench",
+        fictional=False,
+        live=markers,
+        live_admission=admission,
+    )
+    baseline_doc = {
+        "name": "baseline",
+        "stage": 3,
+        "payload": published,
+        "note": "",
+    }
+    (disp / "runs" / INDEP5_RUN / "evidence" / "03_baseline.json").write_text(
+        json.dumps(baseline_doc, indent=2) + "\n", encoding="utf-8"
+    )
+
+    # Seal through the runner helper used after Stage 3 persistence.
+    runner = LifecycleRunner(
+        SimpleNamespace(runs=disp / "runs"),
+        SimpleNamespace(registered_loopback_binding=binding),
+        target_id="consumer-amigaos31-avail-workload",
+        machine_id=INDEP5,
+    )
+    runner._live_admission = admission
+    runner._seal_live_baseline_admission(
+        INDEP5_RUN,
+        SimpleNamespace(free_bytes=free_bytes),
+        published,
+    )
+    assert (disp / "runs" / INDEP5_RUN / "evidence" / LIVE_BASELINE_ADMISSION_FILENAME).is_file()
+    sealed = json.loads(
+        (disp / "runs" / INDEP5_RUN / "evidence" / LIVE_BASELINE_ADMISSION_FILENAME).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert sealed["schema"] == LIVE_BASELINE_ADMISSION_SCHEMA
+    assert sealed["markers"] == markers
+
+    summary = _make_within_tolerance_pass(summary, disp, final_free=free_bytes - 64)
+    facts, problems = acceptance.inspect_run_evidence(
+        disp,
+        INDEP5_RUN,
+        machine_id=INDEP5,
+        session_id=session_id,
+        objective_id=objective_id,
+    )
+    assert problems == [], problems
+    assert facts["durable_artefact_contract"] == "current"
+    assert facts["verified_artefact_count"] == acceptance.CURRENT_DURABLE_ARTEFACTS
+    passed = _assess(summary, disp)
+    assert passed["verdict"] == acceptance.VERDICT_FUNCTIONAL_PASS, passed["unsatisfied"]
