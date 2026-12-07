@@ -75,6 +75,21 @@ def consumer_env(base: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
+def outside_session_probe_env(env: dict[str, str], objective: str) -> dict[str, str]:
+    """Environment for the run attempted outside any ``ManagedSession``.
+
+    Names the authorised objective as ``session.cli run`` would, so that the
+    managed session is the only missing prerequisite. Without it the run is
+    refused earlier for a missing objective and the session gate is never
+    reached.
+    """
+    from atestframework.admit.disposable_registry import ACTIVE_OBJECTIVE_ENV
+
+    probe = consumer_env(env)
+    probe[ACTIVE_OBJECTIVE_ENV] = objective
+    return probe
+
+
 def file_url_to_path(url: str) -> Path | None:
     if not url.startswith("file:"):
         return None
@@ -395,7 +410,7 @@ def _cmd_outer(args: argparse.Namespace) -> int:
             "--target-config",
             str(probe_cfg_path),
         ],
-        env=env,
+        env=outside_session_probe_env(env, args.objective),
     )
     nosess_json = json.loads(nosess_proc.stdout) if nosess_proc.stdout.strip() else {}
 
