@@ -1,0 +1,67 @@
+{
+  "argv": [
+    "<PROGRAM_FILES>\\WinUAE\\winuae64.exe",
+    "-f",
+    "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-2\\amigaos31-a4000-qualified-2.uae"
+  ],
+  "ended_at": "2026-12-07T23:10:11.772586+00:00",
+  "endpoint": {
+    "host": "127.0.0.1",
+    "port": 16813
+  },
+  "harness": {
+    "creation_token": "win:134411585281493888",
+    "image": "<WINDOWS_APPS>\\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\\python3.13.exe",
+    "pid": 47392
+  },
+  "identity_image_needle": "winuae",
+  "kill_on_harness_exit": "windows_job_kill_on_close",
+  "metadata": {
+    "authoritative_disposition_dir": "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-2\\disposition",
+    "config_path": "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-2\\amigaos31-a4000-qualified-2.uae",
+    "config_sha256": "2ea0c9c1ac6000a3fcd11737966d4777e19125d8b0d30e4e6d2d96125a4e987d",
+    "emulator_exe": "<PROGRAM_FILES>\\WinUAE\\winuae64.exe",
+    "emulator_kind": "winuae",
+    "emulator_sha256": "f3e55700fd811cd543fdfebf6c3221cfaa3d385828f110c6d3eb534c64503123",
+    "machine_id": "amigaos31-a4000-qualified-2",
+    "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+    "registry_dir": "<WORKSPACE>\\.atestframework\\host-state\\target-registry"
+  },
+  "name": "disposable-amigaos31-a4000-qualified-2",
+  "process": {
+    "creation_token": "win:134411585296531007",
+    "image": "<PROGRAM_FILES>\\WinUAE\\winuae64.exe",
+    "pid": 13264
+  },
+  "process_group": false,
+  "ready_at": "2026-12-07T23:09:01.709553+00:00",
+  "session_id": "disposable-amigaos31-a4000-qualified-2-e43782f4c8e8",
+  "started_at": "2026-12-07T23:08:49.638021+00:00",
+  "state": "terminated_verified",
+  "teardown": {
+    "descendants_gone": true,
+    "endpoint": {
+      "host": "127.0.0.1",
+      "port": 16813
+    },
+    "endpoint_listeners_after": [],
+    "endpoint_released": true,
+    "errors": [],
+    "exit_code": 0,
+    "finished_at": "2026-12-07T23:10:11.772531+00:00",
+    "force_result": "",
+    "forced": false,
+    "graceful_method": "window_close",
+    "graceful_result": "wm_close_posted",
+    "pid": 13264,
+    "process_gone": true,
+    "reason": "completed",
+    "record_errors": [],
+    "record_persisted": true,
+    "session_id": "disposable-amigaos31-a4000-qualified-2-e43782f4c8e8",
+    "started_at": "2026-12-07T23:10:10.936779+00:00",
+    "verified": true
+  },
+  "teardown_reason": "completed",
+  "updated_at": "2026-12-07T23:10:11.772594+00:00"
+}

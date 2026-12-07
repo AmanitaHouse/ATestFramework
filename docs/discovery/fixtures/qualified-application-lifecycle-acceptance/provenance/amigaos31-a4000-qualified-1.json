@@ -1,0 +1,53 @@
+{
+  "amigent_source_and_import_location": {
+    "module": "<AMIGENT_SOURCE>\\src\\amigent\\__init__.py",
+    "source": "<AMIGENT_SOURCE>\\src"
+  },
+  "emulator_launched_by_preflight": false,
+  "expected_git_commit": "8b71ec9bb874ecfd435290b50e06706b36e9be81",
+  "installation": {
+    "distinct_from_rc2": true,
+    "editable": false,
+    "installed_version": "0.1.0rc3.dev0",
+    "module_file": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv\\Lib\\site-packages\\atestframework\\__init__.py",
+    "published_rc2_version": "0.1.0rc2",
+    "published_rc2_wheel_sha256": "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225",
+    "venv_prefix": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv",
+    "wheel_path": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\dist\\atestframework-0.1.0rc3.dev0-py3-none-any.whl",
+    "wheel_sha256": "ee724fb562a49e6e003d363e26be02cad24534018c43cb36452e2ad414bd8a90"
+  },
+  "installed_package_provenance": {
+    "distinct_from_rc2": true,
+    "editable": false,
+    "installed_version": "0.1.0rc3.dev0",
+    "module_file": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv\\Lib\\site-packages\\atestframework\\__init__.py",
+    "published_rc2_version": "0.1.0rc2",
+    "published_rc2_wheel_sha256": "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225",
+    "venv_prefix": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv",
+    "wheel_path": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\dist\\atestframework-0.1.0rc3.dev0-py3-none-any.whl",
+    "wheel_sha256": "ee724fb562a49e6e003d363e26be02cad24534018c43cb36452e2ad414bd8a90"
+  },
+  "live_launch_ready": true,
+  "machine_id": "amigaos31-a4000-qualified-1",
+  "required_imports": {
+    "atestframework": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv\\Lib\\site-packages\\atestframework\\__init__.py",
+    "atestframework.qualification_profile": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv\\Lib\\site-packages\\atestframework\\qualification_profile.py",
+    "atestframework.session.cli": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv\\Lib\\site-packages\\atestframework\\session\\cli.py"
+  },
+  "schema": "atestframework.qualified_lifecycle_provenance.v1",
+  "source_revision_and_wheel_content": {
+    "revision": {
+      "expected_commit": "8b71ec9bb874ecfd435290b50e06706b36e9be81",
+      "head_commit": "8b71ec9bb874ecfd435290b50e06706b36e9be81",
+      "tracked_worktree_clean": true
+    },
+    "wheel_source": {
+      "content_mismatches": [],
+      "extra_wheel_package_files": [],
+      "files_compared": 125,
+      "missing_from_wheel": [],
+      "source_root": "<WORKSPACE>\\src\\atestframework",
+      "wheel_data_package_files": []
+    }
+  }
+}

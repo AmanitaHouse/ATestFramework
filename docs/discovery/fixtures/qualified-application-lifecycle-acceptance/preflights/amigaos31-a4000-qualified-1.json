@@ -1,0 +1,235 @@
+{
+  "checks": [
+    {
+      "check": "installed_package_provenance",
+      "detail": {
+        "distinct_from_rc2": true,
+        "editable": false,
+        "installed_version": "0.1.0rc3.dev0",
+        "module_file": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv\\Lib\\site-packages\\atestframework\\__init__.py",
+        "published_rc2_version": "0.1.0rc2",
+        "published_rc2_wheel_sha256": "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225",
+        "venv_prefix": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv",
+        "wheel_path": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\dist\\atestframework-0.1.0rc3.dev0-py3-none-any.whl",
+        "wheel_sha256": "ee724fb562a49e6e003d363e26be02cad24534018c43cb36452e2ad414bd8a90"
+      },
+      "passed": true
+    },
+    {
+      "check": "source_revision_and_wheel_content",
+      "detail": {
+        "revision": {
+          "expected_commit": "8b71ec9bb874ecfd435290b50e06706b36e9be81",
+          "head_commit": "8b71ec9bb874ecfd435290b50e06706b36e9be81",
+          "tracked_worktree_clean": true
+        },
+        "wheel_source": {
+          "content_mismatches": [],
+          "extra_wheel_package_files": [],
+          "files_compared": 125,
+          "missing_from_wheel": [],
+          "source_root": "<WORKSPACE>\\src\\atestframework",
+          "wheel_data_package_files": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "check": "required_imports",
+      "detail": {
+        "atestframework": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv\\Lib\\site-packages\\atestframework\\__init__.py",
+        "atestframework.qualification_profile": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv\\Lib\\site-packages\\atestframework\\qualification_profile.py",
+        "atestframework.session.cli": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv\\Lib\\site-packages\\atestframework\\session\\cli.py"
+      },
+      "passed": true
+    },
+    {
+      "check": "amigent_source_and_import_location",
+      "detail": {
+        "module": "<AMIGENT_SOURCE>\\src\\amigent\\__init__.py",
+        "source": "<AMIGENT_SOURCE>\\src"
+      },
+      "passed": true
+    },
+    {
+      "check": "host_admission_authority_present",
+      "detail": {
+        "anchor_present": true,
+        "protected_target_count": 1,
+        "registry_root_present": true
+      },
+      "passed": true
+    },
+    {
+      "check": "target_configuration_shape",
+      "detail": {
+        "authoritative_disposition_path": "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-1\\disposition",
+        "endpoint_host": "127.0.0.1",
+        "endpoint_port": 16812,
+        "machine_id": "amigaos31-a4000-qualified-1",
+        "objective_grant": {
+          "allowed_commands": [
+            "C:Echo ATEST_ORACLE_OK",
+            "C:Avail",
+            "C:Avail >NIL:",
+            "C:Resident",
+            "NewShell",
+            "NewCLI",
+            "NewShell FROM NIL:"
+          ],
+          "max_reclaim_tolerance_bytes": 64,
+          "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+          "permitted_capabilities": [
+            "lifecycle.application",
+            "obs.amiga_dos_command",
+            "sim.baseline",
+            "sim.cleanup",
+            "sim.filesystem",
+            "diag.environment_qualification"
+          ],
+          "permitted_execute_ops": [
+            "observe_application_lifecycle",
+            "qualify_execution_environment"
+          ]
+        }
+      },
+      "passed": true
+    },
+    {
+      "check": "objective_scope_and_permitted_operations",
+      "detail": {
+        "authoritative_disposition_path": "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-1\\disposition",
+        "endpoint_host": "127.0.0.1",
+        "endpoint_port": 16812,
+        "machine_id": "amigaos31-a4000-qualified-1",
+        "objective_grant": {
+          "allowed_commands": [
+            "C:Echo ATEST_ORACLE_OK",
+            "C:Avail",
+            "C:Avail >NIL:",
+            "C:Resident",
+            "NewShell",
+            "NewCLI",
+            "NewShell FROM NIL:"
+          ],
+          "max_reclaim_tolerance_bytes": 64,
+          "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+          "permitted_capabilities": [
+            "lifecycle.application",
+            "obs.amiga_dos_command",
+            "sim.baseline",
+            "sim.cleanup",
+            "sim.filesystem",
+            "diag.environment_qualification"
+          ],
+          "permitted_execute_ops": [
+            "observe_application_lifecycle",
+            "qualify_execution_environment"
+          ]
+        }
+      },
+      "passed": true
+    },
+    {
+      "check": "outside_session_refusal",
+      "detail": {
+        "exit_code": 1,
+        "functional": "NOT_EXECUTED",
+        "infrastructure": "PREREQUISITE_BLOCKED",
+        "messages": [
+          "managed session verification failed for 'amigaos31-a4000-qualified-1': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+        ],
+        "refusal": "managed session verification failed for 'amigaos31-a4000-qualified-1': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)",
+        "refused_at_session_gate_before_contact": true,
+        "run_id": "blocked-2aa0d00e-a38a-4f46-ad61-33eba5c89cc3",
+        "stderr": "run_id=blocked-2aa0d00e-a38a-4f46-ad61-33eba5c89cc3\nadapter=disposable_lifecycle\ntarget_id=consumer-amigaos31-qualified-avail-workload\nmachine_id=amigaos31-a4000-qualified-1\nevidence_dir=<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-1\\disposition\\runs\\blocked-2aa0d00e-a38a-4f46-ad61-33eba5c89cc3"
+      },
+      "passed": true
+    },
+    {
+      "check": "authoritative_disposition_path_writable",
+      "detail": "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-1\\disposition",
+      "passed": true
+    },
+    {
+      "check": "host_execution_capability",
+      "detail": {
+        "platform": "win32",
+        "python": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv\\Scripts\\python.exe"
+      },
+      "passed": true
+    },
+    {
+      "check": "no_conflicting_emulator_or_listener",
+      "detail": {
+        "endpoint_port": 16812,
+        "listener_complete": true,
+        "listener_count": 0,
+        "listener_pids": [],
+        "process_check_error": "",
+        "winuae_processes": []
+      },
+      "passed": true
+    },
+    {
+      "check": "harness_arguments",
+      "detail": {
+        "objective": "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+        "plan": "Q-amigaos31-a4000-workbench-newshell"
+      },
+      "passed": true
+    }
+  ],
+  "emulator_launched": false,
+  "expected_git_commit": "8b71ec9bb874ecfd435290b50e06706b36e9be81",
+  "installation": {
+    "distinct_from_rc2": true,
+    "editable": false,
+    "installed_version": "0.1.0rc3.dev0",
+    "module_file": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv\\Lib\\site-packages\\atestframework\\__init__.py",
+    "published_rc2_version": "0.1.0rc2",
+    "published_rc2_wheel_sha256": "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225",
+    "venv_prefix": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv",
+    "wheel_path": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\dist\\atestframework-0.1.0rc3.dev0-py3-none-any.whl",
+    "wheel_sha256": "ee724fb562a49e6e003d363e26be02cad24534018c43cb36452e2ad414bd8a90"
+  },
+  "interpreter": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv\\Scripts\\python.exe",
+  "live_launch_ready": true,
+  "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+  "plan": "Q-amigaos31-a4000-workbench-newshell",
+  "ready": true,
+  "recorded_at": "2026-12-07T23:06:54Z",
+  "schema": "atestframework.qualified_application_lifecycle_preflight.v1",
+  "selected_target": {
+    "authoritative_disposition_path": "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-1\\disposition",
+    "endpoint_host": "127.0.0.1",
+    "endpoint_port": 16812,
+    "machine_id": "amigaos31-a4000-qualified-1",
+    "objective_grant": {
+      "allowed_commands": [
+        "C:Echo ATEST_ORACLE_OK",
+        "C:Avail",
+        "C:Avail >NIL:",
+        "C:Resident",
+        "NewShell",
+        "NewCLI",
+        "NewShell FROM NIL:"
+      ],
+      "max_reclaim_tolerance_bytes": 64,
+      "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+      "permitted_capabilities": [
+        "lifecycle.application",
+        "obs.amiga_dos_command",
+        "sim.baseline",
+        "sim.cleanup",
+        "sim.filesystem",
+        "diag.environment_qualification"
+      ],
+      "permitted_execute_ops": [
+        "observe_application_lifecycle",
+        "qualify_execution_environment"
+      ]
+    }
+  },
+  "target_mode": "registered"
+}

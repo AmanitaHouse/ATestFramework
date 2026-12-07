@@ -48,10 +48,12 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > functional application PASS, and every other target's run is `REJECTED`.
 > `disposable-amigaos-a4000` remains `TAINTED` and untouched. The bounded
 > ADR-0015 AmigaOS 3.1 qualification profile is now implemented and its live
-> objective is closed **`REJECTED`**: target 2 retained Chip `1,040`, Fast
-> `688`, total `1,728`, outside the approved `1,040` / `320` / `1,360`
-> signature at ±64, so no qualified environment or application acceptance was
-> demonstrated
+> objective is closed **`REJECTED`**. Offline re-analysis of retained target 2
+> evidence confirmed that the live comparison included a temporary 392-byte
+> framework workspace; equivalent-state initialisation is exactly Chip `1,040`,
+> Fast `320`, total `1,360`. The boundary is corrected on the PR #48 branch,
+> but the authentic live verdict remains unchanged and no qualified
+> environment or application acceptance was demonstrated
 > ([`discovery/qualified-application-lifecycle-acceptance.md`](discovery/qualified-application-lifecycle-acceptance.md)).
 > Multi-target compatibility suites and long-running AmigaOS GUI/application
 > campaigns remain open Phase 5 work. Area C / general
@@ -76,7 +78,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
 | **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
-| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — admission delivered; qualified-environment demonstration rejected** | ADR-0014 host-registered disposable admission and bounded ADR-0015 profile delivered; live qualified attempt rejected unexpected Fast retention (`688` vs `320` reference), before application contact; no qualified environment or `FUNCTIONAL_PASS` |
+| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — admission delivered; qualified-environment demonstration rejected** | ADR-0014 host-registered disposable admission and bounded ADR-0015 profile delivered; offline re-analysis confirmed and corrected the live attempt's measurement-boundary defect, without changing its `REJECTED` verdict; no qualified environment or `FUNCTIONAL_PASS` |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
 
 ---
@@ -507,8 +509,9 @@ complete but unsuccessful / demonstration incomplete):**
   launch.
 - Target 2 passed the corrected preflight, then explicit `I:newshell`
   initialisation retained Chip `1,040`, Fast `688`, total `1,728`. The bounded
-  profile correctly rejected it because it matched neither the approved
-  `1,040` / `320` / `1,360` signature at ±64 nor the zero-retention branch.
+  live implementation rejected it because the then-current boundary matched
+  neither the approved `1,040` / `320` / `1,360` signature at ±64 nor the
+  zero-retention branch.
 - The plan halted before the five qualification cycles, application-ready
   baseline and application contact. The cold comparison remained independently
   **`REJECT`**; cleanup verification failed; both targets are `TAINTED`; both
@@ -519,11 +522,17 @@ complete but unsuccessful / demonstration incomplete):**
   protected `indep-8`/`indep-9`/`indep-10` records and release tags are
   unchanged. Record:
   [`discovery/qualified-application-lifecycle-acceptance.md`](discovery/qualified-application-lifecycle-acceptance.md).
+- Offline PR #48 re-analysis confirmed that prepare retained 392 Fast bytes and
+  the live signature comparison crossed that framework-workspace boundary.
+  Equivalent-state `E1` → `Q1I_after` is exactly −1,040 Chip / −320 Fast /
+  −1,360 total; cleanup returns the 392-byte workspace footprint. Commit
+  `c8d3629` corrects the boundary offline. It does not retrospectively pass the
+  live run, clear either `TAINTED` hold or qualify the environment.
 
 **Remaining in Phase 5:**
-- Under a new authorised diagnostic objective, investigate the Fast `688`
-  versus `320` initialisation discrepancy. Retry qualification only after that
-  difference is understood and a new target budget is authorised.
+- Consider a fresh qualification attempt only under a new authorised objective
+  and target budget, after independent review of the offline boundary
+  correction.
 - After a trustworthy qualified-environment acceptance result, consider
   substantive application testing (for example ApolloExplorer) under a
   separate authorised objective.

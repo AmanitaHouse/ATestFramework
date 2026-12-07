@@ -4,6 +4,9 @@
 > but the qualified-environment demonstration was unsuccessful and incomplete.
 > Acceptance verdict: **`REJECTED`** with `qualified_environment` scope. See
 > [`qualified-application-lifecycle-acceptance.md`](qualified-application-lifecycle-acceptance.md).
+> Offline re-analysis for PR #48 subsequently confirmed a framework
+> measurement-boundary defect and produced correction `c8d3629`; this does
+> not change the live verdict or establish a qualified environment.
 > Authorised under
 > [`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md).
 > **Predecessor:** [`AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION`](amigaos31-execution-environment-qualification.md)
@@ -133,14 +136,27 @@ strengthened preflight to require Pillow and Capstone imports.
 The corrected preflight passed before `amigaos31-a4000-qualified-2` launched.
 Its explicit initialisation retained Chip `1,040`, Fast `688`, total `1,728`.
 That matched neither the approved `1,040` / `320` / `1,360` signature at ±64
-nor the zero-retention branch. The profile correctly rejected the result and
-halted before qualification cycles, application-ready baseline admission or
-application contact. Cleanup verification failed, the target became
-`TAINTED`, and teardown was verified.
+nor the zero-retention branch under the then-current live boundary. The live
+implementation rejected the result and halted before qualification cycles,
+application-ready baseline admission or application contact. Cleanup
+verification failed, the target became `TAINTED`, and teardown was verified.
 
 Both authorised targets were used. No qualified environment or
 `FUNCTIONAL_PASS` was demonstrated. The 64-byte tolerance, historical holds,
 protected `indep-8`/`indep-9`/`indep-10` records and release tags are
-unchanged. Any investigation of the Fast `688` versus `320` discrepancy or
-another qualification attempt requires a new authorised objective and target
-budget.
+unchanged.
+
+An authorised offline revision of PR #48 then re-read the retained
+`d843fcbc` timeline at equivalent states. Prepare retained 392 Fast bytes:
+`P0` → `P5` / `E1` was 0 Chip / −392 Fast / −392 total. Initialisation from
+`E1` → the observation's `Q1I_after` reading was exactly −1,040 Chip /
+−320 Fast / −1,360 total, and cleanup returned the 392-byte workspace
+footprint. The live comparison had instead crossed from cold `P0` into the
+workspace-retaining initialisation state; its reported 368-byte excess was not
+a new OS observation once equivalent states were compared.
+
+Commit `c8d3629` corrects the measurement boundary and halt behaviour offline.
+The historical live **`REJECTED`** verdict remains authentic, both qualified
+targets remain **`TAINTED`**, and no environment is now qualified. Another
+live qualification attempt still requires a new authorised objective and
+target budget.

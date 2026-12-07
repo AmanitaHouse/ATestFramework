@@ -27,6 +27,14 @@
 > before qualification cycles, application-ready baseline or application
 > contact. Cleanup verification failed; disposition **`TAINTED`**; teardown
 > verified and endpoint freed.
+>
+> **Offline re-analysis for PR #48:** retained `d843fcbc` evidence confirms
+> that the live profile compared the cold baseline with an initialisation
+> result that still included the temporary framework workspace. Equivalent
+> states give the exact reference signature: Chip `1,040`, Fast `320`, total
+> `1,360`. Commit `c8d3629` corrects that boundary offline. The live
+> **`REJECTED`** outcome, both `TAINTED` holds and the exhausted target budget
+> remain unchanged; no environment is now claimed as qualified.
 
 ## 1. Fixed scope and budget
 
@@ -172,6 +180,8 @@ python examples/amigaos31-independent-consumer/qualified_application_lifecycle.p
 | Dispositions | Both targets `TAINTED`; no recovery or further contact |
 | Teardown | Both `COMPLETED_TEARDOWN_VERIFIED`; endpoints freed |
 | Preservation | Protected records, historical verdicts, tags and 64-byte tolerance unchanged |
+| Offline boundary diagnosis | Confirmed: prepare retained 392 Fast bytes; `E1` → `Q1I_after` was exactly −1,040 Chip / −320 Fast / −1,360 total |
+| Code correction | `c8d3629`; offline only, with no new target contact or retrospective live pass |
 
 This plan is closed. It does not authorise another target or a diagnostic
 investigation.

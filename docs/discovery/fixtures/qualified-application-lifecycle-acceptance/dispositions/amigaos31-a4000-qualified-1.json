@@ -1,0 +1,19 @@
+{
+  "disposition": "TAINTED",
+  "incomplete_run_ids": [],
+  "operator_confirmed": false,
+  "reason": "runner error: No module named 'PIL'",
+  "recovery_evidence_path": "",
+  "recovery_requirements": [],
+  "recovery_verified": false,
+  "registration_binding": {
+    "authoritative_disposition_dir": "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-1\\disposition",
+    "initialised_at": "2026-12-07T23:06:47Z",
+    "machine_id": "amigaos31-a4000-qualified-1",
+    "registered_at": "2026-12-07T23:06:46Z",
+    "registry_root": "<WORKSPACE>\\.atestframework\\host-state\\target-registry"
+  },
+  "taint_run_id": "4398759e-f619-4e5b-981f-7115a11fa3ef",
+  "target_id": "amigaos31-a4000-qualified-1",
+  "updated_at": "2026-12-07T23:07:24.894304+00:00"
+}
