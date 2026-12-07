@@ -173,6 +173,18 @@ def enforce_objective_grant_scope(
                 f"command {cmd!r} is not permitted under objective {oid!r} "
                 f"(allowed: {sorted(commands)})"
             )
+        if str(op.op).lower() == "qualify_execution_environment":
+            from atestframework.qualification_plans import plan_commands
+
+            try:
+                missing = sorted(set(plan_commands(op.args.get("plan"))) - commands)
+            except (TypeError, ValueError) as exc:
+                raise TargetAdmissionError(str(exc)) from exc
+            if missing:
+                raise TargetAdmissionError(
+                    f"qualification plan {op.args.get('plan')!r} needs commands {missing} "
+                    f"not permitted under objective {oid!r}"
+                )
 
 
 def _resolve_machine(

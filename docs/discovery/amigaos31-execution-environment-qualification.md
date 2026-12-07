@@ -183,7 +183,12 @@ A Stage 3 reading is published as `fictional: false` only with **current-run liv
 
 ### 3.4 Registration
 
-To be recorded: the commit that carries this correction, the instrumentation and the pre-registered plan, pushed before any launch.
+| Commit | Content | Category |
+| --- | --- | --- |
+| `da3b7b4` | This correction, the qualification instrumentation, draft ADR-0015 and the pre-registered plan; pushed before any launch | Verified (`git ls-remote`) |
+| The next commit on the branch | Pre-launch hardening only: the host-side grant scope check also refuses a plan whose command texts are not granted. The sequences, plans, branches and halt rules are unchanged; pushed before any launch | Verified when pushed |
+
+No target was provisioned or launched before both commits were pushed.
 
 ---
 

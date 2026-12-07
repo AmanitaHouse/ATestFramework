@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from typing import Mapping
 
+REQUESTER_DIAGNOSTIC_COMMAND = "C:Avail >NIL:"
+SHELL_WORKLOAD_COMMAND = "C:Avail"
+RESIDENT_COMMAND = "C:Resident"
 SHELL_OPEN_COMMANDS: Mapping[str, str] = {
     "newshell": "NewShell",
     "newcli": "NewCLI",
@@ -23,3 +26,18 @@ PLANS: Mapping[str, tuple[str, ...]] = {
     "P2-newcli": ("A", "B", "C:newcli:5"),
     "P2-newshell-from-nil": ("A", "B", "C:newshell_from_nil:5"),
 }
+
+
+def plan_commands(plan_id: str) -> tuple[str, ...]:
+    """Every command text a pre-registered plan types, for grant scope checks."""
+    if plan_id not in PLANS:
+        raise ValueError(f"qualification plan {plan_id!r} is not pre-registered")
+    commands: list[str] = []
+    for token in PLANS[plan_id]:
+        if token == "B":
+            commands.append(REQUESTER_DIAGNOSTIC_COMMAND)
+        elif token == "R":
+            commands += [SHELL_OPEN_COMMANDS["newshell"], RESIDENT_COMMAND]
+        elif token.startswith("C:"):
+            commands += [SHELL_OPEN_COMMANDS[token.split(":")[1]], SHELL_WORKLOAD_COMMAND]
+    return tuple(dict.fromkeys(commands))

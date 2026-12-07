@@ -184,6 +184,45 @@ def test_gate_admits_only_genuine_bound_disposable_qualification(monkeypatch):
     assert gate(forged_plan, _GateAdapter("genuine")) is False
 
 
+def _scope(plan: Any, commands: tuple[str, ...] = GRANTED) -> None:
+    from atestframework.admit.registered_binding import enforce_objective_grant_scope
+
+    spec = _spec()
+    defn = load_and_validate(spec)
+    if plan != "P1":
+        defn = SimpleNamespace(
+            prepare=defn.prepare, cleanup=defn.cleanup,
+            required_capabilities=defn.required_capabilities,
+            execute=(Operation(op="qualify_execution_environment", args={"plan": plan}),),
+        )
+    registration = SimpleNamespace(permitted_adapters=("disposable_lifecycle",),
+                                   machine_id="amigaos31-a4000-indep-x")
+    grant = _receipt(allowed_commands=commands,
+                     permitted_capabilities=tuple(spec["required_capabilities"])).objective_grant
+    enforce_objective_grant_scope(registration, grant, defn, adapter_name="disposable_lifecycle")
+
+
+def test_host_grant_scope_admits_a_plan_whose_commands_are_granted():
+    _scope("P1")
+    _scope("P2-newcli")
+
+
+@pytest.mark.parametrize(
+    "plan, commands, message",
+    [
+        ("P1", ("C:Avail", "NewShell", "C:Avail >NIL:"), "C:Resident"),
+        ("P2-newcli", ("C:Avail", "C:Avail >NIL:", "NewShell"), "NewCLI"),
+        ("P9", GRANTED, "not pre-registered"),
+        (None, GRANTED, "not pre-registered"),
+    ],
+)
+def test_host_grant_scope_refuses_ungranted_or_unregistered_plans(plan, commands, message):
+    from atestframework.admit.disposable_registry import TargetAdmissionError
+
+    with pytest.raises(TargetAdmissionError, match=message):
+        _scope(plan, commands)
+
+
 # --------------------------------------------------------------------------
 # Requester sequences against a fake Workbench
 # --------------------------------------------------------------------------

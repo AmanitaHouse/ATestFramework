@@ -25,7 +25,7 @@ The operation is `qualify_execution_environment` with the single argument `plan`
 - on a fresh disposable target provisioned with `--permit-environment-qualification`;
 - inside the target's `ManagedSession`, through the registered loopback binding (Stage 1 gate `_verified_environment_qualification_ownership`);
 - as the only execute operation of the definition;
-- when every command text the plan types is in the objective grant's `allowed_commands` (`require_admitted_plan`).
+- when every command text the plan types is in the objective grant's `allowed_commands`. This is checked on the host before contact (`enforce_objective_grant_scope`) and again when the adapter binds the run scope (`require_admitted_plan`).
 
 | Sequence | What it does | Exact text typed |
 | --- | --- | --- |

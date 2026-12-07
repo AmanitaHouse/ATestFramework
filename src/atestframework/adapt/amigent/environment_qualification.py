@@ -20,16 +20,21 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-from atestframework.qualification_plans import PLANS, SHELL_OPEN_COMMANDS, STABILITY_CYCLES
+from atestframework.qualification_plans import (
+    PLANS,
+    REQUESTER_DIAGNOSTIC_COMMAND,
+    RESIDENT_COMMAND,
+    SHELL_OPEN_COMMANDS,
+    SHELL_WORKLOAD_COMMAND,
+    STABILITY_CYCLES,
+    plan_commands,
+)
 
 QUALIFICATION_OP = "qualify_execution_environment"
 QUALIFICATION_CAPABILITY = "diag.environment_qualification"
 QUALIFICATION_SCHEMA = "atestframework.environment_qualification.v1"
 
 REQUESTER_MENU_PATH = "Workbench/Execute command..."
-REQUESTER_DIAGNOSTIC_COMMAND = "C:Avail >NIL:"
-SHELL_WORKLOAD_COMMAND = "C:Avail"
-RESIDENT_COMMAND = "C:Resident"
 STABILITY_TOLERANCE_BYTES = 64
 # Halt further steps if free memory falls this far below the Stage 3 baseline.
 MEMORY_SAFETY_MARGIN_BYTES = 1024 * 1024
@@ -70,19 +75,6 @@ def parse_plan(plan_id: str) -> tuple[PlanStep, ...]:
             raise ValueError(f"malformed plan step {token!r}")
         steps.append(PlanStep(kind="C", shell=shell, cycles=int(cycles)))
     return tuple(steps)
-
-
-def plan_commands(plan_id: str) -> tuple[str, ...]:
-    """Every command text a plan types, for grant scope checks."""
-    commands: list[str] = []
-    for step in parse_plan(plan_id):
-        if step.kind == "B":
-            commands.append(REQUESTER_DIAGNOSTIC_COMMAND)
-        elif step.kind == "C":
-            commands += [step.shell_open_command, SHELL_WORKLOAD_COMMAND]
-        elif step.kind == "R":
-            commands += [SHELL_OPEN_COMMANDS["newshell"], RESIDENT_COMMAND]
-    return tuple(dict.fromkeys(commands))
 
 
 def require_admitted_plan(plan_id: Any, allowed_commands: Iterable[str]) -> tuple[PlanStep, ...]:
