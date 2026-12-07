@@ -1,0 +1,208 @@
+{
+ "schema": "atestframework.evidence.host_authority_portability.v1",
+ "note": "Genuine Windows platform probe (scratch folder ATestFramework-portability-probe, removed afterwards): per-user folder resolution, package identity, where new and modified files land, and which copy packaged readers see. 'physical' is observed by an unpackaged process.",
+ "captured": "2026-12-07",
+ "data": [
+  {
+   "tag": "conv-3.12",
+   "sys_executable": "%USERPROFILE%\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\python\\python.exe",
+   "version": "3.12.14",
+   "identity": {
+    "packaged": false,
+    "rc": 15700
+   },
+   "known_folder_local_appdata": "%USERPROFILE%\\AppData\\Local",
+   "env_LOCALAPPDATA": "%USERPROFILE%\\AppData\\Local",
+   "a_new_file_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\conv-3.12\\new-dir\\created.txt",
+   "a_resolve": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\conv-3.12\\new-dir\\created.txt",
+   "b_existing_read": "REAL-EXISTING",
+   "b_existing_final_path_before": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\conv-3.12\\existing\\existing.txt",
+   "b_existing_final_path_after": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\conv-3.12\\existing\\existing.txt",
+   "c_new_in_existing_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\conv-3.12\\existing\\new-in-existing.txt",
+   "d_shadow_read": "REAL",
+   "d_shadow_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\conv-3.12\\shadow\\anchor.txt",
+   "d_listdir": [
+    "anchor.txt"
+   ],
+   "e_anchor_sha256": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+   "e_anchor_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+   "e_anchor_stat": [
+    11684663472397965317,
+    27021597764734388,
+    1246
+   ],
+   "f_private_atestframework_dirs": [],
+   "f_unreadable_packages": [],
+   "physical": {
+    "a_real_exists": true,
+    "a_private_exists": false,
+    "b_real_content": "REAL-EXISTING|modified-by-conv-3.12\r|",
+    "b_private_exists": false,
+    "c_real_exists": true,
+    "c_private_exists": false
+   }
+  },
+  {
+   "tag": "conv-3.13",
+   "sys_executable": "C:\\Program Files\\dotnet\\packs\\Microsoft.NET.Runtime.Emscripten.6.0.2.Python.win-x64\\11.0.0\\tools\\python.exe",
+   "version": "3.13.3",
+   "identity": {
+    "packaged": false,
+    "rc": 15700
+   },
+   "known_folder_local_appdata": "%USERPROFILE%\\AppData\\Local",
+   "env_LOCALAPPDATA": "%USERPROFILE%\\AppData\\Local",
+   "a_new_file_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\conv-3.13\\new-dir\\created.txt",
+   "a_resolve": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\conv-3.13\\new-dir\\created.txt",
+   "b_existing_read": "REAL-EXISTING",
+   "b_existing_final_path_before": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\conv-3.13\\existing\\existing.txt",
+   "b_existing_final_path_after": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\conv-3.13\\existing\\existing.txt",
+   "c_new_in_existing_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\conv-3.13\\existing\\new-in-existing.txt",
+   "d_shadow_read": "REAL",
+   "d_shadow_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\conv-3.13\\shadow\\anchor.txt",
+   "d_listdir": [
+    "anchor.txt"
+   ],
+   "e_anchor_sha256": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+   "e_anchor_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+   "e_anchor_stat": [
+    11684663472397965317,
+    27021597764734388,
+    1246
+   ],
+   "f_private_atestframework_dirs": [],
+   "f_unreadable_packages": [],
+   "physical": {
+    "a_real_exists": true,
+    "a_private_exists": false,
+    "b_real_content": "REAL-EXISTING|modified-by-conv-3.13\r|",
+    "b_private_exists": false,
+    "c_real_exists": true,
+    "c_private_exists": false
+   }
+  },
+  {
+   "tag": "store-alias",
+   "sys_executable": "%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\python.exe",
+   "version": "3.13.14",
+   "identity": {
+    "packaged": true,
+    "rc": 0,
+    "full_name": "PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0",
+    "family_name": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0"
+   },
+   "known_folder_local_appdata": "%USERPROFILE%\\AppData\\Local",
+   "env_LOCALAPPDATA": "%USERPROFILE%\\AppData\\Local",
+   "a_new_file_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\Local\\ATestFramework-portability-probe\\store-alias\\new-dir\\created.txt",
+   "a_resolve": "%USERPROFILE%\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\Local\\ATestFramework-portability-probe\\store-alias\\new-dir\\created.txt",
+   "b_existing_read": "REAL-EXISTING",
+   "b_existing_final_path_before": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\store-alias\\existing\\existing.txt",
+   "b_existing_final_path_after": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\store-alias\\existing\\existing.txt",
+   "c_new_in_existing_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\store-alias\\existing\\new-in-existing.txt",
+   "d_shadow_read": "PACKAGE-PRIVATE",
+   "d_shadow_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\Local\\ATestFramework-portability-probe\\store-alias\\shadow\\anchor.txt",
+   "d_listdir": [
+    "anchor.txt"
+   ],
+   "e_anchor_sha256": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+   "e_anchor_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+   "e_anchor_stat": [
+    11684663472397965317,
+    27021597764734388,
+    1246
+   ],
+   "f_private_atestframework_dirs": [],
+   "f_unreadable_packages": [],
+   "physical": {
+    "a_real_exists": false,
+    "a_private_exists": true,
+    "b_real_content": "REAL-EXISTING|modified-by-store-alias\r|",
+    "b_private_exists": false,
+    "c_real_exists": true,
+    "c_private_exists": false
+   }
+  },
+  {
+   "tag": "store-direct",
+   "sys_executable": "%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\python.exe",
+   "version": "3.13.14",
+   "identity": {
+    "packaged": true,
+    "rc": 0,
+    "full_name": "PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0",
+    "family_name": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0"
+   },
+   "known_folder_local_appdata": "%USERPROFILE%\\AppData\\Local",
+   "env_LOCALAPPDATA": "%USERPROFILE%\\AppData\\Local",
+   "a_new_file_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\Local\\ATestFramework-portability-probe\\store-direct\\new-dir\\created.txt",
+   "a_resolve": "%USERPROFILE%\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\Local\\ATestFramework-portability-probe\\store-direct\\new-dir\\created.txt",
+   "b_existing_read": "REAL-EXISTING",
+   "b_existing_final_path_before": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\store-direct\\existing\\existing.txt",
+   "b_existing_final_path_after": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\store-direct\\existing\\existing.txt",
+   "c_new_in_existing_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\store-direct\\existing\\new-in-existing.txt",
+   "d_shadow_read": "PACKAGE-PRIVATE",
+   "d_shadow_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\Local\\ATestFramework-portability-probe\\store-direct\\shadow\\anchor.txt",
+   "d_listdir": [
+    "anchor.txt"
+   ],
+   "e_anchor_sha256": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+   "e_anchor_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+   "e_anchor_stat": [
+    11684663472397965317,
+    27021597764734388,
+    1246
+   ],
+   "f_private_atestframework_dirs": [],
+   "f_unreadable_packages": [],
+   "physical": {
+    "a_real_exists": false,
+    "a_private_exists": true,
+    "b_real_content": "REAL-EXISTING|modified-by-store-direct\r|",
+    "b_private_exists": false,
+    "c_real_exists": true,
+    "c_private_exists": false
+   }
+  },
+  {
+   "tag": "store-venv",
+   "sys_executable": "<apolloexplorer>\\atest\\.venv-win\\Scripts\\python.exe",
+   "version": "3.13.14",
+   "identity": {
+    "packaged": true,
+    "rc": 0,
+    "full_name": "PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0",
+    "family_name": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0"
+   },
+   "known_folder_local_appdata": "%USERPROFILE%\\AppData\\Local",
+   "env_LOCALAPPDATA": "%USERPROFILE%\\AppData\\Local",
+   "a_new_file_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\Local\\ATestFramework-portability-probe\\store-venv\\new-dir\\created.txt",
+   "a_resolve": "%USERPROFILE%\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\Local\\ATestFramework-portability-probe\\store-venv\\new-dir\\created.txt",
+   "b_existing_read": "REAL-EXISTING",
+   "b_existing_final_path_before": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\store-venv\\existing\\existing.txt",
+   "b_existing_final_path_after": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\store-venv\\existing\\existing.txt",
+   "c_new_in_existing_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-probe\\store-venv\\existing\\new-in-existing.txt",
+   "d_shadow_read": "PACKAGE-PRIVATE",
+   "d_shadow_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\Local\\ATestFramework-portability-probe\\store-venv\\shadow\\anchor.txt",
+   "d_listdir": [
+    "anchor.txt"
+   ],
+   "e_anchor_sha256": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+   "e_anchor_final_path": "\\\\?\\%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+   "e_anchor_stat": [
+    11684663472397965317,
+    27021597764734388,
+    1246
+   ],
+   "f_private_atestframework_dirs": [],
+   "f_unreadable_packages": [],
+   "physical": {
+    "a_real_exists": false,
+    "a_private_exists": true,
+    "b_real_content": "REAL-EXISTING|modified-by-store-venv\r|",
+    "b_private_exists": false,
+    "c_real_exists": true,
+    "c_private_exists": false
+   }
+  }
+ ]
+}

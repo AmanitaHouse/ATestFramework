@@ -1,0 +1,649 @@
+{
+ "schema": "atestframework.evidence.host_authority_portability.v1",
+ "note": "Genuine host verification of the corrected implementation. Scratch phases (s1-s5) use the scratch authority folder ATestFramework-portability-scratch and reproduce the discovered virtualisation with the pre-correction write sequence; 'real' entries are read-only checks of the installed anchor under every available interpreter.",
+ "captured": "2026-12-07",
+ "data": {
+  "anchor_sha256_before": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+  "s1_conventional_establish": {
+   "phase": "scratch-establish",
+   "tag": "conventional-3.12.14",
+   "version": "3.12.14",
+   "scratch_anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+   "interpreter_package_family": null,
+   "establish": {
+    "outcome": "OK",
+    "value": "%USERPROFILE%\\AppData\\Local\\Temp\\portability-scratch\\registry"
+   }
+  },
+  "s1_physical": {
+   "real": true,
+   "private": false
+  },
+  "s2_load": [
+   {
+    "phase": "scratch-load",
+    "tag": "conventional-3.12.14",
+    "version": "3.12.14",
+    "scratch_anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+    "interpreter_package_family": null,
+    "location": {
+     "outcome": "OK",
+     "value": {
+      "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+      "interpreter": "%USERPROFILE%\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\python\\python.exe",
+      "interpreter_package_family": null,
+      "package_private_authority_copies": []
+     }
+    },
+    "load": {
+     "outcome": "OK",
+     "value": "%USERPROFILE%\\AppData\\Local\\Temp\\portability-scratch\\registry"
+    },
+    "anchor_sha256_as_read": "6c6b41fd516c5d60e3e3f166d99b4028390c00e9dee1f8aa4961bc8a7b58db84",
+    "anchor_final_path_as_read": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json"
+   },
+   {
+    "phase": "scratch-load",
+    "tag": "conventional-3.13.3",
+    "version": "3.13.3",
+    "scratch_anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+    "interpreter_package_family": null,
+    "location": {
+     "outcome": "OK",
+     "value": {
+      "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+      "interpreter": "C:\\Program Files\\dotnet\\packs\\Microsoft.NET.Runtime.Emscripten.6.0.2.Python.win-x64\\11.0.0\\tools\\python.exe",
+      "interpreter_package_family": null,
+      "package_private_authority_copies": []
+     }
+    },
+    "load": {
+     "outcome": "OK",
+     "value": "%USERPROFILE%\\AppData\\Local\\Temp\\portability-scratch\\registry"
+    },
+    "anchor_sha256_as_read": "6c6b41fd516c5d60e3e3f166d99b4028390c00e9dee1f8aa4961bc8a7b58db84",
+    "anchor_final_path_as_read": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json"
+   },
+   {
+    "phase": "scratch-load",
+    "tag": "conventional-3.11.4",
+    "version": "3.11.4",
+    "scratch_anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+    "interpreter_package_family": null,
+    "location": {
+     "outcome": "OK",
+     "value": {
+      "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+      "interpreter": "C:\\Program Files\\dotnet\\packs\\Microsoft.NET.Runtime.Emscripten.3.1.56.Python.win-x64\\10.0.5\\tools\\python.exe",
+      "interpreter_package_family": null,
+      "package_private_authority_copies": []
+     }
+    },
+    "load": {
+     "outcome": "OK",
+     "value": "%USERPROFILE%\\AppData\\Local\\Temp\\portability-scratch\\registry"
+    },
+    "anchor_sha256_as_read": "6c6b41fd516c5d60e3e3f166d99b4028390c00e9dee1f8aa4961bc8a7b58db84",
+    "anchor_final_path_as_read": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json"
+   },
+   {
+    "phase": "scratch-load",
+    "tag": "store-alias",
+    "version": "3.13.14",
+    "scratch_anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+    "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+    "location": {
+     "outcome": "OK",
+     "value": {
+      "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+      "interpreter": "%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\python.exe",
+      "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+      "package_private_authority_copies": []
+     }
+    },
+    "load": {
+     "outcome": "OK",
+     "value": "%USERPROFILE%\\AppData\\Local\\Temp\\portability-scratch\\registry"
+    },
+    "anchor_sha256_as_read": "6c6b41fd516c5d60e3e3f166d99b4028390c00e9dee1f8aa4961bc8a7b58db84",
+    "anchor_final_path_as_read": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json"
+   },
+   {
+    "phase": "scratch-load",
+    "tag": "store-direct",
+    "version": "3.13.14",
+    "scratch_anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+    "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+    "location": {
+     "outcome": "OK",
+     "value": {
+      "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+      "interpreter": "%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\python.exe",
+      "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+      "package_private_authority_copies": []
+     }
+    },
+    "load": {
+     "outcome": "OK",
+     "value": "%USERPROFILE%\\AppData\\Local\\Temp\\portability-scratch\\registry"
+    },
+    "anchor_sha256_as_read": "6c6b41fd516c5d60e3e3f166d99b4028390c00e9dee1f8aa4961bc8a7b58db84",
+    "anchor_final_path_as_read": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json"
+   },
+   {
+    "phase": "scratch-load",
+    "tag": "store-venv",
+    "version": "3.13.14",
+    "scratch_anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+    "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+    "location": {
+     "outcome": "OK",
+     "value": {
+      "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+      "interpreter": "<apolloexplorer>\\atest\\.venv-win\\Scripts\\python.exe",
+      "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+      "package_private_authority_copies": []
+     }
+    },
+    "load": {
+     "outcome": "OK",
+     "value": "%USERPROFILE%\\AppData\\Local\\Temp\\portability-scratch\\registry"
+    },
+    "anchor_sha256_as_read": "6c6b41fd516c5d60e3e3f166d99b4028390c00e9dee1f8aa4961bc8a7b58db84",
+    "anchor_final_path_as_read": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json"
+   }
+  ],
+  "s3_store_establish": {
+   "phase": "scratch-establish",
+   "tag": "store-alias",
+   "version": "3.13.14",
+   "scratch_anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+   "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+   "establish": {
+    "outcome": "REFUSED",
+    "reason": "this interpreter runs inside the Windows app package 'PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0', whose writes under the per-user folder may be redirected to a package-private copy; host admission authority cannot be established from it. Use a conventional (unpackaged) Python interpreter"
+   }
+  },
+  "s4_store_legacy_write": {
+   "phase": "scratch-legacy-write",
+   "tag": "store-alias",
+   "version": "3.13.14",
+   "scratch_anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+   "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+   "legacy_write_final_path": "%USERPROFILE%\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json"
+  },
+  "s4_physical": {
+   "real": false,
+   "private": true
+  },
+  "s5_conflict": [
+   {
+    "phase": "scratch-conflict",
+    "tag": "conventional-3.13.3",
+    "version": "3.13.3",
+    "scratch_anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+    "interpreter_package_family": null,
+    "location": {
+     "outcome": "REFUSED",
+     "reason": "package-private host admission authority location(s) ['%USERPROFILE%\\\\AppData\\\\Local\\\\Packages\\\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\\\LocalCache\\\\Local\\\\ATestFramework-portability-scratch'] conflict with the per-user anchor %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json: packaged interpreters would read them instead of the anchor; refused until they are removed"
+    },
+    "load": {
+     "outcome": "REFUSED",
+     "reason": "package-private host admission authority location(s) ['%USERPROFILE%\\\\AppData\\\\Local\\\\Packages\\\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\\\LocalCache\\\\Local\\\\ATestFramework-portability-scratch'] conflict with the per-user anchor %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json: packaged interpreters would read them instead of the anchor; refused until they are removed"
+    },
+    "establish": {
+     "outcome": "REFUSED",
+     "reason": "package-private host admission authority location(s) ['%USERPROFILE%\\\\AppData\\\\Local\\\\Packages\\\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\\\LocalCache\\\\Local\\\\ATestFramework-portability-scratch'] conflict with the per-user anchor %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json: packaged interpreters would read them instead of the anchor; refused until they are removed"
+    },
+    "load_without_copy_scan": {
+     "outcome": "REFUSED",
+     "reason": "no authoritative host registry is established on this host (anchor %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json absent); disposable admission refused"
+    }
+   },
+   {
+    "phase": "scratch-conflict",
+    "tag": "store-venv",
+    "version": "3.13.14",
+    "scratch_anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+    "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+    "location": {
+     "outcome": "REFUSED",
+     "reason": "package-private host admission authority location(s) ['%USERPROFILE%\\\\AppData\\\\Local\\\\Packages\\\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\\\LocalCache\\\\Local\\\\ATestFramework-portability-scratch'] conflict with the per-user anchor %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json: packaged interpreters would read them instead of the anchor; refused until they are removed"
+    },
+    "load": {
+     "outcome": "REFUSED",
+     "reason": "package-private host admission authority location(s) ['%USERPROFILE%\\\\AppData\\\\Local\\\\Packages\\\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\\\LocalCache\\\\Local\\\\ATestFramework-portability-scratch'] conflict with the per-user anchor %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json: packaged interpreters would read them instead of the anchor; refused until they are removed"
+    },
+    "establish": {
+     "outcome": "REFUSED",
+     "reason": "package-private host admission authority location(s) ['%USERPROFILE%\\\\AppData\\\\Local\\\\Packages\\\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\\\LocalCache\\\\Local\\\\ATestFramework-portability-scratch'] conflict with the per-user anchor %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json: packaged interpreters would read them instead of the anchor; refused until they are removed"
+    },
+    "load_without_copy_scan": {
+     "outcome": "REFUSED",
+     "reason": "host admission authority %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json resolves to %USERPROFILE%\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json, not the per-user anchor location %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json; redirected anchors (file system virtualisation, links or junctions) are refused"
+    }
+   },
+   {
+    "phase": "scratch-conflict",
+    "tag": "store-direct",
+    "version": "3.13.14",
+    "scratch_anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json",
+    "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+    "location": {
+     "outcome": "REFUSED",
+     "reason": "package-private host admission authority location(s) ['%USERPROFILE%\\\\AppData\\\\Local\\\\Packages\\\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\\\LocalCache\\\\Local\\\\ATestFramework-portability-scratch'] conflict with the per-user anchor %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json: packaged interpreters would read them instead of the anchor; refused until they are removed"
+    },
+    "load": {
+     "outcome": "REFUSED",
+     "reason": "package-private host admission authority location(s) ['%USERPROFILE%\\\\AppData\\\\Local\\\\Packages\\\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\\\LocalCache\\\\Local\\\\ATestFramework-portability-scratch'] conflict with the per-user anchor %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json: packaged interpreters would read them instead of the anchor; refused until they are removed"
+    },
+    "establish": {
+     "outcome": "REFUSED",
+     "reason": "package-private host admission authority location(s) ['%USERPROFILE%\\\\AppData\\\\Local\\\\Packages\\\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\\\LocalCache\\\\Local\\\\ATestFramework-portability-scratch'] conflict with the per-user anchor %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json: packaged interpreters would read them instead of the anchor; refused until they are removed"
+    },
+    "load_without_copy_scan": {
+     "outcome": "REFUSED",
+     "reason": "host admission authority %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json resolves to %USERPROFILE%\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json, not the per-user anchor location %USERPROFILE%\\AppData\\Local\\ATestFramework-portability-scratch\\host-admission-authority.json; redirected anchors (file system virtualisation, links or junctions) are refused"
+    }
+   }
+  ],
+  "s5_physical_after": {
+   "real": false,
+   "private": true
+  },
+  "scratch_cleanup": {
+   "real": false,
+   "private": false,
+   "base": false
+  },
+  "real": [
+   {
+    "phase": "real",
+    "tag": "conventional-3.12.14",
+    "version": "3.12.14",
+    "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "interpreter_package_family": null,
+    "package_private_authority_copies": [],
+    "anchor_sha256_as_read": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+    "anchor_final_path_as_read": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "load": {
+     "outcome": "OK",
+     "value": {
+      "schema": "atestframework.host_admission_authority.v1",
+      "registry_root": "<repo>\\.atestframework\\host-state\\target-registry",
+      "established_at": "2026-12-07T02:24:57Z",
+      "protected_targets": [
+       {
+        "machine_id": "disposable-amigaos-a4000",
+        "endpoint_port": 16801,
+        "authoritative_disposition_dir": "<repo>\\.atestframework\\host-state\\disposable-lifecycle-acceptance\\disposition",
+        "config_paths": [
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-shell-route-disposable.uae",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-R92-disposable.uae",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-R94-disposable.uae"
+        ],
+        "writable_paths": [
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\disposable-r92-a4000\\DH0",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\disposable-r92-a4000\\DH1"
+        ],
+        "emulator_kind": "winuae"
+       }
+      ]
+     }
+    },
+    "registry_root": "<repo>\\.atestframework\\host-state\\target-registry",
+    "admission": {
+     "disposable-amigaos-a4000": "REFUSED: protected target 'disposable-amigaos-a4000' refused before launch: target disposable-amigaos-a4000 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=9468088, final=9258360) [run 289d6efd-47ce-4180-87c8-0d5f14abb998]",
+     "amigaos31-a4000-indep-1": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-1': target amigaos31-a4000-indep-1 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-2": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-2': target amigaos31-a4000-indep-2 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-3": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-3': target amigaos31-a4000-indep-3 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-4": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-4': target amigaos31-a4000-indep-4 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-5": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-5': target amigaos31-a4000-indep-5 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused"
+    },
+    "alternative_registry_root": {
+     "outcome": "REFUSED",
+     "reason": "consumer-supplied registry location '<repo>\\\\examples' is not the authoritative host registry '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; consumer-supplied registry locations cannot establish admission authority"
+    },
+    "environment_registry_override": {
+     "outcome": "REFUSED",
+     "reason": "environment ATEST_TARGET_REGISTRY_DIR registry location '<repo>\\\\examples' is not the authoritative host registry '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; consumer-supplied registry locations cannot establish admission authority"
+    },
+    "re_anchoring": {
+     "outcome": "REFUSED",
+     "reason": "host admission authority already anchored to '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; re-anchoring to '<repo>\\\\examples' refused"
+    },
+    "verify_only": {
+     "exit": 0,
+     "status": "verified",
+     "installation": "existing_anchor_retained",
+     "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+     "interpreter_package_family": null,
+     "error": null
+    }
+   },
+   {
+    "phase": "real",
+    "tag": "conventional-3.13.3",
+    "version": "3.13.3",
+    "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "interpreter_package_family": null,
+    "package_private_authority_copies": [],
+    "anchor_sha256_as_read": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+    "anchor_final_path_as_read": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "load": {
+     "outcome": "OK",
+     "value": {
+      "schema": "atestframework.host_admission_authority.v1",
+      "registry_root": "<repo>\\.atestframework\\host-state\\target-registry",
+      "established_at": "2026-12-07T02:24:57Z",
+      "protected_targets": [
+       {
+        "machine_id": "disposable-amigaos-a4000",
+        "endpoint_port": 16801,
+        "authoritative_disposition_dir": "<repo>\\.atestframework\\host-state\\disposable-lifecycle-acceptance\\disposition",
+        "config_paths": [
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-shell-route-disposable.uae",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-R92-disposable.uae",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-R94-disposable.uae"
+        ],
+        "writable_paths": [
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\disposable-r92-a4000\\DH0",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\disposable-r92-a4000\\DH1"
+        ],
+        "emulator_kind": "winuae"
+       }
+      ]
+     }
+    },
+    "registry_root": "<repo>\\.atestframework\\host-state\\target-registry",
+    "admission": {
+     "disposable-amigaos-a4000": "REFUSED: protected target 'disposable-amigaos-a4000' refused before launch: target disposable-amigaos-a4000 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=9468088, final=9258360) [run 289d6efd-47ce-4180-87c8-0d5f14abb998]",
+     "amigaos31-a4000-indep-1": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-1': target amigaos31-a4000-indep-1 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-2": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-2': target amigaos31-a4000-indep-2 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-3": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-3': target amigaos31-a4000-indep-3 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-4": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-4': target amigaos31-a4000-indep-4 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-5": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-5': target amigaos31-a4000-indep-5 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused"
+    },
+    "alternative_registry_root": {
+     "outcome": "REFUSED",
+     "reason": "consumer-supplied registry location '<repo>\\\\examples' is not the authoritative host registry '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; consumer-supplied registry locations cannot establish admission authority"
+    },
+    "environment_registry_override": {
+     "outcome": "REFUSED",
+     "reason": "environment ATEST_TARGET_REGISTRY_DIR registry location '<repo>\\\\examples' is not the authoritative host registry '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; consumer-supplied registry locations cannot establish admission authority"
+    },
+    "re_anchoring": {
+     "outcome": "REFUSED",
+     "reason": "host admission authority already anchored to '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; re-anchoring to '<repo>\\\\examples' refused"
+    },
+    "verify_only": {
+     "exit": 0,
+     "status": "verified",
+     "installation": "existing_anchor_retained",
+     "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+     "interpreter_package_family": null,
+     "error": null
+    }
+   },
+   {
+    "phase": "real",
+    "tag": "conventional-3.11.4",
+    "version": "3.11.4",
+    "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "interpreter_package_family": null,
+    "package_private_authority_copies": [],
+    "anchor_sha256_as_read": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+    "anchor_final_path_as_read": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "load": {
+     "outcome": "OK",
+     "value": {
+      "schema": "atestframework.host_admission_authority.v1",
+      "registry_root": "<repo>\\.atestframework\\host-state\\target-registry",
+      "established_at": "2026-12-07T02:24:57Z",
+      "protected_targets": [
+       {
+        "machine_id": "disposable-amigaos-a4000",
+        "endpoint_port": 16801,
+        "authoritative_disposition_dir": "<repo>\\.atestframework\\host-state\\disposable-lifecycle-acceptance\\disposition",
+        "config_paths": [
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-shell-route-disposable.uae",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-R92-disposable.uae",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-R94-disposable.uae"
+        ],
+        "writable_paths": [
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\disposable-r92-a4000\\DH0",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\disposable-r92-a4000\\DH1"
+        ],
+        "emulator_kind": "winuae"
+       }
+      ]
+     }
+    },
+    "registry_root": "<repo>\\.atestframework\\host-state\\target-registry",
+    "admission": {
+     "disposable-amigaos-a4000": "REFUSED: protected target 'disposable-amigaos-a4000' refused before launch: target disposable-amigaos-a4000 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=9468088, final=9258360) [run 289d6efd-47ce-4180-87c8-0d5f14abb998]",
+     "amigaos31-a4000-indep-1": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-1': target amigaos31-a4000-indep-1 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-2": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-2': target amigaos31-a4000-indep-2 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-3": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-3': target amigaos31-a4000-indep-3 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-4": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-4': target amigaos31-a4000-indep-4 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-5": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-5': target amigaos31-a4000-indep-5 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused"
+    },
+    "alternative_registry_root": {
+     "outcome": "REFUSED",
+     "reason": "consumer-supplied registry location '<repo>\\\\examples' is not the authoritative host registry '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; consumer-supplied registry locations cannot establish admission authority"
+    },
+    "environment_registry_override": {
+     "outcome": "REFUSED",
+     "reason": "environment ATEST_TARGET_REGISTRY_DIR registry location '<repo>\\\\examples' is not the authoritative host registry '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; consumer-supplied registry locations cannot establish admission authority"
+    },
+    "re_anchoring": {
+     "outcome": "REFUSED",
+     "reason": "host admission authority already anchored to '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; re-anchoring to '<repo>\\\\examples' refused"
+    },
+    "verify_only": {
+     "exit": 0,
+     "status": "verified",
+     "installation": "existing_anchor_retained",
+     "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+     "interpreter_package_family": null,
+     "error": null
+    }
+   },
+   {
+    "phase": "real",
+    "tag": "store-alias",
+    "version": "3.13.14",
+    "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+    "package_private_authority_copies": [],
+    "anchor_sha256_as_read": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+    "anchor_final_path_as_read": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "load": {
+     "outcome": "OK",
+     "value": {
+      "schema": "atestframework.host_admission_authority.v1",
+      "registry_root": "<repo>\\.atestframework\\host-state\\target-registry",
+      "established_at": "2026-12-07T02:24:57Z",
+      "protected_targets": [
+       {
+        "machine_id": "disposable-amigaos-a4000",
+        "endpoint_port": 16801,
+        "authoritative_disposition_dir": "<repo>\\.atestframework\\host-state\\disposable-lifecycle-acceptance\\disposition",
+        "config_paths": [
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-shell-route-disposable.uae",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-R92-disposable.uae",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-R94-disposable.uae"
+        ],
+        "writable_paths": [
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\disposable-r92-a4000\\DH0",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\disposable-r92-a4000\\DH1"
+        ],
+        "emulator_kind": "winuae"
+       }
+      ]
+     }
+    },
+    "registry_root": "<repo>\\.atestframework\\host-state\\target-registry",
+    "admission": {
+     "disposable-amigaos-a4000": "REFUSED: protected target 'disposable-amigaos-a4000' refused before launch: target disposable-amigaos-a4000 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=9468088, final=9258360) [run 289d6efd-47ce-4180-87c8-0d5f14abb998]",
+     "amigaos31-a4000-indep-1": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-1': target amigaos31-a4000-indep-1 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-2": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-2': target amigaos31-a4000-indep-2 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-3": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-3': target amigaos31-a4000-indep-3 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-4": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-4': target amigaos31-a4000-indep-4 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-5": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-5': target amigaos31-a4000-indep-5 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused"
+    },
+    "alternative_registry_root": {
+     "outcome": "REFUSED",
+     "reason": "consumer-supplied registry location '<repo>\\\\examples' is not the authoritative host registry '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; consumer-supplied registry locations cannot establish admission authority"
+    },
+    "environment_registry_override": {
+     "outcome": "REFUSED",
+     "reason": "environment ATEST_TARGET_REGISTRY_DIR registry location '<repo>\\\\examples' is not the authoritative host registry '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; consumer-supplied registry locations cannot establish admission authority"
+    },
+    "re_anchoring": {
+     "outcome": "REFUSED",
+     "reason": "this interpreter runs inside the Windows app package 'PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0', whose writes under the per-user folder may be redirected to a package-private copy; host admission authority cannot be established from it. Use a conventional (unpackaged) Python interpreter"
+    },
+    "verify_only": {
+     "exit": 2,
+     "status": "refused",
+     "installation": null,
+     "anchor": null,
+     "interpreter_package_family": null,
+     "error": "this interpreter runs inside the Windows app package 'PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0', whose writes under the per-user folder may be redirected to a package-private copy; host admission authority cannot be established from it. Use a conventional (unpackaged) Python interpreter"
+    }
+   },
+   {
+    "phase": "real",
+    "tag": "store-direct",
+    "version": "3.13.14",
+    "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+    "package_private_authority_copies": [],
+    "anchor_sha256_as_read": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+    "anchor_final_path_as_read": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "load": {
+     "outcome": "OK",
+     "value": {
+      "schema": "atestframework.host_admission_authority.v1",
+      "registry_root": "<repo>\\.atestframework\\host-state\\target-registry",
+      "established_at": "2026-12-07T02:24:57Z",
+      "protected_targets": [
+       {
+        "machine_id": "disposable-amigaos-a4000",
+        "endpoint_port": 16801,
+        "authoritative_disposition_dir": "<repo>\\.atestframework\\host-state\\disposable-lifecycle-acceptance\\disposition",
+        "config_paths": [
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-shell-route-disposable.uae",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-R92-disposable.uae",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-R94-disposable.uae"
+        ],
+        "writable_paths": [
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\disposable-r92-a4000\\DH0",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\disposable-r92-a4000\\DH1"
+        ],
+        "emulator_kind": "winuae"
+       }
+      ]
+     }
+    },
+    "registry_root": "<repo>\\.atestframework\\host-state\\target-registry",
+    "admission": {
+     "disposable-amigaos-a4000": "REFUSED: protected target 'disposable-amigaos-a4000' refused before launch: target disposable-amigaos-a4000 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=9468088, final=9258360) [run 289d6efd-47ce-4180-87c8-0d5f14abb998]",
+     "amigaos31-a4000-indep-1": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-1': target amigaos31-a4000-indep-1 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-2": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-2': target amigaos31-a4000-indep-2 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-3": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-3': target amigaos31-a4000-indep-3 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-4": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-4': target amigaos31-a4000-indep-4 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-5": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-5': target amigaos31-a4000-indep-5 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused"
+    },
+    "alternative_registry_root": {
+     "outcome": "REFUSED",
+     "reason": "consumer-supplied registry location '<repo>\\\\examples' is not the authoritative host registry '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; consumer-supplied registry locations cannot establish admission authority"
+    },
+    "environment_registry_override": {
+     "outcome": "REFUSED",
+     "reason": "environment ATEST_TARGET_REGISTRY_DIR registry location '<repo>\\\\examples' is not the authoritative host registry '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; consumer-supplied registry locations cannot establish admission authority"
+    },
+    "re_anchoring": {
+     "outcome": "REFUSED",
+     "reason": "this interpreter runs inside the Windows app package 'PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0', whose writes under the per-user folder may be redirected to a package-private copy; host admission authority cannot be established from it. Use a conventional (unpackaged) Python interpreter"
+    },
+    "verify_only": {
+     "exit": 2,
+     "status": "refused",
+     "installation": null,
+     "anchor": null,
+     "interpreter_package_family": null,
+     "error": "this interpreter runs inside the Windows app package 'PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0', whose writes under the per-user folder may be redirected to a package-private copy; host admission authority cannot be established from it. Use a conventional (unpackaged) Python interpreter"
+    }
+   },
+   {
+    "phase": "real",
+    "tag": "store-venv",
+    "version": "3.13.14",
+    "anchor": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "interpreter_package_family": "PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0",
+    "package_private_authority_copies": [],
+    "anchor_sha256_as_read": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+    "anchor_final_path_as_read": "%USERPROFILE%\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "load": {
+     "outcome": "OK",
+     "value": {
+      "schema": "atestframework.host_admission_authority.v1",
+      "registry_root": "<repo>\\.atestframework\\host-state\\target-registry",
+      "established_at": "2026-12-07T02:24:57Z",
+      "protected_targets": [
+       {
+        "machine_id": "disposable-amigaos-a4000",
+        "endpoint_port": 16801,
+        "authoritative_disposition_dir": "<repo>\\.atestframework\\host-state\\disposable-lifecycle-acceptance\\disposition",
+        "config_paths": [
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-shell-route-disposable.uae",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-R92-disposable.uae",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\A4000Test-R94-disposable.uae"
+        ],
+        "writable_paths": [
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\disposable-r92-a4000\\DH0",
+         "<repo>\\.atestframework\\host-state\\physical-enablement\\disposable-r92-a4000\\DH1"
+        ],
+        "emulator_kind": "winuae"
+       }
+      ]
+     }
+    },
+    "registry_root": "<repo>\\.atestframework\\host-state\\target-registry",
+    "admission": {
+     "disposable-amigaos-a4000": "REFUSED: protected target 'disposable-amigaos-a4000' refused before launch: target disposable-amigaos-a4000 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=9468088, final=9258360) [run 289d6efd-47ce-4180-87c8-0d5f14abb998]",
+     "amigaos31-a4000-indep-1": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-1': target amigaos31-a4000-indep-1 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-2": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-2': target amigaos31-a4000-indep-2 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-3": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-3': target amigaos31-a4000-indep-3 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-4": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-4': target amigaos31-a4000-indep-4 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused",
+     "amigaos31-a4000-indep-5": "REFUSED: pre-launch admission refused for 'amigaos31-a4000-indep-5': target amigaos31-a4000-indep-5 was registered without durable disposition initialisation; its disposition cannot be distinguished from lost state and admission is refused"
+    },
+    "alternative_registry_root": {
+     "outcome": "REFUSED",
+     "reason": "consumer-supplied registry location '<repo>\\\\examples' is not the authoritative host registry '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; consumer-supplied registry locations cannot establish admission authority"
+    },
+    "environment_registry_override": {
+     "outcome": "REFUSED",
+     "reason": "environment ATEST_TARGET_REGISTRY_DIR registry location '<repo>\\\\examples' is not the authoritative host registry '<repo>\\\\.atestframework\\\\host-state\\\\target-registry'; consumer-supplied registry locations cannot establish admission authority"
+    },
+    "re_anchoring": {
+     "outcome": "REFUSED",
+     "reason": "this interpreter runs inside the Windows app package 'PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0', whose writes under the per-user folder may be redirected to a package-private copy; host admission authority cannot be established from it. Use a conventional (unpackaged) Python interpreter"
+    },
+    "verify_only": {
+     "exit": 2,
+     "status": "refused",
+     "installation": null,
+     "anchor": null,
+     "interpreter_package_family": null,
+     "error": "this interpreter runs inside the Windows app package 'PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0', whose writes under the per-user folder may be redirected to a package-private copy; host admission authority cannot be established from it. Use a conventional (unpackaged) Python interpreter"
+    }
+   }
+  ],
+  "anchor_sha256_after": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+  "installed_private_copy_absent": true,
+  "winuae_processes": 0
+ }
+}
