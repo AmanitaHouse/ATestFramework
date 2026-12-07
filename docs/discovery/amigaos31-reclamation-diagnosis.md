@@ -1,6 +1,6 @@
 # AmigaOS 3.1 Reclamation Diagnosis (A4000)
 
-> **Status:** Diagnosis executed under `AMIGAOS31_RECLAMATION_DIAGNOSIS` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md), [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md)); returned for independent merge review. Sections 1 to 3 (offline findings, corrections and the pre-registered plan) were committed and pushed as `f1faaea` **before** any emulator launch under this objective and are not revised after execution. Results are in section 4.
+> **Status:** Diagnosis executed under `AMIGAOS31_RECLAMATION_DIAGNOSIS` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md), [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md)); measured contributions accepted by the operator; returned for final merge review after the offline corrections in section 5. Sections 1 to 3 (offline findings, corrections and the pre-registered plan) were committed and pushed as `f1faaea` **before** any emulator launch under this objective and are not revised after execution. Results are in section 4. Section 5 supersedes the acquisition behaviour described in section 2.1 for future runs; the live evidence in section 4 is unchanged.
 > **Base revision:** `main` `1c9d85f` (PR #45, which closed `FRESH_DISPOSABLE_LIVE_ACCEPTANCE` with outcome `REJECTED`).
 > **Diagnostic only:** nothing in this record is an application acceptance result.
 
@@ -381,3 +381,80 @@ Discriminating further between "OS cache" and "one-time OS loss" needs either an
 ### 4.11 Conclusion
 
 The 1,480-byte shortfall reproduced consistently on earlier targets decomposes, on `indep-7`, into 120 bytes of incomplete framework cleanup (corrected) and 1,360 bytes retained once by the first Shell creation (OS allocation or caching, by inference; structure unidentified). With the correction, this workload still exceeds the unchanged 64-byte tolerance by the first-Shell amount whenever the route is the first Shell after the baseline. This record makes no functional acceptance claim. Any acceptance run needs a separately authorised target and objective. How to treat a one-time OS allocation made by the route itself is a requirements question for the operator. It is not resolved here, and the tolerance and baseline remain unchanged.
+
+---
+
+## 5. Post-review workspace ownership corrections (offline only)
+
+An independent source review of PR #46 raised two workspace ownership questions. Both are corrected in `DisposableLifecycleAdapter`. The corrections were verified offline only. No emulator was launched and no target was contacted, so the live evidence in section 4 was produced by the earlier behaviour and is unchanged.
+
+### 5.1 Findings (verified in the code at `fc821ce`)
+
+1. **Creation without established ownership.** When the `RAM:` listing failed, `_acquire_workspace_parent` still ran `MakeDir RAM:atest`. If that succeeded, the parent was recorded as `created_ownership_unestablished` and deliberately retained. The framework could therefore create a resource it could never take responsibility for removing.
+2. **Leaf tracked late.** The leaf directory was registered as owned only after the marker write succeeded. If that write failed, the leaf this run had created was not registered. The runner's declared `rmdir` was then refused as "unowned", and the parent was retained as non-empty. In addition, neither the leaf `MakeDir` nor the marker write converted target errors, so a raw exception left Stage 4 without any cleanup (`INTERRUPTED`). A target refusal when deleting the owned leaf also escaped as a raw exception rather than a cleanup failure.
+
+### 5.2 Corrections
+
+| Point | Behaviour now |
+| --- | --- |
+| Parent acquisition | `RAM:` is listed first. If the listing fails, contains an entry without a name, or shows `atest` as something other than a directory, preparation is **refused before any mutation** (`refused_ownership_unavailable`). Present → `pre_existing_not_owned`. Absent → `MakeDir`; on success it is tracked **immediately** (`created_owned`). If `MakeDir` fails, its effect is unknown: the outcome is `mkdir_failed_ownership_unestablished`, the parent is never removed, and preparation stops |
+| Leaf acquisition | When the parent was created by this run, the leaf is absent by construction. When the parent pre-existed, it is listed first: a failed or ambiguous listing, or an existing leaf, refuses preparation before mutation (`refused_ownership_unavailable`, `refused_pre_existing`). On successful `MakeDir`, the leaf is tracked as owned **immediately**, before the marker is written. A failed `MakeDir` is recorded as `mkdir_failed_ownership_unestablished` and the leaf is never removed |
+| Marker write failure | Converted to `AdapterError`, so the runner's Stage 4 handling runs the declared, authorised cleanup of exactly what was acquired |
+| Declared cleanup of a never-created leaf | Skipped and recorded (`not_acquired_skipped`) when this run never created it, for example after a refusal before mutation or with a pre-existing leaf. Any other unowned path is still refused with "refusing cleanup of unowned path" |
+| Owned leaf deletion refused by the target | Raised as `CleanupError`, so the run records `CLEANUP_FAILED` and taints the target. Contents are never removed recursively. Communications errors keep their existing path |
+| Verification | `verify_cleanup` fails while any path whose creation had an unknown effect is recorded ("workspace ownership unestablished after failed creation"). The reclaim calculation, baseline and 64-byte tolerance are unchanged |
+
+Every acquisition and release outcome is reported in the `workspace_parent` payload (`events`, `leaf_events`, `ownership_unestablished`). There are no application-specific exceptions.
+
+### 5.3 Regression coverage (`tests/unit/test_reclamation_diagnostic.py`)
+
+The partial-preparation tests drive the runner's own Stage 4 failure path: `prepare` raises, then `LifecycleRunner._attempt_cleanup` runs the declared `rmdir` from the diagnostic specification and the cleanup verification. Each test asserts the resulting cleanup disposition and taint.
+
+| Case | Asserted outcome |
+| --- | --- |
+| `RAM:` listing fails; malformed listing; `RAM:atest` is a file | No mutation at all; `refused_ownership_unavailable`; the foreign file is preserved; cleanup `CLEAN`, not tainted |
+| Pre-existing parent whose contents cannot be listed | No mutation; parent preserved; `CLEAN` |
+| Pre-existing parent and leaf, with foreign content | Refused (`refused_pre_existing`); nothing deleted; `CLEAN` |
+| Marker write fails after the parent and leaf are created | Leaf tracked at creation; leaf, then parent, removed; `CLEAN` |
+| Marker write fails under a pre-existing parent | Only the owned leaf is removed; the pre-existing parent and its file are preserved; `CLEAN` |
+| Marker write fails leaving a temporary file in the leaf | Failed cleanup: nothing removed recursively; leaf and parent remain owned; `CLEANUP_FAILED`, tainted |
+| Leaf `MakeDir` fails, without effect or after creating | Leaf never removed; `CLEANUP_FAILED`, tainted |
+| Parent `MakeDir` fails after creating | Parent never removed; `CLEANUP_FAILED`, tainted |
+| Undeclared unowned path in cleanup | Still refused; nothing deleted |
+| Existing cases | Unchanged: created and removed; pre-existing never claimed; non-empty owned parent retained and failing; released on the cleanup refusal path; owned leaf retained (now `CleanupError`) when not empty; the 1,480-byte delta still fails at tolerance 64 |
+
+The full suite passes on Windows (git-identity bash tests deselected for environmental reasons) and under WSL. CI results are recorded in PR #46.
+
+---
+
+## 6. Operator review outcome and reclamation policy direction
+
+**Accepted (operator, 2026-12-07):**
+
+- The measured contributions: 120 bytes from the retained `RAM:atest` parent, a genuine framework cleanup defect, and 1,360 bytes localised to the first Shell-opening sequence, before `C:Avail` executes.
+- The distinction between measured behaviour and inferred ownership or cause is retained.
+
+**Not concluded:**
+
+- The structural identity of the 1,360 bytes remains unresolved.
+- It is **not** classified conclusively as benign caching. Section 4.7's "OS allocations or caching" remains an inference about likely category, not a finding of legitimacy.
+
+**Unchanged:**
+
+- The historical 1,480-byte results.
+- All target dispositions, including `indep-7` held `TAINTED`.
+- The 64-byte tolerance.
+
+**Not authorised:** a fixed 1,360-byte allowance, a platform-specific numerical exception, or a retrospective baseline adjustment.
+
+**Proposed architectural direction (operator; not authorised for implementation).** Distinguish execution environment initialisation from application lifecycle resource accounting. If an environment needs a first-use initialisation operation, that operation must be explicit, pre-authorised, independently measured and durably recorded. A future application-ready baseline may be appropriate only if all of the following hold:
+
+- the original cold-boot baseline is retained;
+- every initialisation operation and allocation is recorded;
+- the initialisation phase has its own acceptance and stability requirements;
+- any unexplained retained allocation remains visible;
+- application lifecycle reclamation keeps the unchanged 64-byte tolerance;
+- the policy cannot conceal an application leak, a repeated operating-system loss or a framework cleanup defect;
+- cold-start behaviour remains independently testable.
+
+The proposed successor objective, `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION`, is set out in [`amigaos31-execution-environment-qualification-proposal.md`](amigaos31-execution-environment-qualification-proposal.md). It is not authorised.

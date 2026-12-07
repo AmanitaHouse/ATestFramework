@@ -401,7 +401,7 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
 - Record:
   [`discovery/fresh-disposable-live-acceptance.md`](discovery/fresh-disposable-live-acceptance.md).
 
-**Under `AMIGAOS31_RECLAMATION_DIAGNOSIS` (executed; returned for merge review):**
+**Under `AMIGAOS31_RECLAMATION_DIAGNOSIS` (measured contributions accepted; returned for final merge review):**
 
 - Offline review of the measurement, preparation, execution and cleanup
   paths. The workspace parent `RAM:atest` was created after the baseline and
@@ -424,19 +424,40 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   `RAM:atest` parent (framework cleanup defect, corrected and verified live)
   and 1,360 bytes (Chip 1,040, Fast 320) retained once by the first Shell
   creation. A second identical Shell retains 0. No file, task, port, library
-  or resident change accounts for the 1,360 bytes. Their classification as
-  OS allocation or caching is inference, and their structure is unidentified.
-  No observation interference was measured.
+  or resident change accounts for the 1,360 bytes. Their structure is
+  unidentified and they are not classified as benign caching (operator
+  review). No observation interference was measured.
 - Outcome: `CLEANUP_FAILED` (Δ 1,360 against the unchanged 64-byte
   tolerance); `indep-7` held `TAINTED`, not recovered. Diagnostic only; no
   acceptance claim.
+- Post-review corrections (offline only):
+  - workspace preparation is refused before any mutation when ownership
+    cannot be established;
+  - each directory is tracked as owned the moment it is created;
+  - a partial preparation is cleaned through the runner's authorised
+    cleanup, without deleting pre-existing resources;
+  - a creation whose effect is unknown is never removed and fails
+    verification.
+- Reclamation policy: the 64-byte tolerance is unchanged. No fixed allowance,
+  platform exception or baseline adjustment is authorised. The **proposed
+  direction** (not authorised) separates execution environment initialisation
+  from application lifecycle accounting.
 
 **Remaining in Phase 5:**
 
-- Identification of the 1,360 bytes retained by the first Shell creation on
-  Commodore AmigaOS 3.1, and an operator decision on how the reclamation
-  requirement treats a one-time OS allocation caused by the route itself
-  (tolerance and baseline unchanged until then).
+- `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION` (**proposal**, not
+  authorised):
+  - localise and, where possible, identify the 1,360-byte first-use
+    allocation;
+  - evaluate supported alternative routes;
+  - measure Chip and Fast stability over repeated cycles;
+  - cross-check the DOS resident list;
+  - define a reusable qualification contract with separate AmigaOS 3.1 and
+    ApolloOS profiles;
+  - correct the live baseline `fictional: true` label.
+
+  Record:
+  [`discovery/amigaos31-execution-environment-qualification-proposal.md`](discovery/amigaos31-execution-environment-qualification-proposal.md).
 - Functional-pass application lifecycle acceptance on AmigaOS 3.1, without
   weakening the 64-byte reclamation gate or pre-warming the Shell (requires
   a separately authorised target).
