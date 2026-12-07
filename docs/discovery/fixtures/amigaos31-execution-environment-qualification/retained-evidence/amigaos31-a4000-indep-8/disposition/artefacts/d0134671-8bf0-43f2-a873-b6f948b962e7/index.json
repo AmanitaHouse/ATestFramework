@@ -1,0 +1,29 @@
+{
+  "artefacts": [
+    {
+      "artefact_id": "art-baseline_observation-44f07b60e5fc7b64",
+      "captured_seq": 1,
+      "content_digest": "c99a0cc05f33e50c542e84032cabd61021537403ef4e277613464519b86b92c3",
+      "domain": "baseline_observation"
+    },
+    {
+      "artefact_id": "art-filesystem-19ca2e966485b25a",
+      "captured_seq": 2,
+      "content_digest": "fd5fa38bd5e914f45d3d21b135aa28fcda4c24504abe4f55ba2eb1ffe311bfb1",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-reclamation_diagnostic-36f426c16c00edb6",
+      "captured_seq": 3,
+      "content_digest": "7bbf6f8eb9e0c02250a3a9fbe56d586d3908b282d17cad7403eecf6a701b2476",
+      "domain": "reclamation_diagnostic"
+    },
+    {
+      "artefact_id": "art-reclamation_diagnostic-464fc4b14259c5bf",
+      "captured_seq": 4,
+      "content_digest": "4b6158806b54fa056ecdd6fbe0503756952dd8e3eab680dc9dd21aa2b3b24a33",
+      "domain": "reclamation_diagnostic"
+    }
+  ],
+  "current_seq": 4
+}

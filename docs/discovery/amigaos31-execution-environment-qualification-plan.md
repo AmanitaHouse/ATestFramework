@@ -186,6 +186,8 @@ Committed and pushed before target 3 was provisioned.
 
 **Change.** Target 3 runs `P3-requester-command-resident` (B, five `newshell` cycles, then R) instead of `P3-requester-command`. R appears only in `P1`, which halted before reaching it, so without this change the authorised `C:Resident` cross-check would not run at all. R runs last, after every measured B and C unit, so it cannot affect their deltas or the stability evaluation. No other plan, branch or rule changes. Target 3 is the last target under the limit of three.
 
+**Outcome (recorded after execution; the plan above is unchanged).** Target 3 failed before any protocol contact because the harness was given the AmiGent checkout root instead of its source root. B, the cycles and R did not run, and no further target was provisioned. See section 4.6 of the objective record.
+
 ## 9. `C:Resident` expectations
 
 - The clean 3.1 `SYS:C` has no `Resident` file. The expected outcome is a Shell error and a return code of 10 or more, recorded through `FailAt 21`. This is an assumption to be observed.

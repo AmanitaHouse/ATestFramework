@@ -1,0 +1,7 @@
+{
+  "adapter": "disposable_lifecycle",
+  "registered_target": "amigaos31-a4000-indep-9",
+  "adapter_options": {
+    "amigent_src": "D:\\Development\\per\\amigent\\src"
+  }
+}

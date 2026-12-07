@@ -152,7 +152,7 @@ Qualification never absorbs framework resources:
 
 ## Unresolved Matters
 
-1. Which component holds the AmigaOS 3.1 first-use allocation (the subject of the live investigation under this objective).
+1. Which component holds the AmigaOS 3.1 first-use allocation. The live investigation localised it (Chip 288 bytes at the first opening of the Execute Command requester, Chip 752 at the first Shell creation) but did not identify the owner.
 2. Whether an initialisation allocation that stays unidentified may ever back an approved application-ready baseline, or whether identification is a precondition. This is an operator decision.
 3. How the cold-start and qualified-environment results are combined in a single report verdict.
 4. The ApolloOS profile, which needs a separate objective.

@@ -1,0 +1,71 @@
+{
+  "run_id": "048cb735-3277-4599-9888-e330d3721aab",
+  "test_id": "amigaos31.indep.environment_qualification",
+  "target_id": "consumer-amigaos31-environment-qualification",
+  "functional": "PASS",
+  "infrastructure": "COMPLETED",
+  "cleanup": "CLEANUP_FAILED",
+  "evidence_completeness": "COMPLETE",
+  "stages": [
+    {
+      "stage": 1,
+      "name": "capability_and_prerequisite_checks",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 2,
+      "name": "resource_and_safety_checks",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 3,
+      "name": "capture_initial_state",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 4,
+      "name": "prepare_test_environment",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 5,
+      "name": "execute_test",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 6,
+      "name": "evaluate_assertions",
+      "status": "completed",
+      "detail": "assertions satisfied"
+    },
+    {
+      "stage": 7,
+      "name": "retrieve_evidence",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 8,
+      "name": "cleanup_and_verify",
+      "status": "failed",
+      "detail": "free_bytes variation unexplained: final=9555040 baseline=9556400 delta=1360 tolerance=64"
+    },
+    {
+      "stage": 9,
+      "name": "record_result",
+      "status": "completed",
+      "detail": ""
+    }
+  ],
+  "messages": [
+    "functional PASS does not mask cleanup=CLEANUP_FAILED, tainted=cleanup verification failed; overall run is unsuccessful"
+  ],
+  "tainted": true,
+  "taint_reason": "cleanup verification failed",
+  "disposition_persist_failed": false
+}

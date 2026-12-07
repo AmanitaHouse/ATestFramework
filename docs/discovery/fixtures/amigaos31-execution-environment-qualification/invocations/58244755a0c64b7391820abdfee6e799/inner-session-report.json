@@ -1,0 +1,69 @@
+{
+  "consumer_target_config": {
+    "adapter": "disposable_lifecycle",
+    "target_id": "consumer-amigaos31-environment-qualification",
+    "registered_target": "amigaos31-a4000-indep-10",
+    "adapter_options": {
+      "amigent_src": "D:\\Development\\per\\amigent"
+    }
+  },
+  "run_started_at": "2026-12-07T13:28:16Z",
+  "run_finished_at": "2026-12-07T13:28:19Z",
+  "run_exit_code": 1,
+  "run_stderr": "run_id=ddfe2bac-e726-4bbc-85cb-4ea48812b0e0\nadapter=disposable_lifecycle\ntarget_id=consumer-amigaos31-environment-qualification\nmachine_id=amigaos31-a4000-indep-10\nevidence_dir=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-10\\disposition\\runs\\ddfe2bac-e726-4bbc-85cb-4ea48812b0e0",
+  "run_result": {
+    "run_id": "ddfe2bac-e726-4bbc-85cb-4ea48812b0e0",
+    "test_id": "amigaos31.indep.environment_qualification",
+    "target_id": "consumer-amigaos31-environment-qualification",
+    "functional": "NOT_EXECUTED",
+    "infrastructure": "INTERRUPTED",
+    "cleanup": "CLEANUP_NOT_REQUIRED",
+    "evidence_completeness": "NONE",
+    "stages": [
+      {
+        "stage": 1,
+        "name": "capability_and_prerequisite_checks",
+        "status": "completed",
+        "detail": ""
+      },
+      {
+        "stage": 9,
+        "name": "record_result",
+        "status": "completed",
+        "detail": ""
+      }
+    ],
+    "messages": [
+      "runner error: No module named 'amigent'"
+    ],
+    "tainted": true,
+    "taint_reason": "runner error: No module named 'amigent'",
+    "disposition_persist_failed": false
+  },
+  "disposition_before": "CLEAN",
+  "disposition_before_admissible": true,
+  "disposition_before_reason": "clean",
+  "disposition_after": "TAINTED",
+  "disposition_after_admissible": false,
+  "disposition_after_reason": "target amigaos31-a4000-indep-10 blocked by authoritative disposition TAINTED: runner error: No module named 'amigent'",
+  "disposition_record_after": {
+    "target_id": "amigaos31-a4000-indep-10",
+    "disposition": "TAINTED",
+    "reason": "runner error: No module named 'amigent'",
+    "recovery_verified": false,
+    "operator_confirmed": false,
+    "recovery_evidence_path": "",
+    "incomplete_run_ids": [],
+    "recovery_requirements": [],
+    "taint_run_id": "ddfe2bac-e726-4bbc-85cb-4ea48812b0e0",
+    "updated_at": "2026-12-07T13:28:19.946967+00:00",
+    "registration_binding": {
+      "machine_id": "amigaos31-a4000-indep-10",
+      "registry_root": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\target-registry",
+      "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-10\\disposition",
+      "registered_at": "2026-12-07T13:27:15Z",
+      "initialised_at": "2026-12-07T13:27:15Z"
+    }
+  },
+  "retained_artefacts": []
+}

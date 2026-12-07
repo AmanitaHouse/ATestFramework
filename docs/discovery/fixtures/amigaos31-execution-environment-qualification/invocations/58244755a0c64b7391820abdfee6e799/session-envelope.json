@@ -1,0 +1,56 @@
+{
+  "machine_id": "amigaos31-a4000-indep-10",
+  "objective_id": "AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION",
+  "session_id": "disposable-amigaos31-a4000-indep-10-e2d66adbbb5f",
+  "endpoint": {
+    "host": "127.0.0.1",
+    "port": 16811
+  },
+  "command": [
+    "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-b8ae297-lf\\Scripts\\python.exe",
+    "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\src-b8ae297-lf\\examples\\amigaos31-independent-consumer\\qualify_execution_environment.py",
+    "_inner",
+    "--target",
+    "amigaos31-a4000-indep-10",
+    "--amigent",
+    "D:\\Development\\per\\amigent",
+    "--invocation-dir",
+    "D:\\Development\\per\\ATestFramework\\.atestframework\\environment-qualification\\invocations\\58244755a0c64b7391820abdfee6e799",
+    "--spec",
+    "D:\\Development\\per\\ATestFramework\\.atestframework\\environment-qualification\\invocations\\58244755a0c64b7391820abdfee6e799\\environment_qualification-P3-requester-command-resident.json"
+  ],
+  "session_record": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\sessions\\disposable-amigaos31-a4000-indep-10-e2d66adbbb5f.json",
+  "reaped_orphans": [],
+  "process_verification": {
+    "ok": true,
+    "pid": 30448,
+    "creation_token": "win:134411236838906759",
+    "detail": "verified pid=30448 config=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-10\\amigaos31-a4000-indep-10.uae"
+  },
+  "teardown": {
+    "session_id": "disposable-amigaos31-a4000-indep-10-e2d66adbbb5f",
+    "reason": "completed",
+    "verified": true,
+    "pid": 30448,
+    "graceful_method": "window_close",
+    "graceful_result": "wm_close_posted",
+    "forced": false,
+    "force_result": "",
+    "exit_code": 0,
+    "process_gone": true,
+    "descendants_gone": true,
+    "endpoint": {
+      "host": "127.0.0.1",
+      "port": 16811
+    },
+    "endpoint_released": true,
+    "endpoint_listeners_after": [],
+    "errors": [],
+    "record_persisted": true,
+    "record_errors": [],
+    "started_at": "2026-12-07T13:28:20.006158+00:00",
+    "finished_at": "2026-12-07T13:28:20.840269+00:00"
+  },
+  "command_rc": 0,
+  "status": "COMPLETED_TEARDOWN_VERIFIED"
+}

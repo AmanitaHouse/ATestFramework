@@ -443,7 +443,7 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   direction** (not authorised) separates execution environment initialisation
   from application lifecycle accounting.
 
-**Under `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION` (authorised 2026-12-07; in progress):**
+**Under `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION` (authorised 2026-12-07; delivered for operator review):**
 
 - Scope: the proposal in
   [`discovery/amigaos31-execution-environment-qualification-proposal.md`](discovery/amigaos31-execution-environment-qualification-proposal.md),
@@ -461,6 +461,19 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   `fictional: true` records preserved byte for byte); the extended DOS reads;
   the narrowly admitted `qualify_execution_environment` operation; and the
   [pre-registered plan](discovery/amigaos31-execution-environment-qualification-plan.md).
+- Live results (three targets, each `TAINTED` and held): the first-use loss of
+  1,360 bytes (Chip 1,040, Fast 320) reproduced exactly on `indep-9`, with
+  cycles 2–5 stable within 24 bytes. It is localised to the first opening of the
+  Execute Command requester (Chip 288) and the first Shell creation (Chip 752).
+  The owner is not identified and legitimacy is not shown. Requester
+  cancellation is not achievable as authorised (AmiGent dependency AD-2), so
+  the alternative routes were not tested. The `C:Resident` cross-check did not
+  run (target 3 was lost to an invocation error, now refused before launch).
+  The DOS resident list is confirmed genuinely empty.
+- Delivered as proposals only: the existing route as a candidate
+  initialisation route, and a qualification policy for the AmigaOS 3.1
+  profile. Ratifying ADR-0015 and deciding whether an unidentified allocation
+  may back an application-ready baseline are reserved for the operator.
 
 **Remaining in Phase 5:**
 - Functional-pass application lifecycle acceptance on AmigaOS 3.1, without

@@ -1,6 +1,6 @@
 # `AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION`
 
-> **Status:** **In progress** (authorised 2026-12-07 under [`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)).
+> **Status:** **Delivered for operator review** (authorised 2026-12-07 under [`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md)). Merge and any application acceptance objective are reserved for the operator.
 > **Predecessor:** [`AMIGAOS31_RECLAMATION_DIAGNOSIS`](amigaos31-reclamation-diagnosis.md) (closed; merged as `98370ab`, PR #46).
 > **Proposal followed:** [`amigaos31-execution-environment-qualification-proposal.md`](amigaos31-execution-environment-qualification-proposal.md).
 > **Draft ADR:** [`ADR-0015`](../adr/0015-execution-environment-initialisation-and-qualification.md) (**Proposed**, not ratified).
@@ -186,7 +186,7 @@ A Stage 3 reading is published as `fictional: false` only with **current-run liv
 | Commit | Content | Category |
 | --- | --- | --- |
 | `da3b7b4` | This correction, the qualification instrumentation, draft ADR-0015 and the pre-registered plan; pushed before any launch | Verified (`git ls-remote`) |
-| The next commit on the branch | Pre-launch hardening only: the host-side grant scope check also refuses a plan whose command texts are not granted. The sequences, plans, branches and halt rules are unchanged; pushed before any launch | Verified when pushed |
+| `5d21c2f` | Pre-launch hardening only: the host-side grant scope check also refuses a plan whose command texts are not granted. The sequences, plans, branches and halt rules are unchanged; pushed before any launch | Verified (`git ls-remote`) |
 
 No target was provisioned or launched before both commits were pushed.
 
@@ -276,4 +276,124 @@ The pre-registered branch for "A halted" is followed: target 2 runs `P2-route-fi
 
 ### 4.5 Amendment 2
 
-Target 3 runs `P3-requester-command-resident` (B, five `newshell` cycles, R last), so the authorised `C:Resident` cross-check runs once. R is placed after every measured unit. Committed and pushed before target 3 was provisioned (plan, section 8).
+Target 3 runs `P3-requester-command-resident` (B, five `newshell` cycles, R last), so the authorised `C:Resident` cross-check runs once. R is placed after every measured unit. Committed and pushed as `b8ae297` before target 3 was provisioned (plan, section 8).
+
+### 4.6 Target 3: `amigaos31-a4000-indep-10`, plan `P3-requester-command-resident`
+
+| Item | Value | Category |
+| --- | --- | --- |
+| Package | `atestframework-0.1.0rc3.dev0-py3-none-any.whl`, SHA-256 `748e1e16…e7dd`, built from an LF archive of `b8ae297` (zip SHA-256 `1590d29a…d2ea`); fresh venv; 131 `RECORD` hashes and 122 of 122 package modules verified | Verified |
+| Provisioning | 13:27:15Z, `127.0.0.1:16811`, same grant; `CLEAN` and admissible; `indep-7`, `indep-8` and `indep-9` refused before launch | Verified |
+| Outside-session probes | Both refused at the managed-session gate before contact | Verified |
+| Session | `disposable-amigaos31-a4000-indep-10-e2d66adbbb5f`, PID 30448; `COMPLETED_TEARDOWN_VERIFIED`; no WinUAE process afterwards | Verified |
+| Run | `ddfe2bac-e726-4bbc-85cb-4ea48812b0e0`, 13:28:16–13:28:19Z | Verified |
+| Outcome | `runner error: No module named 'amigent'` after Stage 1. Infrastructure `INTERRUPTED`, functional `NOT_EXECUTED`, cleanup `CLEANUP_NOT_REQUIRED`, evidence completeness `NONE`; **`indep-10` TAINTED and held** (fail-closed). No further contact | Verified |
+| Target contact | None at the protocol level: the run failed while importing the AmiGent client, before any channel was opened. The emulator booted and was torn down | Verified (no evidence or artefacts recorded; stages 2 to 8 absent) |
+
+**Cause.** The harness was invoked with `--amigent D:\Development\per\amigent` (the AmiGent checkout root) instead of `D:\Development\per\amigent\src` (the source root used for targets 1 and 2). This was an **operator-side invocation error by the agent**, not a target or framework measurement. The disposable adapter factory checked only that `amigent_src` was a directory, so the wrong path passed the pre-launch probes and failed only at the first client import, inside the session.
+
+**Consequences.**
+
+- `indep-10` is the third and last target. B, the five `newshell` cycles of target 3 and the `C:Resident` cross-check (R) were **not run**. The limit of three targets is not exceeded to repeat them, and `indep-10` is not recovered.
+- The `C:Resident` cross-check is therefore **not achieved** under this objective. The resident-list question is settled independently by the `di_DevInfo` validation on target 2 (section 4.4).
+- The split between the requester's command path (B) and Shell creation remains inferred from target 2's checkpoints only. It is not confirmed by a separate B unit.
+
+**Pre-launch hardening (after target 3).** `_factory_disposable_lifecycle` now also requires `amigent_src/amigent/__init__.py`. A wrong source root is refused as a target configuration error while the configuration is loaded, so the harness's outside-session probes no longer reach the session gate and the harness refuses to launch. Regression test: `test_disposable_factory_refuses_amigent_root_without_package`. No live run used this change.
+
+### 4.7 Preservation after the live work
+
+| Item | Value | Category |
+| --- | --- | --- |
+| Anchor | `d4fa3f88…3577`, unchanged | Verified |
+| Protected records | All 15 records captured before target 1 unchanged (the 13 of the previous objective and `indep-7`'s two) | Verified (`protected-after.json`) |
+| Tags | `v0.1.0rc1` `a2c483e`→`43efdd7` and `v0.1.0rc2` `6c5259a`→`468cf49`, local and remote, unchanged | Verified |
+| Tolerance | `ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES = 64` | Verified |
+| WinUAE | No process running | Verified |
+| New holds | `indep-8`, `indep-9` and `indep-10` are `TAINTED` and refused before launch; none recovered or cleared | Verified |
+
+---
+
+## 5. Results
+
+| Question | Result | Category |
+| --- | --- | --- |
+| Is the first-use loss reproducible? | Yes. `indep-9` lost exactly 1,360 bytes (Chip 1,040, Fast 320) in its first Shell cycle, the same figures as `indep-7` (run `c16114d2`), on two independently provisioned targets | Independently verified observation |
+| Where is it retained? | Chip 288 at the **first opening of the Workbench Execute Command requester**; Chip 752 at the **first Shell creation** (Return in the requester until the Shell window exists). Fast 320 spread over the same points | Verified measurement (target 2 checkpoints); not confirmed by a separate B unit |
+| What owns it? | **Not identified.** No admitted observation names the owner. AmiGent dependency AD-1 records what identification would need | Open |
+| Is it legitimate? | **Not shown.** Stability does not establish legitimacy | Accepted decision; open |
+| Are later cycles stable? | Yes on `indep-9`: cycles 2–5 within 24 bytes per cycle and cumulatively, no drift (four cycles after initialisation) | Verified (diagnostic) |
+| Repeated loss? | No (contrast ApolloOS, −53,208 bytes per cycle) | Verified |
+| Does an admitted route avoid it? | None found. Requester isolation (A) is not achievable as authorised (AD-2), so `NewCLI` and `NewShell FROM NIL:` were not tested. Every admitted route opens the requester, whose first opening alone retains 288 Chip bytes, so no admitted route could avoid all of it | Verified for A; inference for the rest |
+| Is the DOS resident list empty? | Yes, genuinely: the `DosInfo` pointer is validated by the device list, and `di_McName` = 0 | Verified |
+| `C:Resident` cross-check | Not achieved (target 3 failed before contact) | Verified |
+| Live baseline provenance | `fictional: false` with current-run provenance on targets 1 and 2; historical records untouched | Verified |
+
+**Verdicts (unchanged, negative results kept):**
+
+| Target | Run | Result | Disposition |
+| --- | --- | --- | --- |
+| `indep-8` | `d0134671` | `SETUP_FAILED`, cleanup `UNCERTAIN` (Sequence A halted) | `TAINTED`, held |
+| `indep-9` | `048cb735` | Diagnostic workload `PASS`; `CLEANUP_FAILED` (Δ 1,360 > 64) | `TAINTED`, held |
+| `indep-10` | `ddfe2bac` | `INTERRUPTED`, `NOT_EXECUTED` (invocation error) | `TAINTED`, held |
+
+No result is a `FUNCTIONAL_PASS` or an approved baseline.
+
+---
+
+## 6. Recommended route (candidate, not approved)
+
+The **existing route** (Workbench Execute Command requester → `NewShell` → `C:Avail` → `EndShell`), used as follows:
+
+1. Take the cold Stage 3 reading and report cold-start results in full, including the 1,360-byte first-cycle shortfall.
+2. Run **one initialisation cycle** of the route, recorded in the initialisation account.
+3. Run **at least five qualification cycles** of the same route, evaluated under ADR-0015 section 4.
+
+Reasons: it is the only route measured; its first-use cost was reproduced exactly; its later cycles were stable; and it uses only operations already admitted. It is a **documented candidate**. It is not an avoiding route, and it does not make the 1,360 bytes legitimate.
+
+Not established: whether `NewCLI` or `NewShell FROM NIL:` retains less (untested, blocked by AD-2), and whether five qualification cycles after initialisation stay stable (`indep-9` had four).
+
+---
+
+## 7. Proposed qualification policy (proposal only; ADR-0015 remains Proposed)
+
+For the AmigaOS 3.1 disposable A4000 profile:
+
+| Element | Proposal |
+| --- | --- |
+| Initialisation account | The route's first cycle. Reported as: *"Initialisation retained 1,360 bytes (Chip 1,040, Fast 320); the owning structure is unidentified. Stable, not shown legitimate."* Its figure is a reading per run, never a constant |
+| Qualification | At least five further cycles of the same route; per-cycle and cumulative \|Δ\| ≤ 64 for total, Chip and Fast; no drift; no framework resource left after any cycle |
+| Application-ready baseline | A fresh live reading after a passing qualification, same boot and `ManagedSession`, current-run provenance; recorded beside the cold baseline; never cold minus 1,360 |
+| Cold-start | Always reported; its `CLEANUP_FAILED` against the cold baseline stays as the cold-start result |
+| Tolerance | 64 bytes everywhere; no allowance |
+| Invalidation and binding | As ADR-0015 sections 6 to 8 |
+
+**Operator decisions this proposal needs (not resolved here):**
+
+- whether an allocation that remains unidentified may back an application-ready baseline at all, or identification (AmiGent dependency AD-1) is a precondition (ADR-0015, unresolved matter 2);
+- ratification of ADR-0015, and any implementation of an application-ready baseline;
+- whether to admit a requester cancellation path (AD-2) or the internal `Resident`, in a later objective.
+
+---
+
+## 8. Dependencies and limitations
+
+| Item | Status |
+| --- | --- |
+| **AD-1** (AmiGent): read-only allocation or free-list view to identify the owner | Recorded; not raised; not assumed |
+| **AD-2** (AmiGent): GadTools button labels in the UI tree, or an admitted cancellation key | Recorded; not raised |
+| Sequence A, the alternative routes and B not measured | Limitation; reported as not tested |
+| `C:Resident` not run | Limitation; the resident question is settled by the `di_DevInfo` read |
+| Only four post-initialisation cycles measured | Limitation for the proposed five-cycle minimum |
+| Target 3 consumed by an invocation error | Recorded in section 4.6; pre-launch check added |
+
+---
+
+## 9. Evidence
+
+Fixtures: [`fixtures/amigaos31-execution-environment-qualification/`](fixtures/amigaos31-execution-environment-qualification/) (marked `-text`; `MANIFEST.json` lists the source and fixture SHA-256 of each file):
+
+- the three write-once harness summaries and their invocation directories (plan definition, target configurations, session envelope, inner session report);
+- `host-records/`: provisioning output, admission captures, install provenance for `5d21c2f` and `b8ae297`, and `protected-before.json` and `protected-after.json` (the user profile path normalised to `%USERPROFILE%`);
+- `retained-evidence/<target>/disposition/`: each target's runs, artefacts and disposition record, byte for byte.
+
+Per-target keys are not included. The copy was checked for every key of the three targets and for the user profile path.
