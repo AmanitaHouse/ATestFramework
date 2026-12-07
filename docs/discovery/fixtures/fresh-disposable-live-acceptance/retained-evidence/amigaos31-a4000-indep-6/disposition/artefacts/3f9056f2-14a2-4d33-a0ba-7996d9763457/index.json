@@ -1,0 +1,59 @@
+{
+  "artefacts": [
+    {
+      "artefact_id": "art-filesystem-e478ab51f3eb8a87",
+      "captured_seq": 1,
+      "content_digest": "e6592df888bde8e1579eed3161a6d69588abcbf9620c0fa114f382ae813a7a73",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-target_health-1fc67e365b66dec9",
+      "captured_seq": 2,
+      "content_digest": "86f494c7600645cd1b32ece9abd2ba0ab15f0b15055948dbe85c4877b0405233",
+      "domain": "target_health"
+    },
+    {
+      "artefact_id": "art-process_termination-a6a1ddfa983b763e",
+      "captured_seq": 3,
+      "content_digest": "ed0289a60d16912c8e3a043337779a9ecfe387026673bd53decbcdaae79b9fb9",
+      "domain": "process_termination"
+    },
+    {
+      "artefact_id": "art-filesystem-8d672b88e00a2f09",
+      "captured_seq": 4,
+      "content_digest": "7b0d72bae759137d474abb3121371d2cc9492af8458a7394d776f6cc49fc6c0c",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-resources-f2261fca0758c959",
+      "captured_seq": 5,
+      "content_digest": "11a16ccf451e7ab4f2e09d091ffc75eda9fefd9d4d23d50a929bae89673cef71",
+      "domain": "resources"
+    },
+    {
+      "artefact_id": "art-target_health-b09fdcf7eaefe7b8",
+      "captured_seq": 6,
+      "content_digest": "af142b52d63aac74a93441ca11f7dc350b6c465d5af2caf229fee9b84e2326c4",
+      "domain": "target_health"
+    },
+    {
+      "artefact_id": "art-process_termination-cd1b2c19cde56faf",
+      "captured_seq": 7,
+      "content_digest": "4d7e34292a41b8829c1b3aaf4ae0e983d6a8474b3e6577878557075847f65677",
+      "domain": "process_termination"
+    },
+    {
+      "artefact_id": "art-filesystem-783069a88f8e658b",
+      "captured_seq": 8,
+      "content_digest": "ea319fe5dcc4632624733ff8123ef4fd91a99853103e0f784d140c3504905623",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-resources-0483149619087c5e",
+      "captured_seq": 9,
+      "content_digest": "f93c20ebee3f87555f3444bea290e9900d930b9860f288ef7a6fc7a8e531fcea",
+      "domain": "resources"
+    }
+  ],
+  "current_seq": 9
+}

@@ -1,0 +1,122 @@
+{
+  "name": "execute",
+  "stage": 5,
+  "payload": {
+    "phase": "execute",
+    "output": "Type  Available    In-Use   Maximum   Largest\nchip    2022384     70672   2093056   2021888\nfast    7429536    959072   8388608   7401560\ntotal   9451920   1029744  10481664   7401560",
+    "rc": 0,
+    "paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "owned_paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "free_bytes": 9554672,
+    "application_lifecycle": {
+      "startup": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "readiness": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "execution": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "shutdown": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "reclamation": {
+        "completed": false,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "pending",
+        "adapter_claimed_ok": false
+      },
+      "target_health": {
+        "observed": true,
+        "healthy": true,
+        "software_failure_detected": false,
+        "software_failure_code": null,
+        "alert_text": "verified_healthy",
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "termination": {
+        "observed": true,
+        "classification": "ORDERLY",
+        "listen_port_open": false,
+        "orderly_shutdown_acknowledged": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "echo_shell_route_mechanism_demo"
+      },
+      "filesystem": {
+        "observed": true,
+        "owned_paths": [
+          "RAM:atest/lifecycle-disposable/"
+        ],
+        "still_present": [
+          "RAM:atest/lifecycle-disposable/"
+        ],
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "resources": {
+        "observed": true,
+        "baseline_free_bytes": 9556400,
+        "final_free_bytes": 9554672,
+        "tolerance_bytes": 64,
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "provenance": "observed",
+      "verification_stage": "execute",
+      "run_id": "3f9056f2-14a2-4d33-a0ba-7996d9763457",
+      "objective_id": "FRESH_DISPOSABLE_LIVE_ACCEPTANCE",
+      "target_id": "consumer-amigaos31-avail-workload",
+      "session_id": "disposable-amigaos31-a4000-indep-6-ef07368be334",
+      "session_owned_paths": [
+        "RAM:atest/lifecycle-disposable/"
+      ],
+      "observation_artefacts": [
+        {
+          "domain": "target_health",
+          "artefact_id": "art-target_health-1fc67e365b66dec9",
+          "content_digest": "86f494c7600645cd1b32ece9abd2ba0ab15f0b15055948dbe85c4877b0405233",
+          "captured_seq": 2
+        },
+        {
+          "domain": "process_termination",
+          "artefact_id": "art-process_termination-a6a1ddfa983b763e",
+          "content_digest": "ed0289a60d16912c8e3a043337779a9ecfe387026673bd53decbcdaae79b9fb9",
+          "captured_seq": 3
+        },
+        {
+          "domain": "filesystem",
+          "artefact_id": "art-filesystem-8d672b88e00a2f09",
+          "content_digest": "7b0d72bae759137d474abb3121371d2cc9492af8458a7394d776f6cc49fc6c0c",
+          "captured_seq": 4
+        },
+        {
+          "domain": "resources",
+          "artefact_id": "art-resources-f2261fca0758c959",
+          "content_digest": "11a16ccf451e7ab4f2e09d091ffc75eda9fefd9d4d23d50a929bae89673cef71",
+          "captured_seq": 5
+        }
+      ],
+      "adapter_declared_success": true,
+      "notes": "Echo Shell-route is an observation-mechanism demonstration; not long-running application lifecycle proof"
+    },
+    "adapter_declared_success": true
+  },
+  "note": ""
+}

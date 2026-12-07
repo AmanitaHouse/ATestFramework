@@ -1,0 +1,291 @@
+{
+  "consumer_target_config": {
+    "adapter": "disposable_lifecycle",
+    "target_id": "consumer-amigaos31-avail-workload",
+    "registered_target": "amigaos31-a4000-indep-6",
+    "adapter_options": {
+      "amigent_src": "D:\\Development\\per\\amigent\\src"
+    }
+  },
+  "positive_run_exit_code": 1,
+  "positive_run_stderr": "run_id=3f9056f2-14a2-4d33-a0ba-7996d9763457\nadapter=disposable_lifecycle\ntarget_id=consumer-amigaos31-avail-workload\nmachine_id=amigaos31-a4000-indep-6\nevidence_dir=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-6\\disposition\\runs\\3f9056f2-14a2-4d33-a0ba-7996d9763457",
+  "positive_run_result": {
+    "run_id": "3f9056f2-14a2-4d33-a0ba-7996d9763457",
+    "test_id": "amigaos31.indep.avail_lifecycle",
+    "target_id": "consumer-amigaos31-avail-workload",
+    "functional": "FAIL",
+    "infrastructure": "COMPLETED",
+    "cleanup": "CLEANUP_FAILED",
+    "evidence_completeness": "COMPLETE",
+    "stages": [
+      {
+        "stage": 1,
+        "name": "capability_and_prerequisite_checks",
+        "status": "completed",
+        "detail": ""
+      },
+      {
+        "stage": 2,
+        "name": "resource_and_safety_checks",
+        "status": "completed",
+        "detail": ""
+      },
+      {
+        "stage": 3,
+        "name": "capture_initial_state",
+        "status": "completed",
+        "detail": ""
+      },
+      {
+        "stage": 4,
+        "name": "prepare_test_environment",
+        "status": "completed",
+        "detail": ""
+      },
+      {
+        "stage": 5,
+        "name": "execute_test",
+        "status": "completed",
+        "detail": ""
+      },
+      {
+        "stage": 6,
+        "name": "evaluate_assertions",
+        "status": "completed",
+        "detail": "assertions satisfied"
+      },
+      {
+        "stage": 7,
+        "name": "retrieve_evidence",
+        "status": "completed",
+        "detail": ""
+      },
+      {
+        "stage": 8,
+        "name": "cleanup_and_verify",
+        "status": "failed",
+        "detail": "free_bytes variation unexplained: final=9554920 baseline=9556400 delta=1480 tolerance=64"
+      },
+      {
+        "stage": 9,
+        "name": "record_result",
+        "status": "completed",
+        "detail": ""
+      }
+    ],
+    "messages": [
+      "post-cleanup lifecycle verification failed: free memory not restored to baseline (baseline=9556400, final=9554920)"
+    ],
+    "tainted": true,
+    "taint_reason": "application lifecycle evidence failed: free memory not restored to baseline (baseline=9556400, final=9554920)",
+    "disposition_persist_failed": false
+  },
+  "evidence_inspection": {
+    "run_id": "3f9056f2-14a2-4d33-a0ba-7996d9763457",
+    "run_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-6\\disposition\\runs\\3f9056f2-14a2-4d33-a0ba-7996d9763457",
+    "result": {
+      "run_id": "3f9056f2-14a2-4d33-a0ba-7996d9763457",
+      "test_id": "amigaos31.indep.avail_lifecycle",
+      "target_id": "consumer-amigaos31-avail-workload",
+      "functional": "FAIL",
+      "infrastructure": "COMPLETED",
+      "cleanup": "CLEANUP_FAILED",
+      "evidence_completeness": "COMPLETE",
+      "stages": [
+        {
+          "stage": 1,
+          "name": "capability_and_prerequisite_checks",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 2,
+          "name": "resource_and_safety_checks",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 3,
+          "name": "capture_initial_state",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 4,
+          "name": "prepare_test_environment",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 5,
+          "name": "execute_test",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 6,
+          "name": "evaluate_assertions",
+          "status": "completed",
+          "detail": "assertions satisfied"
+        },
+        {
+          "stage": 7,
+          "name": "retrieve_evidence",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 8,
+          "name": "cleanup_and_verify",
+          "status": "failed",
+          "detail": "free_bytes variation unexplained: final=9554920 baseline=9556400 delta=1480 tolerance=64"
+        },
+        {
+          "stage": 9,
+          "name": "record_result",
+          "status": "completed",
+          "detail": ""
+        }
+      ],
+      "messages": [
+        "post-cleanup lifecycle verification failed: free memory not restored to baseline (baseline=9556400, final=9554920)"
+      ],
+      "tainted": true,
+      "taint_reason": "application lifecycle evidence failed: free memory not restored to baseline (baseline=9556400, final=9554920)",
+      "disposition_persist_failed": false
+    },
+    "evidence_items_missing": [],
+    "recorded_command_rc": 0,
+    "recorded_command_output": "Type  Available    In-Use   Maximum   Largest\nchip    2022384     70672   2093056   2021888\nfast    7429536    959072   8388608   7401560\ntotal   9451920   1029744  10481664   7401560",
+    "reclaim_tolerance_bytes": 64,
+    "assertions_passed": true,
+    "avail_oracle_ok": true,
+    "avail_oracle_detail": "Avail memory-table oracle satisfied",
+    "verified_artefact_count": 9,
+    "final_evidence_stage": "post_cleanup",
+    "final_evidence_run_id": "3f9056f2-14a2-4d33-a0ba-7996d9763457",
+    "target_health_entailment_issues": [],
+    "post_cleanup_target_healthy": true,
+    "termination_entailment_issues": [],
+    "post_cleanup_termination": "ORDERLY",
+    "post_cleanup_termination_orderly": true,
+    "filesystem_entailment_issues": [],
+    "post_cleanup_presence_status": "confirmed_absent",
+    "post_cleanup_still_present": [],
+    "filesystem_cleanup_confirmed": true,
+    "reclaim_baseline_free_bytes": 9556400,
+    "reclaim_final_free_bytes": 9554920,
+    "reclaim_delta_bytes": 1480,
+    "reclaim_measurement_consistent": true,
+    "final_lifecycle_issues": [
+      "free memory not restored to baseline (baseline=9556400, final=9554920)"
+    ],
+    "final_cleanup_disposition": "CLEANUP_FAILED",
+    "final_tolerance_bytes": 64,
+    "final_resources_match_artefact": true,
+    "cleanup_verify_details": [
+      "free_bytes variation unexplained: final=9554920 baseline=9556400 delta=1480 tolerance=64"
+    ]
+  },
+  "evidence_problems": [],
+  "disposition_before_primary": "CLEAN",
+  "disposition_before_admissible": true,
+  "disposition_before_reason": "clean",
+  "disposition_after_primary": "TAINTED",
+  "disposition_record_after_primary": {
+    "target_id": "amigaos31-a4000-indep-6",
+    "disposition": "TAINTED",
+    "reason": "application lifecycle evidence failed: free memory not restored to baseline (baseline=9556400, final=9554920)",
+    "recovery_verified": false,
+    "operator_confirmed": false,
+    "recovery_evidence_path": "",
+    "incomplete_run_ids": [],
+    "recovery_requirements": [],
+    "taint_run_id": "3f9056f2-14a2-4d33-a0ba-7996d9763457",
+    "updated_at": "2026-12-07T10:38:24.027574+00:00",
+    "registration_binding": {
+      "machine_id": "amigaos31-a4000-indep-6",
+      "registry_root": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\target-registry",
+      "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-6\\disposition",
+      "registered_at": "2026-12-07T10:35:20Z",
+      "initialised_at": "2026-12-07T10:35:20Z"
+    }
+  },
+  "followup_check": {
+    "mode": "post_taint_prerequisite_blocked_check",
+    "exit_code": 1,
+    "result": {
+      "run_id": "blocked-6d052700-9785-4e52-a211-fe30cddb8df1",
+      "test_id": "amigaos31.indep.avail_lifecycle",
+      "target_id": "consumer-amigaos31-avail-workload",
+      "functional": "NOT_EXECUTED",
+      "infrastructure": "PREREQUISITE_BLOCKED",
+      "cleanup": "CLEANUP_NOT_REQUIRED",
+      "evidence_completeness": "NONE",
+      "stages": [
+        {
+          "stage": 1,
+          "name": "capability_and_prerequisite_checks",
+          "status": "failed",
+          "detail": "target 'amigaos31-a4000-indep-6' refused before contact: target amigaos31-a4000-indep-6 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=9556400, final=9554920)"
+        },
+        {
+          "stage": 2,
+          "name": "resource_and_safety_checks",
+          "status": "skipped",
+          "detail": "blocked before adapter contact"
+        },
+        {
+          "stage": 3,
+          "name": "capture_initial_state",
+          "status": "skipped",
+          "detail": "blocked before adapter contact"
+        },
+        {
+          "stage": 4,
+          "name": "prepare_test_environment",
+          "status": "skipped",
+          "detail": "blocked before adapter contact"
+        },
+        {
+          "stage": 5,
+          "name": "execute_test",
+          "status": "skipped",
+          "detail": "blocked before adapter contact"
+        },
+        {
+          "stage": 6,
+          "name": "evaluate_assertions",
+          "status": "skipped",
+          "detail": "blocked before adapter contact"
+        },
+        {
+          "stage": 7,
+          "name": "retrieve_evidence",
+          "status": "skipped",
+          "detail": "blocked before adapter contact"
+        },
+        {
+          "stage": 8,
+          "name": "cleanup_and_verify",
+          "status": "skipped",
+          "detail": "blocked before adapter contact"
+        },
+        {
+          "stage": 9,
+          "name": "record_result",
+          "status": "skipped",
+          "detail": "blocked before adapter contact"
+        }
+      ],
+      "messages": [
+        "target 'amigaos31-a4000-indep-6' refused before contact: target amigaos31-a4000-indep-6 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=9556400, final=9554920)"
+      ],
+      "tainted": false,
+      "taint_reason": "",
+      "disposition_persist_failed": false
+    },
+    "disposition_after": "TAINTED",
+    "disposition_reason": "target amigaos31-a4000-indep-6 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=9556400, final=9554920)"
+  }
+}
