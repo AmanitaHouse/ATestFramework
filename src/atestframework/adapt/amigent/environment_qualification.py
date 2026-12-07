@@ -5,6 +5,7 @@ a single run on a registered disposable target:
 
 - ``A``: open Workbench's Execute Command requester, then cancel it;
 - ``B``: the requester running the admitted read-only command ``C:Avail >NIL:``;
+- ``I:<shell>``: one separately recorded initialisation Shell cycle;
 - ``C:<shell>:<n>``: ``n`` Shell cycles of the existing route (requester,
   admitted Shell-opening command, ``C:Avail``, ``EndShell``);
 - ``R``: one Shell cycle running exactly ``C:Resident`` (no arguments).
@@ -53,7 +54,7 @@ class QualificationHalt(Exception):
 
 @dataclass(frozen=True)
 class PlanStep:
-    kind: str  # "A", "B", "C" or "R"
+    kind: str  # "A", "B", "I", "C" or "R"
     shell: str = "newshell"
     cycles: int = 1
 
@@ -70,8 +71,23 @@ def parse_plan(plan_id: str) -> tuple[PlanStep, ...]:
         if token in {"A", "B", "R"}:
             steps.append(PlanStep(kind=token))
             continue
-        kind, shell, cycles = token.split(":")
-        if kind != "C" or shell not in SHELL_OPEN_COMMANDS or int(cycles) != STABILITY_CYCLES:
+        parts = token.split(":")
+        if (
+            len(parts) == 2
+            and parts[0] == "I"
+            and parts[1] in SHELL_OPEN_COMMANDS
+        ):
+            steps.append(PlanStep(kind="I", shell=parts[1], cycles=1))
+            continue
+        if len(parts) != 3:
+            raise ValueError(f"malformed plan step {token!r}")
+        kind, shell, cycles = parts
+        if (
+            kind != "C"
+            or shell not in SHELL_OPEN_COMMANDS
+            or not cycles.isdigit()
+            or int(cycles) != STABILITY_CYCLES
+        ):
             raise ValueError(f"malformed plan step {token!r}")
         steps.append(PlanStep(kind="C", shell=shell, cycles=int(cycles)))
     return tuple(steps)
@@ -343,6 +359,7 @@ def evaluate_stability(
     cycle_ends: Sequence[Mapping[str, int] | None],
     *,
     tolerance: int = STABILITY_TOLERANCE_BYTES,
+    min_cycles: int | None = None,
 ) -> dict[str, Any]:
     """Diagnostic stability over consecutive cycle-end readings.
 
@@ -356,6 +373,11 @@ def evaluate_stability(
         "verdict": "INCOMPLETE",
         "statement": "Stability shows repeatability only; it does not show legitimacy.",
     }
+    if min_cycles is not None:
+        if not isinstance(min_cycles, int) or isinstance(min_cycles, bool) or min_cycles < 1:
+            raise ValueError("min_cycles must be a positive int or None")
+        result["minimum_cycles"] = min_cycles
+        result["cycles_supplied"] = len(cycle_ends)
     if series_start is None or not cycle_ends or any(c is None for c in cycle_ends):
         result["reason"] = "missing readings"
         return result
@@ -378,6 +400,12 @@ def evaluate_stability(
     if len(cycle_ends) > 1 and decreases == len(cycle_ends):
         failures.append("systematic downward drift: every cycle decreased total free memory")
     result["failures"] = failures
+    if min_cycles is not None and len(cycle_ends) < min_cycles:
+        result["reason"] = (
+            f"fewer than {min_cycles} complete qualification cycles "
+            f"({len(cycle_ends)} supplied)"
+        )
+        return result
     result["verdict"] = "UNSTABLE" if failures else "STABLE"
     return result
 
@@ -392,8 +420,9 @@ def summarise_qualification(
 
     Each unit names the full observation taken before and after it. A loss is
     any of total, chip or fast free memory falling by more than ``tolerance``.
-    Stability is evaluated over all cycles of a Shell step and, separately,
-    over cycles 2..n relative to the end of cycle 1 (initialisation excluded).
+    Stability is evaluated over all cycles of a Shell step.  If the plan has an
+    explicit I step, every C cycle is measured relative to the after-I reading.
+    Historical plans without I retain the retrospective cycle-1 split.
     """
     rows: list[dict[str, Any]] = []
     first_loss: dict[str, Any] | None = None
@@ -417,6 +446,9 @@ def summarise_qualification(
         if loss and first_loss is None:
             first_loss = {"label": row["label"], "step": row["step"], "delta": delta}
     stability: dict[str, Any] = {}
+    initialisation_units = [
+        unit for unit in units if str(unit.get("step", "")).startswith("I:")
+    ]
     by_step: dict[str, list[Mapping[str, Any]]] = {}
     for unit in units:
         if str(unit.get("step", "")).startswith("C:"):
@@ -429,7 +461,21 @@ def summarise_qualification(
             "cycles_completed": sum(1 for c in cycles if c.get("outcome") == "PASS"),
             "all_cycles": evaluate_stability(start, ends, tolerance=tolerance),
         }
-        if len(ends) > 1:
+        preceding_initialisation = [
+            unit
+            for unit in initialisation_units
+            if int(unit.get("step_index", 0)) < int(cycles[0].get("step_index", 0))
+        ]
+        if preceding_initialisation:
+            init_unit = preceding_initialisation[-1]
+            after_init = memory_of(observations.get(str(init_unit.get("after"))))
+            post_init = evaluate_stability(after_init, ends, tolerance=tolerance)
+            entry["initialisation_unit"] = init_unit.get("label")
+            entry["post_initialisation"] = post_init
+            # Preserve the established summary key while correcting its meaning
+            # for explicit-I plans: all C cycles are post-initialisation.
+            entry["after_initialisation_cycle"] = post_init
+        elif len(ends) > 1:
             entry["after_initialisation_cycle"] = evaluate_stability(
                 ends[0], ends[1:], tolerance=tolerance
             )

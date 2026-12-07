@@ -83,6 +83,11 @@ def test_every_plan_parses_and_is_covered_by_the_provisioned_grant():
 
 
 def test_plan_p1_types_only_the_admitted_texts():
+    qualified = "Q-amigaos31-a4000-workbench-newshell"
+    assert PLANS[qualified] == ("I:newshell", "C:newshell:5")
+    assert [s.kind for s in parse_plan(qualified)] == ["I", "C"]
+    assert [s.cycles for s in parse_plan(qualified)] == [1, 5]
+    assert set(plan_commands(qualified)) == {"NewShell", "C:Avail"}
     assert set(plan_commands("P1")) == {"C:Avail >NIL:", "NewShell", "C:Avail", "C:Resident"}
     assert set(plan_commands("P2-newcli")) == {"C:Avail >NIL:", "NewCLI", "C:Avail"}
     assert "NewShell FROM NIL:" in plan_commands("P2-newshell-from-nil")
@@ -431,6 +436,17 @@ def test_stability_is_incomplete_without_every_reading():
     )
 
 
+def test_stability_can_require_five_complete_cycles_without_changing_the_default():
+    assert evaluate_stability(
+        _mem(5_000_000), [_mem(5_000_000)] * 4
+    )["verdict"] == "STABLE"
+    required = evaluate_stability(
+        _mem(5_000_000), [_mem(5_000_000)] * 4, min_cycles=5
+    )
+    assert required["verdict"] == "INCOMPLETE"
+    assert "fewer than 5" in required["reason"]
+
+
 def _obs(total: int) -> dict[str, Any]:
     return {"memory_before": {"memory": _mem(total)}}
 
@@ -460,6 +476,43 @@ def test_summary_localises_the_first_loss_and_separates_the_initialisation_cycle
     assert stability["after_initialisation_cycle"]["verdict"] == "STABLE"
     assert stability["cycles_completed"] == 5
     assert "not legitimacy" in summary["statement"]
+
+
+def test_summary_uses_all_five_c_cycles_after_an_explicit_i_step():
+    observations = {
+        "E1": _obs(5_000_000),
+        "I": _obs(4_998_640),
+        **{f"C{k}": _obs(4_998_640) for k in range(1, 6)},
+    }
+    units = [
+        {
+            "label": "Q1I",
+            "step": "I:newshell",
+            "step_index": 1,
+            "before": "E1",
+            "after": "I",
+            "outcome": "PASS",
+        }
+    ]
+    previous = "I"
+    for k in range(1, 6):
+        units.append(
+            {
+                "label": f"Q2C{k}",
+                "step": "C:newshell:5",
+                "step_index": 2,
+                "before": previous,
+                "after": f"C{k}",
+                "outcome": "PASS",
+            }
+        )
+        previous = f"C{k}"
+    summary = summarise_qualification(units, observations)
+    stability = summary["stability"]["2"]
+    assert stability["initialisation_unit"] == "Q1I"
+    assert len(stability["post_initialisation"]["cycles"]) == 5
+    assert stability["post_initialisation"]["verdict"] == "STABLE"
+    assert stability["after_initialisation_cycle"] == stability["post_initialisation"]
 
 
 # --------------------------------------------------------------------------
@@ -593,6 +646,45 @@ def test_alternative_route_plans_pass_their_shell_opening_command(monkeypatch, t
         a.prepare(rd.PREP, max_scratch_bytes=65536)
         a.execute(_ops(plan), max_scratch_bytes=65536)
         assert seen == [expected] * 5
+
+
+def test_qualified_plan_runs_one_initialisation_then_five_qualification_cycles(
+    monkeypatch, tmp_path
+):
+    plan = "Q-amigaos31-a4000-workbench-newshell"
+    a = _qualifying_adapter(monkeypatch, tmp_path)
+    a._bind_qualification_scope(_ops(plan))
+    seen: list[str] = []
+
+    def fake_route(command, checkpoint=None, **kw):
+        seen.append(command)
+        return SimpleNamespace(
+            outcome="PASS",
+            reason="",
+            rc=0,
+            oracle_ok=True,
+            oracle_detail="",
+            steps=[],
+            stdout_raw="",
+        )
+
+    a._run_route = fake_route  # type: ignore[method-assign]
+    a.prepare(rd.PREP, max_scratch_bytes=65536)
+    a.execute(_ops(plan), max_scratch_bytes=65536)
+    assert seen == ["C:Avail"] * 6
+    assert [u["label"] for u in a.qualification_units] == [
+        "Q1I",
+        "Q2C1",
+        "Q2C2",
+        "Q2C3",
+        "Q2C4",
+        "Q2C5",
+    ]
+    assert a.qualification_units[0]["initialisation"] is True
+    assert a.qualification_summary["stability"]["2"]["cycles_completed"] == 5
+    assert len(
+        a.qualification_summary["stability"]["2"]["post_initialisation"]["cycles"]
+    ) == 5
 
 
 def test_a_halted_step_stops_the_plan_after_retaining_its_evidence(monkeypatch, tmp_path):

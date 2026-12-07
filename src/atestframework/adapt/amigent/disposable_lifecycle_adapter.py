@@ -927,15 +927,21 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         baseline_free = self.baseline.free_bytes if self.baseline is not None else None
         halted: str | None = None
         for index, step in enumerate(parse_plan(plan), start=1):
-            token = step.kind if step.kind != "C" else f"C:{step.shell}:{step.cycles}"
-            count = step.cycles if step.kind == "C" else 1
+            if step.kind == "C":
+                token = f"C:{step.shell}:{step.cycles}"
+            elif step.kind == "I":
+                token = f"I:{step.shell}"
+            else:
+                token = step.kind
+            count = step.cycles if step.kind in {"I", "C"} else 1
             for cycle in range(1, count + 1):
                 label = f"Q{index}{step.kind}" + (f"{cycle}" if step.kind == "C" else "")
                 unit: dict[str, Any] = {
                     "label": label,
                     "step": token,
                     "step_index": index,
-                    "cycle": cycle if step.kind == "C" else None,
+                    "cycle": cycle if step.kind in {"I", "C"} else None,
+                    "initialisation": step.kind == "I",
                     "before": previous,
                 }
                 if step.kind in {"A", "B"}:
@@ -946,7 +952,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                         checkpoint=self._route_checkpoint(label),
                         shell_open_command=(
                             step.shell_open_command
-                            if step.kind == "C" and step.shell != "newshell"
+                            if step.kind in {"I", "C"} and step.shell != "newshell"
                             else None
                         ),
                         diagnostic_command=step.kind == "R",
@@ -971,7 +977,9 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 self.qualification_units.append(unit)
                 if unit.get("outcome") != "PASS":
                     halted = f"{label}: {unit.get('outcome')} {unit.get('reason')}"
-                elif step.kind == "C" and (unit.get("rc") != 0 or not unit.get("oracle_ok")):
+                elif step.kind in {"I", "C"} and (
+                    unit.get("rc") != 0 or not unit.get("oracle_ok")
+                ):
                     halted = f"{label}: workload rc={unit.get('rc')} oracle={unit.get('oracle_ok')}"
                 else:
                     now = memory_of(diag.observations.get(previous))

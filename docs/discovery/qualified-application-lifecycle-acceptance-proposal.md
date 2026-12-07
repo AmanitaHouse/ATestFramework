@@ -101,6 +101,30 @@ identify the owner. It does **not** replace cold-start testing.
 - Framework cleanup defect → framework defect; not reclassified as environment.
 - Any protected-record, anchor, tag or tolerance change → stop and report.
 
+## Implementation progress
+
+The offline foundation is implemented on
+`feature/qualified-application-lifecycle-acceptance`:
+
+- the [bounded profile contract](amigaos31-a4000-qualification-profile.md) and
+  pure initialisation, qualification, framework-resource and
+  application-reclamation assessments;
+- an explicit `I:newshell` initialisation step followed by five `C:newshell`
+  qualification cycles in
+  `Q-amigaos31-a4000-workbench-newshell`;
+- a digest-bound, once-only application-ready baseline schema and offline
+  admission ledger with ADR-0015 invalidation rules;
+- an offline rehearsal state machine using injectable observations and the
+  fictional `SimulatedAdapter`, including the ApolloOS-like repeated-loss
+  negative regression;
+- separate combined-report sections for cold start, initialisation,
+  qualification, application, disposition and teardown.
+
+The offline implementation does not claim that a qualified environment has
+been demonstrated live. Runner/harness integration of the sealed
+application-ready baseline and the qualified-scope acceptance evaluator remain
+the next implementation step before any live validation.
+
 ## Authorisation required
 
 1. Ratification or bounded adoption of ADR-0015 for this profile.
