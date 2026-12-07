@@ -2165,7 +2165,7 @@ def test_binding_scoped_to_active_run_and_bound_session(
 # ---------------------------------------------------------------------------
 
 
-def _establish_tool():
+def _load_establish_tool():
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
@@ -2174,6 +2174,14 @@ def _establish_tool():
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def _establish_tool(host_state: Path, legacy_store: Path):
+    """The production establishment tool, with its framework host state isolated."""
+    module = _load_establish_tool()
+    module.FRAMEWORK_HOST_STATE = host_state
+    module.LEGACY_AUTHORITATIVE_DISPOSITION = legacy_store
     return module
 
 
@@ -2218,7 +2226,7 @@ def _write_prepared(path: Path, root: Path, decl: dict, scan_roots: list[Path]) 
 def test_verify_only_checks_exact_configuration_and_writes_nothing(
     tmp_path: Path, _isolated_host_authority: Path, capsys: pytest.CaptureFixture
 ):
-    tool = _establish_tool()
+    tool = _establish_tool(tmp_path, tmp_path / "held" / "disposition")
     decl, configs, rom = _held_declaration(tmp_path)
     root = tmp_path / "registry"
     prepared = _write_prepared(tmp_path / "prepared.json", root, decl, [tmp_path])
@@ -2333,9 +2341,11 @@ def _dir_link(link: Path, target: Path) -> None:
 
 
 def test_incomplete_authority_establishment_refused_on_every_path(
-    tmp_path: Path, _isolated_host_authority: Path,     capsys: pytest.CaptureFixture
+    tmp_path: Path, _isolated_host_authority: Path, capsys: pytest.CaptureFixture
 ):
-    tool = _establish_tool()
+    # Library rules through the CLI, with no framework host state on this host.
+    absent = tmp_path / "no-framework-host-state"
+    tool = _establish_tool(absent, absent / "disposition")
     decl, configs, rom = _held_declaration(tmp_path)
     held = tmp_path / "held"
     root = tmp_path / "registry"
@@ -2399,13 +2409,13 @@ def test_incomplete_authority_establishment_refused_on_every_path(
         )
     second.unlink()
 
-    # Declaring a copy of the held store leaves the live store unaccounted for.
+    # Declaring an identical copy of the held store leaves authority ambiguous.
     elsewhere = tmp_path / "elsewhere" / "disposition"
     shutil.copytree(held / "disposition", elsewhere)
     misdirected = ProtectedTargetDeclaration.from_dict(
         {**decl, "authoritative_disposition_dir": str(elsewhere)}
     )
-    with pytest.raises(TargetAdmissionError, match="neither a declared protected target"):
+    with pytest.raises(TargetAdmissionError, match="is ambiguous"):
         establish_host_authority(
             root, protected_targets=(misdirected,), completeness_scan_roots=(str(tmp_path),)
         )
@@ -2416,8 +2426,11 @@ def test_incomplete_authority_establishment_refused_on_every_path(
     with pytest.raises(TargetAdmissionError, match="no authoritative host registry"):
         DisposableTargetRegistry()
 
-    # A preserved copy kept alongside the declared store is accounted for.
+    # An older preserved copy of the declared store is accounted for.
     shutil.copytree(held / "disposition", held / "preserved" / "20261206T000000Z" / "disposition")
+    DispositionStore(held / "disposition").mark_tainted(
+        LEGACY_DISPOSABLE_MACHINE_ID, reason="held after snapshot", run_id="h2"
+    )
     authority = establish_host_authority(
         root, protected_targets=(declared,), completeness_scan_roots=(str(tmp_path),)
     )
@@ -2503,3 +2516,119 @@ def test_completeness_scan_fails_closed_on_unreadable_locations(
         str(canonicalise_host_path(str(configs / "held.uae")).canonical_path),
     )
     assert not _isolated_host_authority.exists()
+
+
+def _rewrite_record(store: Path, **changes) -> None:
+    record = store / "targets" / f"{LEGACY_DISPOSABLE_MACHINE_ID}.json"
+    data = json.loads(record.read_text(encoding="utf-8"))
+    record.write_text(json.dumps({**data, **changes}), encoding="utf-8")
+
+
+def test_store_proximity_never_confers_authority(
+    tmp_path: Path, _isolated_host_authority: Path
+):
+    decl, _, _ = _held_declaration(tmp_path)
+    held = tmp_path / "held"
+    live = held / "disposition"
+    sibling = held / "disposition-preserved"
+    nested = held / "preserved" / "20261206T041750Z" / "disposition"
+    shutil.copytree(live, sibling)
+    shutil.copytree(live, nested)
+    DispositionStore(live).mark_tainted(
+        LEGACY_DISPOSABLE_MACHINE_ID, reason="held after snapshot", run_id="h2"
+    )
+    root = tmp_path / "registry"
+    root.mkdir()
+    scan = (str(tmp_path),)
+
+    def prepare(store: Path):
+        declaration = ProtectedTargetDeclaration.from_dict(
+            {**decl, "authoritative_disposition_dir": str(store)}
+        )
+        return host_authority.prepare_host_authority(
+            root, protected_targets=(declaration,), completeness_scan_roots=scan
+        )
+
+    # Exchanging the live store with either snapshot is refused, wherever it sits.
+    for snapshot in (sibling, nested):
+        with pytest.raises(TargetAdmissionError, match="not older than the declared"):
+            prepare(snapshot)
+
+    # A snapshot made to look newer is still refused when the live record cites
+    # recovery evidence inside the live store.
+    evidence = live / "recovery" / f"{LEGACY_DISPOSABLE_MACHINE_ID}-live.json"
+    evidence.write_text("{}", encoding="utf-8")
+    _rewrite_record(live, recovery_evidence_path=str(evidence))
+    _rewrite_record(sibling, updated_at="2999-01-01T00:00:00+00:00")
+    shutil.rmtree(nested.parent.parent)
+    with pytest.raises(TargetAdmissionError, match="cites recovery evidence"):
+        prepare(sibling)
+
+    # The genuine store, with older snapshots citing its evidence, is accepted.
+    _rewrite_record(sibling, updated_at="2000-01-01T00:00:00+00:00", recovery_evidence_path=str(evidence))
+    prepared = prepare(live)
+    assert prepared.sentinels[0].authoritative_disposition_dir == str(
+        canonicalise_host_path(str(live)).canonical_path
+    )
+    assert len(prepared.held_records) == 2
+    assert not _isolated_host_authority.exists()
+
+
+def test_production_tool_cannot_exclude_framework_legacy_target(
+    tmp_path: Path, _isolated_host_authority: Path, capsys: pytest.CaptureFixture
+):
+    host_state = tmp_path / "host-state"
+    host_state.mkdir()
+    decl, _, _ = _held_declaration(host_state)
+    legacy_store = host_state / "held" / "disposition"
+    tool = _establish_tool(host_state, legacy_store)
+    alt = tmp_path / "alt"
+    (alt / "registry").mkdir(parents=True)
+    narrow = ["--registry-root", str(alt / "registry"), "--scan-root", str(alt)]
+
+    # An alternative registry root with a narrow scan root omits nothing.
+    for extra in (["--verify-only"], []):
+        assert tool.main([*narrow, *extra]) == 2
+        assert "it must be declared with that authoritative" in capsys.readouterr().out
+    prepared = _write_prepared(tmp_path / "prepared.json", alt / "registry", decl, [alt])
+    data = json.loads(prepared.read_text(encoding="utf-8"))
+    prepared.write_text(json.dumps({**data, "protected_targets": []}), encoding="utf-8")
+    assert tool.main(["--config", str(prepared)]) == 2
+    assert "it must be declared with that authoritative" in capsys.readouterr().out
+
+    # Declaring the legacy target with any other store is refused.
+    snapshot = host_state / "snapshot" / "disposition"
+    shutil.copytree(legacy_store, snapshot)
+    swapped = tmp_path / "swapped.json"
+    swapped.write_text(
+        json.dumps([{**decl, "authoritative_disposition_dir": str(snapshot)}]), encoding="utf-8"
+    )
+    assert tool.main([*narrow, "--protected-declarations", str(swapped)]) == 2
+    assert "it must be declared with that authoritative" in capsys.readouterr().out
+    shutil.rmtree(snapshot.parent)
+    assert not _isolated_host_authority.exists()
+
+    # Correctly declared, the framework host state is scanned whatever the roots.
+    declarations = tmp_path / "declarations.json"
+    declarations.write_text(json.dumps([decl]), encoding="utf-8")
+    assert tool.main([*narrow, "--protected-declarations", str(declarations), "--verify-only"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert str(host_state) in report["completeness_scan_roots"]
+    assert [p["machine_id"] for p in report["protected_targets"]] == [LEGACY_DISPOSABLE_MACHINE_ID]
+    assert not _isolated_host_authority.exists()
+
+    # Production pins the same store the legacy tools write.
+    production = _load_establish_tool()
+    framework_state = ROOT / ".atestframework" / "host-state"
+    assert production.FRAMEWORK_HOST_STATE == framework_state
+    assert production.LEGACY_AUTHORITATIVE_DISPOSITION == (
+        framework_state / "disposable-lifecycle-acceptance" / "disposition"
+    )
+    for tool_name in (
+        "run_disposable_lifecycle_acceptance.py",
+        "verify_disposable_target_recovery.py",
+        "investigate_disposable_reclaim.py",
+    ):
+        text = (ROOT / "tools" / tool_name).read_text(encoding="utf-8")
+        assert '"disposable-lifecycle-acceptance"' in text
+        assert 'DISPOSITION_ROOT = EVIDENCE_ROOT / "disposition"' in text

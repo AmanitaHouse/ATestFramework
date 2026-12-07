@@ -128,14 +128,24 @@ It refuses any of the following:
   being declared for that target, or whose mounted storage cannot be
   determined;
 - any held (not `CLEAN`) disposition record under a scan root that belongs to
-  neither a declared protected target nor a registered target. A preserved copy
-  of a protected target's store is accepted only inside the directory that
-  contains its declared disposition directory;
+  neither a declared protected target nor a registered target. A copy of a
+  declared store is accepted wherever it sits, but only if its record is
+  strictly older than the declared record and no record cites recovery
+  evidence inside one of the target's other stores. Directory proximity
+  confers no authority, so exchanging a store with its copy is refused;
 - any directory, configuration or disposition record under a scan root that
   cannot be read, and any link that resolves outside the scan roots.
 
 Omitting or emptying `protected_targets` therefore cannot install an anchor
 while a held target's state exists under the scan roots.
+
+The tool always scans this repository's `.atestframework/host-state`. While
+the reserved legacy target is held in
+`.atestframework/host-state/disposable-lifecycle-acceptance/disposition`, the
+tool requires the legacy declaration to name exactly that store. Choosing
+another registry root or narrower scan roots cannot leave it out. Install the
+anchor only through this tool; the library functions do not apply these
+framework host-state rules.
 
 Running the same command without `--verify-only` installs the anchor after
 repeating every check. The anchor is written once and exclusively.

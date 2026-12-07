@@ -417,8 +417,16 @@ def _walk_files(
     return sorted(files)
 
 
-def _held_record_identity(path: str) -> str | None:
-    """Machine id of a held disposition record at ``path``, or None if not held."""
+@dataclass(frozen=True)
+class _HeldRecord:
+    path: str
+    target_id: str
+    store_key: str
+    data: Mapping[str, Any]
+
+
+def _held_record(path: str) -> _HeldRecord | None:
+    """The held disposition record at ``path``, or None if ``path`` is not one."""
     targets = Path(path).parent
     if (
         targets.name != "targets"
@@ -439,34 +447,86 @@ def _held_record_identity(path: str) -> str | None:
         raise TargetAdmissionError(
             f"disposition record {path} names a different target {target_id!r}"
         )
-    return None if data["disposition"] == "CLEAN" else target_id
+    if data["disposition"] == "CLEAN":
+        return None
+    store_key = canonicalise_host_path(str(targets.parent), must_exist=True).norm_key
+    return _HeldRecord(path=path, target_id=target_id, store_key=store_key, data=data)
 
 
-def _account_for_held_record(
-    path: str,
-    target_id: str,
+def _record_updated_at(record: _HeldRecord) -> datetime:
+    try:
+        stamp = datetime.fromisoformat(str(record.data["updated_at"]))
+    except (KeyError, ValueError) as exc:
+        raise TargetAdmissionError(
+            f"disposition record {record.path} has no valid updated_at"
+        ) from exc
+    if stamp.tzinfo is None:
+        raise TargetAdmissionError(f"disposition record {record.path} has a naive updated_at")
+    return stamp
+
+
+def _account_for_held_records(
+    found: Sequence[_HeldRecord],
     sentinels: Sequence[ProtectedTargetSentinel],
     registered_dirs: Mapping[str, str],
 ) -> None:
-    store_key = canonicalise_host_path(
-        str(Path(path).parent.parent), must_exist=True
-    ).norm_key
-    for sentinel in sentinels:
-        if sentinel.machine_id != target_id:
+    """Every held record must be a registered target's store, a declared store,
+    or a provably older copy of a declared store.
+
+    Location never confers authority: a copy is accepted only when its record is
+    strictly older than the declared record, and no record of that target cites
+    recovery evidence inside one of its other stores.
+    """
+    declared = {
+        s.machine_id: canonicalise_host_path(s.authoritative_disposition_dir, must_exist=True).norm_key
+        for s in sentinels
+    }
+    registered = {
+        mid: canonicalise_host_path(disp, must_exist=False).norm_key
+        for mid, disp in registered_dirs.items()
+    }
+    for record in found:
+        if registered.get(record.target_id) == record.store_key:
             continue
-        declared = canonicalise_host_path(sentinel.authoritative_disposition_dir, must_exist=True)
-        state_dir = os.path.dirname(declared.norm_key)
-        if store_key == declared.norm_key or _is_same_or_ancestor(state_dir, store_key):
-            return
-    registered = registered_dirs.get(target_id)
-    if registered is not None and (
-        canonicalise_host_path(registered, must_exist=False).norm_key == store_key
-    ):
-        return
-    raise TargetAdmissionError(
-        f"held target {target_id!r} recorded in {path} is neither a declared protected "
-        f"target nor a registered target"
-    )
+        authoritative = declared.get(record.target_id)
+        if authoritative is None:
+            raise TargetAdmissionError(
+                f"held target {record.target_id!r} recorded in {record.path} is neither a "
+                f"declared protected target nor a registered target"
+            )
+        if record.store_key == authoritative:
+            continue
+        primary = next(
+            (r for r in found if r.target_id == record.target_id and r.store_key == authoritative),
+            None,
+        )
+        if primary is None:
+            raise TargetAdmissionError(
+                f"held target {record.target_id!r} recorded in {record.path}, but its declared "
+                f"authoritative store holds no held record"
+            )
+        if not _record_updated_at(record) < _record_updated_at(primary):
+            raise TargetAdmissionError(
+                f"held record {record.path} is not older than the declared authoritative "
+                f"record {primary.path}; authority over {record.target_id!r} is ambiguous"
+            )
+    for record in found:
+        authoritative = declared.get(record.target_id)
+        evidence = str(record.data.get("recovery_evidence_path") or "")
+        if authoritative is None or not evidence:
+            continue
+        evidence_key = canonicalise_host_path(evidence, must_exist=False).norm_key
+        for other in found:
+            if (
+                other.target_id == record.target_id
+                and other.store_key != authoritative
+                and _is_same_or_ancestor(other.store_key, evidence_key)
+            ):
+                raise TargetAdmissionError(
+                    f"disposition record {record.path} cites recovery evidence in "
+                    f"{other.store_key}, not in the declared authoritative store of "
+                    f"{record.target_id!r}"
+                )
 
 
 def _scan_completeness(
@@ -484,10 +544,11 @@ def _scan_completeness(
     verifier = get_emulator_verifier("winuae")
     suffix = _CONFIG_PATTERNS["winuae"].lstrip("*")
     files = sorted({f for root in roots for f in _walk_files(root, roots)})
+    found: list[_HeldRecord] = []
     for path in files:
-        target_id = _held_record_identity(path)
-        if target_id is not None:
-            _account_for_held_record(path, target_id, sentinels, registered_dirs)
+        record = _held_record(path)
+        if record is not None:
+            found.append(record)
             held.append(path)
             continue
         if not path.lower().endswith(suffix):
@@ -520,6 +581,7 @@ def _scan_completeness(
                     f"undeclared configuration {cfg_id.canonical_path} mounts its "
                     f"storage ({reason})"
                 )
+    _account_for_held_records(found, sentinels, registered_dirs)
     return tuple(scanned), tuple(held)
 
 

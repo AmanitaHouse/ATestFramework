@@ -19,6 +19,13 @@ mounts protected storage must be declared for that target, every held
 disposition record under them must belong to a declared or registered target,
 and any unreadable location refuses.
 
+This tool is the supported production installation path. It always adds the
+framework's own host state (``.atestframework/host-state`` in this repository)
+to the scan roots. While the reserved legacy target is held in the framework's
+store, the tool requires the legacy declaration to name exactly that store. A
+different registry root or narrower scan roots therefore cannot leave the
+legacy target out of the anchor.
+
 ``--verify-only`` performs every establishment check and reports the anchor
 that would be written, without creating the anchor, the registry root or any
 other file. Nothing in any declared target's state is created or modified.
@@ -43,13 +50,64 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from atestframework.admit import host_authority  # noqa: E402
-from atestframework.admit.disposable_registry import TargetAdmissionError  # noqa: E402
+from atestframework.admit.disposable_registry import (  # noqa: E402
+    LEGACY_DISPOSABLE_MACHINE_ID,
+    TargetAdmissionError,
+    canonicalise_host_path,
+)
 from atestframework.admit.host_authority import (  # noqa: E402
     ProtectedTargetDeclaration,
     establish_host_authority,
     load_prepared_configuration,
     prepare_host_authority,
 )
+
+# The framework's own host state, where its tools keep sessions, the physical
+# enablement targets and the reserved legacy target. These locations match the
+# tools that write that state, so they do not depend on the configuration.
+FRAMEWORK_HOST_STATE = ROOT / ".atestframework" / "host-state"
+LEGACY_AUTHORITATIVE_DISPOSITION = (
+    FRAMEWORK_HOST_STATE / "disposable-lifecycle-acceptance" / "disposition"
+)
+
+
+def _framework_boundary(
+    declarations: tuple[ProtectedTargetDeclaration, ...], scan_roots: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Always scan the framework host state; pin the reserved legacy store.
+
+    Returns the scan roots to use. When the framework's legacy store holds a
+    held record, the reserved legacy target must be declared with exactly that
+    authoritative disposition directory.
+    """
+    roots = list(scan_roots)
+    if FRAMEWORK_HOST_STATE.is_dir():
+        roots.append(str(FRAMEWORK_HOST_STATE))
+    record = LEGACY_AUTHORITATIVE_DISPOSITION / "targets" / f"{LEGACY_DISPOSABLE_MACHINE_ID}.json"
+    if record.exists():
+        try:
+            held = json.loads(record.read_text(encoding="utf-8")).get("disposition") != "CLEAN"
+        except (OSError, ValueError, AttributeError) as exc:
+            raise TargetAdmissionError(f"unreadable legacy disposition record {record}: {exc}") from exc
+        if held:
+            expected = canonicalise_host_path(
+                str(LEGACY_AUTHORITATIVE_DISPOSITION), must_exist=True
+            ).norm_key
+            legacy = next(
+                (d for d in declarations if d.machine_id == LEGACY_DISPOSABLE_MACHINE_ID), None
+            )
+            if legacy is None or canonicalise_host_path(
+                legacy.authoritative_disposition_dir, must_exist=False
+            ).norm_key != expected:
+                raise TargetAdmissionError(
+                    f"reserved target {LEGACY_DISPOSABLE_MACHINE_ID!r} is held in the framework "
+                    f"store {LEGACY_AUTHORITATIVE_DISPOSITION}; it must be declared with that "
+                    f"authoritative disposition directory"
+                )
+    unique: dict[str, str] = {}
+    for root in roots:
+        unique.setdefault(canonicalise_host_path(root, must_exist=False).norm_key, root)
+    return tuple(unique.values())
 
 
 def _configuration(args: argparse.Namespace):
@@ -82,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
     anchor = host_authority.authority_file_path()
     try:
         registry_root, declarations, scan_roots = _configuration(args)
+        scan_roots = _framework_boundary(declarations, scan_roots)
         if args.verify_only:
             prepared = prepare_host_authority(
                 registry_root,
