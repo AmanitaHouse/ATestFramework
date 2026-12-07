@@ -69,6 +69,10 @@ PERMITTED_DISPOSABLE_CAPABILITIES = (
     "sim.cleanup",
     "sim.filesystem",
 )
+# Read-only reclamation diagnostics (AMIGAOS31_RECLAMATION_DIAGNOSIS); granted
+# only when the operator's objective names them.
+RECLAMATION_DIAGNOSIS_CAPABILITY = "diag.reclamation"
+RECLAMATION_DIAGNOSIS_OP = "diagnose_reclamation"
 
 
 def _utc_now() -> str:
@@ -268,7 +272,13 @@ def provision_target(
     objective_id: str,
     authorised_under: str,
     max_reclaim_tolerance_bytes: int = 64,
+    permit_reclamation_diagnosis: bool = False,
 ) -> dict[str, object]:
+    capabilities = PERMITTED_DISPOSABLE_CAPABILITIES
+    execute_ops: tuple[str, ...] = ("observe_application_lifecycle",)
+    if permit_reclamation_diagnosis:
+        capabilities = (*capabilities, RECLAMATION_DIAGNOSIS_CAPABILITY)
+        execute_ops = (*execute_ops, RECLAMATION_DIAGNOSIS_OP)
     if target_root.exists():
         raise TargetAdmissionError(
             f"target_root already exists and will never be overwritten: {target_root}"
@@ -352,11 +362,11 @@ def provision_target(
     grant = ObjectiveAuthorisationGrant(
         objective_id=objective_id,
         authorised_under=authorised_under,
-        permitted_capabilities=PERMITTED_DISPOSABLE_CAPABILITIES,
+        permitted_capabilities=capabilities,
         allowed_commands=(ORACLE_COMMAND_ABSOLUTE, AVAIL_COMMAND_ABSOLUTE),
         permitted_prepare_ops=("mkdir",),
         permitted_cleanup_ops=("rmdir",),
-        permitted_execute_ops=("observe_application_lifecycle",),
+        permitted_execute_ops=execute_ops,
         max_reclaim_tolerance_bytes=max_reclaim_tolerance_bytes,
         active=True,
     )
@@ -390,7 +400,7 @@ def provision_target(
             ),
         ),
         provenance=provenance,
-        permitted_capabilities=PERMITTED_DISPOSABLE_CAPABILITIES,
+        permitted_capabilities=capabilities,
         permitted_adapters=("disposable_lifecycle", "confined_echo_shell"),
         objective_grants=(grant,),
         key_path=str(host_key_file.resolve()),
@@ -464,6 +474,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--authorised-under", default="ADR-0012")
     parser.add_argument("--max-reclaim-tolerance-bytes", type=int, default=64)
+    parser.add_argument(
+        "--permit-reclamation-diagnosis",
+        action="store_true",
+        help="Also grant the read-only diagnose_reclamation operation",
+    )
     args = parser.parse_args(argv)
     try:
         manifest = provision_target(
@@ -478,6 +493,7 @@ def main(argv: list[str] | None = None) -> int:
             objective_id=args.objective_id,
             authorised_under=args.authorised_under,
             max_reclaim_tolerance_bytes=args.max_reclaim_tolerance_bytes,
+            permit_reclamation_diagnosis=args.permit_reclamation_diagnosis,
         )
     except Exception as exc:  # noqa: BLE001
         print(json.dumps({"status": "refused", "error": str(exc)}, indent=2))

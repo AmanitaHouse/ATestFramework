@@ -1,0 +1,62 @@
+{
+  "id": "amigaos31.indep.reclamation_diagnosis",
+  "description": "Diagnostic only (AMIGAOS31_RECLAMATION_DIAGNOSIS): instrumented C:Avail workload with fresh per-operation memory, RAM: inventory, task, library, port, DOS resident and CLI-table observations. Never an application acceptance result; the unchanged Stage 8 cleanup and reclaim verification still applies.",
+  "environment": "workbench",
+  "required_capabilities": [
+    "diag.reclamation",
+    "obs.amiga_dos_command",
+    "sim.baseline",
+    "sim.cleanup",
+    "sim.filesystem"
+  ],
+  "resources": {
+    "min_free_bytes": 1048576,
+    "max_scratch_bytes": 65536
+  },
+  "safety": {
+    "write_scope": "ram_volatile",
+    "allow_unclassified_writes": false
+  },
+  "prepare": [
+    {
+      "op": "mkdir",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ],
+  "execute": [
+    {
+      "op": "diagnose_reclamation",
+      "command": "C:Avail"
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "return_code_equals",
+      "value": 0
+    },
+    {
+      "kind": "output_contains",
+      "value": "Type  Available"
+    }
+  ],
+  "evidence": [
+    {
+      "kind": "stdout"
+    },
+    {
+      "kind": "baseline"
+    }
+  ],
+  "cleanup": [
+    {
+      "op": "rmdir",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ],
+  "cleanup_verify": [
+    {
+      "kind": "path_absent",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ]
+}

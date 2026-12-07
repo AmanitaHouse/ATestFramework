@@ -1,6 +1,6 @@
 # Fresh Disposable Live Acceptance (AmigaOS 3.1 A4000)
 
-> **Status:** Executed under `FRESH_DISPOSABLE_LIVE_ACCEPTANCE` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md), [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md)) and returned for operator merge review. **Verdict: `REJECTED`** (section 2.5). Target `amigaos31-a4000-indep-6` is held `TAINTED`.
+> **Status:** **Closed 2026-12-07 with outcome `REJECTED`.** Executed under `FRESH_DISPOSABLE_LIVE_ACCEPTANCE` ([`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md), [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md)). After independent review the operator accepted the negative result, the evidence preservation, the `TAINTED` disposition of `indep-6`, the verified teardown and the consumer probe correction. PR #45 was squash-merged into `main` as `1c9d85f`. Run `3f9056f2` is not reclassified. Target `amigaos31-a4000-indep-6` remains held `TAINTED`. Where section 2.3 calls the delta "deterministic", the supported claim is that it was reproduced consistently. Follow-on: [`amigaos31-reclamation-diagnosis.md`](amigaos31-reclamation-diagnosis.md).
 > **Framework revision:** `main` `0dfa9fc7530fa757ff8ca50dbd2921caec9b7a6c` (PR #44).
 > **Evidence:** [`fixtures/fresh-disposable-live-acceptance/`](fixtures/fresh-disposable-live-acceptance/). Retained run evidence is copied byte-for-byte. Host-side captures replace the user-profile path with `%USERPROFILE%`.
 

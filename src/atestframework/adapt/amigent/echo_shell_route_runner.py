@@ -138,6 +138,7 @@ def run_echo_shell_route(
     poll_seconds: float = 60.0,
     evaluate_oracle: bool = True,
     allow_disposable_utilities: bool = False,
+    checkpoint: Callable[[str], Any] | None = None,
 ) -> EchoShellRouteEvidence:
     """Run sealed Echo behavioural Shell-route. Requires AMIGENT_TESTING=1.
 
@@ -156,6 +157,9 @@ def run_echo_shell_route(
     confined Shell routes that only observe windows keep prior behaviour
     (window absence suffices). When True, a ``tasks`` callback is required and
     interactive Shell/CLI tasks must be gone after EndShell.
+
+    ``checkpoint`` (diagnostics only) is called with a step label at quiescent
+    points; its failures are noted and never alter the route.
     """
     if os.environ.get("AMIGENT_TESTING") != "1":
         raise EchoShellRouteHalt("ENV", "AMIGENT_TESTING=1 required")
@@ -177,6 +181,14 @@ def run_echo_shell_route(
     def note(step: str, op: str, detail: str = "") -> None:
         ev.steps.append({"step": step, "op": op, "detail": detail[:800]})
 
+    def mark(label: str) -> None:
+        if checkpoint is None:
+            return
+        try:
+            checkpoint(label)
+        except Exception as exc:  # noqa: BLE001
+            note("diagnostic_checkpoint", "host", f"{label} failed: {exc!r}")
+
     try:
         if require_shell_task_termination and tasks is None:
             raise EchoShellRouteHalt(
@@ -192,10 +204,12 @@ def run_echo_shell_route(
         _require("S1_mkdir_staging", "amiga_mkdir", {"path": STAGING_DIR})
         mkdir(STAGING_DIR)
         note("S1_mkdir_staging", "amiga_mkdir")
+        mark("S1_staging_dir")
 
         _require("S2_put_script", "amiga_put", {"amiga_path": SCRIPT_PATH})
         put_bytes(script_text.encode("iso-8859-1"), SCRIPT_PATH)
         note("S2_put_script", "amiga_put")
+        mark("S2_script")
 
         _require("U0_open_or_verify_shell", "amiga_ui_tree", {})
         shell = _find_shell(ui_tree())
@@ -291,6 +305,7 @@ def run_echo_shell_route(
                     "UNCERTAIN-HALT", "C:NewShell did not yield Shell window"
                 )
             note("U0_shell_ready", "amiga_ui_tree", str(shell.get("title")))
+        mark("U0_shell_ready")
 
         shell = _find_shell(ui_tree())
         cd_cmd = f"cd {SHELL_CWD}"
@@ -319,6 +334,7 @@ def run_echo_shell_route(
                     raise EchoShellRouteHalt(
                         "STOP", "Shell cwd appears inside staging drawer"
                     )
+        mark("I0_cd")
 
         shell = _find_shell(ui_tree())
         _require("I1_type_execute_no_return", "amiga_type", {"text": INVOKE_EXECUTE})
@@ -434,6 +450,7 @@ def run_echo_shell_route(
         rc_text = read_text(RC_PATH)
         ev.rc = int(normalise_amiga_dos_stdout(rc_text).strip())
         note("O3_read_rc", "amiga_read_text", f"rc={ev.rc}")
+        mark("O3_results_read")
 
         ev.normalised_stdout = normalise_amiga_dos_stdout(ev.stdout_raw)
         # Typed-command visibility of ATEST_ORACLE_OK is not execution evidence.
@@ -545,12 +562,14 @@ def run_echo_shell_route(
                 "CLEANUP-FAIL",
                 "Shell window still present after EndShell; refusing staging delete",
             )
+        mark("R1_shell_terminated")
 
         for path in (STDOUT_PATH, RC_PATH, SCRIPT_PATH, STAGING_DIR):
             _require("C1_delete_staging", "amiga_delete", {"path": path})
             try:
                 delete(path)
                 note("C1_delete_staging", "amiga_delete", path)
+                mark(f"C1_deleted:{path}")
             except Exception as exc:  # noqa: BLE001
                 note("C1_delete_staging", "amiga_delete", f"{path} err={exc!r}")
                 raise EchoShellRouteHalt(
@@ -560,6 +579,7 @@ def run_echo_shell_route(
         _require("C2_list_verify", "amiga_list", {"path": "RAM:", "recursive": False})
         final_names = _entry_names(list_dir("RAM:"))
         note("C2_list_verify", "amiga_list", f"names={sorted(final_names)}")
+        mark("C2_listed")
         if "atest-apollo-behav" in final_names:
             raise EchoShellRouteHalt(
                 "CLEANUP-FAIL", "staging still present after delete"

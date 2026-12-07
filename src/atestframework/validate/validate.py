@@ -5,6 +5,7 @@ from typing import Any
 from atestframework.adapt.paths import WORKSPACE_PREFIX, validate_sim_path
 from atestframework.amiga_dos_oracle import (
     ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS,
+    AVAIL_COMMAND_ABSOLUTE,
     ORACLE_COMMAND_ABSOLUTE,
     ORACLE_RC,
     ORACLE_STDOUT,
@@ -28,6 +29,7 @@ from atestframework.model.types import (
     ALLOWED_WRITE_SCOPES,
     BEHAVIOURAL_OPS,
     BLOCKED_PHYSICAL_OPS,
+    DIAGNOSTIC_OPS,
     KNOWN_CLEANUP_VERIFY,
     KNOWN_EVIDENCE,
     LIFECYCLE_OPS,
@@ -260,6 +262,23 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                 )
             if name in LIFECYCLE_OPS and field == "execute":
                 pass  # capability enforced via required_capabilities_for
+        elif name == "diagnose_reclamation":
+            unknown = set(op.args) - {"command"}
+            if unknown:
+                raise ValidationError(
+                    f"{field}: diagnose_reclamation unknown args "
+                    f"refused: {sorted(unknown)}"
+                )
+            _require_arg(op, field, "command")
+            if op.args["command"] != AVAIL_COMMAND_ABSOLUTE:
+                raise ValidationError(
+                    f"{field}: diagnose_reclamation admits only "
+                    f"{AVAIL_COMMAND_ABSOLUTE!r}"
+                )
+            if field in {"prepare", "cleanup"}:
+                raise ValidationError(
+                    f"{field}: diagnose_reclamation is only admitted in execute"
+                )
         elif name == "observe_amiga_dos_regression":
             unknown = set(op.args) - OBSERVE_AMIGA_DOS_REGRESSION_ARGS
             if unknown:
@@ -379,6 +398,16 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
             raise ValidationError(
                 "lifecycle.application cannot mix with confined micro-app "
                 "behavioural ops (no micro-app admission exception)"
+            )
+
+    if any(op.op.lower() in DIAGNOSTIC_OPS for op in defn.execute):
+        if lifecycle:
+            raise ValidationError(
+                "diagnose_reclamation cannot be an application lifecycle test"
+            )
+        if len(defn.execute) != 1:
+            raise ValidationError(
+                "diagnose_reclamation must be the only execute operation"
             )
 
     observation_ops = [

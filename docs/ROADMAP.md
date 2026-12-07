@@ -377,7 +377,7 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
   installed anchor is unchanged. Record:
   [`discovery/host-admission-authority-portability.md`](discovery/host-admission-authority-portability.md).
 
-**Under `FRESH_DISPOSABLE_LIVE_ACCEPTANCE` (returned for merge review):**
+**Under `FRESH_DISPOSABLE_LIVE_ACCEPTANCE` (closed 2026-12-07 with outcome `REJECTED`; PR #45 squash-merged into `main` as `1c9d85f`; run `3f9056f2` not reclassified):**
 
 - A non-editable wheel was built from `main` `0dfa9fc`, with every installed
   module byte-identical to the commit. Host admission was verified under the
@@ -401,14 +401,31 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
 - Record:
   [`discovery/fresh-disposable-live-acceptance.md`](discovery/fresh-disposable-live-acceptance.md).
 
+**Under `AMIGAOS31_RECLAMATION_DIAGNOSIS` (in progress):**
+
+- Offline review of the measurement, preparation, execution and cleanup
+  paths. The workspace parent `RAM:atest` was created after the baseline and
+  never removed, which is a framework cleanup defect; the correction removes it
+  only when this run observed it absent and created it, and only once empty.
+- A narrow, read-only `diagnose_reclamation` capability, admitted only
+  through an objective grant that names it and a live `ManagedSession`. It
+  records fresh per-operation Chip, Fast and total figures, fragmentation
+  indicators, `RAM:` inventories, tasks, libraries, ports, DOS residents and
+  CLI tables. It is never an acceptance result, and the unchanged Stage 8
+  reclaim verification still applies.
+- Plan pre-registered before any launch: at most one fresh target, one
+  diagnostic run. Record:
+  [`discovery/amigaos31-reclamation-diagnosis.md`](discovery/amigaos31-reclamation-diagnosis.md).
+
 **Remaining in Phase 5:**
 
-- Separately authorised diagnosis of the `1,480`-byte reclamation failure on
-  Commodore AmigaOS 3.1. The cause is not determined; the failure is
-  reproduced deterministically on `indep-4`, `indep-5` and `indep-6`.
+- Attribution of the `1,480`-byte reclamation shortfall on Commodore AmigaOS
+  3.1, reproduced consistently on `indep-4`, `indep-5` and `indep-6`
+  (`AMIGAOS31_RECLAMATION_DIAGNOSIS`, in progress).
 - Functional-pass application lifecycle acceptance on AmigaOS 3.1, without
   weakening the 64-byte reclamation gate or pre-warming the Shell.
-- Live validation of the corrected outside-session probe on a fresh target.
+- Live validation of the corrected outside-session probe on a fresh target
+  (scheduled in the diagnosis pre-launch checks).
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.
