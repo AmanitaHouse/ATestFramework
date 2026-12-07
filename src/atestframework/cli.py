@@ -165,29 +165,190 @@ def _resolve_config(args) -> TargetConfig:
     state_dir = getattr(args, "state_dir", None)
     if state_dir is None and cfg.state_dir:
         state_dir = Path(cfg.state_dir)
+    registry_dir = getattr(args, "registry_dir", None)
+    if registry_dir is None and cfg.registry_dir:
+        registry_dir = Path(cfg.registry_dir)
     extensions = list(cfg.extensions)
     cli_ext = getattr(args, "extension", None) or []
     extensions.extend(cli_ext)
-    options = dict(cfg.adapter_options)
+    options = {
+        k: v for k, v in cfg.adapter_options.items() if k != "_bound_registration"
+    }
     return TargetConfig(
         adapter=adapter,
         target_id=target_id,
         machine_id=cfg.machine_id,
+        registered_target=cfg.registered_target,
+        registry_dir=str(registry_dir) if registry_dir else None,
         state_dir=str(state_dir) if state_dir else None,
         extensions=tuple(extensions),
         adapter_options=options,
     )
 
 
+def _seal_for_registered_target(
+    reg,
+    registry_root: Path,
+    *,
+    target_id: str,
+    adapter_name: str,
+    defn,
+):
+    from atestframework.admit.disposable_registry import (
+        DisposableTargetRegistry,
+        TargetAdmissionError,
+        verify_live_session_target_admission,
+    )
+    from atestframework.admit.registered_binding import enforce_objective_grant_scope
+    from atestframework.lifecycle.application_lifecycle import (
+        lifecycle_required,
+        seal_lifecycle_objective_authorisation,
+    )
+
+    if not lifecycle_required(defn):
+        return None
+    try:
+        receipt = verify_live_session_target_admission(
+            DisposableTargetRegistry(registry_root),
+            machine_id=reg.machine_id,
+            adapter_name=adapter_name,
+            allow_active_self_lock=True,
+        )
+    except TargetAdmissionError:
+        return None
+
+    grant = receipt.objective_grant
+    try:
+        enforce_objective_grant_scope(reg, grant, defn, adapter_name=adapter_name)
+    except TargetAdmissionError:
+        return None
+
+    return seal_lifecycle_objective_authorisation(
+        objective_id=grant.objective_id,
+        target_id=target_id,
+        session_id=receipt.session_id,
+        test_id=defn.id,
+        permitted_prepare=[{"op": o.op, "args": dict(o.args)} for o in defn.prepare],
+        permitted_execute=[{"op": o.op, "args": dict(o.args)} for o in defn.execute],
+        permitted_cleanup=[{"op": o.op, "args": dict(o.args)} for o in defn.cleanup],
+        fictional=False,
+        max_reclaim_tolerance_bytes=grant.max_reclaim_tolerance_bytes,
+    )
+
+
 def _prepare_runtime(cfg: TargetConfig):
     from atestframework.adapt.builtins import ensure_builtin_adapters
     from atestframework.adapt.registry import clear_adapter_registry
+    from atestframework.admit.disposable_registry import (
+        DisposableTargetRegistry,
+        TargetAdmissionError,
+        TargetDisposition,
+        inspect_registered_disposition,
+        normalise_loopback_host,
+        verify_no_state_dir_bypass,
+    )
+    from atestframework.admit.host_authority import resolve_authoritative_registry_root
 
     clear_extensions()
     clear_adapter_registry()
     ensure_builtin_adapters(force=True)
     if cfg.extensions:
         import_extension_modules(cfg.extensions)
+
+    if cfg.registry_dir and not cfg.registered_target:
+        # A consumer-supplied registry location never establishes authority.
+        try:
+            resolve_authoritative_registry_root(cfg.registry_dir)
+        except TargetAdmissionError as exc:
+            raise CliInputError(str(exc)) from exc
+
+    auth_provider = None
+    if cfg.registered_target:
+        for forbidden_key in ("objective_authorised", "authorised_objective_id"):
+            if forbidden_key in cfg.adapter_options:
+                raise CliInputError(
+                    f"consumer target configuration selecting registered_target "
+                    f"{cfg.registered_target!r} must not set adapter_options.{forbidden_key}; "
+                    "admission authority comes from the host registry and ManagedSession"
+                )
+        try:
+            registry = DisposableTargetRegistry(cfg.registry_dir or None)
+            reg = registry.load(cfg.registered_target)
+            if cfg.adapter not in set(reg.permitted_adapters):
+                raise TargetAdmissionError(
+                    f"adapter {cfg.adapter!r} is not permitted for registered target "
+                    f"{reg.machine_id!r} (permitted: {list(reg.permitted_adapters)})"
+                )
+            if cfg.machine_id and cfg.machine_id != reg.machine_id:
+                raise TargetAdmissionError(
+                    f"target config machine_id {cfg.machine_id!r} conflicts with "
+                    f"registered_target {reg.machine_id!r}"
+                )
+            if "host" in cfg.adapter_options and cfg.adapter_options["host"] is not None:
+                if normalise_loopback_host(
+                    str(cfg.adapter_options["host"])
+                ) != normalise_loopback_host(reg.endpoint_host):
+                    raise TargetAdmissionError(
+                        f"adapter_options.host {cfg.adapter_options['host']!r} conflicts "
+                        f"with registered endpoint host {reg.endpoint_host!r}"
+                    )
+            if "port" in cfg.adapter_options and cfg.adapter_options["port"] is not None:
+                if int(cfg.adapter_options["port"]) != int(reg.endpoint_port):
+                    raise TargetAdmissionError(
+                        f"adapter_options.port {cfg.adapter_options['port']!r} conflicts "
+                        f"with registered endpoint port {reg.endpoint_port}"
+                    )
+            if (
+                "machine_id" in cfg.adapter_options
+                and cfg.adapter_options["machine_id"] is not None
+                and str(cfg.adapter_options["machine_id"]).strip() != reg.machine_id
+            ):
+                raise TargetAdmissionError(
+                    f"adapter_options.machine_id {cfg.adapter_options['machine_id']!r} "
+                    f"conflicts with registered target {reg.machine_id!r}"
+                )
+            state_dir = verify_no_state_dir_bypass(reg, cfg.state_dir)
+            # Lost, corrupt, relocated or unbound state refuses here; a held
+            # (for example TAINTED) target proceeds so the runner records
+            # PREREQUISITE_BLOCKED without contact.
+            ok, reason, disp = inspect_registered_disposition(
+                reg, registry_root=registry.root
+            )
+            if not ok and disp == TargetDisposition.UNKNOWN:
+                raise TargetAdmissionError(
+                    f"registered target {reg.machine_id!r} refused: {reason}"
+                )
+        except TargetAdmissionError as exc:
+            raise CliInputError(str(exc)) from exc
+
+        store = DispositionStore(state_dir)
+        effective_options = {
+            **cfg.adapter_options,
+            "_bound_registration": reg,
+            "host": reg.endpoint_host,
+            "port": reg.endpoint_port,
+            "machine_id": reg.machine_id,
+            "objective_authorised": True,
+        }
+        adapter = create_adapter(cfg.adapter, options=effective_options)
+        target_id = cfg.target_id if cfg.target_id != "sim-target" else reg.machine_id
+        machine_id = reg.machine_id
+        auth_provider = lambda defn, _reg=reg, _root=registry.root, _tid=target_id, _ad=cfg.adapter: _seal_for_registered_target(  # noqa: E731
+            _reg,
+            _root,
+            target_id=_tid,
+            adapter_name=_ad,
+            defn=defn,
+        )
+        return store, adapter, target_id, machine_id, state_dir, auth_provider
+
+    # Omitting registered_target must not bypass registration or a held disposition.
+    if cfg.adapter == "disposable_lifecycle":
+        raise CliInputError(
+            "adapter 'disposable_lifecycle' requires registered_target selecting a "
+            "target in the host's authoritative registry"
+        )
+
     state_dir = Path(cfg.state_dir) if cfg.state_dir else default_state_dir()
     state_dir.mkdir(parents=True, exist_ok=True)
     store = DispositionStore(state_dir)
@@ -198,17 +359,18 @@ def _prepare_runtime(cfg: TargetConfig):
     if framework_id:
         target_id = str(framework_id)
     machine_id = cfg.machine_id or target_id
-    return store, adapter, target_id, machine_id, state_dir
+    return store, adapter, target_id, machine_id, state_dir, auth_provider
 
 
 def cmd_run(args) -> int:
     cfg = _resolve_config(args)
-    store, adapter, target_id, machine_id, state_dir = _prepare_runtime(cfg)
+    store, adapter, target_id, machine_id, state_dir, auth_provider = _prepare_runtime(cfg)
     runner = LifecycleRunner(
         store, adapter, target_id=target_id, machine_id=machine_id
     )
     defn = _load_test(args.test)
-    result = runner.run(defn)
+    life_auth = auth_provider(defn) if callable(auth_provider) else None
+    result = runner.run(defn, lifecycle_authorisation=life_auth)
     evidence_dir = state_dir / "runs" / result.run_id
     print(f"run_id={result.run_id}", file=sys.stderr)
     print(f"adapter={cfg.adapter}", file=sys.stderr)
@@ -280,7 +442,7 @@ def cmd_suite(args) -> int:
     manifest_path = Path(args.manifest)
     manifest = load_suite_manifest(manifest_path)
     cfg = _resolve_config(args)
-    store, adapter, target_id, machine_id, state_dir = _prepare_runtime(cfg)
+    store, adapter, target_id, machine_id, state_dir, auth_provider = _prepare_runtime(cfg)
     base = manifest_path.parent
     tests = [_load_test(base / rel) for rel in manifest["tests"]]
     expected = manifest.get("expected", {})
@@ -292,7 +454,11 @@ def cmd_suite(args) -> int:
             f"{sorted({t.id for t in tests})})"
         )
     queue = SequentialQueue(
-        store, adapter, target_id=target_id, machine_id=machine_id
+        store,
+        adapter,
+        target_id=target_id,
+        machine_id=machine_id,
+        lifecycle_authorisation_provider=auth_provider,
     )
     queue.enqueue(*tests)
     results = queue.run()
@@ -430,6 +596,12 @@ def main(argv: list[str] | None = None) -> int:
             default=None,
             help="Host state/evidence directory "
             "(default: .atestframework/host-state under cwd)",
+        )
+        p.add_argument(
+            "--registry-dir",
+            type=Path,
+            default=None,
+            help="Host disposable target registry directory (ADR-0014)",
         )
         p.add_argument(
             "--extension",

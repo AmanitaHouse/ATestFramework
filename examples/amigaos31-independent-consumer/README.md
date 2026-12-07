@@ -1,0 +1,116 @@
+# AmigaOS 3.1 independent disposable consumer
+
+Consumer workflow demonstrating genuine bounded AmigaOS 3.1 application/utility
+execution on an **independently provisioned and admitted** WinUAE disposable
+target under [`ADR-0014`](../../docs/adr/0014-independent-disposable-target-registration-and-admission.md).
+
+Unlike [`examples/amigaos31-reference-consumer/`](../amigaos31-reference-consumer/README.md)
+(which replays statically inspected facts offline on the published `0.1.0rc2`
+wheel), this consumer installs a **non-editable wheel built from the exact
+`0.1.0rc3.dev0` development revision**, selects an independently registered
+host target (`registered_target`), launches WinUAE exclusively inside
+`ManagedSession`, executes Commodore AmigaOS 3.1 `C:Avail` (`avail 40.1`) on the
+live Workbench environment, evaluates an independent memory-pool conservation
+oracle, inspects all 9 durable lifecycle artefacts, verifies `RAM:` cleanup and
+memory reclamation, and verifies process termination and loopback endpoint
+release on exit.
+
+## Install the development revision wheel (non-editable)
+
+Build a wheel from the exact committed revision under test and install it into a
+dedicated consumer virtual environment with `PYTHONPATH` unset:
+
+```bash
+python -m venv .venv-consumer
+# Windows: .venv-consumer\Scripts\Activate.ps1
+# Linux:   source .venv-consumer/bin/activate
+python -m pip install -U pip
+python -m pip install "pillow>=10" "capstone>=5"
+python -m pip install --no-deps atestframework-0.1.0rc3.dev0-py3-none-any.whl
+atest --version    # atest 0.1.0rc3.dev0 (distinct from published 0.1.0rc2)
+```
+
+Do **not** pass `--editable`, and do **not** put the framework checkout on
+`PYTHONPATH`. `workflow.py` verifies `direct_url.json`, the wheel archive
+SHA-256, that the wheel digest differs from published `0.1.0rc2`
+(`65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225`), and
+that `atestframework` loads from inside the virtual environment prefix.
+
+## Consumer target selection (`consumer-target.json`)
+
+Consumer target configuration selects a host-registered disposable target by
+`registered_target` only. It never supplies admission authority
+(`objective_authorised`), a registry location, loopback port overrides,
+secrets, or disposition bypass directories. The registry is always the host's
+authoritative admission registry, pinned by the host admission authority
+anchor; a `registry_dir` naming any other location is refused:
+
+```json
+{
+  "adapter": "disposable_lifecycle",
+  "target_id": "consumer-amigaos31-avail-workload",
+  "registered_target": "<registered-machine-id>",
+  "adapter_options": {
+    "amigent_src": "D:\\Development\\per\\amigent\\src"
+  }
+}
+```
+
+## Run the genuine workflow
+
+With the target provisioned and registered in the authoritative host registry
+via `tools/provision_amigaos31_disposable_target.py` (see
+[`docs/targets/amigaos31-independent-disposable-provisioning.md`](../../docs/targets/amigaos31-independent-disposable-provisioning.md)):
+
+```bash
+python workflow.py run \
+  --wheel <path-to-0.1.0rc3.dev0-wheel> \
+  --expected-commit <40-hex-commit-sha> \
+  --target <registered-machine-id> \
+  --amigent <path-to-amigent-src> \
+  --summary <new-summary-file.json>
+```
+
+`--summary` is write-once and refuses to overwrite an existing file. Every
+emulator launch runs inside `python -m atestframework.session.cli run`
+(`ManagedSession`) with mandatory verified teardown.
+
+## Acceptance verdict
+
+The verdict is derived from retained evidence by
+[`acceptance.py`](acceptance.py), never from emulator teardown. Verified
+teardown is reported separately; it is necessary but never sufficient.
+
+| Verdict | Exit code | Meaning |
+| --- | --- | --- |
+| `FUNCTIONAL_PASS` | 0 | Workload passed, reclamation stayed within the sealed tolerance with no other issue, disposition stayed `CLEAN`, and the wrong-expected follow-up produced a clean functional `FAIL`. |
+| `DEFECT_DETECTION_DEMONSTRATED` | 2 | Post-cleanup reclamation exceeded the sealed tolerance and that was the only failure; the target was tainted with this run's identifier and the follow-up was refused before contact. This is **not** a functional application PASS. |
+| `REJECTED` | 1 | Any required criterion is unmet or unverifiable, including any failure in addition to reclamation. |
+
+Every verdict other than `REJECTED` requires all of the following:
+
+- each pre-launch refusal is for its stated reason, not merely a non-zero exit;
+- the held legacy target is refused and preserved byte for byte;
+- every evidence index item is durably persisted;
+- all 9 durable artefacts reload with verified digests;
+- evidence completeness is `COMPLETE`, and the retained `result.json` matches the reported result;
+- the **actual** command return code recorded in `05_execute` evidence is 0, and the independent `C:Avail` oracle is satisfied;
+- the disposition was `CLEAN` before the run;
+- the retained evidence means what the verdict claims, not merely that it is present and intact: the Stage 6 assertions were satisfied, the post-cleanup observations show a target verified healthy, orderly termination and owned files confirmed absent, and reclamation was measured consistently against a sealed tolerance of at most 64 bytes.
+
+## Offline reassessment
+
+`reassess` re-derives the verdict for an existing summary without contacting
+any target. It reads retained evidence only and writes a new, write-once
+report:
+
+```bash
+python workflow.py reassess \
+  --summary <existing-summary.json> \
+  --disposition-dir <retained-disposition-dir> \
+  --out <new-acceptance-report.json>
+```
+
+The retained summaries and evidence for every provisioned target (indep-1 to
+indep-5) and their reassessment reports are in
+[`docs/discovery/fixtures/independent-disposable-target-admission/`](../../docs/discovery/fixtures/independent-disposable-target-admission/).

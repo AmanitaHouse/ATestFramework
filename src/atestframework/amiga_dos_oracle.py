@@ -1,27 +1,75 @@
-"""AmigaDOS Echo behavioural oracle helpers (host-side normalisation).
+"""AmigaDOS Echo and bounded disposable Avail behavioural oracle helpers.
 
-See docs/discovery/phase3-amiga-dos-echo-oracle.md.
+See docs/discovery/phase3-amiga-dos-echo-oracle.md and ADR-0014.
 
-The locked behavioural command text is ``Echo ATEST_ORACLE_OK``. The admitted
-Shell-route / bounded-capture invoke uses the absolute executable form
-``C:Echo ATEST_ORACLE_OK`` (same utility and argument; absolute path required
-for lock-safe staging and matching the demonstrated ApolloOS capture path).
-That is not a silent substitution of a different command or assertion.
+The locked behavioural command text for ``observe_amiga_dos_command`` remains
+``C:Echo ATEST_ORACLE_OK`` (standalone contract). For genuine AmigaOS 3.1
+disposable lifecycle testing (where ``Echo`` is a Kickstart ROM Shell resident
+and ``C:Avail`` is a documented Commodore disk utility in ``SYS:C``),
+``observe_application_lifecycle`` additionally admits the single zero-argument
+read-only utility ``C:Avail`` under a bounded capture ceiling and deterministic
+memory-table conservation oracle.
+
 Classic / general ``amiga_exec`` remains blocked; this module does not admit it.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Mapping
+
 ORACLE_STDOUT = "ATEST_ORACLE_OK"
 ORACLE_COMMAND = "Echo ATEST_ORACLE_OK"
-# Absolute executable form of the locked oracle (C:Echo + same argument).
+# Absolute executable form of the locked Echo oracle (C:Echo + same argument).
 ORACLE_COMMAND_ABSOLUTE = "C:Echo ATEST_ORACLE_OK"
 ORACLE_RC = 0
 # Bounded-capture ceiling for this Echo oracle (standalone contract).
 ORACLE_CAPTURE_CEILING_BYTES = 32
 
+# Narrowly justified, zero-argument read-only AmigaOS 3.1 utility (ADR-0014).
+AVAIL_COMMAND_ABSOLUTE = "C:Avail"
+AVAIL_CAPTURE_CEILING_BYTES = 512
+
+ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS = frozenset(
+    {
+        ORACLE_COMMAND_ABSOLUTE,
+        AVAIL_COMMAND_ABSOLUTE,
+    }
+)
+
 # Provider / transcript markers that must not satisfy the oracle body.
 _PROVIDER_MARKERS = ("AMIGENT_", "ERROR_", "AMIGENT_TESTING", "DIGEST_")
+
+
+@dataclass(frozen=True)
+class AvailPoolRow:
+    pool: str
+    available: int
+    in_use: int
+    maximum: int
+    largest: int
+
+
+@dataclass(frozen=True)
+class AvailMemoryReport:
+    chip: AvailPoolRow
+    fast: AvailPoolRow
+    total: AvailPoolRow
+
+    def to_dict(self) -> dict[str, dict[str, int]]:
+        return {
+            name: {
+                "available": row.available,
+                "in_use": row.in_use,
+                "maximum": row.maximum,
+                "largest": row.largest,
+            }
+            for name, row in (
+                ("chip", self.chip),
+                ("fast", self.fast),
+                ("total", self.total),
+            )
+        }
 
 
 def normalise_amiga_dos_stdout(raw: str | bytes) -> str:
@@ -70,11 +118,157 @@ def evaluate_oracle_capture(
     return True, "oracle satisfied"
 
 
+def parse_amigaos_avail_output(raw: str | bytes) -> AvailMemoryReport:
+    """Parse documented Commodore AmigaOS ``C:Avail`` memory table output.
+
+    Raises ``ValueError`` if ``raw`` does not strictly conform to the five-column
+    ``Type Available In-Use Maximum Largest`` table with ``chip``, ``fast``, and
+    ``total`` rows satisfying pool conservation invariants.
+    """
+    raw_bytes = (
+        bytes(raw)
+        if isinstance(raw, (bytes, bytearray))
+        else raw.encode("iso-8859-1", errors="replace")
+    )
+    if len(raw_bytes) > AVAIL_CAPTURE_CEILING_BYTES:
+        raise ValueError(
+            f"Avail capture ({len(raw_bytes)} bytes) exceeds ceiling "
+            f"{AVAIL_CAPTURE_CEILING_BYTES}"
+        )
+    text = raw_bytes.decode("iso-8859-1", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if len(lines) < 4:
+        raise ValueError(f"Avail output has fewer than 4 non-empty lines ({len(lines)})")
+    header_tokens = [tok.lower() for tok in lines[0].split()]
+    expected_header = ["type", "available", "in-use", "maximum", "largest"]
+    if header_tokens != expected_header:
+        raise ValueError(
+            f"Avail header mismatch: got {header_tokens!r}, expected {expected_header!r}"
+        )
+
+    rows: dict[str, AvailPoolRow] = {}
+    for line in lines[1:]:
+        parts = line.split()
+        if len(parts) != 5:
+            raise ValueError(f"unparsed Avail row (expected 5 columns): {line!r}")
+        pool = parts[0].lower()
+        if pool not in {"chip", "fast", "total"}:
+            raise ValueError(f"unexpected Avail pool name {pool!r}")
+        if pool in rows:
+            raise ValueError(f"duplicate Avail pool row {pool!r}")
+        nums: list[int] = []
+        for token in parts[1:]:
+            cleaned = token.replace(",", "")
+            if not cleaned.isdigit():
+                raise ValueError(f"non-integer Avail column {token!r} in {line!r}")
+            nums.append(int(cleaned))
+        avail, in_use, maximum, largest = nums
+        if avail + in_use != maximum:
+            raise ValueError(
+                f"Avail conservation failed for {pool}: "
+                f"available({avail}) + in_use({in_use}) != maximum({maximum})"
+            )
+        if largest > avail or avail > maximum:
+            raise ValueError(
+                f"Avail bounds failed for {pool}: "
+                f"largest={largest}, available={avail}, maximum={maximum}"
+            )
+        rows[pool] = AvailPoolRow(
+            pool=pool,
+            available=avail,
+            in_use=in_use,
+            maximum=maximum,
+            largest=largest,
+        )
+
+    missing = {"chip", "fast", "total"} - set(rows)
+    if missing:
+        raise ValueError(f"Avail output missing pool row(s): {sorted(missing)}")
+
+    chip = rows["chip"]
+    fast = rows["fast"]
+    total = rows["total"]
+    if chip.maximum <= 0:
+        raise ValueError("Avail chip.maximum must be positive")
+    if chip.maximum + fast.maximum != total.maximum:
+        raise ValueError(
+            f"Avail total.maximum ({total.maximum}) != "
+            f"chip.maximum ({chip.maximum}) + fast.maximum ({fast.maximum})"
+        )
+    if total.largest != max(chip.largest, fast.largest):
+        raise ValueError(
+            f"Avail total.largest ({total.largest}) != "
+            f"max(chip.largest={chip.largest}, fast.largest={fast.largest})"
+        )
+    return AvailMemoryReport(chip=chip, fast=fast, total=total)
+
+
+def evaluate_avail_oracle(
+    raw: str | bytes,
+    rc: int | None,
+    *,
+    min_chip_maximum: int = 1,
+    min_fast_maximum: int = 0,
+    sysinfo_totals: Mapping[str, int] | None = None,
+) -> tuple[bool, str, AvailMemoryReport | None]:
+    """Evaluate documented AmigaOS ``C:Avail`` output and optional ``sysinfo`` cross-check."""
+    if rc is None:
+        return False, "return code not recorded", None
+    if rc != ORACLE_RC:
+        return False, f"rc {rc!r} != {ORACLE_RC}", None
+    try:
+        report = parse_amigaos_avail_output(raw)
+    except ValueError as exc:
+        return False, str(exc), None
+
+    if report.chip.maximum < min_chip_maximum:
+        return (
+            False,
+            f"chip.maximum {report.chip.maximum} < min_chip_maximum {min_chip_maximum}",
+            report,
+        )
+    if report.fast.maximum < min_fast_maximum:
+        return (
+            False,
+            f"fast.maximum {report.fast.maximum} < min_fast_maximum {min_fast_maximum}",
+            report,
+        )
+
+    if sysinfo_totals is not None:
+        if "chip_total" in sysinfo_totals and sysinfo_totals["chip_total"] > 0:
+            if abs(report.chip.maximum - int(sysinfo_totals["chip_total"])) > 65536:
+                return (
+                    False,
+                    f"Avail chip.maximum ({report.chip.maximum}) disagrees with "
+                    f"sysinfo chip_total ({sysinfo_totals['chip_total']})",
+                    report,
+                )
+        if "fast_total" in sysinfo_totals and sysinfo_totals["fast_total"] >= 0:
+            if abs(report.fast.maximum - int(sysinfo_totals["fast_total"])) > 65536:
+                return (
+                    False,
+                    f"Avail fast.maximum ({report.fast.maximum}) disagrees with "
+                    f"sysinfo fast_total ({sysinfo_totals['fast_total']})",
+                    report,
+                )
+    return True, "Avail memory-table oracle satisfied", report
+
+
 def require_admitted_oracle_command(command: str) -> str:
     """Admit only the absolute locked Echo command; refuse anything else."""
     if command != ORACLE_COMMAND_ABSOLUTE:
         raise ValueError(
             f"only admitted oracle command is {ORACLE_COMMAND_ABSOLUTE!r}; "
             f"got {command!r}"
+        )
+    return command
+
+
+def require_admitted_disposable_lifecycle_command(command: str) -> str:
+    """Admit only the sealed disposable lifecycle command allowlist (ADR-0014)."""
+    if command not in ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS:
+        raise ValueError(
+            f"command {command!r} is not in admitted disposable lifecycle "
+            f"allowlist {sorted(ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS)}"
         )
     return command

@@ -11,7 +11,7 @@ import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from atestframework.adapt.amigent.native_coverage_shell_route import (
     NativeCoverageEvidence,
@@ -82,6 +82,9 @@ class PhysicalNativeCoverageAdapter:
     _objective_resume_done: bool = False
     _sysinfo_cache: dict[str, Any] | None = None
 
+    real_target_transport: ClassVar[bool] = True
+    registered_adapter_name: ClassVar[str] = "physical_native_coverage"
+
     def physical_contact_allowed(self) -> bool:
         return bool(self.objective_authorised and self.confined_echo_shell_route)
 
@@ -127,8 +130,25 @@ class PhysicalNativeCoverageAdapter:
         except Exception:  # noqa: BLE001
             pass
 
+    def _enforce_loopback_admission(self, *, pre_run: bool = False) -> None:
+        from atestframework.adapt.amigent.disposable_endpoint import (
+            require_registered_disposable_for_loopback,
+        )
+
+        require_registered_disposable_for_loopback(
+            host=self.host,
+            port=self.port,
+            adapter_name=self.registered_adapter_name,
+            binding=getattr(self, "registered_loopback_binding", None),
+            pre_run_admission=pre_run,
+        )
+
+    def validate_run_scope(self, _defn: Any) -> None:
+        self._enforce_loopback_admission(pre_run=True)
+
     def _channel(self, safety, AmigaChannel):
         """One connect attempt; no safety.resume; fail-closed on loss."""
+        self._enforce_loopback_admission()
         self._refuse_if_held(safety)
         try:
             ch = AmigaChannel(
@@ -212,6 +232,7 @@ class PhysicalNativeCoverageAdapter:
         return self._measure_resources()
 
     def capture_baseline(self) -> BaselineSnapshot:
+        self.validate_run_scope(None)
         self._contact_count += 1
         safety, AmigaChannel, _A, _s = self._import_amigent()
         self._refuse_if_held(safety)

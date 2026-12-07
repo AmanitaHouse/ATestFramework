@@ -1,0 +1,435 @@
+"""Offline acceptance verdict for the independent consumer workflow.
+
+Exercises the verdict against the retained indep-1 to indep-5 evidence copied
+into ``docs/discovery/fixtures`` and against targeted mutations of the indep-5
+evidence. No target is contacted.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+EXAMPLE = ROOT / "examples" / "amigaos31-independent-consumer"
+FIXTURES = ROOT / "docs" / "discovery" / "fixtures" / "independent-disposable-target-admission"
+RETAINED = FIXTURES / "retained-evidence"
+INDEP5_RUN = "3134c1b5-f02f-4e1f-94c0-1ecff770e535"
+INDEP5 = "amigaos31-a4000-indep-5"
+
+sys.path.insert(0, str(EXAMPLE))
+import acceptance  # noqa: E402
+import workflow  # noqa: E402
+
+EXPECTED = {
+    "genuine-demo-287171bf-1.json": ("amigaos31-a4000-indep-1", acceptance.VERDICT_REJECTED),
+    "genuine-demo-2c59118b-1.json": ("amigaos31-a4000-indep-2", acceptance.VERDICT_REJECTED),
+    "genuine-demo-3f9cc9be-1.json": ("amigaos31-a4000-indep-3", acceptance.VERDICT_REJECTED),
+    "genuine-demo-3f9cc9be-2.json": ("amigaos31-a4000-indep-3", acceptance.VERDICT_REJECTED),
+    "genuine-demo-3f9cc9be-3.json": ("amigaos31-a4000-indep-4", acceptance.VERDICT_REJECTED),
+    "genuine-demo-fafc3781.json": (INDEP5, acceptance.VERDICT_DEFECT_DETECTION),
+}
+
+
+def _summary(name: str) -> dict:
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def _assess(summary: dict, disp: Path) -> dict:
+    return acceptance.assess(summary, disposition_dir=disp)
+
+
+@pytest.fixture
+def indep5(tmp_path: Path) -> tuple[dict, Path]:
+    disp = tmp_path / "disposition"
+    shutil.copytree(RETAINED / INDEP5 / "disposition", disp)
+    return _summary("genuine-demo-fafc3781.json"), disp
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED))
+def test_retained_summaries_reassess_to_expected_verdicts(name: str):
+    machine_id, verdict = EXPECTED[name]
+    summary = _summary(name)
+    assert summary["registered_target"]["machine_id"] == machine_id
+    result = _assess(summary, RETAINED / machine_id / "disposition")
+    assert result["verdict"] == verdict, result["unsatisfied"]
+    assert result["functional_application_pass"] is False
+    recorded = json.loads(
+        (FIXTURES / "reassessment" / name.replace(".json", ".acceptance.json")).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert recorded["verdict"] == verdict
+    assert recorded["unsatisfied"] == result["unsatisfied"]
+    recorded_verdict = recorded.get("acceptance", recorded)
+    assert recorded_verdict.get("schema", "atestframework.independent_consumer_acceptance.v2") == (
+        "atestframework.independent_consumer_acceptance.v2"
+    )
+
+
+def test_every_provisioned_target_is_accounted_for():
+    assert sorted(p.name for p in RETAINED.iterdir()) == [
+        f"amigaos31-a4000-indep-{n}" for n in range(1, 6)
+    ]
+    covered = {m for m, _ in EXPECTED.values()}
+    assert covered == {f"amigaos31-a4000-indep-{n}" for n in range(1, 6)}
+    for path in RETAINED.rglob("*"):
+        assert not path.name.endswith(".key")
+        if path.is_file() and path.suffix == ".json":
+            assert "host-amigent.key\"" not in path.read_text(encoding="utf-8")
+
+
+def test_teardown_alone_never_implies_acceptance():
+    summary = _summary("genuine-demo-287171bf-1.json")
+    assert summary["managed_session"]["teardown_verified"] is True
+    result = _assess(summary, RETAINED / "amigaos31-a4000-indep-1" / "disposition")
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert result["teardown_verified"] is True
+    # Argparse failures recorded as "refused" are not refusals for the stated reason.
+    assert "limitation_refused_for_stated_reason" in result["unsatisfied"]
+    assert "amiga_exec_refused_for_stated_reason" in result["unsatisfied"]
+
+
+def test_indep5_defect_detection_is_not_functional_pass(indep5):
+    summary, disp = indep5
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_DEFECT_DETECTION
+    assert result["exit_code"] == 2
+    assert result["functional_application_pass"] is False
+    assert result["recorded_command_rc"] == 0
+    assert result["unsatisfied"] == []
+
+
+def test_failed_teardown_rejects_even_with_valid_evidence(indep5):
+    summary, disp = indep5
+    summary = copy.deepcopy(summary)
+    summary["managed_session"]["teardown_verified"] = False
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "managed_session_teardown_verified" in result["unsatisfied"]
+
+
+def test_missing_actual_return_code_rejected(indep5):
+    summary, disp = indep5
+    path = disp / "runs" / INDEP5_RUN / "evidence" / "05_execute.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["payload"]["rc"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert result["recorded_command_rc"] is None
+    assert "actual_command_return_code_recorded" in result["unsatisfied"]
+
+
+def test_non_zero_actual_return_code_rejected(indep5):
+    summary, disp = indep5
+    path = disp / "runs" / INDEP5_RUN / "evidence" / "05_execute.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["payload"]["rc"] = 20
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert result["recorded_command_rc"] == 20
+
+
+@pytest.mark.parametrize("damage", ["artefact_body", "evidence_item", "result_mismatch"])
+def test_incomplete_or_invalid_retained_evidence_rejected(indep5, damage: str):
+    summary, disp = indep5
+    run_dir = disp / "runs" / INDEP5_RUN
+    if damage == "artefact_body":
+        body = next((disp / "artefacts" / INDEP5_RUN).glob("*.bin"))
+        body.write_bytes(body.read_bytes() + b"x")
+    elif damage == "evidence_item":
+        (run_dir / "evidence" / "08_application_lifecycle_final.json").unlink()
+    else:
+        data = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))
+        data["evidence_completeness"] = "PARTIAL"
+        (run_dir / "result.json").write_text(json.dumps(data), encoding="utf-8")
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "retained_evidence_complete_and_valid" in result["unsatisfied"]
+
+
+def test_taint_not_bound_to_this_run_rejected(indep5):
+    summary, disp = indep5
+    record = disp / "targets" / f"{INDEP5}.json"
+    data = json.loads(record.read_text(encoding="utf-8"))
+    data["taint_run_id"] = "some-other-run"
+    record.write_text(json.dumps(data), encoding="utf-8")
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "reclaim_taint_bound_to_this_run" in result["unsatisfied"]
+
+
+def test_unexpected_followup_rejected(indep5):
+    summary, disp = indep5
+    summary = copy.deepcopy(summary)
+    summary["genuine_execution"]["followup_check"]["result"]["messages"] = [
+        "target blocked by authoritative disposition TAINTED: runner error: unrelated"
+    ]
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "post_taint_followup_refused_before_contact" in result["unsatisfied"]
+
+
+def test_outside_session_refusal_must_cite_managed_session(indep5):
+    summary, disp = indep5
+    summary = copy.deepcopy(summary)
+    summary["prelaunch_negatives"]["outside_managed_session_attempt"]["messages"] = [
+        "target blocked by authoritative disposition TAINTED"
+    ]
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "outside_session_refused_before_contact" in result["unsatisfied"]
+
+
+def _reseal_post_cleanup(disp: Path, domain: str, mutate) -> None:
+    """Rewrite one post-cleanup artefact and re-seal its digest.
+
+    The store still verifies on load, so these mutations test what the
+    evidence means rather than whether its digests are intact.
+    """
+    art_dir = disp / "artefacts" / INDEP5_RUN
+    index_path = art_dir / "index.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    for entry in index["artefacts"]:
+        body = art_dir / f"{entry['artefact_id']}.bin"
+        payload = json.loads(body.read_bytes().decode("utf-8"))
+        if entry["domain"] != domain or payload["binding"]["verification_stage"] != "post_cleanup":
+            continue
+        mutate(payload["raw"], payload["semantic"])
+        content = json.dumps(payload, sort_keys=True).encode("utf-8")
+        body.write_bytes(content)
+        entry["content_digest"] = hashlib.sha256(content).hexdigest()
+        index_path.write_text(json.dumps(index, sort_keys=True, indent=2), encoding="utf-8")
+        return
+    raise AssertionError(f"no post-cleanup {domain} artefact")
+
+
+def _edit_json(path: Path, mutate) -> None:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    mutate(data)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def _make_within_tolerance_pass(summary: dict, disp: Path, *, final_free: int) -> dict:
+    """Rewrite the indep-5 evidence as a clean, healthy, reclaimed run."""
+    summary = copy.deepcopy(summary)
+    run_dir = disp / "runs" / INDEP5_RUN
+
+    def resources(raw: dict, sem: dict) -> None:
+        raw["final_free_bytes"] = sem["final_free_bytes"] = final_free
+        raw["reclaim_delta_bytes"] = raw["baseline_free_bytes"] - final_free
+
+    _reseal_post_cleanup(disp, "resources", resources)
+
+    def final_lifecycle(data: dict) -> None:
+        data["payload"]["evidence"]["resources"]["final_free_bytes"] = final_free
+        data["payload"]["issues"] = []
+        data["payload"]["cleanup_disposition"] = "CLEAN"
+
+    _edit_json(run_dir / "evidence" / "08_application_lifecycle_final.json", final_lifecycle)
+    _edit_json(run_dir / "evidence" / "08_cleanup.json", lambda d: d["payload"].update(verify=[]))
+
+    def result(data: dict) -> None:
+        data.update(functional="PASS", cleanup="CLEAN", tainted=False, taint_reason=None, messages=[])
+        data["stages"][7].update(status="completed", detail="")
+
+    _edit_json(run_dir / "result.json", result)
+    genuine = summary["genuine_execution"]
+    genuine["positive_run_result"].update(functional="PASS", cleanup="CLEAN", tainted=False)
+    genuine["disposition_after_primary"] = "CLEAN"
+    genuine["disposition_record_after_primary"] = {"target_id": INDEP5, "disposition": "CLEAN"}
+    genuine["followup_check"] = {
+        "mode": "wrong_expected_functional_fail_check",
+        "exit_code": 1,
+        "result": {"functional": "FAIL", "infrastructure": "COMPLETED", "cleanup": "CLEAN"},
+        "disposition_after": "CLEAN",
+    }
+    return summary
+
+
+def test_functional_pass_requires_semantically_clean_evidence(indep5):
+    summary, disp = indep5
+    summary = _make_within_tolerance_pass(summary, disp, final_free=9556400 - 64)
+    passed = _assess(summary, disp)
+    assert passed["verdict"] == acceptance.VERDICT_FUNCTIONAL_PASS, passed["unsatisfied"]
+    assert passed["exit_code"] == 0 and passed["functional_application_pass"] is True
+
+    summary["genuine_execution"]["followup_check"]["result"]["cleanup"] = "CLEANUP_FAILED"
+    assert _assess(summary, disp)["verdict"] == acceptance.VERDICT_REJECTED
+
+
+def test_functional_pass_claim_rejected_when_reclaim_exceeds_tolerance(indep5):
+    # Every artefact is present and digest-valid, and the result claims PASS,
+    # but the measured reclaim (1480 bytes) exceeds the sealed 64-byte tolerance.
+    summary, disp = indep5
+    summary = _make_within_tolerance_pass(summary, disp, final_free=9554920)
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "reclamation_within_sealed_tolerance" in result["unsatisfied"]
+    assert "retained_evidence_complete_and_valid" not in result["unsatisfied"]
+
+
+def test_functional_pass_rejected_when_one_byte_beyond_tolerance(indep5):
+    summary, disp = indep5
+    summary = _make_within_tolerance_pass(summary, disp, final_free=9556400 - 65)
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "reclamation_within_sealed_tolerance" in result["unsatisfied"]
+
+
+def _set_unhealthy(raw: dict, sem: dict) -> None:
+    raw["observation_quality"] = "software_failure"
+    raw["software_failure_tokens_present"] = True
+    sem["healthy"] = False
+    sem["software_failure_detected"] = True
+
+
+def _set_disorderly(raw: dict, sem: dict) -> None:
+    sem["classification"] = "FORCED"
+    sem["orderly_shutdown_acknowledged"] = False
+
+
+def _set_cleanup_unconfirmed(raw: dict, sem: dict) -> None:
+    raw["presence_status"] = "empty_listing_ambiguous"
+
+
+def _set_cleanup_present(raw: dict, sem: dict) -> None:
+    raw["presence_status"] = "present"
+    sem["still_present"] = list(sem["owned_paths"])
+
+
+def _set_inconsistent_delta(raw: dict, sem: dict) -> None:
+    raw["reclaim_delta_bytes"] = 32
+
+
+@pytest.mark.parametrize(
+    ("domain", "mutate", "criterion"),
+    [
+        ("target_health", _set_unhealthy, "target_verified_healthy_after_cleanup"),
+        ("process_termination", _set_disorderly, "orderly_termination_observed"),
+        ("filesystem", _set_cleanup_unconfirmed, "filesystem_cleanup_confirmed"),
+        ("filesystem", _set_cleanup_present, "filesystem_cleanup_confirmed"),
+        ("resources", _set_inconsistent_delta, "reclamation_measured_against_sealed_tolerance"),
+    ],
+)
+@pytest.mark.parametrize("path", ["defect", "pass"])
+def test_semantic_failures_reject_digest_valid_evidence(indep5, domain, mutate, criterion, path):
+    summary, disp = indep5
+    if path == "pass":
+        summary = _make_within_tolerance_pass(summary, disp, final_free=9556400)
+    _reseal_post_cleanup(disp, domain, mutate)
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert criterion in result["unsatisfied"]
+    # Digests still verify: the rejection is about meaning, not integrity.
+    assert "retained_evidence_complete_and_valid" not in result["unsatisfied"]
+
+
+def test_final_lifecycle_evidence_must_agree_with_artefacts(indep5):
+    summary, disp = indep5
+    _edit_json(
+        disp / "runs" / INDEP5_RUN / "evidence" / "08_application_lifecycle_final.json",
+        lambda d: d["payload"]["evidence"]["target_health"].update(healthy=False),
+    )
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "target_verified_healthy_after_cleanup" in result["unsatisfied"]
+
+
+@pytest.mark.parametrize("sealed", [65, 2000])
+def test_widened_tolerance_rejected(indep5, sealed: int):
+    summary, disp = indep5
+    run_dir = disp / "runs" / INDEP5_RUN
+    _edit_json(
+        run_dir / "evidence" / "05_execute.json",
+        lambda d: d["payload"]["application_lifecycle"]["resources"].update(tolerance_bytes=sealed),
+    )
+    _edit_json(
+        run_dir / "evidence" / "08_application_lifecycle_final.json",
+        lambda d: d["payload"]["evidence"]["resources"].update(tolerance_bytes=sealed),
+    )
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "reclamation_measured_against_sealed_tolerance" in result["unsatisfied"]
+
+
+_EXTRA_ISSUE = "session-owned paths still present: RAM:atest/lifecycle-disposable/"
+
+
+def _extra_final_issue(run_dir: Path) -> None:
+    _edit_json(
+        run_dir / "evidence" / "08_application_lifecycle_final.json",
+        lambda d: d["payload"]["issues"].append(_EXTRA_ISSUE),
+    )
+
+
+def _extra_cleanup_detail(run_dir: Path) -> None:
+    _edit_json(
+        run_dir / "evidence" / "08_cleanup.json",
+        lambda d: d["payload"]["verify"].append("owned artefacts remain: ['RAM:x']"),
+    )
+
+
+def _extra_failed_stage(run_dir: Path) -> None:
+    _edit_json(
+        run_dir / "result.json",
+        lambda d: d["stages"][6].update(status="failed", detail="evidence retrieval failed"),
+    )
+
+
+def _extra_stage8_detail(run_dir: Path) -> None:
+    def mutate(d: dict) -> None:
+        d["stages"][7]["detail"] += "; free_bytes not restored to baseline"
+
+    _edit_json(run_dir / "result.json", mutate)
+
+
+def _extra_message(run_dir: Path) -> None:
+    _edit_json(run_dir / "result.json", lambda d: d["messages"].append("runner error: unrelated"))
+
+
+@pytest.mark.parametrize(
+    "mask",
+    [_extra_final_issue, _extra_cleanup_detail, _extra_failed_stage, _extra_stage8_detail, _extra_message],
+)
+def test_defect_detection_does_not_mask_additional_failures(indep5, mask):
+    summary, disp = indep5
+    mask(disp / "runs" / INDEP5_RUN)
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "reclamation_failure_is_sole_failure" in result["unsatisfied"]
+
+
+def test_defect_detection_requires_exact_reclaim_taint_reason(indep5):
+    summary, disp = indep5
+    record = disp / "targets" / f"{INDEP5}.json"
+    _edit_json(
+        record,
+        lambda d: d.update(reason=d["reason"] + "; session-owned paths still present: RAM:x"),
+    )
+    result = _assess(summary, disp)
+    assert result["verdict"] == acceptance.VERDICT_REJECTED
+    assert "reclaim_taint_bound_to_this_run" in result["unsatisfied"]
+
+
+def test_reassess_command_is_write_once_and_read_only(indep5, tmp_path: Path):
+    summary, disp = indep5
+    src = tmp_path / "summary.json"
+    src.write_text(json.dumps(summary), encoding="utf-8")
+    before = {p: p.read_bytes() for p in disp.rglob("*") if p.is_file()}
+    out = tmp_path / "out" / "acceptance.json"
+    args = ["reassess", "--summary", str(src), "--disposition-dir", str(disp), "--out", str(out)]
+    assert workflow.main(args) == 2
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert report["verdict"] == acceptance.VERDICT_DEFECT_DETECTION
+    with pytest.raises(SystemExit, match="refusing to overwrite"):
+        workflow.main(args)
+    assert {p: p.read_bytes() for p in disp.rglob("*") if p.is_file()} == before

@@ -1,0 +1,141 @@
+{
+  "schema": "atestframework.independent_consumer_acceptance.v2",
+  "machine_id": "amigaos31-a4000-indep-3",
+  "primary_run_id": "a0c1fa3b-c9cf-4b18-b383-4dbed99b706e",
+  "verdict": "REJECTED",
+  "exit_code": 1,
+  "functional_application_pass": false,
+  "teardown_verified": true,
+  "teardown_note": "teardown verification is reported separately and never implies workload or evidence acceptance",
+  "recorded_command_rc": null,
+  "criteria": [
+    {
+      "criterion": "installation_non_editable_distinct_from_rc2",
+      "satisfied": true,
+      "detail": "editable=False distinct_from_rc2=True"
+    },
+    {
+      "criterion": "held_legacy_target_refused_and_preserved",
+      "satisfied": true,
+      "detail": "disposition=TAINTED sha256=6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b"
+    },
+    {
+      "criterion": "limitation_refused_for_stated_reason",
+      "satisfied": true,
+      "detail": "error: D:\\Development\\per\\ATestFramework\\examples\\amigaos31-independent-consumer\\specs\\limitation_dos_avail.json: invalid test definition: execute: observe_amiga_dos_command admits only 'C:Echo ATEST_ORACLE_OK' (absolute locked Echo oracle)"
+    },
+    {
+      "criterion": "amiga_exec_refused_for_stated_reason",
+      "satisfied": true,
+      "detail": "atest: error: D:\\Development\\per\\ATestFramework\\examples\\amigaos31-independent-consumer\\specs\\prohibited_exec.json: invalid test definition: execute: physical EXEC operation 'amiga_exec' is blocked (AmiGent Area C incomplete)"
+    },
+    {
+      "criterion": "state_dir_bypass_refused",
+      "satisfied": true,
+      "detail": "atch registered authoritative_disposition_dir 'D:\\\\Development\\\\per\\\\ATestFramework\\\\.atestframework\\\\host-state\\\\independent-disposable\\\\amigaos31-a4000-indep-3\\\\disposition' (authoritative_disposition=CLEAN, admissible=True, detail=clean)"
+    },
+    {
+      "criterion": "outside_session_refused_before_contact",
+      "satisfied": true,
+      "detail": "blocked-7228c602-1860-4360-a671-01f5e7b47b0c: managed session verification failed for 'amigaos31-a4000-indep-3': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+    },
+    {
+      "criterion": "managed_session_teardown_verified",
+      "satisfied": true,
+      "detail": "status=COMPLETED_TEARDOWN_VERIFIED teardown_verified=True"
+    },
+    {
+      "criterion": "summary_held_target_preserved",
+      "satisfied": true,
+      "detail": "True"
+    },
+    {
+      "criterion": "disposition_clean_before_primary",
+      "satisfied": true,
+      "detail": "CLEAN (pre-launch admission inspection in bypass refusal)"
+    },
+    {
+      "criterion": "retained_evidence_complete_and_valid",
+      "satisfied": false,
+      "detail": "evidence index items not durably persisted: ['baseline', 'prepare', 'execute', 'application_lifecycle', 'assertions', 'retrieved', 'cleanup', 'application_lifecycle_final']; actual command return code not recorded in 05_execute evidence; durable artefact reload or digest verification failed: artefact index missing: docs\\discovery\\fixtures\\independent-disposable-target-admission\\retained-evidence\\amigaos31-a4000-indep-3\\disposition\\artefacts\\a0c1fa3b-c9cf-4b18-b383-4dbed99b706e\\index.json; expected 9 verified durable artefacts, got 0; missing durable run files in D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-3\\disposition\\runs\\a0c1fa3b-c9cf-4b18-b383-4dbed99b706e"
+    },
+    {
+      "criterion": "actual_command_return_code_recorded",
+      "satisfied": false,
+      "detail": "recorded rc=None; oracle: not evaluated"
+    },
+    {
+      "criterion": "assertions_satisfied_before_cleanup",
+      "satisfied": false,
+      "detail": "stage 6 assertions passed=False"
+    },
+    {
+      "criterion": "target_verified_healthy_after_cleanup",
+      "satisfied": false,
+      "detail": "post-cleanup target_health verified healthy=False entailment_issues=['post-cleanup target_health observation missing']"
+    },
+    {
+      "criterion": "orderly_termination_observed",
+      "satisfied": false,
+      "detail": "post-cleanup termination=None entailment_issues=['post-cleanup process_termination observation missing']"
+    },
+    {
+      "criterion": "filesystem_cleanup_confirmed",
+      "satisfied": false,
+      "detail": "presence=None still_present=None entailment_issues=['post-cleanup filesystem observation missing']"
+    },
+    {
+      "criterion": "reclamation_measured_against_sealed_tolerance",
+      "satisfied": false,
+      "detail": "baseline=None final=None delta=None tolerance=None (sealed maximum 64) consistent=False"
+    },
+    {
+      "criterion": "functional_pass_clean_transition",
+      "satisfied": false,
+      "detail": "functional=NOT_EXECUTED cleanup=CLEANUP_NOT_REQUIRED disposition_after=TAINTED (retained authoritative record (read-only))"
+    },
+    {
+      "criterion": "reclamation_within_sealed_tolerance",
+      "satisfied": false,
+      "detail": "reclaim_delta=None tolerance=None final_issues=None stage8_verify=None failed_stages=[None]"
+    },
+    {
+      "criterion": "wrong_expected_followup_clean_fail",
+      "satisfied": false,
+      "detail": "mode=post_taint_prerequisite_blocked_check result=NOT_EXECUTED/PREREQUISITE_BLOCKED/CLEANUP_NOT_REQUIRED"
+    },
+    {
+      "criterion": "reclaim_taint_bound_to_this_run",
+      "satisfied": false,
+      "detail": "disposition=TAINTED taint_run_id=a0c1fa3b-c9cf-4b18-b383-4dbed99b706e reclaim_delta=None tolerance=None reason=\"runner error: No module named 'PIL'\" (retained authoritative record (read-only))"
+    },
+    {
+      "criterion": "reclamation_failure_is_sole_failure",
+      "satisfied": false,
+      "detail": "final_issues=None stage8_verify=None failed_stages=[(None, '')] messages=[\"runner error: No module named 'PIL'\"]"
+    },
+    {
+      "criterion": "post_taint_followup_refused_before_contact",
+      "satisfied": true,
+      "detail": "target 'amigaos31-a4000-indep-3' blocked before contact: target amigaos31-a4000-indep-3 blocked by authoritative disposition TAINTED: runner error: No module named 'PIL'"
+    }
+  ],
+  "unsatisfied": [
+    "retained_evidence_complete_and_valid",
+    "actual_command_return_code_recorded",
+    "assertions_satisfied_before_cleanup",
+    "target_verified_healthy_after_cleanup",
+    "orderly_termination_observed",
+    "filesystem_cleanup_confirmed",
+    "reclamation_measured_against_sealed_tolerance",
+    "functional_pass_clean_transition",
+    "reclamation_within_sealed_tolerance",
+    "wrong_expected_followup_clean_fail",
+    "reclaim_taint_bound_to_this_run",
+    "reclamation_failure_is_sole_failure"
+  ],
+  "reassessed_at": "2026-12-06T23:27:21Z",
+  "source_summary": "genuine-demo-3f9cc9be-2.json",
+  "source_summary_sha256": "d5096b784eb9827adc23a1b3e2bb03b50419fa6756576538eaae155779802f69",
+  "source_recorded_verdict": null
+}

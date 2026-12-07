@@ -1,0 +1,16 @@
+{
+  "id": "amigaos31.indep.prohibited_exec",
+  "description": "Demonstrates that general EXEC remains prohibited.",
+  "environment": "workbench",
+  "execute": [
+    {
+      "op": "amiga_exec",
+      "command": "C:Avail"
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "always_pass"
+    }
+  ]
+}

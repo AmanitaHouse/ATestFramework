@@ -178,6 +178,16 @@ def _factory_confined_echo_shell(options: Mapping[str, Any]) -> Any:
         workload_id=workload_id,
         expected_binary_sha256=expected_binary_sha256,
         max_binary_bytes=max_binary_bytes,
+        expected_machine_id=(
+            str(options["machine_id"]).strip()
+            if options.get("machine_id")
+            else None
+        ),
+        authorised_objective_id=(
+            str(options["authorised_objective_id"]).strip()
+            if options.get("authorised_objective_id")
+            else None
+        ),
     )
 
 
@@ -190,27 +200,55 @@ def _factory_disposable_lifecycle(options: Mapping[str, Any]) -> Any:
     from atestframework.adapt.amigent.disposable_lifecycle_adapter import (
         DisposableLifecycleAdapter,
     )
+    from atestframework.admit.disposable_registry import DisposableTargetRegistration
     from atestframework.secrets import resolve_path_option, resolve_secret_ref
 
-    host = _require_str(options, "host")
+    bound_reg = options.get("_bound_registration")
+    if bound_reg is not None and not isinstance(
+        bound_reg, DisposableTargetRegistration
+    ):
+        raise TargetConfigError("invalid internal _bound_registration object")
+
+    host = (
+        bound_reg.endpoint_host
+        if bound_reg is not None and not options.get("host")
+        else _require_str(options, "host")
+    )
     roster = str(options.get("roster", "")).strip() or host
-    key = resolve_secret_ref(options)
+    opts_with_key = dict(options)
+    if (
+        bound_reg is not None
+        and bound_reg.key_path
+        and not opts_with_key.get("key_path")
+        and not opts_with_key.get("key_env")
+        and not opts_with_key.get("key")
+    ):
+        opts_with_key["key_path"] = bound_reg.key_path
+    key = resolve_secret_ref(opts_with_key)
     amigent_src = resolve_path_option(options, "amigent_src")
     if not amigent_src.is_dir():
         raise TargetConfigError(
             f"adapter_options.amigent_src is not a directory: {amigent_src}"
         )
-    port_raw = options.get("port", 16801)
+    port_raw = options.get(
+        "port", bound_reg.endpoint_port if bound_reg is not None else 16801
+    )
     try:
         port = int(port_raw)
     except (TypeError, ValueError) as exc:
         raise TargetConfigError("adapter_options.port must be an integer") from exc
     machine_id = str(
-        options.get("machine_id") or options.get("expected_machine_id") or DISPOSABLE_MACHINE_ID
+        options.get("machine_id")
+        or options.get("expected_machine_id")
+        or (bound_reg.machine_id if bound_reg is not None else DISPOSABLE_MACHINE_ID)
     ).strip()
     try:
         require_disposable_endpoint(
-            host=host, port=port, roster=roster, machine_id=machine_id
+            host=host,
+            port=port,
+            roster=roster,
+            machine_id=machine_id,
+            registration=bound_reg,
         )
     except Exception as exc:  # noqa: BLE001
         raise TargetConfigError(str(exc)) from exc
@@ -226,13 +264,23 @@ def _factory_disposable_lifecycle(options: Mapping[str, Any]) -> Any:
         require_tls = bool(require_tls)
     durable_root = options.get("durable_artefact_root")
     durable_path = Path(str(durable_root)) if durable_root else None
+    auth_obj = (
+        str(options["authorised_objective_id"]).strip()
+        if options.get("authorised_objective_id")
+        else None
+    )
     return DisposableLifecycleAdapter(
         host=host,
         port=port,
         roster=roster,
         key=key,
         amigent_src=amigent_src,
-        environment=str(options.get("environment", "workbench")),
+        environment=str(
+            options.get(
+                "environment",
+                bound_reg.environment if bound_reg is not None else "workbench",
+            )
+        ),
         confined_echo_shell_route=True,
         disposable_lifecycle_observation=True,
         application_lifecycle_contract=True,
@@ -240,6 +288,8 @@ def _factory_disposable_lifecycle(options: Mapping[str, Any]) -> Any:
         require_tls=require_tls,
         durable_artefact_root=durable_path,
         expected_machine_id=machine_id,
+        registration=bound_reg,
+        authorised_objective_id=auth_obj,
     )
 
 

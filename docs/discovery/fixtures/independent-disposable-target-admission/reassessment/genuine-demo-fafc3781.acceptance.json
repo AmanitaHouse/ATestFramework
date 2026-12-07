@@ -1,0 +1,113 @@
+{
+  "schema": "atestframework.independent_consumer_acceptance.v2",
+  "machine_id": "amigaos31-a4000-indep-5",
+  "primary_run_id": "3134c1b5-f02f-4e1f-94c0-1ecff770e535",
+  "verdict": "DEFECT_DETECTION_DEMONSTRATED",
+  "exit_code": 2,
+  "functional_application_pass": false,
+  "teardown_verified": true,
+  "teardown_note": "teardown verification is reported separately and never implies workload or evidence acceptance",
+  "recorded_command_rc": 0,
+  "criteria": [
+    {
+      "criterion": "installation_non_editable_distinct_from_rc2",
+      "satisfied": true,
+      "detail": "editable=False distinct_from_rc2=True"
+    },
+    {
+      "criterion": "held_legacy_target_refused_and_preserved",
+      "satisfied": true,
+      "detail": "disposition=TAINTED sha256=6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b"
+    },
+    {
+      "criterion": "limitation_refused_for_stated_reason",
+      "satisfied": true,
+      "detail": "error: D:\\Development\\per\\ATestFramework\\examples\\amigaos31-independent-consumer\\specs\\limitation_dos_avail.json: invalid test definition: execute: observe_amiga_dos_command admits only 'C:Echo ATEST_ORACLE_OK' (absolute locked Echo oracle)"
+    },
+    {
+      "criterion": "amiga_exec_refused_for_stated_reason",
+      "satisfied": true,
+      "detail": "atest: error: D:\\Development\\per\\ATestFramework\\examples\\amigaos31-independent-consumer\\specs\\prohibited_exec.json: invalid test definition: execute: physical EXEC operation 'amiga_exec' is blocked (AmiGent Area C incomplete)"
+    },
+    {
+      "criterion": "state_dir_bypass_refused",
+      "satisfied": true,
+      "detail": "atch registered authoritative_disposition_dir 'D:\\\\Development\\\\per\\\\ATestFramework\\\\.atestframework\\\\host-state\\\\independent-disposable\\\\amigaos31-a4000-indep-5\\\\disposition' (authoritative_disposition=CLEAN, admissible=True, detail=clean)"
+    },
+    {
+      "criterion": "outside_session_refused_before_contact",
+      "satisfied": true,
+      "detail": "blocked-1e157d70-5b10-4291-b70b-bb94849386ae: managed session verification failed for 'amigaos31-a4000-indep-5': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+    },
+    {
+      "criterion": "managed_session_teardown_verified",
+      "satisfied": true,
+      "detail": "status=COMPLETED_TEARDOWN_VERIFIED teardown_verified=True"
+    },
+    {
+      "criterion": "summary_held_target_preserved",
+      "satisfied": true,
+      "detail": "True"
+    },
+    {
+      "criterion": "disposition_clean_before_primary",
+      "satisfied": true,
+      "detail": "CLEAN (pre-launch admission inspection in bypass refusal)"
+    },
+    {
+      "criterion": "retained_evidence_complete_and_valid",
+      "satisfied": true,
+      "detail": "9 verified artefacts; completeness=COMPLETE; result.json consistent=True"
+    },
+    {
+      "criterion": "actual_command_return_code_recorded",
+      "satisfied": true,
+      "detail": "recorded rc=0; oracle: Avail memory-table oracle satisfied"
+    },
+    {
+      "criterion": "assertions_satisfied_before_cleanup",
+      "satisfied": true,
+      "detail": "stage 6 assertions passed=True"
+    },
+    {
+      "criterion": "target_verified_healthy_after_cleanup",
+      "satisfied": true,
+      "detail": "post-cleanup target_health verified healthy=True entailment_issues=[]"
+    },
+    {
+      "criterion": "orderly_termination_observed",
+      "satisfied": true,
+      "detail": "post-cleanup termination=ORDERLY entailment_issues=[]"
+    },
+    {
+      "criterion": "filesystem_cleanup_confirmed",
+      "satisfied": true,
+      "detail": "presence=confirmed_absent still_present=[] entailment_issues=[]"
+    },
+    {
+      "criterion": "reclamation_measured_against_sealed_tolerance",
+      "satisfied": true,
+      "detail": "baseline=9556400 final=9554920 delta=1480 tolerance=64 (sealed maximum 64) consistent=True"
+    },
+    {
+      "criterion": "reclaim_taint_bound_to_this_run",
+      "satisfied": true,
+      "detail": "disposition=TAINTED taint_run_id=3134c1b5-f02f-4e1f-94c0-1ecff770e535 reclaim_delta=1480 tolerance=64 reason='application lifecycle evidence failed: free memory not restored to baseline (baseline=9556400, final=9554920)' (retained authoritative record (read-only))"
+    },
+    {
+      "criterion": "reclamation_failure_is_sole_failure",
+      "satisfied": true,
+      "detail": "final_issues=['free memory not restored to baseline (baseline=9556400, final=9554920)'] stage8_verify=['free_bytes variation unexplained: final=9554920 baseline=9556400 delta=1480 tolerance=64'] failed_stages=[(8, 'free_bytes variation unexplained: final=9554920 baseline=9556400 delta=1480 tolerance=64')] messages=['post-cleanup lifecycle verification failed: free memory not restored to baseline (baseline=9556400, final=9554920)']"
+    },
+    {
+      "criterion": "post_taint_followup_refused_before_contact",
+      "satisfied": true,
+      "detail": "target 'amigaos31-a4000-indep-5' blocked before contact: target amigaos31-a4000-indep-5 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=9556400, final=9554920)"
+    }
+  ],
+  "unsatisfied": [],
+  "reassessed_at": "2026-12-06T23:27:20Z",
+  "source_summary": "genuine-demo-fafc3781.json",
+  "source_summary_sha256": "fe24a33c494a394d75886548e82edb9b37ff6c0bdf16874785f58de1dd44d10d",
+  "source_recorded_verdict": null
+}

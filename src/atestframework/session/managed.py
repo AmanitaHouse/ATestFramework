@@ -111,6 +111,7 @@ class SessionSpec:
     identity_image_needle: str | None = None
     install_signal_handlers: bool = True
     reap_orphans_on_start: bool = True
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -512,6 +513,7 @@ class ManagedSession:
             "harness": harness.to_dict() if harness else None,
             "identity_image_needle": spec.identity_image_needle,
             "process_group": not plat.IS_WINDOWS,
+            "metadata": dict(spec.metadata),
             "started_at": _now(),
         }
         try:
@@ -947,11 +949,25 @@ def require_managed_session(endpoint: Endpoint) -> dict[str, Any]:
     if rec_endpoint.get("port") != endpoint.port or rec_endpoint.get("host") != endpoint.host:
         raise SessionRefused("managed session endpoint does not match")
     process = record.get("process")
-    if not process or not plat.identity_alive(ProcessIdentity.from_dict(process)):
+    if not process:
+        raise SessionRefused("managed session process is not recorded")
+    recorded_identity = ProcessIdentity.from_dict(process)
+    current_identity = plat.process_identity(recorded_identity.pid)
+    if current_identity is None or current_identity.creation_token != recorded_identity.creation_token:
         raise SessionRefused("managed session process is not alive")
+    if not _image_matches(current_identity, record.get("identity_image_needle")):
+        raise SessionRefused("managed session process image does not match")
     view = plat.listener_view(endpoint.port)
     if not view.complete or int(process["pid"]) not in view.pids:
         raise SessionRefused("managed session process does not own the endpoint")
+    foreign_pids = {pid for pid in view.pids if pid != int(process["pid"])}
+    if foreign_pids:
+        desc = plat.descendants(current_identity)
+        desc_pids = {d.pid for d in desc} if desc is not None else None
+        if desc_pids is None or not foreign_pids.issubset(desc_pids):
+            raise SessionRefused(
+                f"managed session endpoint also has unrelated listener pid(s): {sorted(foreign_pids)}"
+            )
     harness = record.get("harness")
     if not harness or not plat.identity_alive(ProcessIdentity.from_dict(harness)):
         raise SessionRefused("managed session harness is not alive")

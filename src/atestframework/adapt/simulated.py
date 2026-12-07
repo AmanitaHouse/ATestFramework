@@ -876,7 +876,21 @@ class SimulatedAdapter:
                 )
                 self.last_lifecycle_evidence = life
                 # Adapter may claim success even when independent evidence fails.
-                self.last_output = "LIFECYCLE_PROTOCOL_OK"
+                if op.args.get("command") == "C:Avail":
+                    chip_avail = min(self.free_bytes, 2_097_152)
+                    fast_avail = max(0, self.free_bytes - chip_avail)
+                    chip_max = 2_097_152
+                    fast_max = max(8_388_608, fast_avail)
+                    tot_avail = chip_avail + fast_avail
+                    tot_max = chip_max + fast_max
+                    self.last_output = (
+                        "Type  Available    In-Use   Maximum   Largest\n"
+                        f"chip  {chip_avail:9d} {chip_max - chip_avail:9d} {chip_max:9d} {chip_avail:9d}\n"
+                        f"fast  {fast_avail:9d} {fast_max - fast_avail:9d} {fast_max:9d} {fast_avail:9d}\n"
+                        f"total {tot_avail:9d} {tot_max - tot_avail:9d} {tot_max:9d} {max(chip_avail, fast_avail):9d}"
+                    )
+                else:
+                    self.last_output = "LIFECYCLE_PROTOCOL_OK"
                 self.last_rc = 0
                 outputs.append(self.last_output)
             else:

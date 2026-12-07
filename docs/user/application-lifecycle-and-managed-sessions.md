@@ -171,17 +171,57 @@ with ManagedSession(spec) as session:
 | `SessionError`, `SessionRefused`, `SessionLaunchError`, `SessionTeardownError`, `SessionCancelled` | Failures; `SessionCancelled` derives from `BaseException` so workloads cannot swallow it. |
 | `ManagedSession.leave_running_with_operator_authorisation(ref)` | The only way to leave a session running, recorded against an operator authorisation. |
 
+### Selecting a registered disposable target from CLI (`0.1.0rc3.dev0+`)
+
+Under [ADR-0014](../adr/0014-independent-disposable-target-registration-and-admission.md),
+an operator provisions and registers an independent disposable target in the
+host `DisposableTargetRegistry` (see
+[`docs/targets/amigaos31-independent-disposable-provisioning.md`](../targets/amigaos31-independent-disposable-provisioning.md)).
+Consumer target configuration then **selects** that registered target via
+`registered_target`. It does not supply `host`, `port`, secrets, `state_dir`
+overrides, `objective_authorised` or a registry location:
+
+```json
+{
+  "adapter": "disposable_lifecycle",
+  "target_id": "my-amigaos31-workload",
+  "registered_target": "<registered-machine-id>",
+  "adapter_options": {
+    "amigent_src": "D:\\Development\\per\\amigent\\src"
+  }
+}
+```
+
+The registry is always the host's single authoritative admission registry,
+pinned by the host admission authority anchor. A
+`registry_dir`, `--registry-dir` or `ATEST_TARGET_REGISTRY_DIR` naming any
+other location is refused. `disposable_lifecycle` without `registered_target`
+is refused.
+
+When invoked inside `python -m atestframework.session.cli run --target <machine_id> --objective <objective_id> -- atest run ...`,
+`atest` verifies the registration digests, storage isolation, authoritative
+disposition, active `ManagedSession` process/listener ownership, and objective
+grant before sealing the non-fictional `LifecycleObjectiveAuthorisation` for the
+run. On standard Commodore AmigaOS 3.1, `observe_application_lifecycle` also
+admits bounded `"command": "C:Avail"` paired with the `avail_memory_table_valid`
+assertion (`EXEC` remains prohibited).
+
 ### Disposable WinUAE
 
-`atestframework.session.winuae` provides `disposable_winuae_spec`,
-`resolve_winuae_paths` (`ATEST_WINUAE_EXE`, `ATEST_WINUAE_CONFIG`),
-`verify_disposable_uae_config` (requires `bsdsocket_emu=true` and `use_gui=no`; the
-configuration is checked, never rewritten) and `DISPOSABLE_ENDPOINT`
-(`127.0.0.1:16801`). From a framework checkout,
-`python tools/disposable_winuae_session.py run -- <command...>` wraps any command in
-a managed WinUAE session and provides `status`, `verify`, `reap` and
-`close --pid N`. That script is not part of the installed package; consumers can
-build the same wrapper from the API above, as ApolloExplorer does.
+`atestframework.session.winuae` provides `registered_disposable_winuae_spec`,
+`inspect_uae_configuration`, `verify_winuae_live_process`, `WinUAEVerifier`,
+`disposable_winuae_spec`, `resolve_winuae_paths` (`ATEST_WINUAE_EXE`,
+`ATEST_WINUAE_CONFIG`), `verify_disposable_uae_config` (requires
+`bsdsocket_emu=true` and `use_gui=no`; the configuration is checked, never
+rewritten) and `DISPOSABLE_ENDPOINT` (`127.0.0.1:16801` legacy sentinel).
+
+The installed package includes `python -m atestframework.session.cli`
+(`inspect`, `verify-prelaunch`, `run`, `reap`) so non-editable wheel consumers
+can launch registered WinUAE targets inside `ManagedSession` with verified
+teardown without depending on repository-only scripts. From a framework
+checkout, `python tools/disposable_winuae_session.py` also forwards `--target`
+to the registry-backed session CLI and enforces authoritative disposition before
+launch.
 
 ## Not claimed
 

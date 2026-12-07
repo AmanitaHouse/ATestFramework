@@ -1,0 +1,243 @@
+{
+  "name": "retrieved",
+  "stage": 7,
+  "payload": {
+    "stdout": "Type  Available    In-Use   Maximum   Largest\nchip    2022384     70672   2093056   2021888\nfast    7429536    959072   8388608   7401560\ntotal   9451920   1029744  10481664   7401560",
+    "application_lifecycle": {
+      "startup": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "readiness": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "execution": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "shutdown": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "reclamation": {
+        "completed": false,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "pending",
+        "adapter_claimed_ok": false
+      },
+      "target_health": {
+        "observed": true,
+        "healthy": true,
+        "software_failure_detected": false,
+        "software_failure_code": null,
+        "alert_text": "verified_healthy",
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "termination": {
+        "observed": true,
+        "classification": "ORDERLY",
+        "listen_port_open": false,
+        "orderly_shutdown_acknowledged": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "echo_shell_route_mechanism_demo"
+      },
+      "filesystem": {
+        "observed": true,
+        "owned_paths": [
+          "RAM:atest/lifecycle-disposable/"
+        ],
+        "still_present": [
+          "RAM:atest/lifecycle-disposable/"
+        ],
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "resources": {
+        "observed": true,
+        "baseline_free_bytes": 9556400,
+        "final_free_bytes": 9554672,
+        "tolerance_bytes": 64,
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "provenance": "observed",
+      "verification_stage": "execute",
+      "run_id": "3134c1b5-f02f-4e1f-94c0-1ecff770e535",
+      "objective_id": "INDEPENDENT_DISPOSABLE_TARGET_ADMISSION",
+      "target_id": "consumer-amigaos31-avail-workload",
+      "session_id": "disposable-amigaos31-a4000-indep-5-3794e1914bf3",
+      "session_owned_paths": [
+        "RAM:atest/lifecycle-disposable/"
+      ],
+      "observation_artefacts": [
+        {
+          "domain": "target_health",
+          "artefact_id": "art-target_health-95ccb7bc2261ec37",
+          "content_digest": "0210022902430fa1e7f5f7468f872cafaa2f0d8a36fb4d07ef838c1451978450",
+          "captured_seq": 2
+        },
+        {
+          "domain": "process_termination",
+          "artefact_id": "art-process_termination-128e31d72dd47ce2",
+          "content_digest": "a7865e9c9114ccc767d17ab4fd84e902f5667a9025c7edac515792690faaec20",
+          "captured_seq": 3
+        },
+        {
+          "domain": "filesystem",
+          "artefact_id": "art-filesystem-02786e23fc24d2ee",
+          "content_digest": "1b0a336c398811983ecf650f7379b6accaefb5e70b2c09fd3347ff2e2fc7a731",
+          "captured_seq": 4
+        },
+        {
+          "domain": "resources",
+          "artefact_id": "art-resources-df23edabd9c9adfa",
+          "content_digest": "f7639824275f8c6f6882325d5477eb424ca6fd3d557eb88edc2f8e1017ee23a4",
+          "captured_seq": 5
+        }
+      ],
+      "adapter_declared_success": true,
+      "notes": "Echo Shell-route is an observation-mechanism demonstration; not long-running application lifecycle proof"
+    },
+    "baseline": {
+      "free_bytes": 9554672,
+      "paths": [
+        "RAM:atest/lifecycle-disposable/",
+        "RAM:atest/lifecycle-disposable/owned-marker"
+      ],
+      "environment": "workbench",
+      "runtime_verification": {
+        "verified_at": "2026-12-06T12:35:05Z",
+        "os_sysinfo": {
+          "chip_free": "2027528",
+          "chip_total": "2093056",
+          "chip_largest": "2027336",
+          "fast_free": "7446800",
+          "fast_total": "8388608",
+          "fast_largest": "7413696",
+          "total_free": "9474328",
+          "screen_paused": "0",
+          "uptime": "20",
+          "daemon_uptime": "9",
+          "exec_version": "40.10",
+          "kickstart": "40.68",
+          "bsdsocket": "4.1",
+          "graphics": "40.24",
+          "cpu": "68040",
+          "attn_flags": "32895",
+          "deflate_fast": "9352",
+          "deflate_best": "4764",
+          "inflate": "11877",
+          "text": "1",
+          "debug": "1",
+          "note": "1",
+          "readfrom": "1",
+          "loaded": "1",
+          "poke": "0",
+          "probe": "1",
+          "emu68": "0",
+          "execbase": "07800810",
+          "self": "System:C/amigentd",
+          "zz9000": "0",
+          "ports": "AMIGENT|ConClip.rendezvous",
+          "tasks": "console.device|UAE fs automounter|\u00ab ConClip \u00bb|amigentd reader|ramlib|\u00ab IPrefs \u00bb|DF0|Workbench|RAM|DH1|input.device|DH0|trackdisk.device|amigentd|UAE fs worker"
+        },
+        "os_identity_markers": {
+          "kickstart": "40.68",
+          "cpu": "68040",
+          "chip_free": "2027528",
+          "fast_free": "7446800",
+          "total_free": "9474328",
+          "chip_total": "2093056",
+          "fast_total": "8388608"
+        },
+        "volumes": [
+          {
+            "name": "Ram Disk:",
+            "used": 93184,
+            "free": 0,
+            "capacity": 93184,
+            "blocksize": 1024
+          },
+          {
+            "name": "Work:",
+            "used": 397153271808,
+            "free": 603033010176,
+            "capacity": 1000186281984,
+            "blocksize": 32768
+          },
+          {
+            "name": "System:",
+            "used": 397153271808,
+            "free": 603033010176,
+            "capacity": 1000186281984,
+            "blocksize": 32768
+          }
+        ],
+        "amigent_capabilities_verified": [
+          "sysinfo",
+          "volumes",
+          "tasks",
+          "list_dir",
+          "screen_text",
+          "ui_tree"
+        ],
+        "screen_health": {
+          "quality": "verified_healthy",
+          "healthy": true,
+          "excerpt": "window '' 07832384 (0,11 640x245) active\n  (5,39) Ram Disk\n  (21,74) Work\n  (25,108) System\n  (8,143) DF0:????\nnote: text drawn as pictures (icons, many buttons, games) is not here; take a screenshot of the part you need when this is not enough"
+        },
+        "ui_window_count": 1,
+        "ram_entry_count": 3,
+        "tasks": {
+          "task_count": 16,
+          "interactive_shell_tasks": []
+        },
+        "resource_baseline": {
+          "free_bytes": 9474328,
+          "reserve_bytes": 1048576,
+          "source": "sysinfo.total_free"
+        }
+      },
+      "session_admission": {
+        "machine_id": "amigaos31-a4000-indep-5",
+        "objective_id": "INDEPENDENT_DISPOSABLE_TARGET_ADMISSION",
+        "session_id": "disposable-amigaos31-a4000-indep-5-3794e1914bf3",
+        "session_pid": 28480,
+        "session_creation_token": "win:134410340825626049",
+        "process_cmdline_detail": "verified pid=28480 config=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-5\\amigaos31-a4000-indep-5.uae",
+        "endpoint": {
+          "host": "127.0.0.1",
+          "port": 16806
+        }
+      },
+      "avail_report": {
+        "chip": {
+          "available": 2022384,
+          "in_use": 70672,
+          "maximum": 2093056,
+          "largest": 2021888
+        },
+        "fast": {
+          "available": 7429536,
+          "in_use": 959072,
+          "maximum": 8388608,
+          "largest": 7401560
+        },
+        "total": {
+          "available": 9451920,
+          "in_use": 1029744,
+          "maximum": 10481664,
+          "largest": 7401560
+        }
+      }
+    }
+  },
+  "note": ""
+}

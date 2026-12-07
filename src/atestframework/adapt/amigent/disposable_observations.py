@@ -363,3 +363,142 @@ def observe_resources_state(
         "volumes": dict(snap.volumes),
         "error": "",
     }
+
+
+def verify_disposable_runtime_environment(
+    *,
+    open_channel_fn: Callable[[], Any],
+    screen_text_fn: Callable[[], str],
+    ui_tree_fn: Callable[[], Any],
+    list_dir_fn: Callable[[str], Any],
+    read_tasks_fn: Callable[[], list[str]],
+    reserve_bytes: int = DEFAULT_RESERVE_BYTES,
+) -> dict[str, Any]:
+    """Fail-closed pre-application verification of OS runtime, AmiGent capabilities, health, and resources.
+
+    Returns a structured dictionary suitable for durable evidence retention, or
+    raises ``ValueError`` when any observation is missing, empty, unhealthy, or
+    incomplete.
+    """
+    # 1. OS runtime via AmigaChannel.sysinfo() and volumes().
+    ch = open_channel_fn()
+    try:
+        sysinfo = ch.sysinfo()
+        volumes = ch.volumes()
+    finally:
+        try:
+            ch.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    if not isinstance(sysinfo, dict) or not sysinfo:
+        raise ValueError("runtime verification failed: sysinfo() returned empty/non-dict")
+    os_markers = {
+        k: str(sysinfo[k])
+        for k in (
+            "kickstart",
+            "exec",
+            "workbench",
+            "os",
+            "os_version",
+            "cpu",
+            "fpu",
+            "chipset",
+            "chip_free",
+            "fast_free",
+            "total_free",
+            "chip_total",
+            "fast_total",
+        )
+        if k in sysinfo and sysinfo[k] is not None and str(sysinfo[k]).strip() != ""
+    }
+    if not any(k in os_markers for k in ("kickstart", "exec", "os", "os_version", "cpu", "total_free")):
+        raise ValueError(
+            f"runtime verification failed: sysinfo() lacks OS/memory identity keys ({sorted(sysinfo)})"
+        )
+
+    if not volumes or not isinstance(volumes, (list, dict)):
+        raise ValueError("runtime verification failed: volumes() returned empty/unverifiable result")
+    vol_summary: list[Any]
+    if isinstance(volumes, dict):
+        vol_summary = [{"name": str(k), "info": v} for k, v in volumes.items()]
+    else:
+        vol_summary = list(volumes)[:32]
+    if not vol_summary:
+        raise ValueError("runtime verification failed: no mounted volumes reported")
+
+    # 2. Screen health and UI tree capability.
+    health_raw, health_obs = observe_screen_health(
+        screen_text_fn, observer="disposable.runtime.screen_text"
+    )
+    if not health_obs.get("observed") or not health_obs.get("healthy"):
+        raise ValueError(
+            f"runtime verification failed: target screen unhealthy or unobserved "
+            f"(quality={health_obs.get('quality')!r}, error={health_obs.get('error')!r})"
+        )
+
+    ui_nodes = ui_tree_fn()
+    if not isinstance(ui_nodes, list) or not ui_nodes:
+        raise ValueError("runtime verification failed: ui_tree() returned empty/non-list")
+
+    # 3. Volatile RAM: directory listing capability.
+    ram_entries = list_dir_fn("RAM:")
+    if not isinstance(ram_entries, list):
+        raise ValueError("runtime verification failed: list_dir('RAM:') did not return a list")
+
+    # 4. Task enumeration capability and absence of forbidden tasks.
+    tasks_obs = observe_tasks_state(read_tasks_fn, observer="disposable.runtime.tasks")
+    if not tasks_obs.get("tasks_observation_ok"):
+        raise ValueError(
+            f"runtime verification failed: tasks() check failed ({tasks_obs.get('tasks_error')!r})"
+        )
+    if tasks_obs.get("forbidden_tasks_observed"):
+        raise ValueError(
+            f"runtime verification failed: forbidden tasks running: "
+            f"{tasks_obs['forbidden_tasks_observed']}"
+        )
+
+    # 5. Resource baseline.
+    res_obs = observe_resources_state(
+        open_channel_fn,
+        reserve_bytes=reserve_bytes,
+        observer="disposable.runtime.resources",
+    )
+    if not res_obs.get("observed") or not res_obs.get("reserve_ok"):
+        raise ValueError(
+            f"runtime verification failed: resource baseline insufficient or unverified "
+            f"(free={res_obs.get('free_bytes')}, error={res_obs.get('error')!r})"
+        )
+
+    return {
+        "verified_at": utc_now_iso(),
+        "os_sysinfo": sysinfo,
+        "os_identity_markers": os_markers,
+        "volumes": vol_summary,
+        "amigent_capabilities_verified": [
+            "sysinfo",
+            "volumes",
+            "tasks",
+            "list_dir",
+            "screen_text",
+            "ui_tree",
+        ],
+        "screen_health": {
+            "quality": health_obs.get("quality"),
+            "healthy": health_obs.get("healthy"),
+            "excerpt": str(health_raw.get("screen_text_excerpt") or "")[:500],
+        },
+        "ui_window_count": sum(
+            1 for n in ui_nodes if isinstance(n, dict) and n.get("kind") == "window"
+        ),
+        "ram_entry_count": len(ram_entries),
+        "tasks": {
+            "task_count": tasks_obs.get("task_count"),
+            "interactive_shell_tasks": tasks_obs.get("interactive_shell_tasks"),
+        },
+        "resource_baseline": {
+            "free_bytes": res_obs.get("free_bytes"),
+            "reserve_bytes": res_obs.get("reserve_bytes"),
+            "source": res_obs.get("source"),
+        },
+    }

@@ -4,6 +4,7 @@ from typing import Any
 
 from atestframework.adapt.paths import WORKSPACE_PREFIX, validate_sim_path
 from atestframework.amiga_dos_oracle import (
+    ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS,
     ORACLE_COMMAND_ABSOLUTE,
     ORACLE_RC,
     ORACLE_STDOUT,
@@ -231,7 +232,7 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                     f"{field}: observe_confined_shell_app is only admitted in execute"
                 )
         elif name == "observe_application_lifecycle":
-            unknown = set(op.args) - {"scenario"}
+            unknown = set(op.args) - {"scenario", "command"}
             if unknown:
                 raise ValidationError(
                     f"{field}: observe_application_lifecycle unknown args "
@@ -241,6 +242,17 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                 raise ValidationError(
                     f"{field}: observe_application_lifecycle scenario must be str"
                 )
+            if "command" in op.args:
+                if not isinstance(op.args["command"], str):
+                    raise ValidationError(
+                        f"{field}: observe_application_lifecycle command must be str"
+                    )
+                if op.args["command"] not in ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS:
+                    raise ValidationError(
+                        f"{field}: observe_application_lifecycle command "
+                        f"{op.args['command']!r} refused; allowed: "
+                        f"{sorted(ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS)}"
+                    )
             if field in {"prepare", "cleanup"}:
                 raise ValidationError(
                     f"{field}: observe_application_lifecycle is only admitted "
@@ -579,6 +591,19 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
             elif a.kind == "observation_path_equals":
                 _require_type(a.args["value"], str, "assertions", "value")
                 _check_observation_listing_path("assertions", a.args["value"])
+        if a.kind == "avail_memory_table_valid":
+            extra = set(a.args) - {"min_chip_maximum", "min_fast_maximum"}
+            if extra:
+                raise ValidationError(
+                    f"assertion avail_memory_table_valid unknown args refused: {sorted(extra)}"
+                )
+            for bound_key in ("min_chip_maximum", "min_fast_maximum"):
+                if bound_key in a.args:
+                    _require_type(a.args[bound_key], int, "assertions", bound_key)
+                    if a.args[bound_key] < 0:
+                        raise ValidationError(
+                            f"assertion avail_memory_table_valid {bound_key} must be >= 0"
+                        )
     for e in defn.evidence:
         if e.kind not in KNOWN_EVIDENCE:
             raise ValidationError(f"unknown evidence kind {e.kind!r}")

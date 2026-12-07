@@ -1,0 +1,29 @@
+{
+  "run_id": "62dc38c8-f92a-41f0-9f78-53651e19a457",
+  "test_id": "amigaos31.indep.avail_lifecycle",
+  "target_id": "consumer-amigaos31-avail-workload",
+  "functional": "NOT_EXECUTED",
+  "infrastructure": "INTERRUPTED",
+  "cleanup": "CLEANUP_NOT_REQUIRED",
+  "evidence_completeness": "NONE",
+  "stages": [
+    {
+      "stage": 1,
+      "name": "capability_and_prerequisite_checks",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 9,
+      "name": "record_result",
+      "status": "completed",
+      "detail": ""
+    }
+  ],
+  "messages": [
+    "runner error: refusing registration modification for held target 'amigaos31-a4000-indep-2': target amigaos31-a4000-indep-2 already has an active execution in progress (pid=16904)"
+  ],
+  "tainted": true,
+  "taint_reason": "runner error: refusing registration modification for held target 'amigaos31-a4000-indep-2': target amigaos31-a4000-indep-2 already has an active execution in progress (pid=16904)",
+  "disposition_persist_failed": false
+}

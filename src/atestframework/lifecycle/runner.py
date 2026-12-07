@@ -139,6 +139,18 @@ def evaluate_assertions(
                     f"{a.kind}: field {field} mismatch "
                     f"(expected {expected!r}, got {actual!r})"
                 )
+        elif a.kind == "avail_memory_table_valid":
+            from atestframework.amiga_dos_oracle import evaluate_avail_oracle
+
+            actual_rc = getattr(view, "last_rc", 0)
+            ok, detail, _rep = evaluate_avail_oracle(
+                output,
+                0 if actual_rc is None else int(actual_rc),
+                min_chip_maximum=int(a.args.get("min_chip_maximum", 1)),
+                min_fast_maximum=int(a.args.get("min_fast_maximum", 0)),
+            )
+            if not ok:
+                return False, f"avail_memory_table_valid: {detail}"
         else:
             ext = get_assertion(a.kind)
             if ext is None:
@@ -187,20 +199,60 @@ class LifecycleRunner:
         Lifecycle workloads require a sealed ``LifecycleObjectiveAuthorisation``
         (explicitly passed or sealed by a trusted adapter helper). Adapter
         opt-in flags alone are insufficient.
+
+        A registered loopback binding is admission for this run only: it is
+        revoked when the run ends, whether by completion, refusal,
+        interruption or exception.
         """
+        try:
+            return self._run_bound(
+                defn,
+                raw=raw,
+                execution_lease=execution_lease,
+                lifecycle_authorisation=lifecycle_authorisation,
+            )
+        finally:
+            self._revoke_registered_loopback()
+
+    def _run_bound(
+        self,
+        defn: TestDefinition,
+        *,
+        raw: dict | None,
+        execution_lease: FormalObservationExecutionLease | None,
+        lifecycle_authorisation: LifecycleObjectiveAuthorisation | None,
+    ) -> RunResult:
         self._defer_completion = False
         self._observed_admitted = False
         self._lifecycle_ownership_ledger: SessionOwnershipLedger | None = None
         validate_test_definition(defn, raw=raw)
+
+        # Real-target transports on loopback bind to the registered target's
+        # authoritative disposition and objective before anything else (ADR-0014).
+        refusal = self._bind_registered_loopback(defn)
+        if refusal is not None:
+            return self._blocked_without_adapter(defn, refusal, test_specific=False)
 
         # Adapter-specific scope / identity binding before disposition or contact (R85).
         validate_scope = getattr(self.adapter, "validate_run_scope", None)
         if callable(validate_scope):
             try:
                 validate_scope(defn)
+            except AdmissionError as e:
+                return self._blocked_without_adapter(
+                    defn, str(e), test_specific=e.test_specific
+                )
             except Exception as e:  # noqa: BLE001 — map any scope refusal to blocked
                 return self._blocked_without_adapter(
                     defn, str(e), test_specific=True
+                )
+        verify_store = getattr(self.adapter, "verify_authoritative_store", None)
+        if callable(verify_store):
+            try:
+                verify_store(self.store, ownership_id=self.ownership_id)
+            except Exception as e:  # noqa: BLE001
+                return self._blocked_without_adapter(
+                    defn, str(e), test_specific=False
                 )
         bound = getattr(self.adapter, "framework_target_id", None)
         if isinstance(bound, str) and bound != self.target_id:
@@ -234,6 +286,7 @@ class LifecycleRunner:
                 )
 
             run_id = self.store.begin_execution(self.ownership_id, defn.id)
+        self._attach_registered_run(run_id)
         result = RunResult(run_id=run_id, test_id=defn.id, target_id=self.target_id)
         evidence = EvidenceBundle(
             self.store.runs / run_id,
@@ -862,6 +915,63 @@ class LifecycleRunner:
             result.infrastructure = InfrastructureOutcome.INTERRUPTED
             self._taint(result, f"runner error: {e}")
             return self._finish(result, evidence, run_id, durable_complete)
+
+    def _bind_registered_loopback(self, defn: TestDefinition) -> str | None:
+        """Bind a loopback real-target run; return a refusal reason or None."""
+        adapter = self.adapter
+        if not getattr(type(adapter), "real_target_transport", False):
+            return None
+        adapter.registered_loopback_binding = None
+        host = getattr(adapter, "host", None)
+        if not isinstance(host, str):
+            return f"real-target adapter {type(adapter).__name__} exposes no host"
+        from atestframework.admit.disposable_registry import is_loopback_host
+
+        if not is_loopback_host(host):
+            return None
+        from atestframework.admit.registered_binding import bind_registered_loopback_run
+
+        try:
+            binding = bind_registered_loopback_run(
+                adapter_name=str(
+                    getattr(adapter, "registered_adapter_name", type(adapter).__name__)
+                ),
+                host=host,
+                port=int(getattr(adapter, "port", -1)),
+                store=self.store,
+                ownership_id=self.ownership_id,
+                defn=defn,
+                machine_id=getattr(adapter, "expected_machine_id", None),
+                objective_id=getattr(adapter, "authorised_objective_id", None),
+            )
+        except Exception as e:  # noqa: BLE001 — any binding failure refuses before contact
+            return str(e)
+        adapter.registered_loopback_binding = binding
+        return None
+
+    def _attach_registered_run(self, run_id: str) -> None:
+        binding = getattr(self.adapter, "registered_loopback_binding", None)
+        if binding is None:
+            return
+        from atestframework.admit.registered_binding import (
+            attach_binding_to_run,
+            revoke_binding,
+        )
+
+        try:
+            attach_binding_to_run(binding, run_id)
+        except Exception:  # noqa: BLE001 — an unattached binding refuses all contact
+            revoke_binding(binding)
+
+    def _revoke_registered_loopback(self) -> None:
+        if not getattr(type(self.adapter), "real_target_transport", False):
+            return
+        binding = getattr(self.adapter, "registered_loopback_binding", None)
+        if binding is not None:
+            from atestframework.admit.registered_binding import revoke_binding
+
+            revoke_binding(binding)
+        self.adapter.registered_loopback_binding = None
 
     def _blocked_without_adapter(
         self, defn: TestDefinition, message: str, *, test_specific: bool,

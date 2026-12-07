@@ -11,7 +11,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from atestframework.amiga_dos_oracle import ORACLE_COMMAND_ABSOLUTE
+from atestframework.amiga_dos_oracle import (
+    ORACLE_COMMAND_ABSOLUTE,
+    require_admitted_disposable_lifecycle_command,
+    require_admitted_oracle_command,
+)
 
 STAGING_DIR = "RAM:atest-apollo-behav"
 SCRIPT_NAME = "run"
@@ -37,6 +41,24 @@ ORACLE_SCRIPT = (
     f"Echo >{RC_PATH} 0\n"
     "ENDIF\n"
 )
+
+
+def build_confined_shell_script(
+    command: str, *, allow_disposable_utilities: bool = False
+) -> str:
+    """Build the confined RAM-staged Execute script for an allowlisted command."""
+    if allow_disposable_utilities:
+        require_admitted_disposable_lifecycle_command(command)
+    else:
+        require_admitted_oracle_command(command)
+    return (
+        f"{command} >{STDOUT_PATH}\n"
+        "IF WARN\n"
+        f"Echo >{RC_PATH} 10\n"
+        "ELSE\n"
+        f"Echo >{RC_PATH} 0\n"
+        "ENDIF\n"
+    )
 
 ECHO_SHELL_ROUTE_STEPS = (
     "P0_list_ram",

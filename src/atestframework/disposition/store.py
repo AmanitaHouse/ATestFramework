@@ -80,6 +80,9 @@ class TargetRecord:
     recovery_requirements: list[str] = field(default_factory=list)
     taint_run_id: str = ""
     updated_at: str = field(default_factory=_now)
+    # Written once when a registered disposable target is initialised (ADR-0014);
+    # every later transition preserves it via load_target/save_target.
+    registration_binding: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -101,6 +104,7 @@ class TargetRecord:
             recovery_requirements=list(data.get("recovery_requirements") or []),
             taint_run_id=str(data.get("taint_run_id") or ""),
             updated_at=str(data.get("updated_at") or _now()),
+            registration_binding=dict(data.get("registration_binding") or {}),
         )
 
 

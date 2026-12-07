@@ -1,0 +1,114 @@
+{
+  "schema": "atestframework.phase5.independent_disposable_demonstration.v1",
+  "recorded_at": "2026-12-06T12:16:29Z",
+  "expected_git_commit": "287171bffd2dfd8fba0c822b10583fcca5d3d57b",
+  "objective_id": "INDEPENDENT_DISPOSABLE_TARGET_ADMISSION",
+  "registered_target": {
+    "machine_id": "amigaos31-a4000-indep-1",
+    "endpoint": "127.0.0.1:16802",
+    "emulator_exe": "D:\\Program Files\\WinUAE\\winuae64.exe",
+    "emulator_sha256": "f3e55700fd811cd543fdfebf6c3221cfaa3d385828f110c6d3eb534c64503123",
+    "config_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-1\\amigaos31-a4000-indep-1.uae",
+    "config_sha256": "a47eddf249ddb4180c5d2f9ccbb0f84eff4919ac2e7e592040f56b0f8bd15028",
+    "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-indep-1\\disposition",
+    "provenance": {
+      "source_kind": "clean_commodore_amigaos31_host_tree",
+      "source_description": "Provisioned from read-only Commodore AmigaOS 3.1 (Kickstart 40.68 / Workbench 40.42, Cloanto Classic Support Startup-Sequence 40.5) host tree with workstation developer customisations excluded, dedicated amigentd binary and fresh per-target key; not cloned from held target.",
+      "base_os_reference": "Commodore AmigaOS 3.1 (Kickstart 40.68 A4000 / Workbench 40.42)",
+      "provisioned_at": "2026-12-06T12:08:28Z",
+      "daemon_sha256": "6d5f6d0e9e91b37eeb75c1d5fd379781826e587d82bd93fbf414656bd5d8466a",
+      "source_paths": [
+        "D:\\Development\\per\\amiga\\A4000Test\\DH0",
+        "D:\\Development\\per\\amiga\\amiga-os-310-a4000.rom",
+        "D:\\Development\\per\\amigent\\src\\amigent\\amiga\\bin\\amigentd",
+        "D:\\Program Files\\WinUAE\\winuae64.exe"
+      ],
+      "cloned_from_held_target": false,
+      "notes": [
+        "copied_files=363",
+        "excluded_dev_files=['S/UserStartup', 'S/sasc', 'WBStartup/StormScreenManager', 'WBStartup/StormScreenManager.info']",
+        "base_avail_sha256=8989be3d11118c5a028bdd9179dac4f2e7ebf3ef692a4632b1c9b37fff5c1ccd",
+        "base_version_sha256=3d9492e2bc4241ecfb3009fa362442766a96c624ff8be27c437558e6290f00c7"
+      ]
+    }
+  },
+  "installation": {
+    "installed_version": "0.1.0rc3.dev0",
+    "published_rc2_version": "0.1.0rc2",
+    "wheel_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\dist-287171bf\\atestframework-0.1.0rc3.dev0-py3-none-any.whl",
+    "wheel_sha256": "249172dbb84d3840c40ff36cf3757f7be950c85b2a7798aabbbfc841a34c611a",
+    "published_rc2_wheel_sha256": "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225",
+    "distinct_from_rc2": true,
+    "editable": false,
+    "module_file": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-287171bf\\Lib\\site-packages\\atestframework\\__init__.py",
+    "venv_prefix": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-287171bf"
+  },
+  "prelaunch_negatives": {
+    "held_legacy_target": {
+      "checked": true,
+      "machine_id": "disposable-amigaos-a4000",
+      "disposition": "TAINTED",
+      "admissible": false,
+      "reason": "target disposable-amigaos-a4000 blocked by authoritative disposition TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=9468088, final=9258360) [run 289d6efd-47ce-4180-87c8-0d5f14abb998]",
+      "prelaunch_exit_code": 1,
+      "sha256_before": "6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b",
+      "sha256_after": "6d56a4fd9cc734c021981e0c61e6873a97a7711481a4554705558dc956f7928b",
+      "preserved_byte_for_byte": true
+    },
+    "limitation_observe_amiga_dos_command_avail": {
+      "exit_code": 1,
+      "refused": true,
+      "stderr": "usage: atest [-h] [--version] {run,suite,list-adapters,list-capabilities} ...\natest: error: argument command: invalid choice: 'validate' (choose from 'run', 'suite', 'list-adapters', 'list-capabilities')"
+    },
+    "prohibited_amiga_exec": {
+      "exit_code": 1,
+      "refused": true,
+      "stderr": "usage: atest [-h] [--version] {run,suite,list-adapters,list-capabilities} ...\natest: error: argument command: invalid choice: 'validate' (choose from 'run', 'suite', 'list-adapters', 'list-capabilities')"
+    },
+    "state_dir_bypass_attempt": {
+      "exit_code": 1,
+      "refused": true,
+      "bypass_targets_created": false,
+      "stderr": "atest: error: disposition bypass refused for 'amigaos31-a4000-indep-1': requested state_dir 'D:\\\\Development\\\\per\\\\ATestFramework\\\\examples\\\\amigaos31-independent-consumer\\\\run-state\\\\invocations\\\\320c245c9cf242ca8514112be039a2f6\\\\attempted-bypass-state' does not match registered authoritative_disposition_dir 'D:\\\\Development\\\\per\\\\ATestFramework\\\\.atestframework\\\\host-state\\\\independent-disposable\\\\amigaos31-a4000-indep-1\\\\disposition' (authoritative_disposition=CLEAN, admissible=True, detail=clean)"
+    },
+    "outside_managed_session_attempt": {
+      "exit_code": 1,
+      "infrastructure": "PREREQUISITE_BLOCKED",
+      "functional": "NOT_EXECUTED"
+    }
+  },
+  "managed_session": {
+    "cli_exit_code": 2,
+    "status": "SESSION_FAILED",
+    "session_id": "disposable-amigaos31-a4000-indep-1-25415f9d2b4a",
+    "process_verification": null,
+    "teardown": {
+      "session_id": "disposable-amigaos31-a4000-indep-1-25415f9d2b4a",
+      "reason": "start_failed:SessionLaunchError",
+      "verified": true,
+      "pid": 54132,
+      "graceful_method": "window_close",
+      "graceful_result": "wm_close_posted",
+      "forced": false,
+      "force_result": "",
+      "exit_code": 0,
+      "process_gone": true,
+      "descendants_gone": true,
+      "endpoint": {
+        "host": "127.0.0.1",
+        "port": 16802
+      },
+      "endpoint_released": true,
+      "endpoint_listeners_after": [],
+      "errors": [],
+      "record_persisted": true,
+      "record_errors": [],
+      "started_at": "2026-12-06T12:16:27.441924+00:00",
+      "finished_at": "2026-12-06T12:16:28.800576+00:00"
+    },
+    "post_check_endpoint_free": true,
+    "teardown_verified": true
+  },
+  "genuine_execution": {},
+  "held_target_preserved": true
+}
