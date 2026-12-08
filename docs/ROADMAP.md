@@ -559,15 +559,17 @@ ADR-0012):**
   `6a06eab`). Three reassessment evidence deficiencies preserved.
 
 **Under `APOLLOEXPLORER_RESOURCE_RECLAMATION_CORRECTION` (authorised
-2026-12-08; ADR-0012; in progress):**
+2026-12-08; ADR-0012; stopped after Target A):**
 
-- Isolated FreeArgs correction vs verified control binary; two fresh
-  disposable targets (A control / B correction); network isolation and
-  offline gates required before launch. Upstream contribution gated.
+- Target A (`amigaos31-a4000-rrc-a`, control `a0a164b7…`): qual PASS; app
+  reclaim **FAIL Δ176**; TAINTED; teardown verified; acceptance **REJECTED**
+  (workspace parent ownership evidence inconsistent). Target B not launched.
+  FreeArgs attribution unmeasured. Open PRs AE #4/#5 and ATF #52 held.
 
 **Remaining in Phase 5:**
-- Complete the authorised FreeArgs controlled comparison; merge review of
-  resulting focused PRs only after explicit operator authorisation.
+- Operator decision on successor work (ownership-evidence fix and/or a new
+  controlled FreeArgs comparison); merge review of open focused PRs only after
+  explicit authorisation.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.
