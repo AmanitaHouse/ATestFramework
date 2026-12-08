@@ -210,3 +210,30 @@ def test_prepare_write_file_paths_are_not_directory_normalised():
     assert _norm(file_path).endswith("/")
     assert _norm_file(file_path) == file_path
     assert not _norm_file(file_path).endswith("/")
+
+
+def test_successor_objective_r2_is_admitted_offline():
+    import importlib
+    import sys
+
+    from tools.provision_amigaos31_disposable_target import (
+        MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R2,
+        objective_grant_scope,
+    )
+
+    caps, execute_ops, commands = objective_grant_scope(
+        MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R2
+    )
+    assert "lifecycle.application" in caps
+    assert "observe_application_lifecycle" in execute_ops
+    assert SORT_COMMAND_ABSOLUTE in commands
+    assert COPY_COMMAND_ABSOLUTE in commands
+
+    cons = Path(__file__).resolve().parents[2] / "examples" / "amigaos31-independent-consumer"
+    sys.path.insert(0, str(cons))
+    qal = importlib.import_module("qualified_application_lifecycle")
+    assert MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R2 in qal.SUPPORTED_OBJECTIVES
+    assert (
+        qal.DEFAULT_APPLICATION_SPEC[MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R2].name
+        == "sort_lifecycle_pass.json"
+    )

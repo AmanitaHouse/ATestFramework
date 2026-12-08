@@ -1,0 +1,178 @@
+{
+  "assessment": {
+    "schema": "atestframework.independent_consumer_acceptance.v2",
+    "scope": "cold_start",
+    "profile_id": null,
+    "machine_id": "offline-sim-target",
+    "primary_run_id": "1e435e6c-37ad-4ad3-ab7f-2fc830d6f95b",
+    "verdict": "REJECTED",
+    "exit_code": 1,
+    "functional_application_pass": false,
+    "teardown_verified": true,
+    "teardown_note": "teardown verification is reported separately and never implies workload or evidence acceptance",
+    "recorded_command_rc": 0,
+    "criteria": [
+      {
+        "criterion": "installation_non_editable_distinct_from_rc2",
+        "satisfied": true,
+        "detail": "editable=False distinct_from_rc2=True"
+      },
+      {
+        "criterion": "held_legacy_target_refused_and_preserved",
+        "satisfied": true,
+        "detail": "disposition=TAINTED sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "criterion": "limitation_refused_for_stated_reason",
+        "satisfied": true,
+        "detail": "observe_amiga_dos_command admits only C:Echo"
+      },
+      {
+        "criterion": "amiga_exec_refused_for_stated_reason",
+        "satisfied": true,
+        "detail": "physical EXEC operation 'amiga_exec' is blocked"
+      },
+      {
+        "criterion": "state_dir_bypass_refused",
+        "satisfied": true,
+        "detail": "disposition bypass refused; authoritative_disposition=CLEAN, admissible=True"
+      },
+      {
+        "criterion": "outside_session_refused_before_contact",
+        "satisfied": true,
+        "detail": "managed session verification failed for 'offline-sim-target': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session"
+      },
+      {
+        "criterion": "managed_session_teardown_verified",
+        "satisfied": true,
+        "detail": "status=COMPLETED_TEARDOWN_VERIFIED teardown_verified=True"
+      },
+      {
+        "criterion": "summary_held_target_preserved",
+        "satisfied": true,
+        "detail": "preserved=True protected_count=0"
+      },
+      {
+        "criterion": "qualified_environment_scope_and_profile",
+        "satisfied": true,
+        "detail": "qualified=False profile_id=None profile_verdict=None"
+      },
+      {
+        "criterion": "six_independent_result_sections",
+        "satisfied": true,
+        "detail": "sections=[]"
+      },
+      {
+        "criterion": "mandatory_hold_stopped_contact",
+        "satisfied": true,
+        "detail": "qualification_disposition=None application_executed=False"
+      },
+      {
+        "criterion": "cold_start_failure_preserved_independently",
+        "satisfied": true,
+        "detail": "cold_verdict=None independent=None overwritten=None"
+      },
+      {
+        "criterion": "disposition_clean_before_primary",
+        "satisfied": true,
+        "detail": "CLEAN (inner report)"
+      },
+      {
+        "criterion": "retained_evidence_complete_and_valid",
+        "satisfied": false,
+        "detail": "evidence index items not durably persisted: ['application_lifecycle_final']; historical_file_utility evidence expects 11 verified durable artefacts, got 7; historical_file_utility evidence expects 5 filesystem artefacts, got 4; historical_file_utility evidence expects 2 target_health artefacts, got 1; historical_file_utility evidence expects 2 process_termination artefacts, got 1; historical_file_utility evidence expects 2 resources artefacts, got 1"
+      },
+      {
+        "criterion": "application_ready_and_qualification_evidence_integrity",
+        "satisfied": true,
+        "detail": "durable_artefact_contract=historical_file_utility"
+      },
+      {
+        "criterion": "cold_start_section_matches_retained_qualification",
+        "satisfied": true,
+        "detail": "section_cold=None retained_cold=None"
+      },
+      {
+        "criterion": "actual_command_return_code_recorded",
+        "satisfied": true,
+        "detail": "recorded rc=0; workload=file_utility; oracle: file utility destination matches independent oracle"
+      },
+      {
+        "criterion": "assertions_satisfied_before_cleanup",
+        "satisfied": false,
+        "detail": "stage 6 assertions passed=False"
+      },
+      {
+        "criterion": "target_verified_healthy_after_cleanup",
+        "satisfied": false,
+        "detail": "post-cleanup target_health verified healthy=False entailment_issues=['post-cleanup target_health observation missing']"
+      },
+      {
+        "criterion": "orderly_termination_observed",
+        "satisfied": false,
+        "detail": "post-cleanup termination=None entailment_issues=['post-cleanup process_termination observation missing']"
+      },
+      {
+        "criterion": "filesystem_cleanup_confirmed",
+        "satisfied": false,
+        "detail": "presence=None still_present=None entailment_issues=['post-cleanup filesystem observation missing']"
+      },
+      {
+        "criterion": "reclamation_measured_against_sealed_tolerance",
+        "satisfied": false,
+        "detail": "baseline=None final=None delta=None tolerance=64 (sealed maximum 64) consistent=False"
+      },
+      {
+        "criterion": "functional_pass_clean_transition",
+        "satisfied": false,
+        "detail": "functional=FAIL cleanup=CLEAN disposition_after=CLEAN (inner report)"
+      },
+      {
+        "criterion": "reclamation_within_sealed_tolerance",
+        "satisfied": false,
+        "detail": "reclaim_delta=None tolerance=64 final_issues=None stage8_verify=[] failed_stages=[6]"
+      },
+      {
+        "criterion": "wrong_expected_followup_clean_fail",
+        "satisfied": true,
+        "detail": "mode=wrong_expected_functional_fail_check result=FAIL/COMPLETED/CLEAN"
+      },
+      {
+        "criterion": "reclaim_taint_bound_to_this_run",
+        "satisfied": false,
+        "detail": "disposition=CLEAN taint_run_id=None reclaim_delta=None tolerance=64 reason='' (inner report)"
+      },
+      {
+        "criterion": "reclamation_failure_is_sole_failure",
+        "satisfied": false,
+        "detail": "final_issues=None stage8_verify=[] failed_stages=[(6, 'file_bytes_equals: RAM:atest/lifecycle-disposable/sorted.txt content mismatch (length 26)')] messages=[]"
+      },
+      {
+        "criterion": "post_taint_followup_refused_before_contact",
+        "satisfied": false,
+        "detail": "mode=wrong_expected_functional_fail_check; no refusal retained"
+      }
+    ],
+    "unsatisfied": [
+      "retained_evidence_complete_and_valid",
+      "assertions_satisfied_before_cleanup",
+      "target_verified_healthy_after_cleanup",
+      "orderly_termination_observed",
+      "filesystem_cleanup_confirmed",
+      "reclamation_measured_against_sealed_tolerance",
+      "functional_pass_clean_transition",
+      "reclamation_within_sealed_tolerance",
+      "reclaim_taint_bound_to_this_run",
+      "reclamation_failure_is_sole_failure",
+      "post_taint_followup_refused_before_contact"
+    ]
+  },
+  "problems": [
+    "evidence index items not durably persisted: ['application_lifecycle_final']",
+    "historical_file_utility evidence expects 11 verified durable artefacts, got 7",
+    "historical_file_utility evidence expects 5 filesystem artefacts, got 4",
+    "historical_file_utility evidence expects 2 target_health artefacts, got 1",
+    "historical_file_utility evidence expects 2 process_termination artefacts, got 1",
+    "historical_file_utility evidence expects 2 resources artefacts, got 1"
+  ]
+}

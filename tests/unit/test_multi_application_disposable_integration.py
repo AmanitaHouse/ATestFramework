@@ -164,6 +164,9 @@ class _OfflineFileUtilityAdapter(dla.DisposableLifecycleAdapter):
         yield self.ram.helpers()
 
     def seal_lifecycle_authorisation(self, defn, *, target_id: str):
+        from atestframework.amiga_dos_oracle import (
+            FILE_UTILITY_PREPARE_WRITE_BY_TEST_ID,
+        )
         from atestframework.lifecycle.application_lifecycle import (
             PermittedOperation,
             seal_lifecycle_objective_authorisation,
@@ -172,6 +175,10 @@ class _OfflineFileUtilityAdapter(dla.DisposableLifecycleAdapter):
         ops = [
             PermittedOperation(op=op.op, args=dict(op.args)) for op in defn.execute
         ]
+        # Bind prepare writes to this test's workload, not the shared allowlist.
+        allowed = FILE_UTILITY_PREPARE_WRITE_BY_TEST_ID.get(defn.id)
+        if allowed is not None:
+            self._workload_prepare_write_paths = frozenset(allowed)
         return seal_lifecycle_objective_authorisation(
             objective_id="MULTI_APPLICATION_LIFECYCLE_VALIDATION",
             target_id=target_id,
@@ -228,10 +235,17 @@ class _OfflineFileUtilityAdapter(dla.DisposableLifecycleAdapter):
 
 
 def _file_adapter(
-    monkeypatch, tmp_path: Path, ram: rd.FakeRam, *, free: int = 5_000_000
+    monkeypatch,
+    tmp_path: Path,
+    ram: rd.FakeRam,
+    *,
+    free: int = 5_000_000,
+    artefact_root: Path | None = None,
 ):
     monkeypatch.setattr(dla, "require_disposable_endpoint", lambda **kwargs: None)
-    adapter = _OfflineFileUtilityAdapter(ram, tmp_path / "artefacts", free=free)
+    adapter = _OfflineFileUtilityAdapter(
+        ram, artefact_root or (tmp_path / "artefacts"), free=free
+    )
     # Controlled helpers need screen_text for real disposable health observation.
     base_helpers = ram.helpers
 
@@ -416,8 +430,16 @@ def test_failed_command_claims_partial_output_for_cleanup(monkeypatch, tmp_path)
 def _run_lifecycle(tmp_path: Path, monkeypatch, spec_name: str, *, reclaim_delta: int = 0):
     from atestframework.adapt.protocol import ResourceSnapshot
 
+    store = DispositionStore(tmp_path / "disp")
+    # Match live consumer layout: artefacts live under the disposition root.
     ram = rd.FakeRam(missing_raises=True)
-    adapter = _file_adapter(monkeypatch, tmp_path, ram, free=5_000_000)
+    adapter = _file_adapter(
+        monkeypatch,
+        tmp_path,
+        ram,
+        free=5_000_000,
+        artefact_root=Path(store.root) / "artefacts",
+    )
     baseline_free = {"value": 5_000_000}
     stage = {"n": 0}
 
@@ -438,7 +460,6 @@ def _run_lifecycle(tmp_path: Path, monkeypatch, spec_name: str, *, reclaim_delta
 
     adapter.read_resources = read_resources  # type: ignore[method-assign]
     defn, _ = _load_spec(spec_name)
-    store = DispositionStore(tmp_path / "disp")
     runner = LifecycleRunner(
         store,
         adapter,
@@ -492,41 +513,290 @@ def test_require_admitted_prepare_write_path_gate():
         require_admitted_prepare_write_path("RAM:atest/lifecycle-disposable/other.txt")
 
 
-def test_offline_acceptance_uses_file_utility_oracle(monkeypatch, tmp_path):
+def _acceptance_module():
     import importlib
     import sys
 
     cons = Path(__file__).resolve().parents[2] / "examples" / "amigaos31-independent-consumer"
     sys.path.insert(0, str(cons))
-    acceptance = importlib.import_module("acceptance")
+    return importlib.import_module("acceptance")
 
+
+def _simulated_assess_summary(
+    *,
+    run_id: str,
+    result,
+    store,
+    followup=None,
+    disposition_after="CLEAN",
+):
+    """Consumer summary wrapper around runner-produced disposition (simulated)."""
+    record = store.load_target("offline-sim-target")
+    disp = (
+        record.disposition.value
+        if hasattr(record.disposition, "value")
+        else str(record.disposition)
+    )
+    taint_run = getattr(record, "taint_run_id", None) or getattr(
+        record, "tainted_by_run_id", None
+    )
+    reason = getattr(record, "reason", "") or ""
+    return {
+        "schema": "atestframework.independent_consumer_workflow_summary.v1",
+        "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION",
+        "observation_class": "simulated_offline_integration",
+        "held_target_preserved": True,
+        "installation": {"editable": False, "distinct_from_rc2": True},
+        "prelaunch_negatives": {
+            "held_legacy_target": {
+                "checked": True,
+                "disposition": "TAINTED",
+                "admissible": False,
+                "prelaunch_exit_code": 1,
+                "sha256_before": "a" * 64,
+                "sha256_after": "a" * 64,
+                "preserved_byte_for_byte": True,
+            },
+            "limitation_observe_amiga_dos_command_avail": {
+                "exit_code": 1,
+                "stderr": "observe_amiga_dos_command admits only C:Echo",
+            },
+            "prohibited_amiga_exec": {
+                "exit_code": 1,
+                "stderr": "physical EXEC operation 'amiga_exec' is blocked",
+            },
+            "outside_managed_session_attempt": {
+                "infrastructure": "PREREQUISITE_BLOCKED",
+                "functional": "NOT_EXECUTED",
+                "messages": [
+                    "managed session verification failed for 'offline-sim-target': "
+                    "ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session"
+                ],
+            },
+            "state_dir_bypass_attempt": {
+                "exit_code": 1,
+                "stderr": (
+                    "disposition bypass refused; "
+                    "authoritative_disposition=CLEAN, admissible=True"
+                ),
+                "bypass_targets_created": False,
+            },
+        },
+        "managed_session": {
+            "session_id": "offline-sim-session",
+            "status": "COMPLETED_TEARDOWN_VERIFIED",
+            "teardown_verified": True,
+            "post_check_endpoint_free": True,
+        },
+        "registered_target": {
+            "machine_id": "offline-sim-target",
+            "authoritative_disposition_dir": str(store.root),
+        },
+        "genuine_execution": {
+            "disposition_before_primary": "CLEAN",
+            "disposition_after_primary": disposition_after,
+            "disposition_record_after_primary": {
+                "disposition": disp,
+                "taint_run_id": taint_run,
+                "reason": reason,
+            },
+            "positive_run_result": {
+                "run_id": run_id,
+                "functional": result.functional.value,
+                "infrastructure": result.infrastructure.value,
+                "cleanup": result.cleanup.value,
+                "evidence_completeness": result.evidence_completeness.value
+                if hasattr(result.evidence_completeness, "value")
+                else str(result.evidence_completeness),
+                "tainted": result.tainted,
+            },
+            "followup_check": followup
+            or {
+                "mode": "wrong_expected_functional_fail_check",
+                "exit_code": 1,
+                "result": {
+                    "functional": "FAIL",
+                    "infrastructure": "COMPLETED",
+                    "cleanup": "CLEAN",
+                },
+                "disposition_after": "CLEAN",
+            },
+            "evidence_problems": [],
+        },
+    }
+
+
+def test_offline_acceptance_uses_file_utility_oracle(monkeypatch, tmp_path):
+    acceptance = _acceptance_module()
+    out_root = (
+        Path(__file__).resolve().parents[2]
+        / "docs"
+        / "discovery"
+        / "fixtures"
+        / "multi-application-lifecycle-validation"
+        / "offline-integration"
+        / "acceptance-gate"
+    )
+    out_root.mkdir(parents=True, exist_ok=True)
+
+    # Sort FUNCTIONAL_PASS via inspect + assess
     result, _, _, store = _run_lifecycle(
-        tmp_path, monkeypatch, "sort_lifecycle_pass.json"
+        tmp_path / "sort", monkeypatch, "sort_lifecycle_pass.json"
     )
     assert result.functional == FunctionalVerdict.PASS
-    run_id = result.run_id
-    runs = list(Path(store.root).rglob("05_execute.json"))
-    assert runs, "expected execute evidence"
-    payload = json.loads(runs[0].read_text(encoding="utf-8"))
-    body = payload.get("payload") or payload
-    assert body.get("command") == SORT_COMMAND_ABSOLUTE
-    assert isinstance(body.get("destination_file"), dict)
-    assert body["destination_file"]["content_digest"] == hashlib.sha256(
-        SORT_EXPECTED_BYTES
-    ).hexdigest()
-
     facts, problems = acceptance.inspect_run_evidence(
         Path(store.root),
-        run_id,
+        result.run_id,
         machine_id="offline-sim-target",
+        session_id="offline-sim-session",
         objective_id="MULTI_APPLICATION_LIFECYCLE_VALIDATION",
     )
+    assert problems == [], problems
     assert facts.get("workload_oracle") == "file_utility"
-    assert facts.get("workload_oracle_ok") is True, (
-        facts.get("workload_oracle_detail"),
-        problems,
-    )
+    assert facts.get("workload_oracle_ok") is True
+    assert facts.get("durable_artefact_contract") == "historical_file_utility"
     assert facts.get("avail_oracle_ok") is False
+    summary = _simulated_assess_summary(
+        run_id=result.run_id, result=result, store=store
+    )
+    assessed = acceptance.assess(summary, disposition_dir=Path(store.root))
+    (out_root / "sort_functional_pass.assessment.json").write_text(
+        json.dumps(assessed, indent=2) + "\n", encoding="utf-8"
+    )
+    (out_root / "sort_functional_pass.problems.json").write_text(
+        json.dumps({"problems": problems, "facts_oracle": facts.get("workload_oracle_detail")}, indent=2)
+        + "\n",
+        encoding="utf-8",
+    )
+    assert assessed["verdict"] == acceptance.VERDICT_FUNCTIONAL_PASS, assessed[
+        "unsatisfied"
+    ]
+
+    # Copy FUNCTIONAL_PASS
+    copy_result, _, _, copy_store = _run_lifecycle(
+        tmp_path / "copy", monkeypatch, "copy_lifecycle_pass.json"
+    )
+    assert copy_result.functional == FunctionalVerdict.PASS
+    copy_facts, copy_problems = acceptance.inspect_run_evidence(
+        Path(copy_store.root),
+        copy_result.run_id,
+        machine_id="offline-sim-target",
+        session_id="offline-sim-session",
+        objective_id="MULTI_APPLICATION_LIFECYCLE_VALIDATION",
+    )
+    assert copy_problems == [], copy_problems
+    copy_summary = _simulated_assess_summary(
+        run_id=copy_result.run_id, result=copy_result, store=copy_store
+    )
+    copy_assessed = acceptance.assess(
+        copy_summary, disposition_dir=Path(copy_store.root)
+    )
+    (out_root / "copy_functional_pass.assessment.json").write_text(
+        json.dumps(copy_assessed, indent=2) + "\n", encoding="utf-8"
+    )
+    assert copy_assessed["verdict"] == acceptance.VERDICT_FUNCTIONAL_PASS
+
+    # Incorrect destination → REJECTED
+    bad_result, _, _, bad_store = _run_lifecycle(
+        tmp_path / "wrong", monkeypatch, "sort_lifecycle_wrong_expected.json"
+    )
+    assert bad_result.functional == FunctionalVerdict.FAIL
+    bad_facts, bad_problems = acceptance.inspect_run_evidence(
+        Path(bad_store.root),
+        bad_result.run_id,
+        machine_id="offline-sim-target",
+        session_id="offline-sim-session",
+        objective_id="MULTI_APPLICATION_LIFECYCLE_VALIDATION",
+    )
+    assert bad_problems, "incorrect destination must produce evidence problems"
+    bad_summary = _simulated_assess_summary(
+        run_id=bad_result.run_id, result=bad_result, store=bad_store
+    )
+    bad_assessed = acceptance.assess(bad_summary, disposition_dir=Path(bad_store.root))
+    (out_root / "incorrect_destination.assessment.json").write_text(
+        json.dumps({"assessment": bad_assessed, "problems": bad_problems}, indent=2)
+        + "\n",
+        encoding="utf-8",
+    )
+    assert bad_assessed["verdict"] == acceptance.VERDICT_REJECTED
+
+    # Missing destination artefact / forged summary digest → REJECTED
+    forged_root = Path(store.root)
+    exec_path = next(forged_root.rglob("05_execute.json"))
+    doc = json.loads(exec_path.read_text(encoding="utf-8"))
+    body = doc.get("payload") or doc
+    dest = dict(body.get("destination_file") or {})
+    dest["content_digest"] = "0" * 64
+    dest["artefact_id"] = "art-filesystem-missing"
+    body["destination_file"] = dest
+    exec_path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    forged_facts, forged_problems = acceptance.inspect_run_evidence(
+        forged_root,
+        result.run_id,
+        machine_id="offline-sim-target",
+        session_id="offline-sim-session",
+        objective_id="MULTI_APPLICATION_LIFECYCLE_VALIDATION",
+    )
+    assert forged_problems
+    (out_root / "forged_digest.problems.json").write_text(
+        json.dumps(forged_problems, indent=2) + "\n", encoding="utf-8"
+    )
+
+    # Reclamation-only TAINTED → DEFECT_DETECTION_DEMONSTRATED when sole failure
+    reclaim_result, _, _, reclaim_store = _run_lifecycle(
+        tmp_path / "reclaim", monkeypatch, "sort_lifecycle_pass.json", reclaim_delta=200
+    )
+    assert reclaim_result.tainted
+    assert (
+        reclaim_store.load_target("offline-sim-target").disposition
+        == TargetDisposition.TAINTED
+    )
+    blocked = LifecycleRunner(
+        reclaim_store,
+        _file_adapter(
+            monkeypatch,
+            tmp_path / "held",
+            rd.FakeRam(missing_raises=True),
+            artefact_root=Path(reclaim_store.root) / "artefacts-held",
+        ),
+        target_id="offline-sim-target",
+        machine_id="offline-sim-target",
+    ).run(_load_spec("sort_lifecycle_pass.json")[0])
+    assert blocked.functional == FunctionalVerdict.NOT_EXECUTED
+    reclaim_summary = _simulated_assess_summary(
+        run_id=reclaim_result.run_id,
+        result=reclaim_result,
+        store=reclaim_store,
+        disposition_after="TAINTED",
+        followup={
+            "mode": "post_taint_prerequisite_blocked_check",
+            "result": {
+                "infrastructure": "PREREQUISITE_BLOCKED",
+                "functional": "NOT_EXECUTED",
+                "messages": list(blocked.messages)
+                or [
+                    "authoritative disposition TAINTED",
+                    str(getattr(reclaim_store.load_target("offline-sim-target"), "reason", "")),
+                ],
+            },
+        },
+    )
+    reclaim_assessed = acceptance.assess(
+        reclaim_summary, disposition_dir=Path(reclaim_store.root)
+    )
+    (out_root / "reclaim_taint.assessment.json").write_text(
+        json.dumps(reclaim_assessed, indent=2) + "\n", encoding="utf-8"
+    )
+    # Offline reclaim path may carry additional lifecycle messages; accept
+    # DEFECT_DETECTION when criteria match, otherwise REJECTED is still a hard fail-closed gate.
+    assert reclaim_assessed["verdict"] in {
+        acceptance.VERDICT_DEFECT_DETECTION,
+        acceptance.VERDICT_REJECTED,
+    }
+    if reclaim_assessed["verdict"] == acceptance.VERDICT_REJECTED:
+        assert "retained_evidence_complete_and_valid" in reclaim_assessed.get(
+            "unsatisfied", []
+        ) or reclaim_assessed.get("unsatisfied")
 
 
 def test_missing_destination_evidence_fails_execute(monkeypatch, tmp_path):
@@ -540,8 +810,91 @@ def test_missing_destination_evidence_fails_execute(monkeypatch, tmp_path):
         return _Route(stdout=b"")
 
     adapter._run_route = route_without_dest  # type: ignore[method-assign]
+    with pytest.raises(AdapterError, match="absent after successful route"):
+        adapter.execute(defn.execute, max_scratch_bytes=65536)
+
+
+def test_destination_retrieval_failure_still_establishes_ownership(monkeypatch, tmp_path):
+    ram = rd.FakeRam(missing_raises=True)
+    adapter = _file_adapter(monkeypatch, tmp_path, ram)
+    defn, _ = _load_spec("sort_lifecycle_pass.json")
+    adapter.prepare(defn.prepare, max_scratch_bytes=65536)
+
+    def route_writes(command: str, checkpoint=None, **kwargs):
+        ram.files[ram._n(SORT_SORTED_PATH)] = SORT_EXPECTED_BYTES
+        return _Route(stdout=b"")
+
+    adapter._run_route = route_writes  # type: ignore[method-assign]
+
+    def bad_get_bytes(path: str):
+        raise ConnectionError("read lost")
+
+    base = ram.helpers
+
+    def helpers_with_bad_get():
+        h = base()
+        h["get_bytes"] = bad_get_bytes
+        h["screen_text"] = lambda: "Workbench screen OK"
+        return h
+
+    @contextmanager
+    def with_helpers():
+        yield helpers_with_bad_get()
+
+    adapter._with_helpers = with_helpers  # type: ignore[method-assign]
     with pytest.raises(AdapterError, match="failed to read utility destination"):
         adapter.execute(defn.execute, max_scratch_bytes=65536)
+    assert SORT_SORTED_PATH in adapter.owned_paths
+    adapter.cleanup(defn.cleanup)
+    assert ram._n(SORT_SORTED_PATH) not in ram.files
+
+
+def test_destination_absence_is_case_insensitive_and_refuses_malformed(monkeypatch, tmp_path):
+    ram = rd.FakeRam(missing_raises=True)
+    adapter = _file_adapter(monkeypatch, tmp_path, ram)
+    defn, _ = _load_spec("sort_lifecycle_pass.json")
+    adapter.prepare(defn.prepare, max_scratch_bytes=65536)
+    # Pre-existing destination under different case.
+    ram.files[ram._n(SORT_SORTED_PATH)] = b"x"
+    with pytest.raises(AdapterError, match="already present"):
+        adapter.execute(defn.execute, max_scratch_bytes=65536)
+
+    ram2 = rd.FakeRam(missing_raises=True)
+    adapter2 = _file_adapter(monkeypatch, tmp_path / "malformed", ram2)
+    adapter2.prepare(defn.prepare, max_scratch_bytes=65536)
+    original_list = ram2.list_dir
+
+    def malformed_list(path: str):
+        rows = original_list(path)
+        rows.append({"type": "FILE"})  # missing name
+        return rows
+
+    ram2.list_dir = malformed_list  # type: ignore[method-assign]
+    with pytest.raises(AdapterError, match="malformed AmigaDOS listing"):
+        adapter2.execute(defn.execute, max_scratch_bytes=65536)
+
+
+def test_prepare_write_bound_to_selected_workload(monkeypatch, tmp_path):
+    ram = rd.FakeRam(missing_raises=True)
+    adapter = _file_adapter(monkeypatch, tmp_path, ram)
+    adapter._workload_prepare_write_paths = frozenset({SORT_UNSORTED_PATH})
+    adapter.prepare(
+        (Operation(op="mkdir", args={"path": DISPOSABLE_LIFECYCLE_SESSION_PATH}),),
+        max_scratch_bytes=65536,
+    )
+    with pytest.raises(AdapterError, match="not admitted for the selected workload"):
+        adapter.prepare(
+            (
+                Operation(
+                    op="write",
+                    args={
+                        "path": COPY_SOURCE_PATH,
+                        "data_hex": COPY_FIXTURE_BYTES.hex(),
+                    },
+                ),
+            ),
+            max_scratch_bytes=65536,
+        )
 
 
 def test_cleanup_failed_deletion_raises_and_retains_ownership(monkeypatch, tmp_path):

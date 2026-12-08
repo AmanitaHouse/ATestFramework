@@ -232,12 +232,17 @@ class SimulatedAdapter:
         target_id: str,
         session_id: str,
         max_reclaim_tolerance_bytes: int = 0,
+        permitted_prepare_write_paths: tuple[str, ...] | frozenset[str] | None = None,
     ) -> None:
         self.lifecycle_run_id = run_id
         self.lifecycle_objective_id = objective_id
         self.lifecycle_target_id = target_id
         self.lifecycle_session_id = session_id
         self.lifecycle_max_tolerance = max_reclaim_tolerance_bytes
+        if permitted_prepare_write_paths is not None:
+            self._workload_prepare_write_paths = frozenset(
+                str(p) for p in permitted_prepare_write_paths
+            )
 
     def collect_lifecycle_final_verification(
         self,

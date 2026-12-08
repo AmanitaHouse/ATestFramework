@@ -90,6 +90,9 @@ QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVE = (
 MULTI_APPLICATION_LIFECYCLE_OBJECTIVE = (
     "MULTI_APPLICATION_LIFECYCLE_VALIDATION"
 )
+MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R2 = (
+    "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2"
+)
 APOLLOEXPLORER_QUALIFIED_LIFECYCLE_OBJECTIVE = (
     "APOLLOEXPLORER_QUALIFIED_LIFECYCLE_ACCEPTANCE"
 )
@@ -101,6 +104,7 @@ QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVES = (
     "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
     QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVE,
     MULTI_APPLICATION_LIFECYCLE_OBJECTIVE,
+    MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R2,
     APOLLOEXPLORER_QUALIFIED_LIFECYCLE_OBJECTIVE,
     APOLLOEXPLORER_RESOURCE_RECLAMATION_OBJECTIVE,
 )
@@ -133,7 +137,10 @@ def objective_grant_scope(
     permit_environment_qualification: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     """Return capabilities, execute operations and commands for one objective."""
-    if objective_id == MULTI_APPLICATION_LIFECYCLE_OBJECTIVE:
+    if objective_id in {
+        MULTI_APPLICATION_LIFECYCLE_OBJECTIVE,
+        MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R2,
+    }:
         from atestframework.amiga_dos_oracle import (
             COPY_COMMAND_ABSOLUTE,
             SORT_COMMAND_ABSOLUTE,
@@ -460,7 +467,10 @@ def provision_target(
         ),
     )
     prepare_ops: tuple[str, ...] = ("mkdir",)
-    if objective_id == MULTI_APPLICATION_LIFECYCLE_OBJECTIVE:
+    if objective_id in {
+        MULTI_APPLICATION_LIFECYCLE_OBJECTIVE,
+        MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R2,
+    }:
         prepare_ops = ("mkdir", "write")
     grant = ObjectiveAuthorisationGrant(
         objective_id=objective_id,

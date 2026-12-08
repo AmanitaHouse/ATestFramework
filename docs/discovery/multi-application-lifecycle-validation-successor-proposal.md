@@ -17,12 +17,16 @@ emulators under this document.
 
 ## Proposed successor objective (requires explicit authorisation)
 
-- Objective id (suggested): `MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2`
+- Objective id (exact): `MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2`
 - Workloads (unchanged substantive pair): sealed `C:Sort` then sealed `C:Copy`
 - Profile: ADR-0015 `Q-amigaos31-a4000-workbench-newshell`
 - Reclaim tolerance: **64** bytes (unchanged)
 - Targets: at most **two fresh** disposables; **do not** reuse
   `amigaos31-a4000-multi-sort`
+- Admission / provisioning / consumer entry points: offline-confirmed for this
+  exact identifier alongside `MULTI_APPLICATION_LIFECYCLE_VALIDATION` (same
+  Sort/Copy grant shape; see `tools/provision_amigaos31_disposable_target.py`
+  and `examples/amigaos31-independent-consumer/qualified_application_lifecycle.py`)
 - Preconditions: PR #54 offline/CI gate green; non-editable install of the
   corrected revision; AmiGent helper/binary provenance and command contracts
   verified as in the offline gate

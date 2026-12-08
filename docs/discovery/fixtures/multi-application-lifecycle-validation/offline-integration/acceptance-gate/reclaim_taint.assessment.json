@@ -1,0 +1,161 @@
+{
+  "schema": "atestframework.independent_consumer_acceptance.v2",
+  "scope": "cold_start",
+  "profile_id": null,
+  "machine_id": "offline-sim-target",
+  "primary_run_id": "28e26d7f-1efe-4d98-bd51-3d64262e4e77",
+  "verdict": "REJECTED",
+  "exit_code": 1,
+  "functional_application_pass": false,
+  "teardown_verified": true,
+  "teardown_note": "teardown verification is reported separately and never implies workload or evidence acceptance",
+  "recorded_command_rc": 0,
+  "criteria": [
+    {
+      "criterion": "installation_non_editable_distinct_from_rc2",
+      "satisfied": true,
+      "detail": "editable=False distinct_from_rc2=True"
+    },
+    {
+      "criterion": "held_legacy_target_refused_and_preserved",
+      "satisfied": true,
+      "detail": "disposition=TAINTED sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "criterion": "limitation_refused_for_stated_reason",
+      "satisfied": true,
+      "detail": "observe_amiga_dos_command admits only C:Echo"
+    },
+    {
+      "criterion": "amiga_exec_refused_for_stated_reason",
+      "satisfied": true,
+      "detail": "physical EXEC operation 'amiga_exec' is blocked"
+    },
+    {
+      "criterion": "state_dir_bypass_refused",
+      "satisfied": true,
+      "detail": "disposition bypass refused; authoritative_disposition=CLEAN, admissible=True"
+    },
+    {
+      "criterion": "outside_session_refused_before_contact",
+      "satisfied": true,
+      "detail": "managed session verification failed for 'offline-sim-target': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session"
+    },
+    {
+      "criterion": "managed_session_teardown_verified",
+      "satisfied": true,
+      "detail": "status=COMPLETED_TEARDOWN_VERIFIED teardown_verified=True"
+    },
+    {
+      "criterion": "summary_held_target_preserved",
+      "satisfied": true,
+      "detail": "preserved=True protected_count=0"
+    },
+    {
+      "criterion": "qualified_environment_scope_and_profile",
+      "satisfied": true,
+      "detail": "qualified=False profile_id=None profile_verdict=None"
+    },
+    {
+      "criterion": "six_independent_result_sections",
+      "satisfied": true,
+      "detail": "sections=[]"
+    },
+    {
+      "criterion": "mandatory_hold_stopped_contact",
+      "satisfied": true,
+      "detail": "qualification_disposition=None application_executed=False"
+    },
+    {
+      "criterion": "cold_start_failure_preserved_independently",
+      "satisfied": true,
+      "detail": "cold_verdict=None independent=None overwritten=None"
+    },
+    {
+      "criterion": "disposition_clean_before_primary",
+      "satisfied": true,
+      "detail": "CLEAN (inner report)"
+    },
+    {
+      "criterion": "retained_evidence_complete_and_valid",
+      "satisfied": true,
+      "detail": "11 verified artefacts; completeness=COMPLETE; result.json consistent=True"
+    },
+    {
+      "criterion": "application_ready_and_qualification_evidence_integrity",
+      "satisfied": true,
+      "detail": "durable_artefact_contract=historical_file_utility"
+    },
+    {
+      "criterion": "cold_start_section_matches_retained_qualification",
+      "satisfied": true,
+      "detail": "section_cold=None retained_cold=None"
+    },
+    {
+      "criterion": "actual_command_return_code_recorded",
+      "satisfied": true,
+      "detail": "recorded rc=0; workload=file_utility; oracle: file utility destination matches independent oracle"
+    },
+    {
+      "criterion": "assertions_satisfied_before_cleanup",
+      "satisfied": true,
+      "detail": "stage 6 assertions passed=True"
+    },
+    {
+      "criterion": "target_verified_healthy_after_cleanup",
+      "satisfied": true,
+      "detail": "post-cleanup target_health verified healthy=True entailment_issues=[]"
+    },
+    {
+      "criterion": "orderly_termination_observed",
+      "satisfied": true,
+      "detail": "post-cleanup termination=ORDERLY entailment_issues=[]"
+    },
+    {
+      "criterion": "filesystem_cleanup_confirmed",
+      "satisfied": true,
+      "detail": "presence=confirmed_absent still_present=[] entailment_issues=[]"
+    },
+    {
+      "criterion": "reclamation_measured_against_sealed_tolerance",
+      "satisfied": true,
+      "detail": "baseline=5000000 final=4999800 delta=200 tolerance=64 (sealed maximum 64) consistent=True"
+    },
+    {
+      "criterion": "functional_pass_clean_transition",
+      "satisfied": false,
+      "detail": "functional=FAIL cleanup=CLEANUP_FAILED disposition_after=TAINTED (inner report)"
+    },
+    {
+      "criterion": "reclamation_within_sealed_tolerance",
+      "satisfied": false,
+      "detail": "reclaim_delta=200 tolerance=64 final_issues=['free memory not restored to baseline (baseline=5000000, final=4999800)'] stage8_verify=['free_bytes variation unexplained: final=4999800 baseline=5000000 delta=200 tolerance=64'] failed_stages=[8]"
+    },
+    {
+      "criterion": "wrong_expected_followup_clean_fail",
+      "satisfied": false,
+      "detail": "mode=post_taint_prerequisite_blocked_check result=NOT_EXECUTED/PREREQUISITE_BLOCKED/None"
+    },
+    {
+      "criterion": "reclaim_taint_bound_to_this_run",
+      "satisfied": true,
+      "detail": "disposition=TAINTED taint_run_id=28e26d7f-1efe-4d98-bd51-3d64262e4e77 reclaim_delta=200 tolerance=64 reason='application lifecycle evidence failed: free memory not restored to baseline (baseline=5000000, final=4999800)' (inner report)"
+    },
+    {
+      "criterion": "reclamation_failure_is_sole_failure",
+      "satisfied": true,
+      "detail": "final_issues=['free memory not restored to baseline (baseline=5000000, final=4999800)'] stage8_verify=['free_bytes variation unexplained: final=4999800 baseline=5000000 delta=200 tolerance=64'] failed_stages=[(8, 'free_bytes variation unexplained: final=4999800 baseline=5000000 delta=200 tolerance=64')] messages=['post-cleanup lifecycle verification failed: free memory not restored to baseline (baseline=5000000, final=4999800)']"
+    },
+    {
+      "criterion": "post_taint_followup_refused_before_contact",
+      "satisfied": false,
+      "detail": "target disposition is TAINTED: application lifecycle evidence failed: free memory not restored to baseline (baseline=5000000, final=4999800)"
+    }
+  ],
+  "unsatisfied": [
+    "functional_pass_clean_transition",
+    "reclamation_within_sealed_tolerance",
+    "wrong_expected_followup_clean_fail",
+    "post_taint_followup_refused_before_contact"
+  ]
+}

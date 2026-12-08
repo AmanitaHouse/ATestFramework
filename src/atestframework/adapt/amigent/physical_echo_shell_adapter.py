@@ -344,9 +344,12 @@ class PhysicalEchoShellAdapter:
             ch = channel()
             try:
                 data = ch.read_file(path)
-                if isinstance(data, bytes):
-                    return data
-                return str(data).encode("iso-8859-1", errors="strict")
+                if isinstance(data, (bytes, bytearray)):
+                    return bytes(data)
+                raise TypeError(
+                    f"Amiga read_file for {path!r} returned {type(data).__name__}; "
+                    "refusing text conversion"
+                )
             finally:
                 ch.close()
 

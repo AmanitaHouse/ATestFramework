@@ -475,6 +475,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         target_id: str,
         session_id: str,
         max_reclaim_tolerance_bytes: int = 0,
+        permitted_prepare_write_paths: tuple[str, ...] | frozenset[str] | None = None,
     ) -> None:
         binding = getattr(self, "registered_loopback_binding", None)
         receipt = self.last_session_receipt
@@ -495,6 +496,10 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         self.lifecycle_target_id = target_id
         self.lifecycle_session_id = session_id
         self.lifecycle_max_tolerance = max_reclaim_tolerance_bytes
+        if permitted_prepare_write_paths is not None:
+            self._workload_prepare_write_paths = frozenset(
+                str(p) for p in permitted_prepare_write_paths
+            )
         self._use_run_artefact_store(run_id)
 
     def seal_lifecycle_authorisation(self, defn: Any, *, target_id: str) -> Any:
@@ -795,7 +800,12 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                         )
                     raw_path = str(op.args.get("path", ""))
                     try:
-                        path = require_admitted_prepare_write_path(raw_path)
+                        path = require_admitted_prepare_write_path(
+                            raw_path,
+                            allowed_paths=getattr(
+                                self, "_workload_prepare_write_paths", None
+                            ),
+                        )
                     except ValueError as exc:
                         raise AdapterError(str(exc)) from exc
                     if path.endswith(_MARKER_NAME) or path == (
@@ -842,6 +852,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                                     "path": path,
                                     "bytes": len(data),
                                     "content_digest": hashlib.sha256(data).hexdigest(),
+                                    "data_hex": data.hex(),
                                     "authorised_op": "write",
                                     "observed_at": _utc_now(),
                                     "presence_status": "present",
@@ -1561,7 +1572,21 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         if command in FILE_UTILITY_COMMANDS and dest is not None:
             with self._with_helpers() as helpers:
                 if route_failed:
-                    self._claim_destination_if_present(helpers, dest)
+                    if self._claim_destination_if_present(helpers, dest):
+                        getter = helpers.get("get_bytes")
+                        if callable(getter):
+                            try:
+                                data = getter(dest)
+                            except Exception:  # noqa: BLE001
+                                data = None
+                            if isinstance(data, (bytes, bytearray)):
+                                payload = bytes(data)
+                                prior = self.allocations.get(dest, 0)
+                                self.last_file_bytes[dest] = payload
+                                self.allocations[dest] = len(payload)
+                                self.scratch_used_bytes = max(
+                                    0, self.scratch_used_bytes - prior + len(payload)
+                                )
                 else:
                     self._retrieve_and_own_destination(helpers, dest, command=command)
         if route_failed:
@@ -1670,53 +1695,64 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         ]
         return children
 
-    def _require_destination_absent(
-        self, helpers: dict[str, Any], dest: str
-    ) -> None:
+    def _list_session_entries(self, helpers: dict[str, Any], *, purpose: str) -> list[dict]:
         parent = DISPOSABLE_LIFECYCLE_SESSION_PATH.rstrip("/")
-        name = dest.rsplit("/", 1)[-1]
         try:
             entries = list(helpers["list_dir"](parent))
         except Exception as exc:  # noqa: BLE001
-            raise AdapterError(
-                f"cannot verify destination absence for {dest}: {exc}"
-            ) from exc
+            raise AdapterError(f"cannot {purpose}: {exc}") from exc
+        checked: list[dict] = []
         for entry in entries:
-            if isinstance(entry, dict) and str(entry.get("name") or "") == name:
+            if not isinstance(entry, dict):
+                raise AdapterError(
+                    f"malformed AmigaDOS listing while trying to {purpose}: "
+                    f"non-object entry {entry!r}"
+                )
+            name = entry.get("name")
+            if not isinstance(name, str) or not name:
+                raise AdapterError(
+                    f"malformed AmigaDOS listing while trying to {purpose}: "
+                    "entry missing name"
+                )
+            checked.append(entry)
+        return checked
+
+    def _entry_name_matches(self, entry_name: str, expected: str) -> bool:
+        # AmigaDOS volume filenames are case-insensitive.
+        return entry_name.casefold() == expected.casefold()
+
+    def _require_destination_absent(
+        self, helpers: dict[str, Any], dest: str
+    ) -> None:
+        name = dest.rsplit("/", 1)[-1]
+        entries = self._list_session_entries(
+            helpers, purpose=f"verify destination absence for {dest}"
+        )
+        for entry in entries:
+            if self._entry_name_matches(str(entry["name"]), name):
                 raise AdapterError(
                     f"refusing file utility execution: destination already present {dest}"
                 )
 
     def _claim_destination_if_present(
-        self, helpers: dict[str, Any], dest: str
-    ) -> None:
-        parent = DISPOSABLE_LIFECYCLE_SESSION_PATH.rstrip("/")
+        self, helpers: dict[str, Any], dest: str, *, size: int = 0
+    ) -> bool:
+        """Establish ownership from listing alone; retrieval is independent."""
         name = dest.rsplit("/", 1)[-1]
-        try:
-            entries = list(helpers["list_dir"](parent))
-        except Exception as exc:  # noqa: BLE001
-            raise AdapterError(
-                f"cannot establish destination ownership for {dest}: {exc}"
-            ) from exc
+        entries = self._list_session_entries(
+            helpers, purpose=f"establish destination ownership for {dest}"
+        )
         present = any(
-            isinstance(entry, dict) and str(entry.get("name") or "") == name
-            for entry in entries
+            self._entry_name_matches(str(entry["name"]), name) for entry in entries
         )
         if not present:
-            return
-        size = 0
-        getter = helpers.get("get_bytes")
-        if callable(getter):
-            try:
-                data = getter(dest)
-                size = len(data)
-                self.last_file_bytes[dest] = data
-            except Exception:  # noqa: BLE001
-                size = 0
-        self.paths.add(dest)
-        self.owned_paths.add(dest)
-        self.allocations[dest] = size
-        self.scratch_used_bytes += size
+            return False
+        if dest not in self.owned_paths:
+            self.paths.add(dest)
+            self.owned_paths.add(dest)
+            self.allocations[dest] = max(0, int(size))
+            self.scratch_used_bytes += max(0, int(size))
+        return True
 
     def _retrieve_and_own_destination(
         self,
@@ -1725,6 +1761,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         *,
         command: str,
     ) -> None:
+        # Ownership first: a present output must be cleaned even if retrieval fails.
+        if not self._claim_destination_if_present(helpers, dest):
+            raise AdapterError(
+                f"file utility destination {dest} absent after successful route"
+            )
         getter = helpers.get("get_bytes")
         if not callable(getter):
             raise AdapterError(
@@ -1743,10 +1784,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         payload = bytes(data)
         digest = hashlib.sha256(payload).hexdigest()
         self.last_file_bytes[dest] = payload
-        self.paths.add(dest)
-        self.owned_paths.add(dest)
+        prior = self.allocations.get(dest, 0)
         self.allocations[dest] = len(payload)
-        self.scratch_used_bytes += len(payload)
+        self.scratch_used_bytes = max(
+            0, self.scratch_used_bytes - prior + len(payload)
+        )
         binding = self._binding_dict(VerificationStage.EXECUTE.value)
         record = self.artefact_store.retain(
             domain="filesystem",
@@ -1758,6 +1800,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                     "command": command,
                     "bytes": len(payload),
                     "content_digest": digest,
+                    "data_hex": payload.hex(),
                     "observed_at": _utc_now(),
                     "presence_status": "present",
                 },
@@ -1777,6 +1820,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "run_id": binding.get("run_id"),
             "session_id": binding.get("session_id"),
             "target_id": binding.get("target_id") or binding.get("machine_id"),
+            "objective_id": binding.get("objective_id"),
             "verification_stage": VerificationStage.EXECUTE.value,
         }
         self.pending_acquisitions.append(

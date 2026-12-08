@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 VERDICT_FUNCTIONAL_PASS = "FUNCTIONAL_PASS"
 VERDICT_DEFECT_DETECTION = "DEFECT_DETECTION_DEMONSTRATED"
@@ -70,6 +71,17 @@ HISTORICAL_DOMAIN_COUNTS = {
     "process_termination": 2,
     "resources": 2,
 }
+# Sort/Copy add fixture_write + destination_retrieve filesystem observations.
+FILE_UTILITY_DOMAIN_COUNTS = {
+    "filesystem": 5,
+    "target_health": 2,
+    "process_termination": 2,
+    "resources": 2,
+}
+HISTORICAL_FILE_UTILITY_DURABLE_ARTEFACTS = 11
+CURRENT_FILE_UTILITY_DURABLE_ARTEFACTS = 12
+QUALIFIED_FILE_UTILITY_DURABLE_ARTEFACTS = 13
+FILE_UTILITY_FS_EVENTS = frozenset({"fixture_write", "destination_retrieve"})
 LIVE_BASELINE_DOMAIN = "baseline_observation"
 LIVE_BASELINE_ADMISSION_FILENAME = "live_baseline_admission.json"
 APPLICATION_READY_DOMAIN = "application_ready_baseline"
@@ -613,6 +625,114 @@ def _validate_application_ready_baseline(
     return problems
 
 
+def _admitted_file_utility_identity(
+    result: dict | None,
+    *,
+    recorded_command: str | None,
+) -> tuple[bool, str | None, list[str]]:
+    """Identify Sort/Copy from trusted admitted test_id, not artefact counts."""
+    from atestframework.amiga_dos_oracle import (
+        FILE_UTILITY_COMMAND_BY_TEST_ID,
+        FILE_UTILITY_TEST_IDS,
+    )
+
+    problems: list[str] = []
+    if not isinstance(result, dict):
+        return False, None, problems
+    test_id = result.get("test_id")
+    if test_id not in FILE_UTILITY_TEST_IDS:
+        return False, None, problems
+    expected_command = FILE_UTILITY_COMMAND_BY_TEST_ID.get(str(test_id))
+    if expected_command is None:
+        problems.append(f"admitted file-utility test_id {test_id!r} has no sealed command")
+        return False, None, problems
+    if recorded_command not in (None, expected_command):
+        problems.append(
+            f"recorded command {recorded_command!r} disagrees with admitted "
+            f"test_id {test_id!r} sealed command {expected_command!r}"
+        )
+        return False, None, problems
+    return True, expected_command, problems
+
+
+def _validate_file_utility_filesystem_roles(
+    records: list,
+    *,
+    run_id: str,
+    expected_command: str,
+) -> list[str]:
+    """Validate fixture_write and destination_retrieve uniqueness and binding."""
+    from atestframework.amiga_dos_oracle import (
+        FILE_UTILITY_DESTINATION_BY_COMMAND,
+        FILE_UTILITY_SOURCE_BY_COMMAND,
+    )
+    from atestframework.lifecycle.durable_artefacts import decode_observation_payload
+
+    problems: list[str] = []
+    source = FILE_UTILITY_SOURCE_BY_COMMAND[expected_command]
+    dest = FILE_UTILITY_DESTINATION_BY_COMMAND[expected_command]
+    fixtures: list[tuple[Any, dict]] = []
+    destinations: list[tuple[Any, dict]] = []
+    for rec in records:
+        if rec.domain != "filesystem":
+            continue
+        try:
+            payload = decode_observation_payload(rec.content)
+        except Exception as exc:  # noqa: BLE001
+            problems.append(
+                f"filesystem artefact {rec.artefact_id} undecodable for role check: {exc}"
+            )
+            continue
+        raw = payload.get("raw") or {}
+        event = raw.get("event")
+        if event == "fixture_write":
+            fixtures.append((rec, payload))
+        elif event == "destination_retrieve":
+            destinations.append((rec, payload))
+    if len(fixtures) != 1:
+        problems.append(
+            f"file-utility evidence expects exactly one fixture_write artefact, "
+            f"got {len(fixtures)}"
+        )
+    if len(destinations) != 1:
+        problems.append(
+            f"file-utility evidence expects exactly one destination_retrieve artefact, "
+            f"got {len(destinations)}"
+        )
+    if len(fixtures) == 1:
+        rec, payload = fixtures[0]
+        raw = payload.get("raw") or {}
+        bind = payload.get("binding") or {}
+        if raw.get("path") != source:
+            problems.append(
+                f"fixture_write path {raw.get('path')!r} != sealed source {source!r}"
+            )
+        if bind.get("run_id") not in (None, run_id):
+            problems.append("fixture_write binding run_id is foreign to this run")
+    if len(destinations) == 1:
+        rec, payload = destinations[0]
+        raw = payload.get("raw") or {}
+        bind = payload.get("binding") or {}
+        if raw.get("path") != dest:
+            problems.append(
+                f"destination_retrieve path {raw.get('path')!r} != sealed {dest!r}"
+            )
+        if raw.get("command") not in (None, expected_command):
+            problems.append(
+                f"destination_retrieve command {raw.get('command')!r} disagrees "
+                f"with sealed {expected_command!r}"
+            )
+        if bind.get("run_id") not in (None, run_id):
+            problems.append(
+                "destination_retrieve binding run_id is foreign to this run"
+            )
+        if bind.get("verification_stage") not in (None, "execute"):
+            problems.append(
+                "destination_retrieve verification_stage must be execute"
+            )
+    return problems
+
+
 def _validate_durable_artefact_contract(
     *,
     run_id: str,
@@ -623,6 +743,8 @@ def _validate_durable_artefact_contract(
     session_id: str | None = None,
     objective_id: str | None = None,
     reclaim_baseline_free_bytes: int | None = None,
+    file_utility: bool = False,
+    file_utility_command: str | None = None,
 ) -> tuple[str | None, list[str]]:
     """Return (contract_name, problems) for historical or current durable evidence.
 
@@ -632,11 +754,17 @@ def _validate_durable_artefact_contract(
     current contract; current-format evidence cannot be downgraded to historical
     merely by removing the artefact and its Stage 3 markers while a sealed
     admission remains.
+
+    Sort/Copy workloads identified from admitted test_id use the file-utility
+    exact counts (13/5 under qualified scope) rather than the Avail 11/3 set.
     """
+    domain_counts = (
+        FILE_UTILITY_DOMAIN_COUNTS if file_utility else HISTORICAL_DOMAIN_COUNTS
+    )
     counts = _domain_counts(records)
     unexpected = sorted(
         set(counts)
-        - set(HISTORICAL_DOMAIN_COUNTS)
+        - set(domain_counts)
         - {LIVE_BASELINE_DOMAIN, APPLICATION_READY_DOMAIN}
     )
     problems: list[str] = []
@@ -658,6 +786,14 @@ def _validate_durable_artefact_contract(
         objective_id=objective_id,
     )
     problems.extend(identity_problems)
+    if file_utility and file_utility_command:
+        problems.extend(
+            _validate_file_utility_filesystem_roles(
+                records,
+                run_id=run_id,
+                expected_command=file_utility_command,
+            )
+        )
 
     current_signals = (
         sealed is not None
@@ -666,19 +802,26 @@ def _validate_durable_artefact_contract(
         or baseline_payload.get("fictional") is False
     )
     qualified_signals = app_ready_sealed is not None or app_ready_count > 0
+    suffix = "_file_utility" if file_utility else ""
     if not current_signals and not qualified_signals:
-        if len(records) != HISTORICAL_DURABLE_ARTEFACTS:
+        expected_total = (
+            HISTORICAL_FILE_UTILITY_DURABLE_ARTEFACTS
+            if file_utility
+            else HISTORICAL_DURABLE_ARTEFACTS
+        )
+        label = f"historical{suffix}"
+        if len(records) != expected_total:
             problems.append(
-                f"historical evidence expects {HISTORICAL_DURABLE_ARTEFACTS} verified "
+                f"{label} evidence expects {expected_total} verified "
                 f"durable artefacts, got {len(records)}"
             )
-        for domain, expected in HISTORICAL_DOMAIN_COUNTS.items():
+        for domain, expected in domain_counts.items():
             if counts.get(domain, 0) != expected:
                 problems.append(
-                    f"historical evidence expects {expected} {domain} artefacts, "
+                    f"{label} evidence expects {expected} {domain} artefacts, "
                     f"got {counts.get(domain, 0)}"
                 )
-        return ("historical", problems)
+        return (label, problems)
 
     if baseline_count > 1:
         problems.append(
@@ -686,20 +829,29 @@ def _validate_durable_artefact_contract(
         )
         return ("invalid", problems)
 
-    expected_count = (
-        QUALIFIED_DURABLE_ARTEFACTS
-        if qualified_signals
-        else CURRENT_DURABLE_ARTEFACTS
-    )
+    if qualified_signals:
+        expected_count = (
+            QUALIFIED_FILE_UTILITY_DURABLE_ARTEFACTS
+            if file_utility
+            else QUALIFIED_DURABLE_ARTEFACTS
+        )
+        label = f"qualified{suffix}"
+    else:
+        expected_count = (
+            CURRENT_FILE_UTILITY_DURABLE_ARTEFACTS
+            if file_utility
+            else CURRENT_DURABLE_ARTEFACTS
+        )
+        label = f"current{suffix}"
     if len(records) != expected_count:
         problems.append(
-            f"{'qualified' if qualified_signals else 'current'} evidence expects "
+            f"{label} evidence expects "
             f"{expected_count} verified durable artefacts, got {len(records)}"
         )
-    for domain, expected in HISTORICAL_DOMAIN_COUNTS.items():
+    for domain, expected in domain_counts.items():
         if counts.get(domain, 0) != expected:
             problems.append(
-                f"current evidence expects {expected} {domain} artefacts, "
+                f"{label} evidence expects {expected} {domain} artefacts, "
                 f"got {counts.get(domain, 0)}"
             )
     problems.extend(
@@ -725,8 +877,8 @@ def _validate_durable_artefact_contract(
                 reclaim_baseline_free_bytes=reclaim_baseline_free_bytes,
             )
         )
-        return ("qualified", problems)
-    return ("current", problems)
+        return (label, problems)
+    return (label, problems)
 
 
 def inspect_run_evidence(
@@ -816,57 +968,38 @@ def inspect_run_evidence(
     oracle_ok = False
     oracle_detail = "not evaluated"
     workload_oracle = "avail"
-    if command in FILE_UTILITY_COMMANDS:
+    file_utility_cmd: str | None = None
+    is_file_utility, admitted_cmd, fu_id_problems = _admitted_file_utility_identity(
+        result, recorded_command=command if command in FILE_UTILITY_COMMANDS else None
+    )
+    problems.extend(fu_id_problems)
+    if is_file_utility or command in FILE_UTILITY_COMMANDS:
+        # Prefer admitted test_id identity; fall back only when historical evidence
+        # lacks test_id but carries a sealed file-utility command.
         workload_oracle = "file_utility"
-        dest = facts["destination_file"] or {}
-        expected = FILE_UTILITY_EXPECTED_BYTES_BY_COMMAND.get(command)
-        # Prefer durable artefact bytes when present; never invent from destination alone.
-        actual_hex = dest.get("content_digest") if isinstance(dest, dict) else None
-        path = dest.get("path") if isinstance(dest, dict) else None
-        # Reconstruct expected comparison: digest must match sealed expected bytes.
-        import hashlib
-
-        expected_digest = (
-            hashlib.sha256(expected).hexdigest() if expected is not None else None
+        file_utility_cmd = admitted_cmd or (
+            command if command in FILE_UTILITY_COMMANDS else None
         )
-        if not isinstance(dest, dict):
+        if file_utility_cmd is None:
             oracle_ok = False
-            oracle_detail = "destination_file evidence missing"
-            problems.append("file utility destination evidence missing")
-        elif dest.get("command") not in (None, command):
-            oracle_ok = False
-            oracle_detail = "destination_file command disagrees with execute command"
-            problems.append(oracle_detail)
-        elif path != FILE_UTILITY_DESTINATION_BY_COMMAND.get(command):
-            oracle_ok = False
-            oracle_detail = f"destination path mismatch: {path!r}"
-            problems.append(oracle_detail)
-        elif actual_hex != expected_digest:
-            # Independent oracle: digest of sealed expected vs retained digest.
-            # Do not load observed body as the expected value.
-            oracle_ok = False
-            oracle_detail = (
-                "destination content_digest does not match sealed independent oracle"
-            )
+            oracle_detail = "file utility command could not be established from admitted identity"
             problems.append(oracle_detail)
         else:
-            oracle_ok, oracle_detail = evaluate_file_utility_destination(
-                command,
-                path=path,
-                actual=expected,  # length/path checks; digest already sealed-matched
-                expected=expected,
-                content_digest=actual_hex,
-            )
-            # Digests matched sealed expected; treat body equality as satisfied via digest.
-            if actual_hex == expected_digest and path == FILE_UTILITY_DESTINATION_BY_COMMAND.get(
-                command
-            ):
-                oracle_ok = True
-                oracle_detail = "file utility destination matches independent oracle"
-        facts["file_utility_oracle_ok"] = oracle_ok
-        facts["file_utility_oracle_detail"] = oracle_detail
-        facts["avail_oracle_ok"] = False
-        facts["avail_oracle_detail"] = "not applicable for file utility workload"
+            command = file_utility_cmd
+            facts["recorded_command"] = command
+            dest = facts["destination_file"] if isinstance(facts["destination_file"], dict) else None
+            expected = FILE_UTILITY_EXPECTED_BYTES_BY_COMMAND.get(command)
+            # Destination bytes are resolved later once the artefact store is loaded.
+            facts["_pending_file_utility_oracle"] = {
+                "command": command,
+                "destination_summary": dest,
+                "expected": expected,
+            }
+            facts["avail_oracle_ok"] = False
+            facts["avail_oracle_detail"] = "not applicable for file utility workload"
+            facts["file_utility_oracle_ok"] = False
+            facts["file_utility_oracle_detail"] = "pending durable artefact verification"
+            oracle_detail = "pending durable artefact verification"
     elif facts["recorded_command_rc"] is not None and facts["recorded_command_output"] is not None:
         oracle_ok, oracle_detail, parsed = evaluate_avail_oracle(
             facts["recorded_command_output"], facts["recorded_command_rc"]
@@ -924,6 +1057,157 @@ def inspect_run_evidence(
         raw_res = resource_items[0].get("raw") or {}
         if _is_int(raw_res.get("baseline_free_bytes")):
             reclaim_baseline = raw_res.get("baseline_free_bytes")
+
+    pending_fu = facts.pop("_pending_file_utility_oracle", None)
+    if isinstance(pending_fu, dict) and store is not None:
+        import hashlib
+
+        fu_cmd = str(pending_fu.get("command") or "")
+        dest_summary = pending_fu.get("destination_summary")
+        expected_bytes = pending_fu.get("expected")
+        if not isinstance(dest_summary, dict):
+            oracle_ok = False
+            oracle_detail = "destination_file evidence missing"
+            problems.append(oracle_detail)
+        else:
+            art_id = dest_summary.get("artefact_id")
+            summary_digest = dest_summary.get("content_digest")
+            record_digest = dest_summary.get("content_digest_record")
+            path = dest_summary.get("path")
+            if dest_summary.get("command") not in (None, fu_cmd):
+                problems.append(
+                    "destination_file command disagrees with admitted execute command"
+                )
+            if path != FILE_UTILITY_DESTINATION_BY_COMMAND.get(fu_cmd):
+                problems.append(f"destination path mismatch: {path!r}")
+            if dest_summary.get("run_id") not in (None, run_id):
+                problems.append("destination_file run_id is foreign to this run")
+            if session_id and dest_summary.get("session_id") not in (None, session_id):
+                problems.append("destination_file session_id disagrees with run session")
+            if objective_id and dest_summary.get("objective_id") not in (
+                None,
+                objective_id,
+            ):
+                problems.append(
+                    "destination_file objective_id disagrees with retained objective"
+                )
+            if machine_id and dest_summary.get("target_id") not in (None, machine_id):
+                problems.append(
+                    "destination_file target_id disagrees with retained machine"
+                )
+            if dest_summary.get("verification_stage") not in (None, "execute"):
+                problems.append(
+                    "destination_file verification_stage must be execute"
+                )
+            matched = [
+                rec
+                for rec in records
+                if rec.domain == "filesystem" and rec.artefact_id == art_id
+            ]
+            if not art_id or len(matched) != 1:
+                oracle_ok = False
+                oracle_detail = "destination artefact reference missing or not unique"
+                problems.append(oracle_detail)
+            else:
+                rec = matched[0]
+                verify_digest = (
+                    str(record_digest)
+                    if isinstance(record_digest, str) and record_digest
+                    else str(rec.content_digest)
+                )
+                issues = store.verify(
+                    artefact_id=str(art_id),
+                    expected_digest=verify_digest,
+                    domain="filesystem",
+                )
+                if issues:
+                    oracle_ok = False
+                    oracle_detail = (
+                        f"destination artefact digest verification failed: {issues}"
+                    )
+                    problems.append(oracle_detail)
+                else:
+                    try:
+                        payload = decode_observation_payload(rec.content)
+                    except Exception as exc:  # noqa: BLE001
+                        oracle_ok = False
+                        oracle_detail = f"destination artefact undecodable: {exc}"
+                        problems.append(oracle_detail)
+                        payload = None
+                    if payload is not None:
+                        raw = payload.get("raw") or {}
+                        bind = payload.get("binding") or {}
+                        if raw.get("event") != "destination_retrieve":
+                            problems.append(
+                                "destination artefact event is not destination_retrieve"
+                            )
+                        if raw.get("command") not in (None, fu_cmd):
+                            problems.append(
+                                "destination artefact command disagrees with admitted command"
+                            )
+                        if raw.get("path") != path:
+                            problems.append(
+                                "destination artefact path disagrees with execute summary"
+                            )
+                        if bind.get("run_id") not in (None, run_id):
+                            problems.append(
+                                "destination artefact binding run_id is foreign"
+                            )
+                        data_hex = raw.get("data_hex")
+                        actual_bytes = None
+                        if not isinstance(data_hex, str) or not data_hex:
+                            problems.append(
+                                "destination artefact lacks lossless data_hex bytes"
+                            )
+                        else:
+                            try:
+                                actual_bytes = bytes.fromhex(data_hex)
+                            except ValueError:
+                                problems.append(
+                                    "destination artefact data_hex is malformed"
+                                )
+                                actual_bytes = None
+                        if actual_bytes is not None:
+                            body_digest = hashlib.sha256(actual_bytes).hexdigest()
+                            if raw.get("content_digest") != body_digest:
+                                problems.append(
+                                    "destination artefact content_digest disagrees "
+                                    "with retained data_hex bytes"
+                                )
+                            if summary_digest != body_digest:
+                                problems.append(
+                                    "execute summary content_digest disagrees with "
+                                    "retained destination bytes"
+                                )
+                            if raw.get("bytes") != len(actual_bytes):
+                                problems.append(
+                                    "destination artefact byte count disagrees with "
+                                    "retained data_hex"
+                                )
+                            oracle_ok, oracle_detail = evaluate_file_utility_destination(
+                                fu_cmd,
+                                path=path if isinstance(path, str) else None,
+                                actual=actual_bytes,
+                                expected=expected_bytes
+                                if isinstance(expected_bytes, (bytes, bytearray))
+                                else None,
+                                content_digest=body_digest,
+                            )
+                            if not oracle_ok:
+                                problems.append(oracle_detail)
+        facts["file_utility_oracle_ok"] = oracle_ok
+        facts["file_utility_oracle_detail"] = oracle_detail
+        facts["workload_oracle_ok"] = oracle_ok
+        facts["workload_oracle_detail"] = oracle_detail
+    elif isinstance(pending_fu, dict):
+        oracle_ok = False
+        oracle_detail = "durable artefact store unavailable for destination verification"
+        problems.append(oracle_detail)
+        facts["file_utility_oracle_ok"] = False
+        facts["file_utility_oracle_detail"] = oracle_detail
+        facts["workload_oracle_ok"] = False
+        facts["workload_oracle_detail"] = oracle_detail
+
     if store is not None:
         contract, contract_problems = _validate_durable_artefact_contract(
             run_id=run_id,
@@ -934,10 +1218,12 @@ def inspect_run_evidence(
             session_id=session_id,
             objective_id=objective_id,
             reclaim_baseline_free_bytes=reclaim_baseline,
+            file_utility=bool(file_utility_cmd) or is_file_utility,
+            file_utility_command=file_utility_cmd,
         )
         facts["durable_artefact_contract"] = contract
         problems.extend(contract_problems)
-        if contract == "qualified":
+        if contract in {"qualified", "qualified_file_utility"}:
             sealed_ready = _load_json(
                 run_dir / "evidence" / APPLICATION_READY_ADMISSION_FILENAME
             ) or {}
@@ -1368,7 +1654,9 @@ def assess(summary: dict, *, disposition_dir: Path | None = None) -> dict:
     )
     c.check(
         "application_ready_and_qualification_evidence_integrity",
-        not qualified_scope or facts.get("durable_artefact_contract") == "qualified",
+        not qualified_scope
+        or facts.get("durable_artefact_contract")
+        in {"qualified", "qualified_file_utility"},
         f"durable_artefact_contract={facts.get('durable_artefact_contract')}",
     )
     c.check(

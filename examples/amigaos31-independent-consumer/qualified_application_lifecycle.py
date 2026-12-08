@@ -49,13 +49,16 @@ from workflow import (  # noqa: E402
 
 OBJECTIVE = "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION"
 MULTI_OBJECTIVE = "MULTI_APPLICATION_LIFECYCLE_VALIDATION"
-SUPPORTED_OBJECTIVES = frozenset({OBJECTIVE, MULTI_OBJECTIVE})
+MULTI_OBJECTIVE_R2 = "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2"
+MULTI_OBJECTIVES = frozenset({MULTI_OBJECTIVE, MULTI_OBJECTIVE_R2})
+SUPPORTED_OBJECTIVES = frozenset({OBJECTIVE, *MULTI_OBJECTIVES})
 PLAN = "Q-amigaos31-a4000-workbench-newshell"
 SCHEMA = "atestframework.qualified_application_lifecycle_invocation.v1"
 PREFLIGHT_SCHEMA = "atestframework.qualified_application_lifecycle_preflight.v1"
 DEFAULT_APPLICATION_SPEC = {
     OBJECTIVE: SPECS / "avail_lifecycle_pass.json",
     MULTI_OBJECTIVE: SPECS / "sort_lifecycle_pass.json",
+    MULTI_OBJECTIVE_R2: SPECS / "sort_lifecycle_pass.json",
 }
 QUALIFIED_ALLOWED_COMMANDS = frozenset(
     {
@@ -526,7 +529,7 @@ def _preflight_template(path: Path) -> dict[str, Any]:
         raise ValueError("dry target template execute operations do not match")
     expected_commands = (
         MULTI_ALLOWED_COMMANDS
-        if value["objective_id"] == MULTI_OBJECTIVE
+        if value["objective_id"] in MULTI_OBJECTIVES
         else QUALIFIED_ALLOWED_COMMANDS
     )
     if set(value["allowed_commands"]) != expected_commands:
@@ -983,7 +986,7 @@ def run_preflight(
             q_path.write_text(json.dumps(q_spec), encoding="utf-8")
             expected_commands = (
                 MULTI_ALLOWED_COMMANDS
-                if objective == MULTI_OBJECTIVE
+                if objective in MULTI_OBJECTIVES
                 else QUALIFIED_ALLOWED_COMMANDS
             )
             try:
@@ -1017,7 +1020,7 @@ def run_preflight(
                     and set(grant.allowed_commands) == expected_commands
                     and grant.max_reclaim_tolerance_bytes == 64
                     and (
-                        objective != MULTI_OBJECTIVE
+                        objective not in MULTI_OBJECTIVES
                         or set(grant.permitted_prepare_ops) == {"mkdir", "write"}
                     )
                 )
@@ -1047,7 +1050,7 @@ def run_preflight(
             config_ok = True
             expected_commands = (
                 MULTI_ALLOWED_COMMANDS
-                if objective == MULTI_OBJECTIVE
+                if objective in MULTI_OBJECTIVES
                 else QUALIFIED_ALLOWED_COMMANDS
             )
             scope_ok = (

@@ -73,6 +73,25 @@ FILE_UTILITY_SOURCE_BY_COMMAND = {
     SORT_COMMAND_ABSOLUTE: SORT_UNSORTED_PATH,
     COPY_COMMAND_ABSOLUTE: COPY_SOURCE_PATH,
 }
+# Trusted admitted test identities for Sort/Copy (not self-declared counts).
+FILE_UTILITY_TEST_IDS = frozenset(
+    {
+        "amigaos31.multi.sort_lifecycle",
+        "amigaos31.multi.copy_lifecycle",
+    }
+)
+FILE_UTILITY_COMMAND_BY_TEST_ID = {
+    "amigaos31.multi.sort_lifecycle": SORT_COMMAND_ABSOLUTE,
+    "amigaos31.multi.copy_lifecycle": COPY_COMMAND_ABSOLUTE,
+}
+FILE_UTILITY_PREPARE_WRITE_BY_TEST_ID = {
+    "amigaos31.multi.sort_lifecycle": frozenset({SORT_UNSORTED_PATH}),
+    "amigaos31.multi.copy_lifecycle": frozenset({COPY_SOURCE_PATH}),
+}
+FILE_UTILITY_PREPARE_WRITE_BY_COMMAND = {
+    SORT_COMMAND_ABSOLUTE: frozenset({SORT_UNSORTED_PATH}),
+    COPY_COMMAND_ABSOLUTE: frozenset({COPY_SOURCE_PATH}),
+}
 
 ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS = frozenset(
     {
@@ -351,8 +370,16 @@ def evaluate_file_utility_capture(
     return True, "file utility rc==0"
 
 
-def require_admitted_prepare_write_path(path: str) -> str:
-    """Admit only exact sealed fixture paths; refuse directory-form or foreign paths."""
+def require_admitted_prepare_write_path(
+    path: str,
+    *,
+    allowed_paths: frozenset[str] | None = None,
+) -> str:
+    """Admit only exact sealed fixture paths; refuse directory-form or foreign paths.
+
+    ``allowed_paths`` narrows the universe to the selected workload (Sort xor Copy).
+    When omitted, the shared MULTI allowlist remains the outer bound.
+    """
     if not isinstance(path, str) or not path:
         raise ValueError("prepare write path must be a non-empty string")
     if path.endswith("/") or "\\" in path or ".." in path or "//" in path:
@@ -364,6 +391,11 @@ def require_admitted_prepare_write_path(path: str) -> str:
         raise ValueError(
             f"prepare write path {cleaned!r} is not in admitted allowlist "
             f"{sorted(ADMITTED_PREPARE_WRITE_PATHS)}"
+        )
+    if allowed_paths is not None and cleaned not in allowed_paths:
+        raise ValueError(
+            f"prepare write path {cleaned!r} is not admitted for the selected "
+            f"workload; allowed={sorted(allowed_paths)}"
         )
     return cleaned
 

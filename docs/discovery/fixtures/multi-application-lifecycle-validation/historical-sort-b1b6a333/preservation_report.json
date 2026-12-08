@@ -3,7 +3,7 @@
   "recorded_at": "2026-12-08T07:03:01Z",
   "run_id": "b1b6a333-5c5c-4df8-8686-b53f33547ad1",
   "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION",
-  "held_framework_commit_at_failure": "234b2f934f5eb4c78c0560d1e860be3b9ff646a8",
+  "held_framework_commit_at_failure": "5a3d5a2092bc5018d2454d3b5654a38482d886e5",
   "observation_class": "historical_live_retained",
   "result_summary": {
     "functional": "NOT_EXECUTED",
@@ -105,5 +105,7 @@
     "disposition\\artefacts\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\art-filesystem-697dfa5ae1991518.bin": "eedc0766667680fb704151b01ada33b61d42625ee6413e7a7df7b8203383cd4a",
     "disposition\\artefacts\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\art-filesystem-697dfa5ae1991518.json": "65e0c11266235c69e795dcbc4e6ace998fb1cf86303e2b752e9e1de4f3e8d773",
     "disposition\\artefacts\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\index.json": "74aec1324919a8de9bab56d642e3bd8e9aa5dda2ddd369c0e64657ad4e6d1452"
-  }
+  },
+  "review_branch_closeout_commit": "234b2f934f5eb4c78c0560d1e860be3b9ff646a8",
+  "note": "Historical Sort executed under offline foundation 5a3d5a2; 234b2f9 is the later review-branch closeout commit, not the execution revision."
 }

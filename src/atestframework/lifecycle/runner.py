@@ -404,6 +404,12 @@ class LifecycleRunner:
                         self.adapter, "bind_lifecycle_run_context", None
                     )
                     if callable(bind_ctx):
+                        prepare_writes = tuple(
+                            str(op.args.get("path"))
+                            for op in lifecycle_auth.permitted_prepare
+                            if str(op.op).lower() == "write"
+                            and op.args.get("path")
+                        )
                         bind_ctx(
                             run_id=run_id,
                             objective_id=lifecycle_auth.objective_id,
@@ -412,6 +418,7 @@ class LifecycleRunner:
                             max_reclaim_tolerance_bytes=(
                                 lifecycle_auth.max_reclaim_tolerance_bytes
                             ),
+                            permitted_prepare_write_paths=prepare_writes,
                         )
                 admit_capabilities(
                     defn,
