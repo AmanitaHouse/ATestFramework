@@ -50,6 +50,11 @@ ECHO_FORMAL_RELATIVE = "examples/tests/amiga_dos_echo_oracle_formal.json"
 # Proposed permitted_operation for a future ratified Echo execution contract.
 # Not present in physical_authorisation.PERMITTED_OPERATIONS today.
 PROPOSED_CONFINED_ECHO_OPERATION = "confined_echo_oracle"
+# This increment refuses genuine non-loopback confined Echo contact even if
+# ``confined_echo_oracle`` is later added to PERMITTED_OPERATIONS. Enablement
+# requires a separately reviewed issuance, claim, execution-ownership and
+# contact-boundary implementation. Do not flip this flag as a shortcut.
+CONFINED_ECHO_REAL_CONTACT_ENABLED = False
 ECHO_EXECUTION_CONTRACT_GAP = (
     "existing physical_authorisation PERMITTED_OPERATIONS admits only "
     f"{sorted(PERMITTED_OPERATIONS)}; formal_observation currently authorises "
@@ -543,14 +548,18 @@ def assess_portable_echo_physical_admission(
             resolved,
         )
 
-    all_ok = all(checks.values())
-    if not all_ok:
-        return PortableEchoAdmissionDecision(
-            False, "portable Echo admission checks incomplete", checks, resolved
-        )
-    resolved["classification"] = "ALLOWED"
+    # Fail closed for this increment. Membership in PERMITTED_OPERATIONS is not
+    # an enablement switch for the incomplete authority path.
+    resolved["classification"] = "BLOCKED"
+    resolved["confined_echo_real_contact_enabled"] = CONFINED_ECHO_REAL_CONTACT_ENABLED
     return PortableEchoAdmissionDecision(
-        True, "portable Echo admission allowed", checks, resolved
+        False,
+        "this increment unconditionally refuses genuine non-loopback confined "
+        "Echo contact; adding confined_echo_oracle to PERMITTED_OPERATIONS alone "
+        "does not enable contact; future enablement requires separately reviewed "
+        "issuance, claim, execution ownership and contact-boundary implementation",
+        checks,
+        resolved,
     )
 
 

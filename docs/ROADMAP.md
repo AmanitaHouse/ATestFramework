@@ -78,7 +78,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
 | **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
-| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — portable Echo readiness offline** | ADR-0014 admission delivered; ADR-0015 `qualified-3` preserved; AE Target A Δ176 TAINTED preserved; upstream FreeArgs PR #15 open; Sort `b1b6a333`/`0f2dd259` preserved (formal Sort acceptance outstanding); R3_COPY `5da95ea3` FUNCTIONAL_PASS (PR #56); portable proposal amended/merged (PR #57); offline `PORTABLE_COMPATIBILITY_READINESS` review open; live Echo validation not authorised |
+| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — Echo readiness closed BLOCKED** | ADR-0014 admission delivered; ADR-0015 `qualified-3` preserved; AE Target A Δ176 TAINTED preserved; upstream FreeArgs PR #15 open (left to maintainers); Sort `b1b6a333`/`0f2dd259` preserved (formal Sort acceptance outstanding); R3_COPY `5da95ea3` FUNCTIONAL_PASS (PR #56); `PORTABLE_COMPATIBILITY_READINESS` closed as investigation with genuine physical Echo **BLOCKED**; live cross-platform compatibility not demonstrated; Phase 5 not complete |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
 
 ---
@@ -637,33 +637,36 @@ ADR-0012; Sort closed / Copy not provisioned; review PR #55 merged):**
 - Formal Sort acceptance remains outstanding separately. R3_COPY closed;
   registered-machine identity correction demonstrated live.
 
-**Portable Compatibility Readiness (offline objective authorised 2026-12-08;
-PR #57 proposal merged; live validation NOT authorised):**
+**Portable Compatibility Readiness (closed 2026-12-08 as completed
+investigation; genuine physical Echo BLOCKED):**
 
-- Amended proposal (common Echo workload; do not repeat Copy/Sort):
-  [`discovery/portable-compatibility-readiness-proposal.md`](discovery/portable-compatibility-readiness-proposal.md).
-- Offline record:
+- Closeout:
   [`discovery/portable-compatibility-readiness.md`](discovery/portable-compatibility-readiness.md).
-- Proposed live contract:
-  [`discovery/portable-compatibility-echo-live-validation-contract.md`](discovery/portable-compatibility-echo-live-validation-contract.md).
-- Common functional contract: `C:Echo ATEST_ORACLE_OK` → exact normalised stdout
-  and rc 0; platform-specific adapters; equivalent resource accounting;
-  functional success distinguished from lifecycle acceptance.
-- Physical inspection: `apollo-v4-sa-phys-1` contact-disabled
-  (`physical_admission_enabled=false`); CLEAN does not authorise contact;
-  no active recovery hold identified.
-- Future live budget (separate authorisation): ≤1 fresh AmigaOS 3.1 disposable
-  then ≤1 bounded physical ApolloOS session, sequential; not authorised here.
-- Do **not** assume ADR-0015 applies to ApolloOS; tolerance remains **64**.
+- Offline common Echo functionality was demonstrated on controlled transports.
+  Physical refusal gates were demonstrated within tested scope.
+- Complete disposable lifecycle integration and complete physical lifecycle
+  integration remain **outstanding**. Positive runner records are
+  `CLEANUP_NOT_REQUIRED`, not verified Stage 8 `CLEAN`. The disposable
+  regression does not establish that the production registered entry point
+  accepts the common definition. The retained `excess_reclaim_rejected` record
+  (baseline and final both 7,500,000) was rejected for unrelated run identity,
+  not as demonstrated excess reclamation.
+- Genuine physical Echo authority is **BLOCKED** (issuer does not admit
+  confined Echo). The proposed execution contract stays unratified:
+  [`discovery/portable-compatibility-echo-execution-contract-proposal.md`](discovery/portable-compatibility-echo-execution-contract-proposal.md).
+- Live cross-platform compatibility was **not** demonstrated.
+- Physical inspection: `apollo-v4-sa-phys-1` contact-disabled; CLEAN is not
+  authorisation and is not an active recovery hold.
+- Tolerance remains **64**. Do not assume ADR-0015 applies to ApolloOS.
 
 **Remaining in Phase 5:**
-- Review (and only with further authorisation merge) the offline readiness
-  implementation PR; live common-Echo validation only with further ADR-0012
-  authorisation. Isolated-guest onboarding and FreeArgs live validation remain
-  deferred.
-- Cross-target portable compatibility suites exercised across both AmigaOS 3.1
-  and ApolloOS (live still unauthorised), and published release packaging of
-  the `ADR-0014` admission capabilities. Phase 5 is **not** complete.
+- Live common-Echo validation only after a separately reviewed Echo execution
+  contract and further ADR-0012 authorisation. Isolated-guest onboarding and
+  FreeArgs live validation remain deferred (upstream ApolloExplorer PR #15
+  stays with its maintainers).
+- Cross-target portable compatibility across AmigaOS 3.1 and ApolloOS is not
+  demonstrated. Phase 5 is **not** complete. Next offline work is a
+  release-readiness assessment against published `v0.1.0rc2`, not a release.
 
 ---
 

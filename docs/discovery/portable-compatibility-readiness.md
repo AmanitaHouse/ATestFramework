@@ -1,8 +1,9 @@
-# PORTABLE_COMPATIBILITY_READINESS — offline record
+# PORTABLE_COMPATIBILITY_READINESS — closeout
 
-Status: **offline gates exercised; genuine physical Echo contact BLOCKED** —
-live validation **not** authorised. Review PR only; do not merge without further
-authorisation.
+Status: **completed investigation**. Genuine physical Echo contact remains
+**BLOCKED**. Live cross-platform compatibility was **not** demonstrated. This
+is a policy and implementation prerequisite of the physical issuer, not a
+physical recovery requirement.
 
 ## Objective
 
@@ -11,56 +12,47 @@ authorisation.
 - Common workload: `examples/tests/amiga_dos_echo_oracle_formal.json`
   (`C:Echo ATEST_ORACLE_OK` → exact normalised stdout + rc 0)
 - R3_COPY Copy evidence retained; Sort outcomes preserved; neither repeated
+- Unchanged reclaim tolerance: 64 bytes
 
-## Readiness classification
+## Classification
 
-| Dimension | Classification |
+| Result | Classification |
 | --- | --- |
-| Offline refusal gates (disabled, held, foreign, consumed, fictional, simulated, bad command, legacy demo, CLI) | pass |
-| Dual-path LifecycleRunner offline (disposable adapter + physical offline-sim) | pass (controlled transports; offline observations) |
-| Genuine physical contact authority | **BLOCKED** — existing issuer policy has no ratified confined Echo execution contract (`PERMITTED_OPERATIONS` / `formal_observation`=`amiga_list` only). See [`portable-compatibility-echo-execution-contract-proposal.md`](portable-compatibility-echo-execution-contract-proposal.md). |
-| Live validation | not authorised |
+| Offline common Echo functionality | **Demonstrated** on controlled transports (exact stdout and rc 0) |
+| Physical refusal gates | **Demonstrated within tested scope** (disabled, held, foreign, consumed, fictional, simulated, bad command, zero transmissions) |
+| Complete disposable lifecycle integration | **Outstanding** — the regression overrides admission and redirects execution to the parent Echo route; it does not show that the production registered disposable entry point accepts the common definition. Positive runner records report `CLEANUP_NOT_REQUIRED`, not verified Stage 8 `CLEAN` |
+| Complete physical lifecycle integration | **Outstanding** — offline simulated execution only; `physical_contact_allowed` stays false |
+| Genuine physical Echo authority | **BLOCKED** — issuer does not admit confined Echo. Adding `confined_echo_oracle` to `PERMITTED_OPERATIONS` alone does not enable contact. Future enablement needs a separately reviewed issuance, claim, execution-ownership and contact-boundary implementation |
+| Live cross-platform compatibility | **Not demonstrated** |
 
-Fictional / simulated / path-verification / unit-test-nominal approvals are
-refused for `physical_contact_allowed`. Controlled transports do not confer
-real contact permission. Offline simulated execution is sealed separately.
+## Interpretation of retained observations
 
-## Offline results
+Fixture (unchanged observations):
+[`fixtures/portable-compatibility-readiness/offline-dual-path-assessments.json`](fixtures/portable-compatibility-readiness/offline-dual-path-assessments.json).
 
-| Gate | Result |
-| --- | --- |
-| Disabled physical admission refused | pass |
-| Held disposition refused | pass |
-| Missing / foreign / consumed / malformed session authority refused | pass |
-| Fictional / simulated issuance refused for real contact | pass |
-| Unauthorised command refused | pass |
-| Unrelated operations refused | pass |
-| Legacy demo self-authorisation refused | pass |
-| CLI `confined_echo_shell` without `registered_target` refused | pass |
-| `PORTABLE_COMPATIBILITY_READINESS` never authorises live contact | pass |
-| Non-loopback without genuine authority / without offline-sim seal | refused; zero transmissions |
-| Dedicated ATEST-FW Shell mandatory for portable Echo contract | pass |
-| Dual-path LifecycleRunner + controlled transports | disposable + physical offline-sim; runner evidence; incorrect output / retained staging / excess reclaim / missing evidence / foreign identity / invalid authority exercised |
-| Cleanup | observations collected at lifecycle/execute boundaries; 64-byte tolerance; process termination not claimed from window/command completion |
-| Physical host inspection | contact-disabled; CLEAN ≠ authorisation; no recovery merely because admission is disabled |
-| WinUAE | zero |
+- `disposable_offline` and `physical_offline_simulated` record functional PASS,
+  infrastructure COMPLETED, and cleanup **`CLEANUP_NOT_REQUIRED`**. That is not
+  verified Stage 8 CLEAN, and `independent_accepted` in the fixture must not be
+  read as complete lifecycle acceptance.
+- `excess_reclaim_rejected` records baseline and final both **7,500,000** bytes.
+  Rejection reason is **unrelated run identity**, not excess reclamation. It is
+  not successful reclamation-defect detection.
+- `physical_offline_simulated.physical_contact_allowed` is false. Offline
+  simulated execution remains distinct from real authority.
 
-Evidence / fixtures:
-[`fixtures/portable-compatibility-readiness/`](fixtures/portable-compatibility-readiness/)
-(including `offline-dual-path-assessments.json`, explicitly offline observations).
+## Fail-closed contact
 
-## Physical readiness (inspection)
+This increment unconditionally refuses genuine non-loopback confined Echo
+contact. The proposed contract remains available for a separate policy decision
+and is not ratified here:
+[`portable-compatibility-echo-execution-contract-proposal.md`](portable-compatibility-echo-execution-contract-proposal.md).
+
+## Physical inspection
 
 [`fixtures/portable-compatibility-readiness/physical-readiness-inspection.json`](fixtures/portable-compatibility-readiness/physical-readiness-inspection.json)
 
-`apollo-v4-sa-phys-1` has `physical_admission_enabled: false` and disposition
-CLEAN. This is **contact-disabled**, not an active recovery hold.
+`apollo-v4-sa-phys-1` is contact-disabled (`physical_admission_enabled: false`)
+with disposition CLEAN. CLEAN is not authorisation and is not an active recovery
+hold. Do not initiate recovery merely because admission is disabled.
 
-## Proposed live contract
-
-See
-[`portable-compatibility-echo-live-validation-contract.md`](portable-compatibility-echo-live-validation-contract.md)
-and the Echo execution contract proposal above. Future budget: ≤1 fresh AmigaOS
-3.1 disposable then ≤1 bounded physical ApolloOS session, sequential, only after
-the Echo execution contract is ratified and disposable-lane stop criteria allow
-physical execution. **Not authorised by this objective.**
+WinUAE at closeout: zero.

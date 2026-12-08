@@ -169,27 +169,11 @@ class PhysicalEchoShellAdapter:
 
         if is_loopback_host(self.host):
             return True
-        # Controlled / offline-simulated execution never admits real contact.
-        if self.controlled_transport is not None:
-            return False
-        peb = getattr(self, "portable_echo_binding", None)
-        if peb is None:
-            return False
-        from atestframework.amiga_dos_oracle import ORACLE_COMMAND_ABSOLUTE
-        from atestframework.portable_echo_compatibility import (
-            assess_portable_echo_physical_admission,
-        )
-
-        expected = self.expected_machine_id or ""
-        decision = assess_portable_echo_physical_admission(
-            binding=peb,  # type: ignore[arg-type]
-            expected_target_id=str(expected),
-            command=ORACLE_COMMAND_ABSOLUTE,
-            adapter_host=self.host,
-            adapter_port=self.port,
-            adapter_tls_fingerprint=self.tls_peer_identity,
-        )
-        return decision.allowed
+        # This increment: genuine non-loopback confined Echo contact is refused
+        # unconditionally. Offline simulated execution is a separate seal and
+        # does not pass through this predicate. Adding confined_echo_oracle to
+        # PERMITTED_OPERATIONS does not enable this path.
+        return False
 
     def bind_lifecycle_run_context(
         self,

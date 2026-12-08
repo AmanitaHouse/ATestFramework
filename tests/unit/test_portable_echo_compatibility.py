@@ -352,6 +352,61 @@ def test_fictional_simulated_approvals_never_allow_physical_contact(tmp_path: Pa
     assert blocked.resolved.get("classification") == "BLOCKED"
 
 
+def test_permitted_operation_name_alone_does_not_enable_contact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Adding confined_echo_oracle to PERMITTED_OPERATIONS must not admit contact."""
+    import atestframework.portable_echo_compatibility as pec
+
+    monkeypatch.setattr(
+        pec,
+        "PERMITTED_OPERATIONS",
+        frozenset(
+            {
+                "amiga_baseline",
+                "amiga_list",
+                "amiga_screen_text",
+                "confined_echo_oracle",
+            }
+        ),
+    )
+    _plant_authority(
+        tmp_path,
+        enabled=True,
+        fictional=False,
+        simulated_issuance=False,
+        path_verification=False,
+        unit_test_nominal_only=False,
+    )
+    binding = seal_portable_echo_physical_binding(
+        authoritative_root=tmp_path,
+        authorisation_id="echo-auth-1",
+        objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
+    )
+    decision = assess_portable_echo_physical_admission(
+        binding=binding,
+        expected_target_id="apollo-v4-sa-phys-1",
+        command=ORACLE_COMMAND_ABSOLUTE,
+        adapter_host="10.20.20.199",
+        adapter_port=6801,
+        adapter_tls_fingerprint="sha256:" + ("ab" * 32),
+    )
+    assert decision.allowed is False
+    assert "PERMITTED_OPERATIONS" in decision.reason
+    adapter = PhysicalEchoShellAdapter(
+        host="10.20.20.199",
+        port=6801,
+        roster="amiga",
+        key="k",
+        amigent_src=tmp_path,
+        objective_authorised=True,
+        expected_machine_id="apollo-v4-sa-phys-1",
+        portable_echo_binding=binding,
+        tls_peer_identity="sha256:" + ("ab" * 32),
+    )
+    assert adapter.physical_contact_allowed() is False
+
+
 class _OfflineDisposableEchoAdapter(dla.DisposableLifecycleAdapter):
     """Actual DisposableLifecycleAdapter with controlled Echo transport (no WinUAE)."""
 
@@ -740,7 +795,15 @@ def _assess_from_runner(
 def test_dual_path_lifecycle_runner_offline_integration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """LifecycleRunner dual-path with actual disposable adapter + offline physical sim."""
+    """Offline common Echo functionality via controlled transports.
+
+    The disposable adapter overrides admission and redirects Echo execution to
+    the parent route; it does not prove the production registered disposable
+    entry point accepts the common definition. Positive runner cleanup is
+    CLEANUP_NOT_REQUIRED, not verified Stage 8 CLEAN. Physical contact stays
+    refused. This is not complete lifecycle integration and not live
+    cross-platform compatibility.
+    """
     monkeypatch.setenv("AMIGENT_TESTING", "1")
     monkeypatch.setattr("time.sleep", lambda _s: None)
     monkeypatch.setattr(
@@ -822,7 +885,9 @@ def test_dual_path_lifecycle_runner_offline_integration(
     }
     assert result_a.functional == FunctionalVerdict.PASS, result_a.messages
     assert result_a.infrastructure == InfrastructureOutcome.COMPLETED
-    assert accepted_a is True, life_a.reason
+    assert result_a.cleanup == CleanupDisposition.CLEANUP_NOT_REQUIRED
+    assert functional_a.functional_success is True
+    assert result_a.cleanup != CleanupDisposition.CLEAN
     assert adapter_a.transport_transmissions > 0
 
     # ----- Route B: confined Echo + offline sim (NOT real physical_contact) -----
@@ -900,7 +965,11 @@ def test_dual_path_lifecycle_runner_offline_integration(
         "transport_transmissions": adapter_b.transport_transmissions,
     }
     assert result_b.functional == FunctionalVerdict.PASS, result_b.messages
-    assert accepted_b is True, life_b.reason
+    assert result_b.infrastructure == InfrastructureOutcome.COMPLETED
+    assert result_b.cleanup == CleanupDisposition.CLEANUP_NOT_REQUIRED
+    assert functional_b.functional_success is True
+    assert result_b.cleanup != CleanupDisposition.CLEAN
+    assert adapter_b.physical_contact_allowed() is False
 
     # Incorrect output.
     transport_bad = ControlledEchoTransport(bad_stdout="WRONG\n")
@@ -987,7 +1056,10 @@ def test_dual_path_lifecycle_runner_offline_integration(
         else adapter_retain.last_route.outcome,
     }
 
-    # Excess reclaim: distinct baseline/final beyond 64-byte tolerance.
+    # Controlled transport can report a distinct final reading, but the retained
+    # assessment rejected this case for unrelated run identity (baseline and
+    # final both 7_500_000). Do not treat that as demonstrated excess-reclaim
+    # detection. Complete physical lifecycle integration remains outstanding.
     transport_excess = ControlledEchoTransport(
         free_bytes=7_500_000, final_free_bytes=7_500_000 - 200
     )
@@ -1107,15 +1179,19 @@ def test_dual_path_lifecycle_runner_offline_integration(
         "physical_contact_allowed": False,
     }
 
-    out = (
+    # Retained fixture stays as recorded evidence; do not rewrite observations.
+    retained = (
         ROOT
         / "docs/discovery/fixtures/portable-compatibility-readiness"
         / "offline-dual-path-assessments.json"
     )
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(assessments, indent=2) + "\n", encoding="utf-8")
-    assert out.is_file()
-    _ = dimensions_fully_successful  # imported for assessment clarity
+    assert retained.is_file()
+    recorded = json.loads(retained.read_text(encoding="utf-8"))
+    excess = recorded["routes"]["excess_reclaim_rejected"]
+    assert excess["baseline"] == excess["final"] == 7_500_000
+    assert "unrelated run" in excess["reason"]
+    _ = assessments
+    _ = dimensions_fully_successful
 
 
 def test_cli_confined_echo_requires_registered_target(tmp_path: Path):
