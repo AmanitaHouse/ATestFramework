@@ -488,6 +488,7 @@ def provision_target(
     if objective_id in {
         MULTI_APPLICATION_LIFECYCLE_OBJECTIVE,
         MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R2,
+        MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY,
     }:
         prepare_ops = ("mkdir", "write")
     grant = ObjectiveAuthorisationGrant(

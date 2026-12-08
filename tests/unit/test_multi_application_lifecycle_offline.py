@@ -290,6 +290,12 @@ def test_successor_objective_r3_copy_is_admitted_offline_without_sort():
     )
     from atestframework.admit.registered_binding import enforce_objective_grant_scope
 
+    # Provisioner must admit prepare write for the Copy fixture under R3_COPY.
+    from tools.provision_amigaos31_disposable_target import (
+        MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY as _R3,
+    )
+
+    assert _R3 == MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY
     grant = ObjectiveAuthorisationGrant(
         objective_id=MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY,
         authorised_under="ADR-0012",
