@@ -22,10 +22,10 @@ Then install the framework in one of these ways:
 
 | Source | Command | Notes |
 | --- | --- | --- |
-| Published developer preview `0.1.0rc2`, release asset (recommended today) | `python -m pip install atestframework-0.1.0rc2-py3-none-any.whl` | Download the wheel and `SHA256SUMS` from the [`v0.1.0rc2` release](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc2) and check the hash first; see the [`0.1.0rc2` release notes](../releases/0.1.0rc2-developer-preview.md#installation). |
-| Published developer preview `0.1.0rc2`, from the tag | `python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@v0.1.0rc2"` | Builds locally from the tagged source. |
+| Published developer preview `0.1.0rc3`, release asset (recommended) | `python -m pip install atestframework-0.1.0rc3-py3-none-any.whl` | Download the wheel and `SHA256SUMS` from the [`v0.1.0rc3` release](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc3) and check the hash first; see the [`0.1.0rc3` release notes](../releases/0.1.0rc3-developer-preview.md#installation-after-publication). |
+| Published developer preview `0.1.0rc3`, from the tag | `python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@v0.1.0rc3"` | Builds locally from the tagged source. |
+| Earlier preview `0.1.0rc2` | `python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@v0.1.0rc2"` | Matches the [`0.1.0rc2` release notes](../releases/0.1.0rc2-developer-preview.md). Does not accept `registered_target`. |
 | Earlier preview `0.1.0rc1` | `python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@v0.1.0rc1"` | Matches the [`0.1.0rc1` release notes](../releases/0.1.0rc1-developer-preview.md). Lacks several later features; see [If you installed `0.1.0rc1`](#if-you-installed-010rc1). |
-| Proposed preview `0.1.0rc3` | No release asset and no tag yet | Preparation notes: [`0.1.0rc3` developer preview](../releases/0.1.0rc3-developer-preview.md). A checkout of this preparation reports `atest 0.1.0rc3`. That is not a published file. |
 | Unreleased development (pinned) | `python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@<commit-sha>"` | Pin a full commit SHA. Read `atest --version`; do not infer publication from the version string. |
 | Locally built wheel | `python -m pip install path/to/atestframework-<version>-py3-none-any.whl` | Build the wheel in a framework checkout with `python -m pip install build` and `python -m build`. |
 

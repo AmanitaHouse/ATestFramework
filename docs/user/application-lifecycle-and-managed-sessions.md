@@ -171,7 +171,7 @@ with ManagedSession(spec) as session:
 | `SessionError`, `SessionRefused`, `SessionLaunchError`, `SessionTeardownError`, `SessionCancelled` | Failures; `SessionCancelled` derives from `BaseException` so workloads cannot swallow it. |
 | `ManagedSession.leave_running_with_operator_authorisation(ref)` | The only way to leave a session running, recorded against an operator authorisation. |
 
-### Selecting a registered disposable target (`proposed 0.1.0rc3`, not published)
+### Selecting a registered disposable target (published `0.1.0rc3`)
 
 Under [ADR-0014](../adr/0014-independent-disposable-target-registration-and-admission.md),
 an operator provisions and registers an independent disposable target in the

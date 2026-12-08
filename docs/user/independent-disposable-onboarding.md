@@ -5,12 +5,12 @@ emulator and AmiGent tree. The framework does not ship ROMs, OS files, AmiGent
 binaries, credentials, host authority records or workstation-local
 configuration.
 
-The published installable preview is still
-[`0.1.0rc2`](../releases/0.1.0rc2-developer-preview.md). The behaviour below is
-what the **proposed** `0.1.0rc3` package does. `0.1.0rc3` is not published.
-`0.1.0rc2` still admits only the historical disposable identity
-`disposable-amigaos-a4000` on loopback port `16801`, and that identity remains
-`TAINTED`.
+The published installable preview is
+[`0.1.0rc3`](../releases/0.1.0rc3-developer-preview.md)
+([`v0.1.0rc3`](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc3)).
+The behaviour below is what that package does. `0.1.0rc2` admits only the
+historical disposable identity `disposable-amigaos-a4000` on loopback port
+`16801`, and that identity remains `TAINTED`.
 
 Safe simulated use does not need any of this. Start with the
 [Quick start](quick-start.md).

@@ -4,13 +4,12 @@
 framework for functional, integration, compatibility, stability, and regression testing of
 **Amiga-compatible operating systems and their applications**.
 
-> **Project status:** The published developer preview is **`0.1.0rc2`** (GitHub
-> pre-release; not on PyPI) — [release notes](docs/releases/0.1.0rc2-developer-preview.md).
-> The earlier preview [`0.1.0rc1`](docs/releases/0.1.0rc1-developer-preview.md) remains
-> available from its tag. **`0.1.0rc3` is proposed and is not published**
-> ([preparation notes](docs/releases/0.1.0rc3-developer-preview.md)). This tree reports
-> `0.1.0rc3` so a local build is not mistaken for `0.1.0rc2`; that version string is
-> not a release. Host simulated lifecycle runner accepted
+> **Project status:** The published developer preview is **`0.1.0rc3`** (GitHub
+> pre-release [`v0.1.0rc3`](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc3);
+> not on PyPI) — [release notes](docs/releases/0.1.0rc3-developer-preview.md).
+> Earlier previews [`0.1.0rc2`](docs/releases/0.1.0rc2-developer-preview.md) and
+> [`0.1.0rc1`](docs/releases/0.1.0rc1-developer-preview.md) remain available from
+> their tags. Host simulated lifecycle runner accepted
 > ([`ADR-0010`](docs/adr/0010-initial-implementation-technology-stack.md)). Physical Stage 2
 > discovery and Phase 3 formal observation / behavioural paths have produced a substantial
 > **ApolloOS validation baseline** (138-case native catalogue accounting; defects retained).
@@ -62,20 +61,19 @@ virtual environment:
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\activate    Linux: source .venv/bin/activate
-python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@v0.1.0rc2"
+python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@v0.1.0rc3"
 atest --version
 atest list-capabilities
 atest run tests/my_test.json --target-config targets/simulated.json
 ```
 
-The [`v0.1.0rc2` release](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc2)
+The [`v0.1.0rc3` release](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc3)
 is the published preview. It provides the wheel and sdist with `SHA256SUMS` and
 verification reports; the
-[release notes](docs/releases/0.1.0rc2-developer-preview.md#installation) show how
-to check and install them. A proposed `0.1.0rc3` preview is in preparation and
-has no tag and no release assets
-([notes](docs/releases/0.1.0rc3-developer-preview.md)). `atest --version` and
-`atest list-capabilities` do not exist in the earlier `0.1.0rc1`; the quick start
+[release notes](docs/releases/0.1.0rc3-developer-preview.md#installation-after-publication) show how
+to check and install them. Earlier previews `v0.1.0rc2` and `v0.1.0rc1` remain
+available from their tags. `atest --version` and
+`atest list-capabilities` do not exist in `0.1.0rc1`; the quick start
 lists the [other differences](docs/user/quick-start.md#if-you-installed-010rc1).
 
 The [Quick start](docs/user/quick-start.md) walks through writing the target

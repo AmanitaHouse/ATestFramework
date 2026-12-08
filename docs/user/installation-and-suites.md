@@ -14,16 +14,15 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate
 # Unix:    source .venv/bin/activate
 python -m pip install -U pip
-# the published 0.1.0rc2 release wheel, after checking it against SHA256SUMS:
-python -m pip install atestframework-0.1.0rc2-py3-none-any.whl
-# Proposed 0.1.0rc3 has no release asset yet (docs/releases/0.1.0rc3-developer-preview.md).
-# or from a tag or commit:
-# python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@<tag-or-commit>"
+# the published 0.1.0rc3 release wheel, after checking it against SHA256SUMS:
+python -m pip install atestframework-0.1.0rc3-py3-none-any.whl
+# or from the published tag:
+# python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@v0.1.0rc3"
 ```
 
 Release assets (wheel, sdist, `SHA256SUMS` and verification reports) are on the
-[GitHub release page](https://github.com/AmanitaHouse/ATestFramework/releases);
-the [`0.1.0rc2` release notes](../releases/0.1.0rc2-developer-preview.md#installation)
+[`v0.1.0rc3` release](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc3);
+the [`0.1.0rc3` release notes](../releases/0.1.0rc3-developer-preview.md#installation-after-publication)
 show how to check the hash. The package is not published on PyPI.
 
 The [Quick start](quick-start.md#1-install-the-package-non-editable) compares the

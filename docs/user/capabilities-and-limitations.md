@@ -85,10 +85,10 @@ without changing the framework.
 ### Version identity
 
 The package version is defined once, in `atestframework.__version__`, and the wheel
-metadata is derived from it. The published developer preview is `0.1.0rc2`
-([release notes](../releases/0.1.0rc2-developer-preview.md)). The earlier
-`0.1.0rc1` remains available from its tag. This preparation tree reports
-`0.1.0rc3`, which is the proposed next preview and is **not published**
-([preparation notes](../releases/0.1.0rc3-developer-preview.md)). Historical live
-runs that reported `0.1.0rc3.dev0` used development wheels; they did not execute
-an `0.1.0rc3` release wheel. Pin a commit when installing unreleased development.
+metadata is derived from it. The published developer preview is `0.1.0rc3`
+([release notes](../releases/0.1.0rc3-developer-preview.md),
+[GitHub pre-release](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc3)).
+Earlier previews `0.1.0rc2` and `0.1.0rc1` remain available from their tags.
+Historical live runs that reported `0.1.0rc3.dev0` used development wheels; they
+did not execute the published `0.1.0rc3` release wheel. Pin a commit when
+installing unreleased development.
