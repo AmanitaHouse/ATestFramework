@@ -1,0 +1,157 @@
+{
+  "name": "prepare",
+  "note": "",
+  "payload": {
+    "free_bytes": 9556400,
+    "owned_paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "phase": "prepare",
+    "reclamation_diagnostic": {
+      "artefacts": [
+        {
+          "artefact_id": "art-reclamation_diagnostic-eb01f3bb8c294a08",
+          "content_digest": "d499c4728874b4d157ccf60d4d935b8b01e1a8e96015aaea9c781d7d44835268",
+          "stage": "prepare"
+        }
+      ],
+      "diagnostic_only": true,
+      "schema": "atestframework.environment_qualification.v1",
+      "stage": "prepare",
+      "timeline": [
+        {
+          "chip_free": 2027528,
+          "chip_largest": 2027040,
+          "delta_from_baseline": 0,
+          "delta_from_previous": null,
+          "error": null,
+          "fast_free": 7528872,
+          "fast_largest": 7495632,
+          "kind": "full",
+          "label": "P0_after_baseline",
+          "seq": 1,
+          "total_free": 9556400
+        },
+        {
+          "chip_free": 2027528,
+          "chip_largest": 2027040,
+          "delta_from_baseline": 0,
+          "delta_from_previous": 0,
+          "error": null,
+          "fast_free": 7528872,
+          "fast_largest": 7495632,
+          "kind": "light",
+          "label": "P1_settling#1",
+          "seq": 2,
+          "total_free": 9556400
+        },
+        {
+          "chip_free": 2027528,
+          "chip_largest": 2027040,
+          "delta_from_baseline": 0,
+          "delta_from_previous": 0,
+          "error": null,
+          "fast_free": 7528872,
+          "fast_largest": 7495632,
+          "kind": "light",
+          "label": "P1_settling#2",
+          "seq": 3,
+          "total_free": 9556400
+        },
+        {
+          "chip_free": 2027528,
+          "chip_largest": 2027040,
+          "delta_from_baseline": 0,
+          "delta_from_previous": 0,
+          "error": null,
+          "fast_free": 7528872,
+          "fast_largest": 7495632,
+          "kind": "light",
+          "label": "P1_settling#3",
+          "seq": 4,
+          "total_free": 9556400
+        },
+        {
+          "chip_free": 2027528,
+          "chip_largest": 2027040,
+          "delta_from_baseline": -82192,
+          "delta_from_previous": -82192,
+          "error": null,
+          "fast_free": 7446680,
+          "fast_largest": 7413696,
+          "kind": "light",
+          "label": "P2_after_parent",
+          "seq": 5,
+          "total_free": 9474208
+        },
+        {
+          "chip_free": 2027528,
+          "chip_largest": 2027040,
+          "delta_from_baseline": -82312,
+          "delta_from_previous": -120,
+          "error": null,
+          "fast_free": 7446560,
+          "fast_largest": 7413696,
+          "kind": "light",
+          "label": "P3_after_leaf_mkdir",
+          "seq": 6,
+          "total_free": 9474088
+        },
+        {
+          "chip_free": 2027528,
+          "chip_largest": 2027040,
+          "delta_from_baseline": -82464,
+          "delta_from_previous": -152,
+          "error": null,
+          "fast_free": 7446408,
+          "fast_largest": 7413696,
+          "kind": "light",
+          "label": "P4_after_marker_put",
+          "seq": 7,
+          "total_free": 9473936
+        },
+        {
+          "chip_free": 2027528,
+          "chip_largest": 2027040,
+          "delta_from_baseline": -392,
+          "delta_from_previous": 82072,
+          "error": null,
+          "fast_free": 7528480,
+          "fast_largest": 7495632,
+          "kind": "full",
+          "label": "P5_after_prepare",
+          "seq": 8,
+          "total_free": 9556008
+        }
+      ]
+    },
+    "workspace_parent": {
+      "events": [
+        {
+          "event": "acquire",
+          "observed_at": "2026-12-07T23:09:28Z",
+          "outcome": "created_owned",
+          "path": "RAM:atest"
+        }
+      ],
+      "leaf_events": [
+        {
+          "absence_basis": "parent_created_by_run",
+          "event": "acquire",
+          "observed_at": "2026-12-07T23:09:29Z",
+          "outcome": "created_owned",
+          "path": "RAM:atest/lifecycle-disposable"
+        }
+      ],
+      "owned": true,
+      "ownership_unestablished": [],
+      "path": "RAM:atest"
+    }
+  },
+  "stage": 4
+}

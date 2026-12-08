@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 import json
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
 
@@ -83,6 +84,11 @@ def test_every_plan_parses_and_is_covered_by_the_provisioned_grant():
 
 
 def test_plan_p1_types_only_the_admitted_texts():
+    qualified = "Q-amigaos31-a4000-workbench-newshell"
+    assert PLANS[qualified] == ("I:newshell", "C:newshell:5")
+    assert [s.kind for s in parse_plan(qualified)] == ["I", "C"]
+    assert [s.cycles for s in parse_plan(qualified)] == [1, 5]
+    assert set(plan_commands(qualified)) == {"NewShell", "C:Avail"}
     assert set(plan_commands("P1")) == {"C:Avail >NIL:", "NewShell", "C:Avail", "C:Resident"}
     assert set(plan_commands("P2-newcli")) == {"C:Avail >NIL:", "NewCLI", "C:Avail"}
     assert "NewShell FROM NIL:" in plan_commands("P2-newshell-from-nil")
@@ -111,6 +117,32 @@ def test_grant_never_includes_exec_or_arbitrary_commands():
     }
 
 
+def test_qualified_objective_grants_qualification_and_application_only_to_that_scope():
+    tool = _provisioning_tool()
+    capabilities, execute_ops, commands = tool.objective_grant_scope(
+        "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE"
+    )
+    assert "diag.environment_qualification" in capabilities
+    assert set(execute_ops) == {
+        "qualify_execution_environment",
+        "observe_application_lifecycle",
+    }
+    assert {"C:Avail", "NewShell"}.issubset(commands)
+    _, execute_ops_with_unrelated_flag, _ = tool.objective_grant_scope(
+        "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+        permit_reclamation_diagnosis=True,
+    )
+    assert set(execute_ops_with_unrelated_flag) == {
+        "qualify_execution_environment",
+        "observe_application_lifecycle",
+    }
+
+    capabilities, execute_ops, commands = tool.objective_grant_scope("OTHER_OBJECTIVE")
+    assert "diag.environment_qualification" not in capabilities
+    assert execute_ops == ("observe_application_lifecycle",)
+    assert "NewShell" not in commands
+
+
 # --------------------------------------------------------------------------
 # Validation and admission gate
 # --------------------------------------------------------------------------
@@ -124,9 +156,20 @@ def test_spec_validates_and_requires_its_own_capability():
     defn = load_and_validate(_spec())
     assert defn.execute[0].op == "qualify_execution_environment"
     assert defn.execute[0].args == {"plan": "P1"}
+    assert defn.prepare == ()
+    assert [op.op for op in defn.cleanup] == ["rmdir"]
+    assert [item.kind for item in defn.cleanup_verify] == ["path_absent"]
     assert operation_capability("qualify_execution_environment") == (
         "diag.environment_qualification"
     )
+    application_spec = json.loads(
+        (QUAL_SPEC.parent / "avail_lifecycle_pass.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert application_spec["prepare"] == [
+        {"op": "mkdir", "path": dla.DISPOSABLE_LIFECYCLE_SESSION_PATH}
+    ]
 
 
 @pytest.mark.parametrize(
@@ -431,6 +474,17 @@ def test_stability_is_incomplete_without_every_reading():
     )
 
 
+def test_stability_can_require_five_complete_cycles_without_changing_the_default():
+    assert evaluate_stability(
+        _mem(5_000_000), [_mem(5_000_000)] * 4
+    )["verdict"] == "STABLE"
+    required = evaluate_stability(
+        _mem(5_000_000), [_mem(5_000_000)] * 4, min_cycles=5
+    )
+    assert required["verdict"] == "INCOMPLETE"
+    assert "fewer than 5" in required["reason"]
+
+
 def _obs(total: int) -> dict[str, Any]:
     return {"memory_before": {"memory": _mem(total)}}
 
@@ -460,6 +514,43 @@ def test_summary_localises_the_first_loss_and_separates_the_initialisation_cycle
     assert stability["after_initialisation_cycle"]["verdict"] == "STABLE"
     assert stability["cycles_completed"] == 5
     assert "not legitimacy" in summary["statement"]
+
+
+def test_summary_uses_all_five_c_cycles_after_an_explicit_i_step():
+    observations = {
+        "E1": _obs(5_000_000),
+        "I": _obs(4_998_640),
+        **{f"C{k}": _obs(4_998_640) for k in range(1, 6)},
+    }
+    units = [
+        {
+            "label": "Q1I",
+            "step": "I:newshell",
+            "step_index": 1,
+            "before": "E1",
+            "after": "I",
+            "outcome": "PASS",
+        }
+    ]
+    previous = "I"
+    for k in range(1, 6):
+        units.append(
+            {
+                "label": f"Q2C{k}",
+                "step": "C:newshell:5",
+                "step_index": 2,
+                "before": previous,
+                "after": f"C{k}",
+                "outcome": "PASS",
+            }
+        )
+        previous = f"C{k}"
+    summary = summarise_qualification(units, observations)
+    stability = summary["stability"]["2"]
+    assert stability["initialisation_unit"] == "Q1I"
+    assert len(stability["post_initialisation"]["cycles"]) == 5
+    assert stability["post_initialisation"]["verdict"] == "STABLE"
+    assert stability["after_initialisation_cycle"] == stability["post_initialisation"]
 
 
 # --------------------------------------------------------------------------
@@ -516,13 +607,23 @@ def test_scope_refusals(monkeypatch, tmp_path, receipt, ops, message):
 
 def _qualifying_adapter(monkeypatch, tmp_path, *, free: int = 5_000_000,
                         channel_free: int = 5_000_000):
+    class CompleteResourceRecorder(ReclamationDiagnosticRecorder):
+        def full(self, label):
+            record = super().full(label)
+            record.setdefault("ports", [])
+            record.setdefault(
+                "dos",
+                {"cli_tables": [], "task_array": {"slots": 4, "used": 1}},
+            )
+            return record
+
     a = rd._adapter(monkeypatch, tmp_path, rd.FakeRam(), free=free)
     a.last_session_receipt = _receipt()
     a._bind_qualification_scope(_ops())
     monkeypatch.setattr(dla, "bound_run_id", lambda binding: "run-qual")
     monkeypatch.setattr(
         dla, "ReclamationDiagnosticRecorder",
-        functools.partial(ReclamationDiagnosticRecorder, sleep=lambda s: None),
+        functools.partial(CompleteResourceRecorder, sleep=lambda s: None),
     )
     a._open_diag_channel = lambda: rd.FakeChannel(free=channel_free)  # type: ignore[method-assign]
     return a
@@ -595,6 +696,290 @@ def test_alternative_route_plans_pass_their_shell_opening_command(monkeypatch, t
         assert seen == [expected] * 5
 
 
+def test_qualified_plan_runs_one_initialisation_then_five_qualification_cycles(
+    monkeypatch, tmp_path
+):
+    plan = "Q-amigaos31-a4000-workbench-newshell"
+    a = _qualifying_adapter(monkeypatch, tmp_path)
+    a._bind_qualification_scope(_ops(plan))
+    seen: list[str] = []
+
+    def fake_route(command, checkpoint=None, **kw):
+        seen.append(command)
+        return SimpleNamespace(
+            outcome="PASS",
+            reason="",
+            rc=0,
+            oracle_ok=True,
+            oracle_detail="",
+            steps=[],
+            stdout_raw="",
+        )
+
+    a._run_route = fake_route  # type: ignore[method-assign]
+    a.prepare(rd.PREP, max_scratch_bytes=65536)
+    a.execute(_ops(plan), max_scratch_bytes=65536)
+    assert seen == ["C:Avail"] * 6
+    assert [u["label"] for u in a.qualification_units] == [
+        "Q1I",
+        "Q2C1",
+        "Q2C2",
+        "Q2C3",
+        "Q2C4",
+        "Q2C5",
+    ]
+    assert a.qualification_units[0]["initialisation"] is True
+    assert a.qualification_summary["stability"]["2"]["cycles_completed"] == 5
+    assert len(
+        a.qualification_summary["stability"]["2"]["post_initialisation"]["cycles"]
+    ) == 5
+
+
+def test_qualified_plan_stops_before_cycles_when_initialisation_is_rejected(
+    monkeypatch, tmp_path
+):
+    plan = "Q-amigaos31-a4000-workbench-newshell"
+    a = _qualifying_adapter(monkeypatch, tmp_path)
+    a._bind_qualification_scope(_ops(plan))
+    current_free = {"value": 5_000_000}
+    a._open_diag_channel = lambda: rd.FakeChannel(  # type: ignore[method-assign]
+        free=current_free["value"]
+    )
+    seen: list[str] = []
+
+    def fake_route(command, checkpoint=None, **kw):
+        seen.append(command)
+        current_free["value"] -= 1_000
+        return SimpleNamespace(
+            outcome="PASS",
+            reason="",
+            rc=0,
+            oracle_ok=True,
+            oracle_detail="",
+            steps=[],
+            stdout_raw="",
+        )
+
+    a._run_route = fake_route  # type: ignore[method-assign]
+    a.prepare(rd.PREP, max_scratch_bytes=65536)
+    with pytest.raises(dla.AdapterError, match="initialisation profile rejected"):
+        a.execute(_ops(plan), max_scratch_bytes=65536)
+    assert seen == ["C:Avail"]
+    assert [unit["label"] for unit in a.qualification_units] == ["Q1I"]
+    assert a.qualification_summary["halted"].startswith("Q1I:")
+
+
+def test_profile_aware_qualification_cleanup_accepts_signature_without_tainting(
+    monkeypatch, tmp_path
+):
+    a = _qualifying_adapter(monkeypatch, tmp_path)
+    a._bind_qualification_scope(_ops("Q-amigaos31-a4000-workbench-newshell"))
+    cold = {"total_free": 5_000_000, "chip_free": 2_000_000, "fast_free": 3_000_000}
+    ready = {"total_free": 4_998_640, "chip_free": 1_998_960, "fast_free": 2_999_680}
+
+    def full(label, memory):
+        return {
+            "label": label,
+            "memory_before": {"memory": dict(memory)},
+            "inventory": [],
+            "tasks": [],
+            "ports": [],
+            "dos": {"cli_tables": [], "task_array": {"slots": 4, "used": 1}},
+        }
+
+    observations = {
+        "P0_after_baseline": full("P0_after_baseline", cold),
+        "P5_after_prepare": full("P5_after_prepare", cold),
+        "E1_observation_only": full("E1_observation_only", cold),
+        "Q1I_after": full("Q1I_after", ready),
+        **{
+            f"Q2C{index}_after": full(f"Q2C{index}_after", ready)
+            for index in range(1, 6)
+        },
+        "K4_final_observation": full("K4_final_observation", ready),
+    }
+    a.qualification_units = [
+        {
+            "label": "Q1I",
+            "outcome": "PASS",
+            "before": "E1_observation_only",
+            "after": "Q1I_after",
+        },
+        *[
+            {
+                "label": f"Q2C{index}",
+                "outcome": "PASS",
+                "before": "Q1I_after" if index == 1 else f"Q2C{index - 1}_after",
+                "after": f"Q2C{index}_after",
+            }
+            for index in range(1, 6)
+        ],
+    ]
+    assessment = a._assess_qualified_profile(
+        SimpleNamespace(observations=observations)
+    )
+    a.qualification_profile_assessment = assessment
+    a.free_bytes = ready["total_free"]
+    ok, details = a.verify_cleanup(SimpleNamespace(free_bytes=cold["total_free"]))
+    assert assessment["verdict"] == "ACCEPT"
+    assert assessment["cold_start_comparison"]["verdict"] == "REJECT"
+    assert assessment["initialisation"]["retained"] == {
+        "total_free": 1360,
+        "chip_free": 1040,
+        "fast_free": 320,
+    }
+    assert ok and details == []
+
+
+def test_qualified_profile_rejects_resource_retained_by_initialisation(
+    monkeypatch, tmp_path
+):
+    a = _qualifying_adapter(monkeypatch, tmp_path)
+    a._bind_qualification_scope(_ops("Q-amigaos31-a4000-workbench-newshell"))
+    cold = {"total_free": 5_000_000, "chip_free": 2_000_000, "fast_free": 3_000_000}
+    ready = {"total_free": 4_998_640, "chip_free": 1_998_960, "fast_free": 2_999_680}
+
+    def full(label, memory, *, tasks=None):
+        return {
+            "label": label,
+            "memory_before": {"memory": memory},
+            "inventory": [],
+            "tasks": list(tasks or []),
+            "ports": [],
+            "dos": {"cli_tables": [], "task_array": []},
+        }
+
+    observations = {
+        "P0_after_baseline": full("P0_after_baseline", cold),
+        "P5_after_prepare": full("P5_after_prepare", cold),
+        "E1_observation_only": full("E1_observation_only", cold),
+        "Q1I_after": full(
+            "Q1I_after", ready, tasks=["retained framework initialisation task"]
+        ),
+        **{
+            f"Q2C{index}_after": full(
+                f"Q2C{index}_after",
+                ready,
+                tasks=["retained framework initialisation task"],
+            )
+            for index in range(1, 6)
+        },
+        "K4_final_observation": full(
+            "K4_final_observation",
+            ready,
+            tasks=["retained framework initialisation task"],
+        ),
+    }
+    a.qualification_units = [
+        {
+            "label": "Q1I",
+            "outcome": "PASS",
+            "before": "E1_observation_only",
+            "after": "Q1I_after",
+        },
+        *[
+            {
+                "label": f"Q2C{index}",
+                "outcome": "PASS",
+                "before": "Q1I_after" if index == 1 else f"Q2C{index - 1}_after",
+                "after": f"Q2C{index}_after",
+            }
+            for index in range(1, 6)
+        ],
+    ]
+    assessment = a._assess_qualified_profile(
+        SimpleNamespace(observations=observations)
+    )
+    assert assessment["verdict"] == "REJECT"
+    assert assessment["framework_resources"]["verdict"] == "REJECT"
+    assert any(
+        "cycle 1 retained framework_tasks" in failure
+        for failure in assessment["framework_resources"]["failures"]
+    )
+
+
+def test_profile_aware_qualification_cleanup_rejects_accumulating_resources(
+    monkeypatch, tmp_path
+):
+    a = _qualifying_adapter(monkeypatch, tmp_path)
+    a._bind_qualification_scope(_ops("Q-amigaos31-a4000-workbench-newshell"))
+    cold = {"total_free": 5_000_000, "chip_free": 2_000_000, "fast_free": 3_000_000}
+    ready = {"total_free": 4_998_640, "chip_free": 1_998_960, "fast_free": 2_999_680}
+
+    def full(label):
+        return {
+            "label": label,
+            "memory_before": {"memory": dict(ready)},
+            "inventory": [],
+            "tasks": [],
+            "ports": [],
+            "dos": {"cli_tables": [], "task_array": {"slots": 4, "used": 1}},
+        }
+
+    observations = {
+        "P0_after_baseline": {
+            **full("P0_after_baseline"),
+            "memory_before": {"memory": cold},
+        },
+        "P5_after_prepare": {
+            **full("P5_after_prepare"),
+            "memory_before": {"memory": cold},
+        },
+        "E1_observation_only": {
+            **full("E1_observation_only"),
+            "memory_before": {"memory": cold},
+        },
+        "Q1I_after": full("Q1I_after"),
+        **{f"Q2C{i}_after": full(f"Q2C{i}_after") for i in range(1, 6)},
+        "K4_final_observation": full("K4_final_observation"),
+    }
+    observations["Q2C3_after"]["tasks"] = ["retained framework task"]
+    a.qualification_units = [
+        {
+            "label": "Q1I",
+            "outcome": "PASS",
+            "before": "E1_observation_only",
+            "after": "Q1I_after",
+        },
+        *[
+            {
+                "label": f"Q2C{i}",
+                "outcome": "PASS",
+                "before": "Q1I_after" if i == 1 else f"Q2C{i - 1}_after",
+                "after": f"Q2C{i}_after",
+            }
+            for i in range(1, 6)
+        ],
+    ]
+    assessment = a._assess_qualified_profile(
+        SimpleNamespace(observations=observations)
+    )
+    a.qualification_profile_assessment = assessment
+    a.free_bytes = ready["total_free"]
+    ok, details = a.verify_cleanup(SimpleNamespace(free_bytes=cold["total_free"]))
+    assert assessment["verdict"] == "REJECT"
+    assert assessment["framework_resources"]["verdict"] == "REJECT"
+    assert not ok
+    assert "did not pass" in details[0]
+
+
+def test_application_cleanup_reclaims_against_application_ready_not_cold(
+    monkeypatch, tmp_path
+):
+    a = rd._adapter(monkeypatch, tmp_path, rd.FakeRam())
+    a.lifecycle_max_tolerance = 64
+    a.free_bytes = 4_998_576
+    cold = SimpleNamespace(free_bytes=5_000_000)
+    cold_ok, _ = a.verify_cleanup(cold)
+    ready_ok, details = a.verify_cleanup(
+        cold,
+        reclaim_baseline_free_bytes=4_998_640,
+    )
+    assert cold_ok is False
+    assert ready_ok is True
+    assert details == []
+
+
 def test_a_halted_step_stops_the_plan_after_retaining_its_evidence(monkeypatch, tmp_path):
     a = _qualifying_adapter(monkeypatch, tmp_path)
     routes: list[str] = []
@@ -638,6 +1023,426 @@ def test_probe_advertises_the_qualification_capability():
     assert "QUALIFICATION_CAPABILITY" in inspect.getsource(
         dla.DisposableLifecycleAdapter.probe_capabilities
     )
+
+
+class _MemoryRam(rd.FakeRam):
+    """RAM filesystem whose directory operations consume and release Fast RAM."""
+
+    def __init__(self, model):
+        super().__init__()
+        self.model = model
+
+    def mkdir(self, path: str) -> None:
+        super().mkdir(path)
+        amount = 120 if self._n(path) == "ram:atest" else 248
+        self.model.fast -= amount
+
+    def put_bytes(self, data: bytes, path: str) -> None:
+        super().put_bytes(data, path)
+        self.model.fast -= 24
+
+    def delete(self, path: str) -> None:
+        normalised = self._n(path)
+        was_file = normalised in self.files
+        was_dir = normalised in self.dirs
+        super().delete(path)
+        if was_file:
+            self.model.fast += 24
+        elif was_dir:
+            self.model.fast += 120 if normalised == "ram:atest" else 248
+
+
+class _MemoryModel:
+    def __init__(
+        self,
+        route_changes=None,
+        *,
+        resource_on_route: int | None = None,
+        incomplete_label: str | None = None,
+    ):
+        self.chip = 2_027_528
+        self.fast = 7_528_872
+        self.route_changes = list(
+            route_changes
+            or [(-1_040, -320), *((0, 0),) * 5]
+        )
+        self.route_calls = 0
+        self.resource_on_route = resource_on_route
+        self.incomplete_label = incomplete_label
+        self.tasks: list[str] = []
+        self.ram = _MemoryRam(self)
+
+    def memory(self) -> dict[str, int]:
+        return {
+            "chip_free": self.chip,
+            "fast_free": self.fast,
+            "total_free": self.chip + self.fast,
+            "chip_largest": self.chip,
+            "fast_largest": self.fast,
+        }
+
+    def run_route(self) -> None:
+        index = self.route_calls
+        self.route_calls += 1
+        chip, fast = (
+            self.route_changes[index]
+            if index < len(self.route_changes)
+            else (0, 0)
+        )
+        self.chip += chip
+        self.fast += fast
+        if self.resource_on_route == self.route_calls:
+            self.tasks.append("T\t0001\tretained framework task\t\tprocess")
+
+
+class _MemoryRecorder:
+    def __init__(self, model):
+        self.model = model
+        self.observations: dict[str, dict[str, Any]] = {}
+        self.samples: list[dict[str, Any]] = []
+        self.seq = 0
+
+    def _memory(self):
+        return dict(self.model.memory())
+
+    def light(self, label):
+        self.seq += 1
+        row = {
+            "seq": self.seq,
+            "label": label,
+            "kind": "light",
+            "fresh": True,
+            "memory": self._memory(),
+        }
+        self.samples.append(row)
+        return row
+
+    def series(self, label, count, interval):
+        return [self.light(f"{label}#{index}") for index in range(1, count + 1)]
+
+    def full(self, label):
+        self.seq += 1
+        inventory = [
+            {"name": name, "type": "DIR", "size": 0}
+            for name in sorted(self.model.ram.dirs)
+        ] + [
+            {"name": name, "type": "FILE", "size": len(data)}
+            for name, data in sorted(self.model.ram.files.items())
+        ]
+        record = {
+            "seq": self.seq,
+            "label": label,
+            "kind": "full",
+            "fresh": True,
+            "memory_before": {"memory": self._memory()},
+            "memory_after": {"memory": self._memory()},
+            "inventory": inventory,
+            "tasks": list(self.model.tasks),
+            "ports": [],
+            "dos": {
+                "residents": [],
+                "cli_tables": [],
+                "task_array": {"slots": 4, "used": 1},
+            },
+            "errors": {},
+        }
+        if label == self.model.incomplete_label:
+            record.pop("ports")
+        self.observations[label] = record
+        self.samples.append(
+            {
+                "seq": self.seq,
+                "label": label,
+                "kind": "full",
+                "fresh": True,
+                "memory": self._memory(),
+            }
+        )
+        return record
+
+    def retained_contents(self, diff):
+        return []
+
+
+class _OfflineQualificationAdapter(dla.DisposableLifecycleAdapter):
+    """Real qualification adapter logic with target-free injected observations."""
+
+    real_target_transport = False
+
+    def __init__(self, model, artefacts):
+        self.model = model
+        super().__init__(
+            host="127.0.0.1",
+            port=1,
+            roster="offline",
+            key="offline",
+            amigent_src=artefacts,
+            durable_artefact_root=artefacts,
+            objective_authorised=True,
+        )
+        self.last_session_receipt = _receipt(
+            objective_id="QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE"
+        )
+
+    def _before_contact(self, *, pre_run=False):
+        return None
+
+    def verify_authoritative_store(self, store, *, ownership_id):
+        return None
+
+    def probe_capabilities(self):
+        from atestframework.adapt.protocol import CapabilitySet
+
+        live = super().probe_capabilities()
+        return CapabilitySet(live.capabilities, live.environment, fictional=True)
+
+    def read_resources(self):
+        from atestframework.adapt.protocol import ResourceSnapshot
+
+        self.free_bytes = self.model.chip + self.model.fast
+        return ResourceSnapshot(
+            free_bytes=self.free_bytes,
+            reserve_bytes=0,
+            scratch_used_bytes=self.scratch_used_bytes,
+            verified=True,
+        )
+
+    def capture_baseline(self):
+        from atestframework.adapt.protocol import BaselineSnapshot
+
+        self.read_resources()
+        self.cold_stage3_memory = {
+            key: value
+            for key, value in self.model.memory().items()
+            if key in {"total_free", "chip_free", "fast_free"}
+        }
+        self.baseline = BaselineSnapshot(
+            free_bytes=self.free_bytes,
+            paths=(),
+            owned_paths=(),
+            environment="workbench",
+            notes="offline qualification integration",
+        )
+        return self.baseline
+
+    @contextmanager
+    def _with_helpers(self):
+        yield self.model.ram.helpers()
+
+    def _diagnostic_recorder(self):
+        if self.diagnostic is None:
+            self.lifecycle_run_id = "offline-qualification-integration"
+            self._use_run_artefact_store(self.lifecycle_run_id)
+            self.diagnostic = _MemoryRecorder(self.model)
+        return self.diagnostic
+
+    def _run_route(self, command, checkpoint=None, **kwargs):
+        self.model.run_route()
+        return SimpleNamespace(
+            outcome="PASS",
+            reason="",
+            rc=0,
+            oracle_ok=True,
+            oracle_detail="",
+            steps=[],
+            stdout_raw="",
+            normalised_stdout="",
+        )
+
+    def fetch_evidence(self, kinds):
+        return {
+            kind: {
+                "free_bytes": self.free_bytes,
+                "paths": sorted(self.paths),
+                "environment": self.environment,
+            }
+            for kind in kinds
+        }
+
+
+def _run_offline_qualification_integration(
+    monkeypatch,
+    tmp_path,
+    *,
+    model=None,
+    with_workspace=False,
+):
+    from atestframework.disposition.store import DispositionStore
+    from atestframework.lifecycle.runner import LifecycleRunner
+
+    monkeypatch.setattr(dla, "require_disposable_endpoint", lambda **kwargs: None)
+    spec = _spec()
+    spec["execute"][0]["plan"] = "Q-amigaos31-a4000-workbench-newshell"
+    if with_workspace:
+        spec["prepare"] = [
+            {"op": "mkdir", "path": dla.DISPOSABLE_LIFECYCLE_SESSION_PATH}
+        ]
+    defn = load_and_validate(spec)
+    adapter = _OfflineQualificationAdapter(
+        model or _MemoryModel(), tmp_path / "artefacts"
+    )
+    result = LifecycleRunner(
+        DispositionStore(tmp_path / "state"),
+        adapter,
+        target_id="offline-qualified",
+    ).run(defn, raw=spec)
+    return result, adapter
+
+
+@pytest.mark.parametrize("with_workspace", [False, True])
+def test_real_spec_adapter_runner_accepts_equivalent_initialisation_boundary(
+    monkeypatch, tmp_path, with_workspace
+):
+    from atestframework.results.types import (
+        CleanupDisposition,
+        FunctionalVerdict,
+        InfrastructureOutcome,
+    )
+
+    result, adapter = _run_offline_qualification_integration(
+        monkeypatch,
+        tmp_path,
+        with_workspace=with_workspace,
+    )
+    assert result.functional == FunctionalVerdict.PASS, result.to_dict()
+    assert result.infrastructure == InfrastructureOutcome.COMPLETED
+    assert result.cleanup == CleanupDisposition.CLEAN
+    assert adapter.model.route_calls == 6
+    assert [unit["label"] for unit in adapter.qualification_units] == [
+        "Q1I",
+        "Q2C1",
+        "Q2C2",
+        "Q2C3",
+        "Q2C4",
+        "Q2C5",
+    ]
+    profile = adapter.qualification_profile_assessment
+    assert profile["initialisation"]["retained"] == {
+        "total_free": 1_360,
+        "chip_free": 1_040,
+        "fast_free": 320,
+    }
+    assert profile["cold_start_comparison"]["delta"] == {
+        "total_free": -1_360,
+        "chip_free": -1_040,
+        "fast_free": -320,
+    }
+    cleanup = profile["post_qualification_cleanup"]
+    assert cleanup["verdict"] == "ACCEPT"
+    if with_workspace:
+        assert cleanup["prepare_footprint"] == {
+            "total_free": -392,
+            "chip_free": 0,
+            "fast_free": -392,
+        }
+        assert cleanup["actual_delta"] == {
+            "total_free": 392,
+            "chip_free": 0,
+            "fast_free": 392,
+        }
+        assert cleanup["residual_delta"] == {
+            "total_free": 0,
+            "chip_free": 0,
+            "fast_free": 0,
+        }
+
+
+def test_real_spec_adapter_runner_rejects_init_before_any_qualification_cycle(
+    monkeypatch, tmp_path
+):
+    model = _MemoryModel(route_changes=[(-700, -300), *((0, 0),) * 5])
+    result, adapter = _run_offline_qualification_integration(
+        monkeypatch, tmp_path, model=model
+    )
+    assert result.functional.value == "NOT_EXECUTED"
+    assert result.infrastructure.value == "SETUP_FAILED"
+    assert model.route_calls == 1
+    assert [unit["label"] for unit in adapter.qualification_units] == ["Q1I"]
+
+
+def test_real_spec_adapter_runner_rejects_init_resource_before_cycles(
+    monkeypatch, tmp_path
+):
+    model = _MemoryModel(resource_on_route=1)
+    result, adapter = _run_offline_qualification_integration(
+        monkeypatch, tmp_path, model=model
+    )
+    assert result.infrastructure.value == "SETUP_FAILED"
+    assert model.route_calls == 1
+    assert [unit["label"] for unit in adapter.qualification_units] == ["Q1I"]
+    assert "initialisation framework resource assessment rejected" in (
+        adapter.qualification_summary["halted"]
+    )
+
+
+def test_empty_prepare_cleanup_still_refuses_residual_workspace(
+    monkeypatch, tmp_path
+):
+    model = _MemoryModel()
+    model.ram.dirs.update(
+        {"ram:atest", "ram:atest/lifecycle-disposable"}
+    )
+    result, adapter = _run_offline_qualification_integration(
+        monkeypatch, tmp_path, model=model
+    )
+    assert model.route_calls == 6
+    assert result.cleanup.value == "CLEANUP_FAILED"
+    assert result.tainted is True
+    assert dla.DISPOSABLE_LIFECYCLE_SESSION_PATH in adapter.paths
+
+
+@pytest.mark.parametrize(
+    "model, expected_calls, failure",
+    [
+        (
+            _MemoryModel(
+                route_changes=[(-1_040, -320), (0, 0), (0, -65), *((0, 0),) * 3]
+            ),
+            3,
+            "cycle stability rejected",
+        ),
+        (
+            _MemoryModel(
+                route_changes=[
+                    (-1_040, -320),
+                    (0, -40),
+                    (0, 10),
+                    (0, -40),
+                    (0, 0),
+                    (0, 0),
+                ]
+            ),
+            4,
+            "cumulative",
+        ),
+        (
+            _MemoryModel(resource_on_route=2),
+            2,
+            "framework resource assessment rejected",
+        ),
+        (
+            _MemoryModel(incomplete_label="Q2C1_after"),
+            2,
+            "framework resource assessment rejected",
+        ),
+    ],
+)
+def test_real_spec_adapter_runner_halts_on_first_mandatory_cycle_failure(
+    monkeypatch, tmp_path, model, expected_calls, failure
+):
+    result, adapter = _run_offline_qualification_integration(
+        monkeypatch, tmp_path, model=model
+    )
+    assert result.infrastructure.value == "SETUP_FAILED"
+    assert model.route_calls == expected_calls
+    assert len(adapter.qualification_units) == expected_calls
+    assert failure in adapter.qualification_summary["halted"]
+    retained_cycle_stages = [
+        ref["stage"]
+        for ref in adapter.diagnostic_artefacts
+        if str(ref["stage"]).startswith("execute:Q2C")
+    ]
+    assert retained_cycle_stages
 
 
 # --------------------------------------------------------------------------

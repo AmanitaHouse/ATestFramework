@@ -1,0 +1,70 @@
+{
+  "code_correction_commit": "c8d3629a74bbe091c2f68d2cbb882ce6ecfdaa72",
+  "conclusion": "The live initialisation signature comparison included the temporary framework workspace. Comparing equivalent states matches the reference signature exactly.",
+  "deltas": [
+    {
+      "chip": 0,
+      "fast": -392,
+      "from": "P0_after_baseline",
+      "meaning": "temporary framework workspace footprint",
+      "name": "prepare_P0_to_P5_or_E1",
+      "to": "P5_after_prepare/E1_observation_only",
+      "total": -392
+    },
+    {
+      "chip": -1040,
+      "fast": -320,
+      "from": "E1_observation_only",
+      "meaning": "exact reference initialisation signature",
+      "name": "equivalent_state_initialisation",
+      "to": "Q1I_after.memory_after",
+      "total": -1360
+    },
+    {
+      "chip": -1040,
+      "fast": -712,
+      "from": "P0_after_baseline",
+      "meaning": "initialisation plus temporary workspace",
+      "name": "wrong_live_boundary",
+      "to": "Q1I_after.memory_after",
+      "total": -1752
+    },
+    {
+      "chip": -1040,
+      "fast": -688,
+      "from": "P0_after_baseline",
+      "meaning": "same defect class; retained historical report",
+      "name": "historical_live_report_boundary",
+      "to": "Q1I_settle",
+      "total": -1728
+    },
+    {
+      "chip": 0,
+      "fast": 392,
+      "from": "Q1I_after.memory_after",
+      "meaning": "temporary workspace released",
+      "name": "cleanup",
+      "to": "K4_final_observation",
+      "total": 392
+    },
+    {
+      "chip": -1040,
+      "fast": -320,
+      "from": "P0_after_baseline",
+      "meaning": "exact reference signature after equivalent cleanup",
+      "name": "cold_P0_to_K4",
+      "to": "K4_final_observation",
+      "total": -1360
+    }
+  ],
+  "finding": "CONFIRMED_MEASUREMENT_BOUNDARY_DEFECT",
+  "historical_outcome": {
+    "authentic": true,
+    "environment_now_qualified": false,
+    "reclassified": false,
+    "verdict": "REJECTED"
+  },
+  "independently_verified_observations": true,
+  "run_id": "d843fcbc-38b7-4c5a-b9c1-812990b6e29b",
+  "schema": "atestframework.qualified_lifecycle_boundary_analysis.v1"
+}

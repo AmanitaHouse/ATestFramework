@@ -1,0 +1,35 @@
+{
+  "cleanup": "CLEANUP_NOT_REQUIRED",
+  "disposition_persist_failed": false,
+  "evidence_completeness": "NONE",
+  "functional": "NOT_EXECUTED",
+  "infrastructure": "INTERRUPTED",
+  "messages": [
+    "runner error: No module named 'PIL'"
+  ],
+  "run_id": "4398759e-f619-4e5b-981f-7115a11fa3ef",
+  "stages": [
+    {
+      "detail": "",
+      "name": "capability_and_prerequisite_checks",
+      "stage": 1,
+      "status": "completed"
+    },
+    {
+      "detail": "",
+      "name": "resource_and_safety_checks",
+      "stage": 2,
+      "status": "completed"
+    },
+    {
+      "detail": "",
+      "name": "record_result",
+      "stage": 9,
+      "status": "completed"
+    }
+  ],
+  "taint_reason": "runner error: No module named 'PIL'",
+  "tainted": true,
+  "target_id": "consumer-amigaos31-qualified-avail-workload",
+  "test_id": "amigaos31.indep.environment_qualification"
+}

@@ -1,0 +1,54 @@
+{
+  "cleanup": {
+    "events": [
+      {
+        "event": "acquire",
+        "observed_at": "2026-12-07T23:09:28Z",
+        "outcome": "created_owned",
+        "path": "RAM:atest"
+      },
+      {
+        "event": "release",
+        "observed_at": "2026-12-07T23:10:07Z",
+        "outcome": "removed",
+        "path": "RAM:atest"
+      }
+    ],
+    "leaf_events": [
+      {
+        "absence_basis": "parent_created_by_run",
+        "event": "acquire",
+        "observed_at": "2026-12-07T23:09:29Z",
+        "outcome": "created_owned",
+        "path": "RAM:atest/lifecycle-disposable"
+      }
+    ],
+    "owned": false,
+    "ownership_unestablished": [],
+    "path": "RAM:atest"
+  },
+  "prepare": {
+    "events": [
+      {
+        "event": "acquire",
+        "observed_at": "2026-12-07T23:09:28Z",
+        "outcome": "created_owned",
+        "path": "RAM:atest"
+      }
+    ],
+    "leaf_events": [
+      {
+        "absence_basis": "parent_created_by_run",
+        "event": "acquire",
+        "observed_at": "2026-12-07T23:09:29Z",
+        "outcome": "created_owned",
+        "path": "RAM:atest/lifecycle-disposable"
+      }
+    ],
+    "owned": true,
+    "ownership_unestablished": [],
+    "path": "RAM:atest"
+  },
+  "run_id": "d843fcbc-38b7-4c5a-b9c1-812990b6e29b",
+  "schema": "atestframework.qualified_lifecycle_ownership_events.v1"
+}

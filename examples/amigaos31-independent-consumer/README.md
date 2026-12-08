@@ -141,3 +141,17 @@ sequences, command texts and plans fixed in
 it never uses `EXEC` and never produces an acceptance verdict or an approved
 baseline. Pre-launch probes and the unchanged Stage 8 verification apply as for
 the reclamation diagnosis.
+
+## Qualified application lifecycle
+
+`qualified_application_lifecycle.py` is the bounded ADR-0015 consumer harness.
+Its `preflight` subcommand is host-only and writes a check-by-check invocation
+JSON. A registered-target, exact-commit preflight report is mandatory input to
+`run`, along with the protected historical target records. The run uses one
+`ManagedSession` to retain the cold Stage 3 reading, execute
+`Q-amigaos31-a4000-workbench-newshell`, seal a fresh application-ready reading
+after a passing qualification, and run the existing `C:Avail` lifecycle
+against that reading at exactly 64 bytes. Any qualification rejection or
+mandatory hold stops before application contact; teardown remains mandatory.
+See the
+[pre-registered live plan](../../docs/discovery/qualified-application-lifecycle-acceptance-plan.md).

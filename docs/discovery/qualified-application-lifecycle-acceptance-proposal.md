@@ -1,13 +1,19 @@
 # Proposal: `QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE`
 
-> **Status:** **Proposal**, pending operator ratification. Nothing here is
-> authorised. No implementation or live work under this objective has started.
+> **Status:** **Closed** (2026-12-08). The authorised objective is complete,
+> but the qualified-environment demonstration was unsuccessful and incomplete.
+> Acceptance verdict: **`REJECTED`** with `qualified_environment` scope. See
+> [`qualified-application-lifecycle-acceptance.md`](qualified-application-lifecycle-acceptance.md).
+> Offline re-analysis for PR #48 subsequently confirmed a framework
+> measurement-boundary defect and produced correction `c8d3629`; this does
+> not change the live verdict or establish a qualified environment.
+> Authorised under
+> [`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md).
 > **Predecessor:** [`AMIGAOS31_EXECUTION_ENVIRONMENT_QUALIFICATION`](amigaos31-execution-environment-qualification.md)
-> (PR #47).
-> **Policy draft:** [`ADR-0015`](../adr/0015-execution-environment-initialisation-and-qualification.md)
-> (Proposed; not ratified).
-> **Governance:** [`ADR-0012`](../adr/0012-objective-level-operator-authorisation.md);
-> [`ADR-0013`](../adr/0013-application-lifecycle-acceptance-contract.md);
+> (closed; PR #47 merge `b40d514`).
+> **Policy:** [`ADR-0015`](../adr/0015-execution-environment-initialisation-and-qualification.md)
+> (**bounded adoption** for the AmigaOS 3.1 disposable A4000 profile).
+> **Governance:** [`ADR-0013`](../adr/0013-application-lifecycle-acceptance-contract.md);
 > [`ADR-0014`](../adr/0014-independent-disposable-target-registration-and-admission.md).
 
 ## Purpose
@@ -30,7 +36,7 @@ identify the owner. It does **not** replace cold-start testing.
 | Four post-initialisation cycles were stable within 24 bytes on `indep-9`; the proposed contract requires five | Independently verified / open |
 | Ownership and legitimacy remain unresolved | Open |
 | No admitted avoiding route was demonstrated; untested alternatives are not disproved | Limitation |
-| ADR-0015 remains Proposed | Operator-confirmed |
+| ADR-0015 bounded adoption is approved for this AmigaOS 3.1 disposable A4000 profile only | Operator-confirmed |
 
 ## Proposed scope
 
@@ -102,9 +108,55 @@ identify the owner. It does **not** replace cold-start testing.
 - Framework cleanup defect → framework defect; not reclassified as environment.
 - Any protected-record, anchor, tag or tolerance change → stop and report.
 
-## Authorisation required
+## Implementation and outcome
 
-1. Ratification or bounded adoption of ADR-0015 for this profile.
-2. Explicit authorisation of `QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE` before
-   any implementation that changes behaviour, and again before any live
-   provisioning or launch if the operator separates those gates.
+The offline foundation was implemented on
+`feature/qualified-application-lifecycle-acceptance`:
+
+- the [bounded profile contract](amigaos31-a4000-qualification-profile.md) and
+  pure initialisation, qualification, framework-resource and
+  application-reclamation assessments;
+- an explicit `I:newshell` initialisation step followed by five `C:newshell`
+  qualification cycles in
+  `Q-amigaos31-a4000-workbench-newshell`;
+- a digest-bound, once-only application-ready baseline schema and offline
+  admission ledger with ADR-0015 invalidation rules;
+- an offline rehearsal state machine using injectable observations and the
+  fictional `SimulatedAdapter`, including the ApolloOS-like repeated-loss
+  negative regression;
+- separate combined-report sections for cold start, initialisation,
+  qualification, application, disposition and teardown.
+
+The sealed application-ready runner/harness path, qualified-scope acceptance
+evaluator and host-only preflight were also implemented. The first live attempt
+on `amigaos31-a4000-qualified-1` exposed a host package/preflight defect
+(`No module named 'PIL'`) before application contact. Commit `2890000`
+strengthened preflight to require Pillow and Capstone imports.
+
+The corrected preflight passed before `amigaos31-a4000-qualified-2` launched.
+Its explicit initialisation retained Chip `1,040`, Fast `688`, total `1,728`.
+That matched neither the approved `1,040` / `320` / `1,360` signature at ±64
+nor the zero-retention branch under the then-current live boundary. The live
+implementation rejected the result and halted before qualification cycles,
+application-ready baseline admission or application contact. Cleanup
+verification failed, the target became `TAINTED`, and teardown was verified.
+
+Both authorised targets were used. No qualified environment or
+`FUNCTIONAL_PASS` was demonstrated. The 64-byte tolerance, historical holds,
+protected `indep-8`/`indep-9`/`indep-10` records and release tags are
+unchanged.
+
+An authorised offline revision of PR #48 then re-read the retained
+`d843fcbc` timeline at equivalent states. Prepare retained 392 Fast bytes:
+`P0` → `P5` / `E1` was 0 Chip / −392 Fast / −392 total. Initialisation from
+`E1` → the observation's `Q1I_after` reading was exactly −1,040 Chip /
+−320 Fast / −1,360 total, and cleanup returned the 392-byte workspace
+footprint. The live comparison had instead crossed from cold `P0` into the
+workspace-retaining initialisation state; its reported 368-byte excess was not
+a new OS observation once equivalent states were compared.
+
+Commit `c8d3629` corrects the measurement boundary and halt behaviour offline.
+The historical live **`REJECTED`** verdict remains authentic, both qualified
+targets remain **`TAINTED`**, and no environment is now qualified. Another
+live qualification attempt still requires a new authorised objective and
+target budget.

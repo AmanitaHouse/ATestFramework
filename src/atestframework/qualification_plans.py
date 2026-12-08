@@ -20,6 +20,9 @@ SHELL_OPEN_COMMANDS: Mapping[str, str] = {
 STABILITY_CYCLES = 5
 
 PLANS: Mapping[str, tuple[str, ...]] = {
+    # ADR-0015 bounded profile: one explicit initialisation cycle followed by
+    # five distinct post-initialisation qualification cycles.
+    "Q-amigaos31-a4000-workbench-newshell": ("I:newshell", "C:newshell:5"),
     "P1": ("A", "B", "C:newshell:5", "R"),
     "P2-requester-repeat": ("A", "A", "C:newshell:5"),
     "P2-route-first": ("C:newshell:5",),
@@ -42,6 +45,6 @@ def plan_commands(plan_id: str) -> tuple[str, ...]:
             commands.append(REQUESTER_DIAGNOSTIC_COMMAND)
         elif token == "R":
             commands += [SHELL_OPEN_COMMANDS["newshell"], RESIDENT_COMMAND]
-        elif token.startswith("C:"):
+        elif token.startswith(("I:", "C:")):
             commands += [SHELL_OPEN_COMMANDS[token.split(":")[1]], SHELL_WORKLOAD_COMMAND]
     return tuple(dict.fromkeys(commands))

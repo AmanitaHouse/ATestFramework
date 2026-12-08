@@ -1,0 +1,341 @@
+{
+  "acceptance": {
+    "criteria": [
+      {
+        "criterion": "installation_non_editable_distinct_from_rc2",
+        "detail": "editable=False distinct_from_rc2=True",
+        "satisfied": true
+      },
+      {
+        "criterion": "held_legacy_target_refused_and_preserved",
+        "detail": "qualified scope protected records unchanged=True",
+        "satisfied": true
+      },
+      {
+        "criterion": "limitation_refused_for_stated_reason",
+        "detail": "not part of the qualified-environment preflight",
+        "satisfied": true
+      },
+      {
+        "criterion": "amiga_exec_refused_for_stated_reason",
+        "detail": "not part of the qualified-environment preflight",
+        "satisfied": true
+      },
+      {
+        "criterion": "state_dir_bypass_refused",
+        "detail": "registered target configuration supplies no state-dir override",
+        "satisfied": true
+      },
+      {
+        "criterion": "outside_session_refused_before_contact",
+        "detail": "managed session verification failed for 'amigaos31-a4000-qualified-1': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)",
+        "satisfied": true
+      },
+      {
+        "criterion": "managed_session_teardown_verified",
+        "detail": "status=COMPLETED_TEARDOWN_VERIFIED teardown_verified=True",
+        "satisfied": true
+      },
+      {
+        "criterion": "summary_held_target_preserved",
+        "detail": "preserved=True protected_count=3",
+        "satisfied": true
+      },
+      {
+        "criterion": "qualified_environment_scope_and_profile",
+        "detail": "qualified=True profile_id=amigaos31-a4000-disposable-workbench-newshell-avail profile_verdict=None",
+        "satisfied": false
+      },
+      {
+        "criterion": "six_independent_result_sections",
+        "detail": "sections=['application', 'application_ready_baseline', 'cold_start_comparison', 'disposition_and_teardown', 'initialisation_accounting', 'qualification']",
+        "satisfied": true
+      },
+      {
+        "criterion": "mandatory_hold_stopped_contact",
+        "detail": "qualification_disposition=TAINTED application_executed=False",
+        "satisfied": true
+      },
+      {
+        "criterion": "cold_start_failure_preserved_independently",
+        "detail": "cold_verdict=NOT_EXECUTED independent=True overwritten=False",
+        "satisfied": true
+      },
+      {
+        "criterion": "disposition_clean_before_primary",
+        "detail": "TAINTED (inner report)",
+        "satisfied": false
+      },
+      {
+        "criterion": "retained_evidence_complete_and_valid",
+        "detail": "no primary run executed or retained",
+        "satisfied": false
+      },
+      {
+        "criterion": "application_ready_and_qualification_evidence_integrity",
+        "detail": "durable_artefact_contract=None",
+        "satisfied": false
+      },
+      {
+        "criterion": "cold_start_section_matches_retained_qualification",
+        "detail": "section_cold=None retained_cold=None",
+        "satisfied": false
+      },
+      {
+        "criterion": "actual_command_return_code_recorded",
+        "detail": "recorded rc=None; oracle: not evaluated",
+        "satisfied": false
+      },
+      {
+        "criterion": "assertions_satisfied_before_cleanup",
+        "detail": "stage 6 assertions passed=None",
+        "satisfied": false
+      },
+      {
+        "criterion": "target_verified_healthy_after_cleanup",
+        "detail": "post-cleanup target_health verified healthy=None entailment_issues=None",
+        "satisfied": false
+      },
+      {
+        "criterion": "orderly_termination_observed",
+        "detail": "post-cleanup termination=None entailment_issues=None",
+        "satisfied": false
+      },
+      {
+        "criterion": "filesystem_cleanup_confirmed",
+        "detail": "presence=None still_present=None entailment_issues=None",
+        "satisfied": false
+      },
+      {
+        "criterion": "reclamation_measured_against_sealed_tolerance",
+        "detail": "baseline=None final=None delta=None tolerance=None (sealed maximum 64) consistent=None",
+        "satisfied": false
+      },
+      {
+        "criterion": "functional_pass_clean_transition",
+        "detail": "functional=None cleanup=None disposition_after=TAINTED (retained authoritative record (read-only))",
+        "satisfied": false
+      },
+      {
+        "criterion": "reclamation_within_sealed_tolerance",
+        "detail": "reclaim_delta=None tolerance=None final_issues=None stage8_verify=None failed_stages=[None]",
+        "satisfied": false
+      },
+      {
+        "criterion": "wrong_expected_followup_clean_fail",
+        "detail": "mode=qualified_scope_no_followup result=None/None/None",
+        "satisfied": true
+      },
+      {
+        "criterion": "reclaim_taint_bound_to_this_run",
+        "detail": "disposition=TAINTED taint_run_id=4398759e-f619-4e5b-981f-7115a11fa3ef reclaim_delta=None tolerance=None reason=\"runner error: No module named 'PIL'\" (retained authoritative record (read-only))",
+        "satisfied": false
+      },
+      {
+        "criterion": "reclamation_failure_is_sole_failure",
+        "detail": "final_issues=None stage8_verify=None failed_stages=[(None, None)] messages=[]",
+        "satisfied": false
+      },
+      {
+        "criterion": "post_taint_followup_refused_before_contact",
+        "detail": "mode=qualified_scope_no_followup; no refusal retained",
+        "satisfied": false
+      }
+    ],
+    "exit_code": 1,
+    "functional_application_pass": false,
+    "machine_id": "amigaos31-a4000-qualified-1",
+    "primary_run_id": null,
+    "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+    "recorded_command_rc": null,
+    "schema": "atestframework.independent_consumer_acceptance.v3",
+    "scope": "qualified_environment",
+    "teardown_note": "teardown verification is reported separately and never implies workload or evidence acceptance",
+    "teardown_verified": true,
+    "unsatisfied": [
+      "qualified_environment_scope_and_profile",
+      "disposition_clean_before_primary",
+      "retained_evidence_complete_and_valid",
+      "application_ready_and_qualification_evidence_integrity",
+      "cold_start_section_matches_retained_qualification",
+      "actual_command_return_code_recorded",
+      "assertions_satisfied_before_cleanup",
+      "target_verified_healthy_after_cleanup",
+      "orderly_termination_observed",
+      "filesystem_cleanup_confirmed",
+      "reclamation_measured_against_sealed_tolerance",
+      "functional_pass_clean_transition",
+      "reclamation_within_sealed_tolerance",
+      "reclaim_taint_bound_to_this_run",
+      "reclamation_failure_is_sole_failure",
+      "post_taint_followup_refused_before_contact"
+    ],
+    "verdict": "REJECTED"
+  },
+  "expected_git_commit": "8b71ec9bb874ecfd435290b50e06706b36e9be81",
+  "installation": {
+    "distinct_from_rc2": true,
+    "editable": false,
+    "installed_version": "0.1.0rc3.dev0",
+    "module_file": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv\\Lib\\site-packages\\atestframework\\__init__.py",
+    "published_rc2_version": "0.1.0rc2",
+    "published_rc2_wheel_sha256": "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225",
+    "venv_prefix": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\venv",
+    "wheel_path": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\dist\\atestframework-0.1.0rc3.dev0-py3-none-any.whl",
+    "wheel_sha256": "ee724fb562a49e6e003d363e26be02cad24534018c43cb36452e2ad414bd8a90"
+  },
+  "managed_session": {
+    "cli_exit_code": 0,
+    "post_check_endpoint_free": true,
+    "process_verification": {
+      "creation_token": "win:134411584250260603",
+      "detail": "verified pid=30016 config=<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-1\\amigaos31-a4000-qualified-1.uae",
+      "ok": true,
+      "pid": 30016
+    },
+    "session_id": "disposable-amigaos31-a4000-qualified-1-04dbc8721bd9",
+    "status": "COMPLETED_TEARDOWN_VERIFIED",
+    "teardown": {
+      "descendants_gone": true,
+      "endpoint": {
+        "host": "127.0.0.1",
+        "port": 16812
+      },
+      "endpoint_listeners_after": [],
+      "endpoint_released": true,
+      "errors": [],
+      "exit_code": 0,
+      "finished_at": "2026-12-07T23:07:25.811291+00:00",
+      "force_result": "",
+      "forced": false,
+      "graceful_method": "window_close",
+      "graceful_result": "wm_close_posted",
+      "pid": 30016,
+      "process_gone": true,
+      "reason": "completed",
+      "record_errors": [],
+      "record_persisted": true,
+      "session_id": "disposable-amigaos31-a4000-qualified-1-04dbc8721bd9",
+      "started_at": "2026-12-07T23:07:24.964946+00:00",
+      "verified": true
+    },
+    "teardown_verified": true
+  },
+  "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+  "plan": "Q-amigaos31-a4000-workbench-newshell",
+  "preflight": {
+    "live_launch_ready": true,
+    "path": "<WORKSPACE>\\.atestframework\\qualified-application-lifecycle\\preflight-amigaos31-a4000-qualified-1.json",
+    "schema": "atestframework.qualified_application_lifecycle_preflight.v1",
+    "sha256": "7f814e6463833c944060cbdb681d65cc423cbb0bd3fb0a1e1c38d43e82ad992a"
+  },
+  "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+  "protected_records_after": {
+    "amigaos31-a4000-indep-10": "5f45543fa8ae083bf1990f6d29af48ec263b47814f4c3fa06f134c1b13d6e08f",
+    "amigaos31-a4000-indep-8": "505611b38bd59b2967d9ec7458f42fbef391afda113a0991bb76ff3bab130a19",
+    "amigaos31-a4000-indep-9": "d6567df3876530fa78cd24f4b90d8b4fbbbd41af5b521212201279a6e97465a6"
+  },
+  "protected_records_before": {
+    "amigaos31-a4000-indep-10": "5f45543fa8ae083bf1990f6d29af48ec263b47814f4c3fa06f134c1b13d6e08f",
+    "amigaos31-a4000-indep-8": "505611b38bd59b2967d9ec7458f42fbef391afda113a0991bb76ff3bab130a19",
+    "amigaos31-a4000-indep-9": "d6567df3876530fa78cd24f4b90d8b4fbbbd41af5b521212201279a6e97465a6"
+  },
+  "protected_records_unchanged": true,
+  "qualified_execution": {
+    "disposition_before": "CLEAN",
+    "halt_reason": "qualification did not pass; application phase not contacted",
+    "qualification": {
+      "disposition_after": "TAINTED",
+      "evidence_problems": [
+        "retained qualification result is not a complete clean pass",
+        "qualification artefact store verification failed: artefact index missing: <WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-1\\disposition\\artefacts\\4398759e-f619-4e5b-981f-7115a11fa3ef\\index.json"
+      ],
+      "exit_code": 1,
+      "profile_assessment": null,
+      "result": {
+        "cleanup": "CLEANUP_NOT_REQUIRED",
+        "disposition_persist_failed": false,
+        "evidence_completeness": "NONE",
+        "functional": "NOT_EXECUTED",
+        "infrastructure": "INTERRUPTED",
+        "messages": [
+          "runner error: No module named 'PIL'"
+        ],
+        "run_id": "4398759e-f619-4e5b-981f-7115a11fa3ef",
+        "stages": [
+          {
+            "detail": "",
+            "name": "capability_and_prerequisite_checks",
+            "stage": 1,
+            "status": "completed"
+          },
+          {
+            "detail": "",
+            "name": "resource_and_safety_checks",
+            "stage": 2,
+            "status": "completed"
+          },
+          {
+            "detail": "",
+            "name": "record_result",
+            "stage": 9,
+            "status": "completed"
+          }
+        ],
+        "taint_reason": "runner error: No module named 'PIL'",
+        "tainted": true,
+        "target_id": "consumer-amigaos31-qualified-avail-workload",
+        "test_id": "amigaos31.indep.environment_qualification"
+      }
+    }
+  },
+  "recorded_at": "2026-12-07T23:07:03Z",
+  "registered_target": {
+    "authoritative_disposition_dir": "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-1\\disposition",
+    "endpoint": "127.0.0.1:16812",
+    "machine_id": "amigaos31-a4000-qualified-1",
+    "provenance": {
+      "base_os_reference": "Commodore AmigaOS 3.1 (Kickstart 40.68 A4000 / Workbench 40.42)",
+      "cloned_from_held_target": false,
+      "daemon_sha256": "6d5f6d0e9e91b37eeb75c1d5fd379781826e587d82bd93fbf414656bd5d8466a",
+      "notes": [
+        "copied_files=363",
+        "excluded_dev_files=['S/UserStartup', 'S/sasc', 'WBStartup/StormScreenManager', 'WBStartup/StormScreenManager.info']",
+        "base_avail_sha256=8989be3d11118c5a028bdd9179dac4f2e7ebf3ef692a4632b1c9b37fff5c1ccd",
+        "base_version_sha256=3d9492e2bc4241ecfb3009fa362442766a96c624ff8be27c437558e6290f00c7"
+      ],
+      "provisioned_at": "2026-12-07T23:06:46Z",
+      "source_description": "Provisioned from read-only Commodore AmigaOS 3.1 (Kickstart 40.68 / Workbench 40.42, Cloanto Classic Support Startup-Sequence 40.5) host tree with workstation developer customisations excluded, dedicated amigentd binary and fresh per-target key; not cloned from held target.",
+      "source_kind": "clean_commodore_amigaos31_host_tree",
+      "source_paths": [
+        "<AMIGA_SOURCE>\\A4000Test\\DH0",
+        "<AMIGA_SOURCE>\\amiga-os-310-a4000.rom",
+        "<AMIGENT_SOURCE>\\src\\amigent\\amiga\\bin\\amigentd",
+        "<PROGRAM_FILES>\\WinUAE\\winuae64.exe"
+      ]
+    }
+  },
+  "result_sections": {
+    "application": {
+      "functional": "NOT_EXECUTED"
+    },
+    "application_ready_baseline": {
+      "verdict": "NOT_ESTABLISHED"
+    },
+    "cold_start_comparison": {
+      "independent": true,
+      "verdict": "NOT_EXECUTED"
+    },
+    "disposition_and_teardown": {
+      "disposition": "TAINTED",
+      "teardown_verified": true
+    },
+    "initialisation_accounting": {
+      "verdict": "NOT_EXECUTED"
+    },
+    "qualification": {
+      "verdict": "NOT_EXECUTED"
+    }
+  },
+  "schema": "atestframework.qualified_lifecycle_summary_extract.v1"
+}

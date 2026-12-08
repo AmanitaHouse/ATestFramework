@@ -1,0 +1,59 @@
+{
+  "cleanup": "CLEANUP_FAILED",
+  "disposition_persist_failed": false,
+  "evidence_completeness": "COMPLETE",
+  "functional": "NOT_EXECUTED",
+  "infrastructure": "SETUP_FAILED",
+  "messages": [
+    "qualification plan 'Q-amigaos31-a4000-workbench-newshell' halted: Q1I: initialisation profile rejected ()"
+  ],
+  "run_id": "d843fcbc-38b7-4c5a-b9c1-812990b6e29b",
+  "stages": [
+    {
+      "detail": "",
+      "name": "capability_and_prerequisite_checks",
+      "stage": 1,
+      "status": "completed"
+    },
+    {
+      "detail": "",
+      "name": "resource_and_safety_checks",
+      "stage": 2,
+      "status": "completed"
+    },
+    {
+      "detail": "",
+      "name": "capture_initial_state",
+      "stage": 3,
+      "status": "completed"
+    },
+    {
+      "detail": "",
+      "name": "prepare_test_environment",
+      "stage": 4,
+      "status": "completed"
+    },
+    {
+      "detail": "qualification plan 'Q-amigaos31-a4000-workbench-newshell' halted: Q1I: initialisation profile rejected ()",
+      "name": "execute_test",
+      "stage": 5,
+      "status": "failed"
+    },
+    {
+      "detail": "qualified profile cleanup assessment did not pass",
+      "name": "cleanup_and_verify",
+      "stage": 8,
+      "status": "failed"
+    },
+    {
+      "detail": "",
+      "name": "record_result",
+      "stage": 9,
+      "status": "completed"
+    }
+  ],
+  "taint_reason": "cleanup verification failed",
+  "tainted": true,
+  "target_id": "consumer-amigaos31-qualified-avail-workload",
+  "test_id": "amigaos31.indep.environment_qualification"
+}

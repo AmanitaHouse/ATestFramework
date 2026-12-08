@@ -271,6 +271,31 @@ def _factory_disposable_lifecycle(options: Mapping[str, Any]) -> Any:
         require_tls = bool(require_tls)
     durable_root = options.get("durable_artefact_root")
     durable_path = Path(str(durable_root)) if durable_root else None
+    qualified_admission = None
+    qualified_path_raw = options.get("qualified_environment_admission_path")
+    if qualified_path_raw:
+        import json
+
+        from atestframework.adapt.application_ready_baseline import (
+            validate_qualified_environment_admission,
+        )
+        from atestframework.qualification_profile import PROFILE_ID
+
+        qualified_path = Path(str(qualified_path_raw)).resolve()
+        if not qualified_path.is_file():
+            raise TargetConfigError(
+                "adapter_options.qualified_environment_admission_path is not a file: "
+                f"{qualified_path}"
+            )
+        try:
+            qualified_admission = validate_qualified_environment_admission(
+                json.loads(qualified_path.read_text(encoding="utf-8")),
+                profile_id=PROFILE_ID,
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise TargetConfigError(
+                f"qualified environment admission refused: {exc}"
+            ) from exc
     auth_obj = (
         str(options["authorised_objective_id"]).strip()
         if options.get("authorised_objective_id")
@@ -297,6 +322,7 @@ def _factory_disposable_lifecycle(options: Mapping[str, Any]) -> Any:
         expected_machine_id=machine_id,
         registration=bound_reg,
         authorised_objective_id=auth_obj,
+        qualified_environment_admission=qualified_admission,
     )
 
 

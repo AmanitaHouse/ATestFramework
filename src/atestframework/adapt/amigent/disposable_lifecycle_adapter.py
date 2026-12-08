@@ -50,6 +50,11 @@ from atestframework.adapt.live_baseline import (
     build_live_baseline_artefact,
 )
 from atestframework.adapt.live_baseline import utc_timestamp as live_utc_timestamp
+from atestframework.adapt.application_ready_baseline import (
+    APPLICATION_READY_BASELINE_DOMAIN,
+    ApplicationReadyBaselineAdmission,
+    ApplicationReadyBaselineRegistry,
+)
 from atestframework.amiga_dos_oracle import (
     AVAIL_COMMAND_ABSOLUTE,
     ORACLE_COMMAND_ABSOLUTE,
@@ -97,6 +102,7 @@ from atestframework.adapt.amigent.environment_qualification import (
     RESIDENT_COMMAND,
     SHELL_WORKLOAD_COMMAND,
     guarded_requester_ui,
+    evaluate_stability,
     memory_of,
     parse_plan,
     require_admitted_plan,
@@ -110,6 +116,15 @@ from atestframework.lifecycle.application_lifecycle import (
 )
 from atestframework.lifecycle.durable_artefacts import DurableRetainedArtefactStore
 from atestframework.model.types import Operation
+from atestframework.qualification_profile import (
+    PROFILE_ID,
+    PROFILE_OPERATING_SYSTEM,
+    PROFILE_ROUTE_ID,
+    assess_framework_resources,
+    assess_initialisation,
+    assess_qualification_cycles,
+    build_application_ready_baseline_record,
+)
 
 # Must remain under framework workspace prefix ``RAM:atest/``.
 DISPOSABLE_LIFECYCLE_SESSION_PATH = "RAM:atest/lifecycle-disposable/"
@@ -207,7 +222,16 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     qualification_plan: str | None = None
     qualification_units: list[dict[str, Any]] = field(default_factory=list)
     qualification_summary: dict[str, Any] | None = None
+    qualification_profile_assessment: dict[str, Any] | None = None
     diagnostic_schema: str = DIAGNOSTIC_SCHEMA
+    qualified_environment_admission: dict[str, Any] | None = None
+    application_ready_registry: ApplicationReadyBaselineRegistry = field(
+        default_factory=ApplicationReadyBaselineRegistry
+    )
+    application_ready_record: dict[str, Any] | None = None
+    application_ready_admission: ApplicationReadyBaselineAdmission | None = None
+    application_ready_artefact: dict[str, Any] | None = None
+    cold_stage3_memory: dict[str, int] | None = None
     # Current-run live Stage 3 reading (published only after runner verification).
     live_baseline_markers: dict[str, Any] | None = None
     _last_sysinfo: dict[str, Any] | None = None
@@ -498,8 +522,98 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             notes="disposable_lifecycle_winuae",
         )
         if reading is not None:
+            self.cold_stage3_memory = self._memory_from_sysinfo(reading["sysinfo"])
             self._retain_live_baseline(reading, snap.free_bytes)
+            if self.qualified_environment_admission is not None:
+                self._establish_application_ready_baseline(reading)
         return self.baseline
+
+    @staticmethod
+    def _memory_from_sysinfo(info: dict[str, Any]) -> dict[str, int]:
+        try:
+            total = int(str(info["total_free"]).strip())
+            chip = int(str(info["chip_free"]).strip())
+            fast = int(str(info["fast_free"]).strip())
+        except (KeyError, TypeError, ValueError) as exc:
+            raise BaselineError(
+                "application-ready sysinfo lacks total/chip/fast free-memory fields"
+            ) from exc
+        if total != chip + fast:
+            raise BaselineError(
+                "application-ready sysinfo total_free does not equal chip_free + fast_free"
+            )
+        return {"total_free": total, "chip_free": chip, "fast_free": fast}
+
+    def _establish_application_ready_baseline(self, reading: dict[str, Any]) -> None:
+        """Seal the fresh Stage 3 reading against the accepted same-session qualification."""
+        package = self.qualified_environment_admission or {}
+        evidence = package.get("qualification_evidence")
+        binding = getattr(self, "registered_loopback_binding", None)
+        run_id = bound_run_id(binding)
+        if not run_id or not is_genuine_binding(binding):
+            raise BaselineError("application-ready baseline requires a run-bound admission")
+        if not isinstance(evidence, dict):
+            raise BaselineError("qualified environment admission has no qualification evidence")
+        for field, actual in (
+            ("objective_id", binding.objective_id),
+            ("target_id", binding.machine_id),
+            ("session_id", binding.session_id),
+        ):
+            if evidence.get(field) != actual:
+                raise BaselineError(
+                    f"qualification evidence {field} does not match the application run"
+                )
+        record = build_application_ready_baseline_record(
+            self._memory_from_sysinfo(reading["sysinfo"]),
+            qualification_evidence=evidence,
+            cold_baseline=package.get("cold_baseline") or {},
+            observed_at=str(reading["observed_at"]),
+            run_id=str(evidence.get("run_id") or ""),
+            objective_id=binding.objective_id,
+            target_id=binding.machine_id,
+            operating_system=PROFILE_OPERATING_SYSTEM,
+            route_id=PROFILE_ROUTE_ID,
+            boot_id=str(evidence.get("boot_id") or ""),
+            session_id=binding.session_id,
+        )
+        admission = self.application_ready_registry.establish(record)
+        retained = self.artefact_store.retain(
+            domain=APPLICATION_READY_BASELINE_DOMAIN,
+            payload={
+                "binding": {
+                    "run_id": run_id,
+                    "qualification_run_id": evidence["run_id"],
+                    "objective_id": binding.objective_id,
+                    "target_id": binding.machine_id,
+                    "session_id": binding.session_id,
+                    "verification_stage": "baseline",
+                },
+                "raw": {
+                    "record": record,
+                    "qualification_evidence": evidence,
+                    "qualified_environment_admission": package,
+                    "qualified_environment_admission_digest": package.get(
+                        "content_digest"
+                    ),
+                },
+                "semantic": {
+                    "fresh_live_reading": True,
+                    "profile_id": PROFILE_ID,
+                    "application_ready_free_bytes": record["reading"]["total_free"],
+                },
+            },
+        )
+        self.application_ready_record = record
+        self.application_ready_admission = admission
+        self.application_ready_artefact = {
+            "artefact_id": retained.artefact_id,
+            "content_digest": retained.content_digest,
+        }
+
+    def application_ready_baseline_free_bytes(self) -> int | None:
+        if self.application_ready_record is None:
+            return None
+        return int(self.application_ready_record["reading"]["total_free"])
 
     def _observe_sysinfo(self, info: dict[str, Any]) -> None:
         self._last_sysinfo = {"observed_at": live_utc_timestamp(), "sysinfo": dict(info)}
@@ -814,6 +928,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 "plan": self.qualification_plan,
                 "units": list(self.qualification_units),
                 "summary": self.qualification_summary,
+                "profile_assessment": self.qualification_profile_assessment,
             }
         payload = {
             "binding": self._binding_dict(stage),
@@ -927,15 +1042,21 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         baseline_free = self.baseline.free_bytes if self.baseline is not None else None
         halted: str | None = None
         for index, step in enumerate(parse_plan(plan), start=1):
-            token = step.kind if step.kind != "C" else f"C:{step.shell}:{step.cycles}"
-            count = step.cycles if step.kind == "C" else 1
+            if step.kind == "C":
+                token = f"C:{step.shell}:{step.cycles}"
+            elif step.kind == "I":
+                token = f"I:{step.shell}"
+            else:
+                token = step.kind
+            count = step.cycles if step.kind in {"I", "C"} else 1
             for cycle in range(1, count + 1):
                 label = f"Q{index}{step.kind}" + (f"{cycle}" if step.kind == "C" else "")
                 unit: dict[str, Any] = {
                     "label": label,
                     "step": token,
                     "step_index": index,
-                    "cycle": cycle if step.kind == "C" else None,
+                    "cycle": cycle if step.kind in {"I", "C"} else None,
+                    "initialisation": step.kind == "I",
                     "before": previous,
                 }
                 if step.kind in {"A", "B"}:
@@ -946,7 +1067,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                         checkpoint=self._route_checkpoint(label),
                         shell_open_command=(
                             step.shell_open_command
-                            if step.kind == "C" and step.shell != "newshell"
+                            if step.kind in {"I", "C"} and step.shell != "newshell"
                             else None
                         ),
                         diagnostic_command=step.kind == "R",
@@ -971,7 +1092,9 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 self.qualification_units.append(unit)
                 if unit.get("outcome") != "PASS":
                     halted = f"{label}: {unit.get('outcome')} {unit.get('reason')}"
-                elif step.kind == "C" and (unit.get("rc") != 0 or not unit.get("oracle_ok")):
+                elif step.kind in {"I", "C"} and (
+                    unit.get("rc") != 0 or not unit.get("oracle_ok")
+                ):
                     halted = f"{label}: workload rc={unit.get('rc')} oracle={unit.get('oracle_ok')}"
                 else:
                     now = memory_of(diag.observations.get(previous))
@@ -981,6 +1104,88 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                         and now["total_free"] < baseline_free - MEMORY_SAFETY_MARGIN_BYTES
                     ):
                         halted = f"{label}: free memory below the safety margin"
+                    elif (
+                        step.kind == "I"
+                        and plan == "Q-amigaos31-a4000-workbench-newshell"
+                    ):
+                        initialisation = assess_initialisation(
+                            memory_of(
+                                diag.observations.get("E1_observation_only")
+                            ),
+                            now,
+                        )
+                        unit["profile_assessment"] = initialisation
+                        if initialisation.get("verdict") != "ACCEPT":
+                            halted = (
+                                f"{label}: initialisation profile rejected "
+                                f"({initialisation.get('reason') or 'profile mismatch'})"
+                            )
+                        else:
+                            initial_resources = assess_framework_resources(
+                                [
+                                    self._framework_resource_observation(
+                                        unit, diag.observations
+                                    )
+                                ]
+                            )
+                            unit["framework_resource_assessment"] = (
+                                initial_resources
+                            )
+                            if initial_resources.get("verdict") != "ACCEPT":
+                                halted = (
+                                    f"{label}: initialisation framework resource "
+                                    f"assessment rejected "
+                                    f"({'; '.join(initial_resources.get('failures') or [])})"
+                                )
+                    if (
+                        halted is None
+                        and step.kind == "C"
+                        and plan == "Q-amigaos31-a4000-workbench-newshell"
+                    ):
+                        cycle_units = [
+                            item
+                            for item in self.qualification_units
+                            if str(item.get("label", "")).startswith("Q2C")
+                        ]
+                        cycle_stability = evaluate_stability(
+                            memory_of(
+                                diag.observations.get("E1_observation_only")
+                            )
+                            if not any(
+                                item.get("label") == "Q1I"
+                                for item in self.qualification_units
+                            )
+                            else memory_of(
+                                diag.observations.get("Q1I_after")
+                            ),
+                            [
+                                memory_of(
+                                    diag.observations.get(str(item.get("after")))
+                                )
+                                for item in cycle_units
+                            ],
+                            tolerance=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+                        )
+                        cycle_resources = assess_framework_resources(
+                            [
+                                self._framework_resource_observation(
+                                    unit, diag.observations
+                                )
+                            ]
+                        )
+                        unit["cycle_stability"] = cycle_stability
+                        unit["framework_resource_assessment"] = cycle_resources
+                        self._retain_diagnostic_stage(f"execute:{label}")
+                        if cycle_stability.get("verdict") != "STABLE":
+                            halted = (
+                                f"{label}: qualification cycle stability rejected "
+                                f"({'; '.join(cycle_stability.get('failures') or [])})"
+                            )
+                        elif cycle_resources.get("verdict") != "ACCEPT":
+                            halted = (
+                                f"{label}: framework resource assessment rejected "
+                                f"({'; '.join(cycle_resources.get('failures') or [])})"
+                            )
                 if halted:
                     break
             if halted:
@@ -1186,8 +1391,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             and ops[0].op.lower() == QUALIFICATION_OP
             and self.qualification_plan is not None
         ):
-            if DISPOSABLE_LIFECYCLE_SESSION_PATH not in self.owned_paths:
-                raise AdapterError("session path not acquired under prepare")
+            if (
+                self._leaf_created_by_run(DISPOSABLE_LIFECYCLE_SESSION_PATH)
+                and DISPOSABLE_LIFECYCLE_SESSION_PATH not in self.owned_paths
+            ):
+                raise AdapterError("prepared session path is no longer owned")
             plan = ops[0].args.get("plan")
             if plan != self.qualification_plan:
                 raise AdapterError(f"qualification plan {plan!r} differs from the admitted plan")
@@ -1309,6 +1517,24 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                             path == DISPOSABLE_LIFECYCLE_SESSION_PATH
                             and not self._leaf_created_by_run(path)
                         ):
+                            if self.qualification_plan is not None:
+                                leaf = path.rstrip("/")
+                                parent, name = leaf.rsplit("/", 1)
+                                try:
+                                    present = _directory_present(
+                                        helpers["list_dir"], parent, name
+                                    )
+                                except _OwnershipUnavailable as exc:
+                                    raise CleanupError(
+                                        f"cannot verify absent unowned qualification "
+                                        f"workspace {path}: {exc}"
+                                    ) from exc
+                                if present:
+                                    self.paths.add(path)
+                                    raise CleanupError(
+                                        f"unowned qualification workspace remains: {path}"
+                                    )
+                                self.paths.discard(path)
                             # Never created by this run (preparation refused or
                             # failed first): nothing of ours to remove.
                             self.workspace_leaf_events.append(
@@ -1416,7 +1642,215 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "comparisons": comparisons,
             "retained_block_contents": contents,
         }
+        if self.qualification_plan == "Q-amigaos31-a4000-workbench-newshell":
+            self.qualification_profile_assessment = self._assess_qualified_profile(diag)
         return self._retain_diagnostic_stage("cleanup")
+
+    def _assess_qualified_profile(
+        self, diag: ReclamationDiagnosticRecorder
+    ) -> dict[str, Any]:
+        """Assess the one bounded profile while preserving the cold comparison."""
+        observations = diag.observations
+        cold = self.cold_stage3_memory or memory_of(
+            observations.get("P0_after_baseline")
+        )
+        initialisation_start = memory_of(
+            observations.get("E1_observation_only")
+        )
+        after_init = memory_of(observations.get("Q1I_after"))
+        cycle_ends = [
+            memory_of(observations.get(f"Q2C{index}_after"))
+            for index in range(1, 6)
+        ]
+        final = memory_of(observations.get("K4_final_observation"))
+        initialisation = assess_initialisation(initialisation_start, after_init)
+        qualification = assess_qualification_cycles(after_init, cycle_ends, min_cycles=5)
+
+        initialisation_units = [
+            unit for unit in self.qualification_units if unit.get("label") == "Q1I"
+        ]
+        cycle_units = [
+            unit for unit in self.qualification_units if str(unit.get("label", "")).startswith("Q2C")
+        ]
+        resource_units = [
+            initialisation_units[0] if len(initialisation_units) == 1 else {},
+            *(cycle_units[index] if index < len(cycle_units) else {} for index in range(5)),
+        ]
+        resource_rows = [
+            self._framework_resource_observation(unit, observations)
+            for unit in resource_units
+        ]
+        framework_resources = assess_framework_resources(resource_rows)
+        final_cleanup_failures: list[str] = []
+        workspace_created = self._leaf_created_by_run(
+            DISPOSABLE_LIFECYCLE_SESSION_PATH
+        )
+        cleanup_comparison: dict[str, Any] = {
+            "workspace_created": workspace_created,
+            "cycle_end": cycle_ends[-1] if cycle_ends else None,
+            "final": final,
+        }
+        if final is None or not cycle_ends or cycle_ends[-1] is None:
+            final_cleanup_failures.append(
+                "fresh post-cleanup memory observation is missing"
+            )
+        else:
+            prepare_checkpoint = (
+                memory_of(observations.get("P5_after_prepare"))
+                or initialisation_start
+            )
+            prepare_footprint = (
+                {
+                    field: prepare_checkpoint[field] - cold[field]
+                    for field in ("total_free", "chip_free", "fast_free")
+                }
+                if workspace_created
+                and prepare_checkpoint is not None
+                and cold is not None
+                else {
+                    "total_free": 0,
+                    "chip_free": 0,
+                    "fast_free": 0,
+                }
+            )
+            actual_delta = {
+                field: final[field] - cycle_ends[-1][field]
+                for field in ("total_free", "chip_free", "fast_free")
+            }
+            expected_release = {
+                field: -prepare_footprint[field]
+                for field in ("total_free", "chip_free", "fast_free")
+            }
+            residual_delta = {
+                field: actual_delta[field] - expected_release[field]
+                for field in ("total_free", "chip_free", "fast_free")
+            }
+            cleanup_comparison.update(
+                prepare_checkpoint=prepare_checkpoint,
+                prepare_footprint=prepare_footprint,
+                actual_delta=actual_delta,
+                expected_workspace_release=expected_release,
+                residual_delta=residual_delta,
+                comparison=(
+                    "inverse_measured_prepare_footprint"
+                    if workspace_created
+                    else "last_cycle_to_final"
+                ),
+            )
+            for field in ("total_free", "chip_free", "fast_free"):
+                delta = residual_delta[field]
+                if abs(delta) > ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES:
+                    final_cleanup_failures.append(
+                        f"post-qualification cleanup {field} unexplained "
+                        f"variation {delta} exceeds 64"
+                    )
+        if self.owned_paths or self.owned_workspace_parent is not None:
+            final_cleanup_failures.append(
+                "framework-owned workspace resources remain after cleanup"
+            )
+        if self.workspace_ownership_unestablished:
+            final_cleanup_failures.append(
+                "workspace ownership remains unestablished after cleanup"
+            )
+        accepted = (
+            initialisation.get("verdict") == "ACCEPT"
+            and qualification.get("verdict") == "ACCEPT"
+            and framework_resources.get("verdict") == "ACCEPT"
+            and not final_cleanup_failures
+        )
+        cold_delta = (
+            {
+                field: final[field] - cold[field]
+                for field in ("total_free", "chip_free", "fast_free")
+            }
+            if cold is not None and final is not None
+            else None
+        )
+        return {
+            "schema": "atestframework.qualified_profile_assessment.v1",
+            "profile_id": PROFILE_ID,
+            "verdict": "ACCEPT" if accepted else "REJECT",
+            "initialisation": initialisation,
+            "qualification": qualification,
+            "framework_resources": framework_resources,
+            "post_qualification_cleanup": {
+                "verdict": "ACCEPT" if not final_cleanup_failures else "REJECT",
+                **cleanup_comparison,
+                "failures": final_cleanup_failures,
+            },
+            "cold_start_comparison": {
+                "verdict": (
+                    "PASS"
+                    if cold_delta is not None
+                    and all(
+                        abs(value) <= ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES
+                        for value in cold_delta.values()
+                    )
+                    else "REJECT"
+                ),
+                "cold": cold,
+                "final": final,
+                "delta": cold_delta,
+                "independent": True,
+                "profile_initialisation_signature_subtracted": False,
+            },
+        }
+
+    @staticmethod
+    def _framework_resource_observation(
+        unit: dict[str, Any],
+        observations: dict[str, dict[str, Any]],
+    ) -> dict[str, Any]:
+        before = observations.get(str(unit.get("before") or ""))
+        after = observations.get(str(unit.get("after") or ""))
+        if not isinstance(before, dict) or not isinstance(after, dict):
+            return {}
+        delta = diff_observations(before, after)
+        inventory = delta.get("inventory")
+        tasks = delta.get("tasks")
+        ports = delta.get("ports")
+        dos_observed = isinstance(before.get("dos"), dict) and isinstance(
+            after.get("dos"), dict
+        )
+        added_inventory = (
+            inventory.get("added") if isinstance(inventory, dict) else None
+        )
+        files = None
+        directories = None
+        if isinstance(added_inventory, list):
+            files = [
+                item
+                for item in added_inventory
+                if str((item or {}).get("type") or "").upper() != "DIR"
+            ]
+            directories = [
+                item
+                for item in added_inventory
+                if str((item or {}).get("type") or "").upper() == "DIR"
+            ]
+        cli_slots = None
+        if dos_observed:
+            cli_slots = []
+            if delta.get("cli_tables", {}).get("before") != delta.get(
+                "cli_tables", {}
+            ).get("after"):
+                cli_slots.append("cli_tables_changed")
+            if delta.get("task_array", {}).get("before") != delta.get(
+                "task_array", {}
+            ).get("after"):
+                cli_slots.append("task_array_changed")
+        return {
+            "framework_files": files,
+            "framework_directories": directories,
+            "framework_tasks": (
+                tasks.get("added") if isinstance(tasks, dict) else None
+            ),
+            "framework_ports": (
+                ports.get("added") if isinstance(ports, dict) else None
+            ),
+            "framework_cli_slots": cli_slots,
+            "framework_windows": [] if unit.get("outcome") == "PASS" else None,
+        }
 
     def fetch_evidence(self, kinds: tuple[str, ...]) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -1453,7 +1887,12 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 out[kind] = dict(self.last_lifecycle_evidence)
         return out
 
-    def verify_cleanup(self, baseline: BaselineSnapshot) -> tuple[bool, list[str]]:
+    def verify_cleanup(
+        self,
+        baseline: BaselineSnapshot,
+        *,
+        reclaim_baseline_free_bytes: int | None = None,
+    ) -> tuple[bool, list[str]]:
         details: list[str] = []
         if self.owned_paths:
             details.append(f"owned artefacts remain: {sorted(self.owned_paths)}")
@@ -1466,15 +1905,43 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 "workspace ownership unestablished after failed creation: "
                 f"{self.workspace_ownership_unestablished}"
             )
-        # Fail closed on unexplained absolute free_bytes variation; do not widen
-        # the clamp to conceal Echo Shell-route / NewShell jitter.
+        if self.qualification_plan == "Q-amigaos31-a4000-workbench-newshell":
+            profile = self.qualification_profile_assessment
+            if not isinstance(profile, dict) or profile.get("verdict") != "ACCEPT":
+                details.append("qualified profile cleanup assessment did not pass")
+            else:
+                profile_final = (
+                    profile.get("post_qualification_cleanup") or {}
+                ).get("final")
+                if (
+                    not isinstance(profile_final, dict)
+                    or not isinstance(profile_final.get("total_free"), int)
+                    or abs(self.free_bytes - int(profile_final["total_free"]))
+                    > ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES
+                ):
+                    details.append(
+                        "fresh Stage 8 reading does not agree with the qualified "
+                        "post-cleanup observation"
+                    )
+            # The accepted first-use signature is not a reclaim allowance.  It
+            # applies only to this qualification phase; its cold comparison is
+            # retained in profile_assessment and ordinary cold runs are unchanged.
+            return (not details), details
+
+        # Fail closed on unexplained absolute free_bytes variation. Application
+        # runs may name their separately sealed application-ready Stage 3 reading.
         slack = max(int(self.lifecycle_max_tolerance), 0)
-        delta = abs(self.free_bytes - baseline.free_bytes)
+        reclaim_baseline = (
+            int(reclaim_baseline_free_bytes)
+            if reclaim_baseline_free_bytes is not None
+            else baseline.free_bytes
+        )
+        delta = abs(self.free_bytes - reclaim_baseline)
         self.last_reclaim_delta_bytes = delta
         if delta > slack:
             details.append(
                 f"free_bytes variation unexplained: final={self.free_bytes} "
-                f"baseline={baseline.free_bytes} delta={delta} "
+                f"baseline={reclaim_baseline} delta={delta} "
                 f"tolerance={slack}"
             )
         return (not details), details

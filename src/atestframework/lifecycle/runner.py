@@ -85,6 +85,15 @@ def _ops_mutate(ops) -> bool:
     return any(is_mutating_op(op.op) for op in ops)
 
 
+def _load_json_if_object(path: Path) -> dict[str, Any] | None:
+    """Load a JSON object or return ``None`` for absent/invalid content."""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
 def evaluate_assertions(
     defn, output: str, view, *, observation: dict | None = None,
 ) -> tuple[bool, str]:
@@ -440,6 +449,10 @@ class LifecycleRunner:
                     for s in range(4, 9):
                         self._stage(result, s, "skipped", "baseline unavailable")
                     return self._finish(result, evidence, run_id, durable_complete)
+                self._seal_live_baseline_admission(run_id, baseline, item.payload)
+                self._seal_application_ready_baseline_admission(
+                    run_id, baseline, item.payload
+                )
                 self._stage(result, 3, "completed")
             except ClassifiedLifecycleError as e:
                 self._classified_failure(
@@ -1143,6 +1156,121 @@ class LifecycleRunner:
         except LiveBaselineError as e:
             raise ObservationError(str(e)) from e
 
+    def _seal_live_baseline_admission(
+        self, run_id: str, baseline: BaselineSnapshot, payload: Any,
+    ) -> None:
+        """Durably seal current-run live baseline admission beside Stage 3 evidence.
+
+        The independent consumer evaluator uses this sealed record, together with
+        the durable artefact and Stage 3 markers, so current-format evidence
+        cannot be silently downgraded to the historical nine-artefact contract
+        merely by removing the artefact and rewriting the Stage 3 markers.
+        """
+        admission = getattr(self, "_live_admission", None)
+        if admission is None or not run_id:
+            return
+        from atestframework.adapt.live_baseline import (
+            LIVE_BASELINE_ADMISSION_SCHEMA,
+            is_genuine_live_admission,
+        )
+        from atestframework.persist import atomic_write_json
+
+        if not is_genuine_live_admission(admission):
+            return
+        if not isinstance(payload, dict) or payload.get("fictional") is not False:
+            return
+        binding = getattr(self.adapter, "registered_loopback_binding", None)
+        evidence_dir = self.store.runs / run_id / "evidence"
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+        markers = dict(getattr(admission, "markers", {}) or {})
+        sealed = {
+            "schema": LIVE_BASELINE_ADMISSION_SCHEMA,
+            "run_id": run_id,
+            "target_id": getattr(binding, "machine_id", None)
+            or markers.get("live_baseline_target_id"),
+            "session_id": getattr(binding, "session_id", None)
+            or markers.get("live_baseline_session_id"),
+            "objective_id": getattr(binding, "objective_id", None),
+            "free_bytes": int(baseline.free_bytes),
+            "markers": markers,
+        }
+        atomic_write_json(evidence_dir / "live_baseline_admission.json", sealed)
+
+    def _seal_application_ready_baseline_admission(
+        self, run_id: str, baseline: BaselineSnapshot, payload: Any,
+    ) -> None:
+        """Seal a genuine qualified application-ready admission beside Stage 3."""
+        from atestframework.adapt.application_ready_baseline import (
+            APPLICATION_READY_ADMISSION_FILENAME,
+            APPLICATION_READY_ADMISSION_SCHEMA,
+            is_genuine_application_ready_admission,
+            validate_application_ready_record,
+        )
+
+        admission = getattr(self.adapter, "application_ready_admission", None)
+        artefact = getattr(self.adapter, "application_ready_artefact", None)
+        if admission is None and artefact is None:
+            return
+        if (
+            not is_genuine_application_ready_admission(admission)
+            or not isinstance(artefact, dict)
+        ):
+            raise BaselineError("application-ready baseline admission is not genuine")
+        record = validate_application_ready_record(admission.record)
+        if int(record["reading"]["total_free"]) != int(baseline.free_bytes):
+            raise BaselineError(
+                "application-ready reading does not match the fresh Stage 3 baseline"
+            )
+        store = self._artefact_store()
+        issues = (
+            store.verify(
+                artefact_id=str(artefact.get("artefact_id") or ""),
+                expected_digest=str(artefact.get("content_digest") or ""),
+                domain="application_ready_baseline",
+            )
+            if store is not None
+            else ["application-ready durable artefact store missing"]
+        )
+        if issues:
+            raise BaselineError(
+                f"application-ready baseline artefact verification failed: {issues}"
+            )
+        live_admission = _load_json_if_object(
+            self.store.runs / run_id / "evidence" / "live_baseline_admission.json"
+        )
+        if live_admission is None:
+            raise BaselineError(
+                "application-ready baseline requires sealed current-run Stage 3 provenance"
+            )
+        sealed = {
+            "schema": APPLICATION_READY_ADMISSION_SCHEMA,
+            "application_run_id": run_id,
+            "record": record,
+            "artefact": dict(artefact),
+            "live_baseline_admission": live_admission,
+            "qualified_environment_admission": dict(
+                getattr(self.adapter, "qualified_environment_admission", {}) or {}
+            ),
+        }
+        atomic_write_json(
+            self.store.runs
+            / run_id
+            / "evidence"
+            / APPLICATION_READY_ADMISSION_FILENAME,
+            sealed,
+        )
+
+    def _application_ready_free_bytes(self) -> int | None:
+        getter = getattr(self.adapter, "application_ready_baseline_free_bytes", None)
+        if not callable(getter):
+            return None
+        value = getter()
+        return (
+            int(value)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0
+            else None
+        )
+
     def _verify_execution_lease(
         self, defn: TestDefinition, lease: object,
     ) -> str | None:
@@ -1383,7 +1511,9 @@ class LifecycleRunner:
                 final_payload = collect(
                     owned_paths=ledger_paths,
                     baseline_free_bytes=(
-                        baseline.free_bytes if baseline is not None else None
+                        self._application_ready_free_bytes()
+                        if self._application_ready_free_bytes() is not None
+                        else (baseline.free_bytes if baseline is not None else None)
                     ),
                 )
             except Exception as exc:  # noqa: BLE001
@@ -1402,7 +1532,9 @@ class LifecycleRunner:
             verification_stage=VerificationStage.POST_CLEANUP,
             authoritative_owned_paths=ledger_paths,
             framework_baseline_free_bytes=(
-                baseline.free_bytes if baseline is not None else None
+                self._application_ready_free_bytes()
+                if self._application_ready_free_bytes() is not None
+                else (baseline.free_bytes if baseline is not None else None)
             ),
             max_tolerance_bytes=(
                 lifecycle_auth.max_reclaim_tolerance_bytes
@@ -1508,7 +1640,14 @@ class LifecycleRunner:
                 verify_ok = False
                 details.append("no baseline for cleanup verification")
             else:
-                ok, vdetails = self.adapter.verify_cleanup(baseline)
+                app_ready_free = self._application_ready_free_bytes()
+                if app_ready_free is None:
+                    ok, vdetails = self.adapter.verify_cleanup(baseline)
+                else:
+                    ok, vdetails = self.adapter.verify_cleanup(
+                        baseline,
+                        reclaim_baseline_free_bytes=app_ready_free,
+                    )
                 if not ok:
                     verify_ok = False
                     details.extend(vdetails)
