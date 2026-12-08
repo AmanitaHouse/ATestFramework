@@ -1,0 +1,8 @@
+{
+  "adapter": "disposable_lifecycle",
+  "target_id": "consumer-amigaos31-qualified-avail-workload",
+  "registered_target": "amigaos31-a4000-r3-copy",
+  "adapter_options": {
+    "amigent_src": "D:\\Development\\per\\amigent\\src"
+  }
+}

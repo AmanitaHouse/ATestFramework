@@ -1,0 +1,10 @@
+{
+  "run_id": "63ddfc2b-6c64-4d08-833a-50c911ced7fb",
+  "target_id": "amigaos31-a4000-r3-copy",
+  "test_id": "amigaos31.indep.environment_qualification",
+  "started_at": "2026-12-08T09:39:30.536234+00:00",
+  "status": "completed",
+  "pid": 2704,
+  "holder": "active",
+  "completed_at": "2026-12-08T09:43:02.316299+00:00"
+}

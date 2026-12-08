@@ -1,0 +1,231 @@
+{
+  "name": "retrieved",
+  "stage": 7,
+  "payload": {
+    "stdout": "",
+    "application_lifecycle": {
+      "startup": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "readiness": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "execution": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "shutdown": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "reclamation": {
+        "completed": false,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "pending",
+        "adapter_claimed_ok": false
+      },
+      "target_health": {
+        "observed": true,
+        "healthy": true,
+        "software_failure_detected": false,
+        "software_failure_code": null,
+        "alert_text": "verified_healthy",
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "termination": {
+        "observed": true,
+        "classification": "ORDERLY",
+        "listen_port_open": false,
+        "orderly_shutdown_acknowledged": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "echo_shell_route_mechanism_demo"
+      },
+      "filesystem": {
+        "observed": true,
+        "owned_paths": [
+          "RAM:atest/lifecycle-disposable/",
+          "RAM:atest/lifecycle-disposable/dest.bin",
+          "RAM:atest/lifecycle-disposable/owned-marker",
+          "RAM:atest/lifecycle-disposable/source.bin"
+        ],
+        "still_present": [
+          "RAM:atest/lifecycle-disposable/"
+        ],
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "resources": {
+        "observed": true,
+        "baseline_free_bytes": 9555040,
+        "final_free_bytes": 9554312,
+        "tolerance_bytes": 64,
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "provenance": "observed",
+      "verification_stage": "execute",
+      "run_id": "5da95ea3-f319-4f5e-84c0-a215a349979b",
+      "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY",
+      "target_id": "amigaos31-a4000-r3-copy",
+      "session_id": "disposable-amigaos31-a4000-r3-copy-d4dc134a84e7",
+      "session_owned_paths": [
+        "RAM:atest/lifecycle-disposable/",
+        "RAM:atest/lifecycle-disposable/dest.bin",
+        "RAM:atest/lifecycle-disposable/owned-marker",
+        "RAM:atest/lifecycle-disposable/source.bin"
+      ],
+      "observation_artefacts": [
+        {
+          "domain": "target_health",
+          "artefact_id": "art-target_health-f79f3cc22844bc16",
+          "content_digest": "17bfe6830bd5e384c3046d82d341e179855181782e2ccf05ec9bf3f751c76414",
+          "captured_seq": 6
+        },
+        {
+          "domain": "process_termination",
+          "artefact_id": "art-process_termination-182390345097ac18",
+          "content_digest": "f5241c6b0d728d454b285fc8c5eef1efc6c33624a928aad27a3a0ae324ec7cda",
+          "captured_seq": 7
+        },
+        {
+          "domain": "filesystem",
+          "artefact_id": "art-filesystem-0fe524207d9d4f50",
+          "content_digest": "38f6ce16619786057ef559786e0e6871d8d0386db02a2f439c5226c7d4f431ef",
+          "captured_seq": 8
+        },
+        {
+          "domain": "resources",
+          "artefact_id": "art-resources-3b9b1ad143aec049",
+          "content_digest": "65f609955a064e304ba17936f5672d62b43b87d97f5363a865c13571468e517b",
+          "captured_seq": 9
+        }
+      ],
+      "adapter_declared_success": true,
+      "notes": "Echo Shell-route is an observation-mechanism demonstration; not long-running application lifecycle proof"
+    },
+    "baseline": {
+      "free_bytes": 9554312,
+      "paths": [
+        "RAM:atest/lifecycle-disposable/",
+        "RAM:atest/lifecycle-disposable/dest.bin",
+        "RAM:atest/lifecycle-disposable/owned-marker",
+        "RAM:atest/lifecycle-disposable/source.bin"
+      ],
+      "environment": "workbench",
+      "runtime_verification": {
+        "verified_at": "2026-12-08T09:43:10Z",
+        "os_sysinfo": {
+          "chip_free": "2026488",
+          "chip_total": "2093056",
+          "chip_largest": "2026288",
+          "fast_free": "7446480",
+          "fast_total": "8388608",
+          "fast_largest": "7413696",
+          "total_free": "9472968",
+          "screen_paused": "0",
+          "uptime": "233",
+          "daemon_uptime": "223",
+          "exec_version": "40.10",
+          "kickstart": "40.68",
+          "bsdsocket": "4.1",
+          "graphics": "40.24",
+          "cpu": "68040",
+          "attn_flags": "32895",
+          "deflate_fast": "14377",
+          "deflate_best": "6781",
+          "inflate": "17990",
+          "text": "1",
+          "debug": "1",
+          "note": "1",
+          "readfrom": "1",
+          "loaded": "1",
+          "poke": "0",
+          "probe": "1",
+          "emu68": "0",
+          "execbase": "07800810",
+          "self": "System:C/amigentd",
+          "zz9000": "0",
+          "ports": "AMIGENT|ConClip.rendezvous",
+          "tasks": "UAE fs automounter|\u00ab ConClip \u00bb|amigentd reader|ramlib|\u00ab IPrefs \u00bb|console.device|RAM|trackdisk.device|input.device|DF0|DH1|Workbench|DH0|amigentd|UAE fs worker"
+        },
+        "os_identity_markers": {
+          "kickstart": "40.68",
+          "cpu": "68040",
+          "chip_free": "2026488",
+          "fast_free": "7446480",
+          "total_free": "9472968",
+          "chip_total": "2093056",
+          "fast_total": "8388608"
+        },
+        "volumes": [
+          {
+            "name": "Ram Disk:",
+            "used": 93184,
+            "free": 0,
+            "capacity": 93184,
+            "blocksize": 1024
+          },
+          {
+            "name": "Work:",
+            "used": 399175254016,
+            "free": 601011027968,
+            "capacity": 1000186281984,
+            "blocksize": 32768
+          },
+          {
+            "name": "System:",
+            "used": 399175254016,
+            "free": 601011027968,
+            "capacity": 1000186281984,
+            "blocksize": 32768
+          }
+        ],
+        "amigent_capabilities_verified": [
+          "sysinfo",
+          "volumes",
+          "tasks",
+          "list_dir",
+          "screen_text",
+          "ui_tree"
+        ],
+        "screen_health": {
+          "quality": "verified_healthy",
+          "healthy": true,
+          "excerpt": "window '' 07802774 (0,11 640x245) active\n  (5,39) Ram Disk\n  (21,74) Work\n  (25,108) System\n  (8,143) DF0:????\nnote: text drawn as pictures (icons, many buttons, games) is not here; take a screenshot of the part you need when this is not enough"
+        },
+        "ui_window_count": 1,
+        "ram_entry_count": 3,
+        "tasks": {
+          "task_count": 16,
+          "interactive_shell_tasks": []
+        },
+        "resource_baseline": {
+          "free_bytes": 9472968,
+          "reserve_bytes": 1048576,
+          "source": "sysinfo.total_free"
+        }
+      },
+      "session_admission": {
+        "machine_id": "amigaos31-a4000-r3-copy",
+        "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY",
+        "session_id": "disposable-amigaos31-a4000-r3-copy-d4dc134a84e7",
+        "session_pid": 43660,
+        "session_creation_token": "win:134411963547658681",
+        "process_cmdline_detail": "verified pid=43660 config=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-r3-copy\\amigaos31-a4000-r3-copy.uae",
+        "endpoint": {
+          "host": "127.0.0.1",
+          "port": 16822
+        }
+      }
+    }
+  },
+  "note": ""
+}

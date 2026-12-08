@@ -1,0 +1,20 @@
+{
+  "schema": "atestframework.protected_state_comparison.v1",
+  "source_before": "invocation/protected-before-live.json",
+  "source_after": "invocation/protected-after.json",
+  "unchanged_common_digests": true,
+  "authority_anchor_unchanged": true,
+  "machines": [
+    "amigaos31-a4000-ae-1",
+    "amigaos31-a4000-indep-10",
+    "amigaos31-a4000-indep-8",
+    "amigaos31-a4000-indep-9",
+    "amigaos31-a4000-qualified-1",
+    "amigaos31-a4000-qualified-2",
+    "amigaos31-a4000-qualified-3",
+    "amigaos31-a4000-rrc-a",
+    "amigaos31-a4000-multi-sort",
+    "amigaos31-a4000-r2-sort"
+  ],
+  "disclosure": "Comparison uses the contemporaneous R3_COPY protected-before-live and protected-after snapshots for the disposition-backed protected set."
+}

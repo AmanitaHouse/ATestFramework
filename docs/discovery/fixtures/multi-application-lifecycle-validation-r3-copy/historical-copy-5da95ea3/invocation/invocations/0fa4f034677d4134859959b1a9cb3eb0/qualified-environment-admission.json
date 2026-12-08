@@ -1,0 +1,237 @@
+{
+  "schema": "atestframework.qualified_environment_admission.v1",
+  "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+  "qualification_evidence": {
+    "schema": "atestframework.qualification_evidence.v1",
+    "evidence_id": "63ddfc2b-6c64-4d08-833a-50c911ced7fb:qualification",
+    "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+    "initialisation": {
+      "after_initialisation": {
+        "chip_free": 2026488,
+        "fast_free": 7528552,
+        "total_free": 9555040
+      },
+      "branch": "reference_signature",
+      "classification": "Owner unidentified; stability demonstrated where supported; legitimacy not established.",
+      "cold": {
+        "chip_free": 2027528,
+        "fast_free": 7528872,
+        "total_free": 9556400
+      },
+      "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+      "reference_signature": {
+        "chip_free": 1040,
+        "fast_free": 320,
+        "total_free": 1360
+      },
+      "reference_signature_is_reclaim_allowance": false,
+      "retained": {
+        "chip_free": 1040,
+        "fast_free": 320,
+        "total_free": 1360
+      },
+      "signature_reproducible": true,
+      "tolerance_bytes": 64,
+      "verdict": "ACCEPT",
+      "zero_retention": false
+    },
+    "qualification": {
+      "classification": "Owner unidentified; stability demonstrated where supported; legitimacy not established.",
+      "cycles_supplied": 5,
+      "minimum_cycles": 5,
+      "reason": "",
+      "stability": {
+        "cycles": [
+          {
+            "cumulative": {
+              "chip_free": 0,
+              "fast_free": 0,
+              "total_free": 0
+            },
+            "cycle": 1,
+            "per_cycle": {
+              "chip_free": 0,
+              "fast_free": 0,
+              "total_free": 0
+            }
+          },
+          {
+            "cumulative": {
+              "chip_free": 0,
+              "fast_free": 0,
+              "total_free": 0
+            },
+            "cycle": 2,
+            "per_cycle": {
+              "chip_free": 0,
+              "fast_free": 0,
+              "total_free": 0
+            }
+          },
+          {
+            "cumulative": {
+              "chip_free": 0,
+              "fast_free": 24,
+              "total_free": 24
+            },
+            "cycle": 3,
+            "per_cycle": {
+              "chip_free": 0,
+              "fast_free": 24,
+              "total_free": 24
+            }
+          },
+          {
+            "cumulative": {
+              "chip_free": 0,
+              "fast_free": 0,
+              "total_free": 0
+            },
+            "cycle": 4,
+            "per_cycle": {
+              "chip_free": 0,
+              "fast_free": -24,
+              "total_free": -24
+            }
+          },
+          {
+            "cumulative": {
+              "chip_free": 0,
+              "fast_free": 0,
+              "total_free": 0
+            },
+            "cycle": 5,
+            "per_cycle": {
+              "chip_free": 0,
+              "fast_free": 0,
+              "total_free": 0
+            }
+          }
+        ],
+        "cycles_supplied": 5,
+        "failures": [],
+        "minimum_cycles": 5,
+        "statement": "Stability shows repeatability only; it does not show legitimacy.",
+        "tolerance_bytes": 64,
+        "verdict": "STABLE"
+      },
+      "verdict": "ACCEPT"
+    },
+    "framework_resources": {
+      "cycles": [
+        {
+          "cycle": 1,
+          "retained_counts": {
+            "framework_cli_slots": 0,
+            "framework_directories": 0,
+            "framework_files": 0,
+            "framework_ports": 0,
+            "framework_tasks": 0,
+            "framework_windows": 0
+          }
+        },
+        {
+          "cycle": 2,
+          "retained_counts": {
+            "framework_cli_slots": 0,
+            "framework_directories": 0,
+            "framework_files": 0,
+            "framework_ports": 0,
+            "framework_tasks": 0,
+            "framework_windows": 0
+          }
+        },
+        {
+          "cycle": 3,
+          "retained_counts": {
+            "framework_cli_slots": 0,
+            "framework_directories": 0,
+            "framework_files": 0,
+            "framework_ports": 0,
+            "framework_tasks": 0,
+            "framework_windows": 0
+          }
+        },
+        {
+          "cycle": 4,
+          "retained_counts": {
+            "framework_cli_slots": 0,
+            "framework_directories": 0,
+            "framework_files": 0,
+            "framework_ports": 0,
+            "framework_tasks": 0,
+            "framework_windows": 0
+          }
+        },
+        {
+          "cycle": 5,
+          "retained_counts": {
+            "framework_cli_slots": 0,
+            "framework_directories": 0,
+            "framework_files": 0,
+            "framework_ports": 0,
+            "framework_tasks": 0,
+            "framework_windows": 0
+          }
+        },
+        {
+          "cycle": 6,
+          "retained_counts": {
+            "framework_cli_slots": 0,
+            "framework_directories": 0,
+            "framework_files": 0,
+            "framework_ports": 0,
+            "framework_tasks": 0,
+            "framework_windows": 0
+          }
+        }
+      ],
+      "failures": [],
+      "independent_of_memory": true,
+      "required_observations": [
+        "framework_files",
+        "framework_directories",
+        "framework_tasks",
+        "framework_ports",
+        "framework_cli_slots",
+        "framework_windows"
+      ],
+      "verdict": "ACCEPT"
+    },
+    "invalidated": false,
+    "run_id": "63ddfc2b-6c64-4d08-833a-50c911ced7fb",
+    "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY",
+    "target_id": "amigaos31-a4000-r3-copy",
+    "operating_system": "AmigaOS 3.1",
+    "route_id": "workbench-execute-command-newshell-avail-endshell",
+    "boot_id": "disposable-amigaos31-a4000-r3-copy-d4dc134a84e7",
+    "session_id": "disposable-amigaos31-a4000-r3-copy-d4dc134a84e7",
+    "content_digest": "92b5c15f5fff78cd49eaea90482da93bec51f0f44d2c653420a928b797f59902"
+  },
+  "cold_baseline": {
+    "total_free": 9556400,
+    "chip_free": 2027528,
+    "fast_free": 7528872
+  },
+  "cold_baseline_provenance": {
+    "schema": "atestframework.live_baseline_admission.v1",
+    "run_id": "63ddfc2b-6c64-4d08-833a-50c911ced7fb",
+    "target_id": "amigaos31-a4000-r3-copy",
+    "session_id": "disposable-amigaos31-a4000-r3-copy-d4dc134a84e7",
+    "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY",
+    "free_bytes": 9556400,
+    "markers": {
+      "live_baseline_artefact_id": "art-baseline_observation-008bf9cb85e65ee0",
+      "live_baseline_content_digest": "bcf47ace1c57f9167128c15653d93fac4b69430f8ca26107da9992d24089c528",
+      "live_baseline_observed_at_utc": "2026-12-08T09:39:37Z",
+      "live_baseline_observer": "sysinfo.total_free",
+      "live_baseline_provenance_source": "registered_disposable_current_run",
+      "live_baseline_provenance_tier": "observed",
+      "live_baseline_run_id": "63ddfc2b-6c64-4d08-833a-50c911ced7fb",
+      "live_baseline_session_id": "disposable-amigaos31-a4000-r3-copy-d4dc134a84e7",
+      "live_baseline_target_id": "amigaos31-a4000-r3-copy",
+      "live_current_run_observation": true
+    }
+  },
+  "content_digest": "fbc53e3178bd6cff788fa78372b3ab24ef7ceaf1d5e1ce1ff0faf90ec57530aa"
+}
