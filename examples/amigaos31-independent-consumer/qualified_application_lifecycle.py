@@ -50,7 +50,10 @@ from workflow import (  # noqa: E402
 OBJECTIVE = "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION"
 MULTI_OBJECTIVE = "MULTI_APPLICATION_LIFECYCLE_VALIDATION"
 MULTI_OBJECTIVE_R2 = "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2"
-MULTI_OBJECTIVES = frozenset({MULTI_OBJECTIVE, MULTI_OBJECTIVE_R2})
+MULTI_OBJECTIVE_R3_COPY = "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY"
+MULTI_OBJECTIVES = frozenset(
+    {MULTI_OBJECTIVE, MULTI_OBJECTIVE_R2, MULTI_OBJECTIVE_R3_COPY}
+)
 SUPPORTED_OBJECTIVES = frozenset({OBJECTIVE, *MULTI_OBJECTIVES})
 PLAN = "Q-amigaos31-a4000-workbench-newshell"
 SCHEMA = "atestframework.qualified_application_lifecycle_invocation.v1"
@@ -59,6 +62,7 @@ DEFAULT_APPLICATION_SPEC = {
     OBJECTIVE: SPECS / "avail_lifecycle_pass.json",
     MULTI_OBJECTIVE: SPECS / "sort_lifecycle_pass.json",
     MULTI_OBJECTIVE_R2: SPECS / "sort_lifecycle_pass.json",
+    MULTI_OBJECTIVE_R3_COPY: SPECS / "copy_lifecycle_pass.json",
 }
 QUALIFIED_ALLOWED_COMMANDS = frozenset(
     {
@@ -84,6 +88,27 @@ MULTI_ALLOWED_COMMANDS = frozenset(
         "NewShell FROM NIL:",
     }
 )
+# R3_COPY authorises sealed C:Copy only — Sort is excluded from the grant.
+MULTI_R3_COPY_ALLOWED_COMMANDS = frozenset(
+    {
+        "C:Echo ATEST_ORACLE_OK",
+        "C:Avail",
+        "C:Copy FROM RAM:atest/lifecycle-disposable/source.bin TO RAM:atest/lifecycle-disposable/dest.bin",
+        "C:Avail >NIL:",
+        "C:Resident",
+        "NewShell",
+        "NewCLI",
+        "NewShell FROM NIL:",
+    }
+)
+
+
+def _allowed_commands_for_objective(objective_id: str) -> frozenset[str]:
+    if objective_id == MULTI_OBJECTIVE_R3_COPY:
+        return MULTI_R3_COPY_ALLOWED_COMMANDS
+    if objective_id in {MULTI_OBJECTIVE, MULTI_OBJECTIVE_R2}:
+        return MULTI_ALLOWED_COMMANDS
+    return QUALIFIED_ALLOWED_COMMANDS
 MAX_SESSION_SECONDS = 1800
 # Host-side imports that must resolve in the selected interpreter before any
 # emulator launch. AmiGent screen capture requires Pillow; Capstone is required
@@ -527,11 +552,7 @@ def _preflight_template(path: Path) -> dict[str, Any]:
         "observe_application_lifecycle",
     }:
         raise ValueError("dry target template execute operations do not match")
-    expected_commands = (
-        MULTI_ALLOWED_COMMANDS
-        if value["objective_id"] in MULTI_OBJECTIVES
-        else QUALIFIED_ALLOWED_COMMANDS
-    )
+    expected_commands = _allowed_commands_for_objective(str(value["objective_id"]))
     if set(value["allowed_commands"]) != expected_commands:
         raise ValueError("dry target template commands do not match")
     if value["max_reclaim_tolerance_bytes"] != 64:
@@ -984,11 +1005,7 @@ def run_preflight(
             q_path = out.parent / f".{out.name}.qualification-probe.json"
             q_path.parent.mkdir(parents=True, exist_ok=True)
             q_path.write_text(json.dumps(q_spec), encoding="utf-8")
-            expected_commands = (
-                MULTI_ALLOWED_COMMANDS
-                if objective in MULTI_OBJECTIVES
-                else QUALIFIED_ALLOWED_COMMANDS
-            )
+            expected_commands = _allowed_commands_for_objective(objective)
             try:
                 enforce_objective_grant_scope(
                     reg,
@@ -1023,6 +1040,10 @@ def run_preflight(
                         objective not in MULTI_OBJECTIVES
                         or set(grant.permitted_prepare_ops) == {"mkdir", "write"}
                     )
+                    and (
+                        objective != MULTI_OBJECTIVE_R3_COPY
+                        or "C:Sort" not in " ".join(grant.allowed_commands)
+                    )
                 )
             finally:
                 q_path.unlink(missing_ok=True)
@@ -1048,11 +1069,7 @@ def run_preflight(
             selected = _preflight_template(template)
             port = selected["endpoint_port"]
             config_ok = True
-            expected_commands = (
-                MULTI_ALLOWED_COMMANDS
-                if objective in MULTI_OBJECTIVES
-                else QUALIFIED_ALLOWED_COMMANDS
-            )
+            expected_commands = _allowed_commands_for_objective(objective)
             scope_ok = (
                 objective in SUPPORTED_OBJECTIVES
                 and selected["objective_id"] == objective
@@ -1072,6 +1089,10 @@ def run_preflight(
                 }
                 and set(selected["allowed_commands"]) == expected_commands
                 and selected["max_reclaim_tolerance_bytes"] == 64
+                and (
+                    objective != MULTI_OBJECTIVE_R3_COPY
+                    or "C:Sort" not in " ".join(selected["allowed_commands"])
+                )
             )
             outside_detail = "pending real registered target; harness refusal logic unit-tested"
             outside_ok = True

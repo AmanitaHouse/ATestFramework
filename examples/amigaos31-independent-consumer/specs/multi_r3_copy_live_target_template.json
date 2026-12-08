@@ -1,0 +1,31 @@
+{
+  "schema": "atestframework.qualified_live_target_template.v1",
+  "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY",
+  "registered_target": "amigaos31-a4000-r3-copy",
+  "endpoint_host": "127.0.0.1",
+  "endpoint_port": 16822,
+  "authoritative_disposition_path": ".atestframework/host-state/independent-disposable/multi-application-lifecycle-r3-copy/dry-target-disposition",
+  "permitted_capabilities": [
+    "diag.environment_qualification",
+    "lifecycle.application",
+    "obs.amiga_dos_command",
+    "sim.baseline",
+    "sim.cleanup",
+    "sim.filesystem"
+  ],
+  "permitted_execute_ops": [
+    "qualify_execution_environment",
+    "observe_application_lifecycle"
+  ],
+  "allowed_commands": [
+    "C:Echo ATEST_ORACLE_OK",
+    "C:Avail",
+    "C:Copy FROM RAM:atest/lifecycle-disposable/source.bin TO RAM:atest/lifecycle-disposable/dest.bin",
+    "C:Avail >NIL:",
+    "C:Resident",
+    "NewShell",
+    "NewCLI",
+    "NewShell FROM NIL:"
+  ],
+  "max_reclaim_tolerance_bytes": 64
+}

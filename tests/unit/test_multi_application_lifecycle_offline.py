@@ -237,3 +237,89 @@ def test_successor_objective_r2_is_admitted_offline():
         qal.DEFAULT_APPLICATION_SPEC[MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R2].name
         == "sort_lifecycle_pass.json"
     )
+
+
+def test_successor_objective_r3_copy_is_admitted_offline_without_sort():
+    import importlib
+    import sys
+
+    from tools.provision_amigaos31_disposable_target import (
+        MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY,
+        objective_grant_scope,
+    )
+
+    caps, execute_ops, commands = objective_grant_scope(
+        MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY
+    )
+    assert "lifecycle.application" in caps
+    assert "observe_application_lifecycle" in execute_ops
+    assert COPY_COMMAND_ABSOLUTE in commands
+    assert SORT_COMMAND_ABSOLUTE not in commands
+    assert not any(str(c).startswith("C:Sort") for c in commands)
+
+    cons = Path(__file__).resolve().parents[2] / "examples" / "amigaos31-independent-consumer"
+    sys.path.insert(0, str(cons))
+    qal = importlib.import_module("qualified_application_lifecycle")
+    assert MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY in qal.SUPPORTED_OBJECTIVES
+    assert (
+        qal.DEFAULT_APPLICATION_SPEC[MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY].name
+        == "copy_lifecycle_pass.json"
+    )
+    assert qal._allowed_commands_for_objective(
+        MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY
+    ) == qal.MULTI_R3_COPY_ALLOWED_COMMANDS
+    assert SORT_COMMAND_ABSOLUTE not in qal.MULTI_R3_COPY_ALLOWED_COMMANDS
+    template = json.loads(
+        (cons / "specs" / "multi_r3_copy_live_target_template.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert template["objective_id"] == MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY
+    assert set(template["allowed_commands"]) == set(qal.MULTI_R3_COPY_ALLOWED_COMMANDS)
+    assert template["max_reclaim_tolerance_bytes"] == 64
+    parsed = qal._preflight_template(
+        cons / "specs" / "multi_r3_copy_live_target_template.json"
+    )
+    assert parsed["objective_id"] == MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY
+
+    from types import SimpleNamespace
+
+    from atestframework.admit.disposable_registry import (
+        ObjectiveAuthorisationGrant,
+        TargetAdmissionError,
+    )
+    from atestframework.admit.registered_binding import enforce_objective_grant_scope
+
+    grant = ObjectiveAuthorisationGrant(
+        objective_id=MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY,
+        authorised_under="ADR-0012",
+        permitted_capabilities=caps,
+        allowed_commands=commands,
+        permitted_execute_ops=execute_ops,
+        permitted_prepare_ops=("mkdir", "write"),
+        permitted_cleanup_ops=("rmdir",),
+        max_reclaim_tolerance_bytes=64,
+    )
+    reg = SimpleNamespace(
+        machine_id="offline-r3-copy",
+        objective_grants=(grant,),
+        find_objective_grant=lambda _o: grant,
+        permitted_adapters=("disposable_lifecycle",),
+    )
+    copy_defn = load_and_validate(
+        json.loads(
+            (cons / "specs" / "copy_lifecycle_pass.json").read_text(encoding="utf-8")
+        )
+    )
+    sort_defn = load_and_validate(
+        json.loads(
+            (cons / "specs" / "sort_lifecycle_pass.json").read_text(encoding="utf-8")
+        )
+    )
+    enforce_objective_grant_scope(
+        reg, grant, copy_defn, adapter_name="disposable_lifecycle"
+    )
+    with pytest.raises(TargetAdmissionError, match="C:Sort"):
+        enforce_objective_grant_scope(
+            reg, grant, sort_defn, adapter_name="disposable_lifecycle"
+        )

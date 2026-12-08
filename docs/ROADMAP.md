@@ -604,7 +604,7 @@ ADR-0012; closed unsuccessful for this attempt):**
   acceptance to upstream maintainers.
 
 **Under `MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2` (authorised 2026-12-08;
-ADR-0012; Sort closed / Copy not provisioned):**
+ADR-0012; Sort closed / Copy not provisioned; review PR #55 merged):**
 
 - PR #54 offline gate merged (squash `ab524bc`; reviewed tree
   `2230a9728ce5abcbf5a2e7a2dbee65beca19327e`). Historical Sort `b1b6a333`
@@ -614,14 +614,24 @@ ADR-0012; Sort closed / Copy not provisioned):**
   evidence bound the consumer workload id instead of the registered machine
   id. Evidence-integrity stop rule applied; Copy not provisioned. Record:
   [`discovery/multi-application-lifecycle-validation-r2.md`](discovery/multi-application-lifecycle-validation-r2.md).
-- Narrow adapter correction (registered machine_id on artefact bindings) is
-  retained on the review branch and was **not** used to retry Sort or consume
-  the second target. Tolerance remains **64**.
+- PR #55 merged (squash `1addea5`; reviewed tree
+  `8d7ac2861b76ef04e009ee784524136c108dc4fe`): coherent registered-machine
+  lifecycle identity contract and distinct-identity offline gate. Historical
+  R2 Sort evidence and REJECTED acceptance preserved without rewrite.
+  Tolerance remains **64**.
+
+**Under `MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY` (authorised
+2026-12-08; ADR-0012; Copy-only):**
+
+- One fresh ADR-0015 disposable; sealed `C:Copy` only; no Sort under this
+  objective. Plan:
+  [`discovery/multi-application-lifecycle-validation-r3-copy-plan.md`](discovery/multi-application-lifecycle-validation-r3-copy-plan.md).
+- Formal Sort acceptance remains outstanding separately.
 
 **Remaining in Phase 5:**
-- Review and (only with further authorisation) merge the R2 review PR; any
-  further multi-application live attempt requires a new authorised objective.
-  Isolated-guest onboarding and FreeArgs live validation remain deferred.
+- Complete R3_COPY live validation and (only with further authorisation) merge
+  its review PR. Isolated-guest onboarding and FreeArgs live validation remain
+  deferred.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.
