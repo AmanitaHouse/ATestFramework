@@ -1,0 +1,15 @@
+{
+  "amigaos31-a4000-qualified-1_disposition": "TAINTED",
+  "amigaos31-a4000-qualified-2_disposition": "TAINTED",
+  "historical_runs_preserved": [
+    "4398759e",
+    "d843fcbc"
+  ],
+  "protected_after_count": 3,
+  "protected_before_count": 3,
+  "protected_records_unchanged": true,
+  "qualified_3_disposition": "CLEAN",
+  "recorded_at": "2026-12-08T00:17:48Z",
+  "tolerance_bytes": 64,
+  "winuae_process_count": 0
+}

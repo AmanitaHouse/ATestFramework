@@ -1,0 +1,19 @@
+{
+  "disposition": "CLEAN",
+  "incomplete_run_ids": [],
+  "operator_confirmed": false,
+  "reason": "initialised at registration",
+  "recovery_evidence_path": "",
+  "recovery_requirements": [],
+  "recovery_verified": false,
+  "registration_binding": {
+    "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-3\\disposition",
+    "initialised_at": "2026-12-08T00:17:28Z",
+    "machine_id": "amigaos31-a4000-qualified-3",
+    "registered_at": "2026-12-08T00:17:27Z",
+    "registry_root": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\target-registry"
+  },
+  "taint_run_id": "",
+  "target_id": "amigaos31-a4000-qualified-3",
+  "updated_at": "2026-12-08T00:17:28.011705+00:00"
+}

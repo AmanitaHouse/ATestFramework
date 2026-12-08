@@ -1,8 +1,13 @@
 # Qualified application lifecycle validation — live plan
 
-> **Status:** Authorised (2026-12-08). Objective
-> `QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION` under ADR-0012. Bounded ADR-0015
-> adoption unchanged. This is a validation objective using the corrected
+> **Status:** Complete (2026-12-08). Live qualified-environment acceptance
+> **`FUNCTIONAL_PASS`** on `amigaos31-a4000-qualified-3`. Record:
+> [`qualified-application-lifecycle-validation.md`](qualified-application-lifecycle-validation.md).
+> Focused PR returned for merge review — do **not** merge without explicit
+> operator authorisation.
+>
+> Objective `QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION` under ADR-0012.
+> Bounded ADR-0015 adoption unchanged. Validation used the corrected
 > measurement boundary from PR #48 (`main` `4db4fe3`, tree == `69b1e17`); it is
 > not a standalone memory investigation or architectural redesign.
 >

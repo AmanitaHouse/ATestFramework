@@ -529,27 +529,29 @@ complete but unsuccessful / demonstration incomplete):**
   `c8d3629` corrects the boundary offline. It does not retrospectively pass the
   live run, clear either `TAINTED` hold or qualify the environment.
 
-**Under `QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION` (authorised 2026-12-08;
+**Under `QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION` (complete 2026-12-08;
 ADR-0012; ADR-0015 bounded adoption unchanged):**
 
 - PR #48 squash-merged → `main` `4db4fe3` (tree == reviewed `69b1e17`). Prior
   acceptance objective remains authentic **`REJECTED`**; runs `4398759e` /
   `d843fcbc` and both `TAINTED` holds are preserved without reclassification.
-- Validation objective: one fresh disposable AmigaOS 3.1 A4000 target; empty
-  qualification prepare; corrected equivalent-state initialisation assessment;
-  five qualification cycles; application-ready baseline; `C:Avail` acceptance
-  at 64 bytes. Plan:
-  [`discovery/qualified-application-lifecycle-validation-plan.md`](discovery/qualified-application-lifecycle-validation-plan.md).
-- Offline gate before provision: missing-`RAM:atest` cleanup must establish
-  parent absence via a successful `RAM:` listing and must not list a
-  nonexistent parent; genuine missing-directory regressions required.
+- Offline gates: nested missing-`RAM:atest` absence via successful `RAM:`
+  listing; genuine missing-directory regressions; empty-prepare handoff;
+  installed-wheel preflight. Execution revision `f92cff2`.
+- Live target `amigaos31-a4000-qualified-3` :16814: equivalent-state init
+  retained exactly Chip `1,040` / Fast `320` / total `1,360`; five cycles
+  stable within 64 bytes; application-ready baseline established once;
+  `C:Avail` application **PASS** with Stage 8 reclaim delta 0; disposition
+  **CLEAN**; teardown verified. Qualified-environment acceptance
+  **`FUNCTIONAL_PASS`**. Record:
+  [`discovery/qualified-application-lifecycle-validation.md`](discovery/qualified-application-lifecycle-validation.md).
+- The unidentified first-use allocation remains unidentified and is not
+  legitimised by the qualified application pass.
 
 **Remaining in Phase 5:**
-- Complete the authorised validation objective and return a focused PR for
-  merge review (do not merge without authorisation).
-- After a trustworthy qualified-environment acceptance result, consider
-  substantive application testing (for example ApolloExplorer) under a
-  separate authorised objective.
+- Merge the validation PR only after explicit operator authorisation.
+- Consider substantive ApolloExplorer application testing under a separate
+  authorised objective.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.

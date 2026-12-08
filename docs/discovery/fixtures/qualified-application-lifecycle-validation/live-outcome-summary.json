@@ -1,0 +1,181 @@
+{
+  "application": {
+    "cleanup": "CLEAN",
+    "evidence_completeness": "COMPLETE",
+    "functional": "PASS",
+    "infrastructure": "COMPLETED",
+    "reclaim_note": "Stage 8 final free_bytes matched the sealed application-ready baseline (delta 0 within unchanged 64-byte tolerance).",
+    "run_id": "cc42b040-cbb5-4e95-b6c4-61999e6acafe",
+    "tainted": false
+  },
+  "application_ready_baseline": {
+    "cold_baseline": {
+      "chip_free": 2027528,
+      "fast_free": 7528872,
+      "total_free": 9556400
+    },
+    "content_digest": "2e5f21575d1f41c57c561d6ff247942618f958d84794ba5bfbbf3a3ac3633696",
+    "established_once": true,
+    "observation_source": "fresh_live_reading",
+    "qualification_evidence_digest": "34d7e9bdae5397bc6566a5028f1a851386d4b786bf818820bdbc13cef8614f5d",
+    "qualification_evidence_id": "29ae734d-a8ea-43a3-9828-5e3de3425c91:qualification",
+    "reading": {
+      "chip_free": 2026488,
+      "fast_free": 7528552,
+      "total_free": 9555040
+    }
+  },
+  "application_run_id": "cc42b040-cbb5-4e95-b6c4-61999e6acafe",
+  "cold_start_comparison": {
+    "cold": {
+      "chip_free": 2027528,
+      "fast_free": 7528872,
+      "total_free": 9556400
+    },
+    "delta": {
+      "chip_free": -1040,
+      "fast_free": -320,
+      "total_free": -1360
+    },
+    "final": {
+      "chip_free": 2026488,
+      "chip_largest": 2026288,
+      "fast_free": 7528552,
+      "fast_largest": 7512024,
+      "total_free": 9555040
+    },
+    "independent": true,
+    "profile_initialisation_signature_subtracted": false,
+    "verdict": "REJECT"
+  },
+  "disposition_and_teardown": {
+    "disposition": "CLEAN",
+    "teardown_verified": true
+  },
+  "endpoint": "127.0.0.1:16814",
+  "exit_code": 0,
+  "expected_git_commit": "f92cff24e5668bf8af7557cdf4b9d44ca0d0cf1f",
+  "initialisation_accounting": {
+    "after_initialisation": {
+      "chip_free": 2026488,
+      "fast_free": 7528552,
+      "total_free": 9555040
+    },
+    "branch": "reference_signature",
+    "classification": "Owner unidentified; stability demonstrated where supported; legitimacy not established.",
+    "cold": {
+      "chip_free": 2027528,
+      "fast_free": 7528872,
+      "total_free": 9556400
+    },
+    "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+    "reference_signature": {
+      "chip_free": 1040,
+      "fast_free": 320,
+      "total_free": 1360
+    },
+    "reference_signature_is_reclaim_allowance": false,
+    "retained": {
+      "chip_free": 1040,
+      "fast_free": 320,
+      "total_free": 1360
+    },
+    "signature_reproducible": true,
+    "tolerance_bytes": 64,
+    "verdict": "ACCEPT",
+    "zero_retention": false
+  },
+  "machine_id": "amigaos31-a4000-qualified-3",
+  "note": "Qualified-environment FUNCTIONAL_PASS does not legitimise the unidentified first-use allocation.",
+  "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
+  "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+  "protected_records_unchanged": true,
+  "qualification": {
+    "classification": "Owner unidentified; stability demonstrated where supported; legitimacy not established.",
+    "cycles_supplied": 5,
+    "minimum_cycles": 5,
+    "reason": "",
+    "stability": {
+      "cycles": [
+        {
+          "cumulative": {
+            "chip_free": 0,
+            "fast_free": 0,
+            "total_free": 0
+          },
+          "cycle": 1,
+          "per_cycle": {
+            "chip_free": 0,
+            "fast_free": 0,
+            "total_free": 0
+          }
+        },
+        {
+          "cumulative": {
+            "chip_free": 0,
+            "fast_free": 24,
+            "total_free": 24
+          },
+          "cycle": 2,
+          "per_cycle": {
+            "chip_free": 0,
+            "fast_free": 24,
+            "total_free": 24
+          }
+        },
+        {
+          "cumulative": {
+            "chip_free": 0,
+            "fast_free": 0,
+            "total_free": 0
+          },
+          "cycle": 3,
+          "per_cycle": {
+            "chip_free": 0,
+            "fast_free": -24,
+            "total_free": -24
+          }
+        },
+        {
+          "cumulative": {
+            "chip_free": 0,
+            "fast_free": 0,
+            "total_free": 0
+          },
+          "cycle": 4,
+          "per_cycle": {
+            "chip_free": 0,
+            "fast_free": 0,
+            "total_free": 0
+          }
+        },
+        {
+          "cumulative": {
+            "chip_free": 0,
+            "fast_free": 24,
+            "total_free": 24
+          },
+          "cycle": 5,
+          "per_cycle": {
+            "chip_free": 0,
+            "fast_free": 24,
+            "total_free": 24
+          }
+        }
+      ],
+      "cycles_supplied": 5,
+      "failures": [],
+      "minimum_cycles": 5,
+      "statement": "Stability shows repeatability only; it does not show legitimacy.",
+      "tolerance_bytes": 64,
+      "verdict": "STABLE"
+    },
+    "verdict": "ACCEPT"
+  },
+  "qualification_run_id": "29ae734d-a8ea-43a3-9828-5e3de3425c91",
+  "scope": "qualified_environment",
+  "session_id": "disposable-amigaos31-a4000-qualified-3-f9e85b978429",
+  "teardown_verified": true,
+  "verdict": "FUNCTIONAL_PASS",
+  "wheel_sha256": "09296bda3821b72203ef3868af43e7f6405257bb00fae34e3d517c4d84780c2c"
+}

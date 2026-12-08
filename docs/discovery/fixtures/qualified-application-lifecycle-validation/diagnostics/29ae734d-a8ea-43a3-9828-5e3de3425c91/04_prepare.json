@@ -1,0 +1,97 @@
+{
+  "name": "prepare",
+  "note": "",
+  "payload": {
+    "free_bytes": 9556400,
+    "owned_paths": [],
+    "paths": [],
+    "phase": "prepare",
+    "reclamation_diagnostic": {
+      "artefacts": [
+        {
+          "artefact_id": "art-reclamation_diagnostic-bc6b43eda756331e",
+          "content_digest": "1cf78baf023fb6144d77c831bdaf3122a6797c1b40ed8747fc112469c1292ac4",
+          "stage": "prepare"
+        }
+      ],
+      "diagnostic_only": true,
+      "schema": "atestframework.environment_qualification.v1",
+      "stage": "prepare",
+      "timeline": [
+        {
+          "chip_free": 2027528,
+          "chip_largest": 2027040,
+          "delta_from_baseline": 0,
+          "delta_from_previous": null,
+          "error": null,
+          "fast_free": 7528872,
+          "fast_largest": 7512024,
+          "kind": "full",
+          "label": "P0_after_baseline",
+          "seq": 1,
+          "total_free": 9556400
+        },
+        {
+          "chip_free": 2027528,
+          "chip_largest": 2027040,
+          "delta_from_baseline": 0,
+          "delta_from_previous": 0,
+          "error": null,
+          "fast_free": 7528872,
+          "fast_largest": 7512024,
+          "kind": "light",
+          "label": "P1_settling#1",
+          "seq": 2,
+          "total_free": 9556400
+        },
+        {
+          "chip_free": 2027528,
+          "chip_largest": 2027040,
+          "delta_from_baseline": 0,
+          "delta_from_previous": 0,
+          "error": null,
+          "fast_free": 7528872,
+          "fast_largest": 7512024,
+          "kind": "light",
+          "label": "P1_settling#2",
+          "seq": 3,
+          "total_free": 9556400
+        },
+        {
+          "chip_free": 2027528,
+          "chip_largest": 2027040,
+          "delta_from_baseline": 0,
+          "delta_from_previous": 0,
+          "error": null,
+          "fast_free": 7528872,
+          "fast_largest": 7512024,
+          "kind": "light",
+          "label": "P1_settling#3",
+          "seq": 4,
+          "total_free": 9556400
+        },
+        {
+          "chip_free": 2027528,
+          "chip_largest": 2027040,
+          "delta_from_baseline": 0,
+          "delta_from_previous": 0,
+          "error": null,
+          "fast_free": 7528872,
+          "fast_largest": 7512024,
+          "kind": "full",
+          "label": "P5_after_prepare",
+          "seq": 5,
+          "total_free": 9556400
+        }
+      ]
+    },
+    "workspace_parent": {
+      "events": [],
+      "leaf_events": [],
+      "owned": false,
+      "ownership_unestablished": [],
+      "path": "RAM:atest"
+    }
+  },
+  "stage": 4
+}

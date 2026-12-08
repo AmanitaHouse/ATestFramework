@@ -1,0 +1,20 @@
+{
+  "free_bytes": 9555040,
+  "markers": {
+    "live_baseline_artefact_id": "art-baseline_observation-db1fd0669bf01575",
+    "live_baseline_content_digest": "e4956b15ee307a0fdf81eb04cf27c5e0544d8bcdba45736b3ca3c1e2dde07394",
+    "live_baseline_observed_at_utc": "2026-12-08T00:21:55Z",
+    "live_baseline_observer": "sysinfo.total_free",
+    "live_baseline_provenance_source": "registered_disposable_current_run",
+    "live_baseline_provenance_tier": "observed",
+    "live_baseline_run_id": "cc42b040-cbb5-4e95-b6c4-61999e6acafe",
+    "live_baseline_session_id": "disposable-amigaos31-a4000-qualified-3-f9e85b978429",
+    "live_baseline_target_id": "amigaos31-a4000-qualified-3",
+    "live_current_run_observation": true
+  },
+  "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
+  "run_id": "cc42b040-cbb5-4e95-b6c4-61999e6acafe",
+  "schema": "atestframework.live_baseline_admission.v1",
+  "session_id": "disposable-amigaos31-a4000-qualified-3-f9e85b978429",
+  "target_id": "amigaos31-a4000-qualified-3"
+}

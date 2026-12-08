@@ -1,0 +1,357 @@
+{
+  "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
+  "execution_revision": "f92cff24e5668bf8af7557cdf4b9d44ca0d0cf1f",
+  "wheel_sha256": "09296bda3821b72203ef3868af43e7f6405257bb00fae34e3d517c4d84780c2c",
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "4a4ad875c3d08bffd500390af6c4148a4a38ea20f65c16954d14512756a86307",
+      "size": 749,
+      "sources": [
+        {
+          "kind": "authored",
+          "path": "docs/discovery/fixtures/qualified-application-lifecycle-validation/README.md"
+        }
+      ]
+    },
+    {
+      "path": "diagnostics/29ae734d-a8ea-43a3-9828-5e3de3425c91/03_baseline.json",
+      "sha256": "ea733f119bbf084c1f9618d540834c2c0bda64c23081d4c4e07e4479c8e1b18c",
+      "size": 874,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/29ae734d-a8ea-43a3-9828-5e3de3425c91/evidence/03_baseline.json",
+          "sha256": "b77a943f3c74db6748ec3aa4a0f05139b2d538976b21c35d967d721f4f0dd71c",
+          "size": 874
+        }
+      ]
+    },
+    {
+      "path": "diagnostics/29ae734d-a8ea-43a3-9828-5e3de3425c91/04_prepare.json",
+      "sha256": "5b753b6c5924d6907e88c2a4a6fe8a52dfa73d9d269982d9444b21c8684ac063",
+      "size": 2601,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/29ae734d-a8ea-43a3-9828-5e3de3425c91/evidence/04_prepare.json",
+          "sha256": "3b7b3a74130e3de7c4a937f77cc45b01b718c318dc614b1a09e69134b5ac3dc5",
+          "size": 2601
+        }
+      ]
+    },
+    {
+      "path": "diagnostics/29ae734d-a8ea-43a3-9828-5e3de3425c91/05_execute.json",
+      "sha256": "b0823dcb50257f146d38ba4ff351272510b640f5d015b6408b52a510425b9991",
+      "size": 49098,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/29ae734d-a8ea-43a3-9828-5e3de3425c91/evidence/05_execute.json",
+          "sha256": "d4eae8211300bebda095d1bc0a401ed15bf84afc7fc51c21208985f24e7b9aca",
+          "size": 49098
+        }
+      ]
+    },
+    {
+      "path": "diagnostics/29ae734d-a8ea-43a3-9828-5e3de3425c91/08_cleanup.json",
+      "sha256": "cb2cf531006fe26e89cf1e3995a88fa187d0d5239bf7ed99a59ab61a56aa9d63",
+      "size": 53843,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/29ae734d-a8ea-43a3-9828-5e3de3425c91/evidence/08_cleanup.json",
+          "sha256": "11777d5084a6a28c8e1e88b715935f5aec58ba1eeab11d10c142e9c8dadd13e8",
+          "size": 53843
+        }
+      ]
+    },
+    {
+      "path": "diagnostics/29ae734d-a8ea-43a3-9828-5e3de3425c91/live_baseline_admission.json",
+      "sha256": "43d6dee96b15a352a850751738ee9501a5bc8999c4d5c5858e2d3c0c653ba5f7",
+      "size": 1016,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/29ae734d-a8ea-43a3-9828-5e3de3425c91/evidence/live_baseline_admission.json",
+          "sha256": "7ed30f1439f102c39e0db435a39ac88223e80ea6c6a86d033353faa407ca06d4",
+          "size": 1016
+        }
+      ]
+    },
+    {
+      "path": "diagnostics/cc42b040-cbb5-4e95-b6c4-61999e6acafe/03_baseline.json",
+      "sha256": "5d63c1c575acec1efa3b5189607f14eff1044483abfce60228304acf8631363d",
+      "size": 874,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/cc42b040-cbb5-4e95-b6c4-61999e6acafe/evidence/03_baseline.json",
+          "sha256": "910329134bbf4b1730e21b5172132ed2c24be6ab5d9caf524f70e6d8eb12bd0b",
+          "size": 874
+        }
+      ]
+    },
+    {
+      "path": "diagnostics/cc42b040-cbb5-4e95-b6c4-61999e6acafe/04_prepare.json",
+      "sha256": "6fbaf50911bfffe6e3636c4f4ab6058813496fb6c959906a4c68b32e64402f0d",
+      "size": 941,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/cc42b040-cbb5-4e95-b6c4-61999e6acafe/evidence/04_prepare.json",
+          "sha256": "54212698787089d92fbda1cdc0bf4dea250769fe9509205bf0013be446f39480",
+          "size": 941
+        }
+      ]
+    },
+    {
+      "path": "diagnostics/cc42b040-cbb5-4e95-b6c4-61999e6acafe/05_execute.json",
+      "sha256": "f119bd261e1fa87350f54c2650796fcab86773b3255bbb687e0c692449fce863",
+      "size": 4106,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/cc42b040-cbb5-4e95-b6c4-61999e6acafe/evidence/05_execute.json",
+          "sha256": "b3e54fb729e493e15c789af724771a6e7ca033f8f113604122f12df550988ced",
+          "size": 4106
+        }
+      ]
+    },
+    {
+      "path": "diagnostics/cc42b040-cbb5-4e95-b6c4-61999e6acafe/08_cleanup.json",
+      "sha256": "5be42aed0154f31b31d387ab5970825942b3f1df4014858c7fe589ed6eda05c2",
+      "size": 1012,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/cc42b040-cbb5-4e95-b6c4-61999e6acafe/evidence/08_cleanup.json",
+          "sha256": "2a7ce5c81b6716243780e5eeed8e66558b24666c3c29fc415bf7f2035cf19e76",
+          "size": 1012
+        }
+      ]
+    },
+    {
+      "path": "diagnostics/cc42b040-cbb5-4e95-b6c4-61999e6acafe/application_ready_baseline_admission.json",
+      "sha256": "a10c94faf360f4849f2ef34d462bab8d52c2e0366a54071030ae51d2562f29aa",
+      "size": 10521,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/cc42b040-cbb5-4e95-b6c4-61999e6acafe/evidence/application_ready_baseline_admission.json",
+          "sha256": "d092cb7267e7f4041efdaff2d63baa76ddde2c9327474c8164b9534f02ce2908",
+          "size": 10521
+        }
+      ]
+    },
+    {
+      "path": "diagnostics/cc42b040-cbb5-4e95-b6c4-61999e6acafe/live_baseline_admission.json",
+      "sha256": "bae19c96f7ced4e6388537de18e7bc8a319035decc7848b1dc0e51cbaadb81f2",
+      "size": 1016,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/cc42b040-cbb5-4e95-b6c4-61999e6acafe/evidence/live_baseline_admission.json",
+          "sha256": "21baf6629395d44d0fced7a67ed0294a2b548529bd3e8f81c491102a416a9cac",
+          "size": 1016
+        }
+      ]
+    },
+    {
+      "path": "dispositions/amigaos31-a4000-qualified-3.json",
+      "sha256": "4334e3d0e3a94a1b902d0f39b9f55b9ed9b13aaabded688b81d4c52ba37bdbb3",
+      "size": 795,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/targets/amigaos31-a4000-qualified-3.json",
+          "sha256": "dfd4d84b7af54c87acc84c0268bcf4f7313ed1628e9e266edd0479edb7934329",
+          "size": 795
+        }
+      ]
+    },
+    {
+      "path": "live-outcome-summary.json",
+      "sha256": "275d3cdbad99df692cb83cf001b1e492b8d748650c3fe5a6d17527b4034cedc8",
+      "size": 5248,
+      "sources": [
+        {
+          "kind": "derived",
+          "path": ".atestframework/host-state/independent-disposable/qualified-application-lifecycle-validation/summary-amigaos31-a4000-qualified-3.json",
+          "sha256": "2d207ea38f942fb0c6a56d657e6b4bc60fc73c378c4c614f599204d5aaba21ff",
+          "size": 1931764
+        }
+      ]
+    },
+    {
+      "path": "preflight-dry-run.json",
+      "sha256": "ff45e377c674ac2388ed1acab573a56660acff35d786e7dc19ff28b44968e52d",
+      "size": 11062,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/qualified-application-lifecycle-validation/preflight-dry-run.json",
+          "sha256": "8e34678727c1beabe7969459bc31d53d1baeafc2b60d116894cbe6ab35b9112f",
+          "size": 12094
+        }
+      ]
+    },
+    {
+      "path": "preflights/amigaos31-a4000-qualified-3.json",
+      "sha256": "5e8f50ac5b97ebddd299fdcdc9f8f23ab529254f5ca98b2e21ec59254083eb46",
+      "size": 12217,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/qualified-application-lifecycle-validation/preflight-amigaos31-a4000-qualified-3.json",
+          "sha256": "e103776fbca9c2ce20d0f2e30b8b2cd4b7b7b650cacb332bedaeab7765f8be42",
+          "size": 13263
+        }
+      ]
+    },
+    {
+      "path": "preservation/protected-state-comparison.json",
+      "sha256": "336010dd3068b20fe9c31ed75894c19fee5302dc39ab51e8fa056b856852968d",
+      "size": 417,
+      "sources": [
+        {
+          "kind": "derived",
+          "path": ".atestframework/host-state/independent-disposable/qualified-application-lifecycle-validation/summary-amigaos31-a4000-qualified-3.json",
+          "sha256": "2d207ea38f942fb0c6a56d657e6b4bc60fc73c378c4c614f599204d5aaba21ff",
+          "size": 1931764
+        }
+      ]
+    },
+    {
+      "path": "provenance/amigaos31-a4000-qualified-3.json",
+      "sha256": "9ac1e22683a20fcd29f83b857ce32dce61fb7c2191cce747b0376deda2fb8c4f",
+      "size": 3998,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/target-registry/targets/amigaos31-a4000-qualified-3.json",
+          "sha256": "a6cbac35099a25e839624672a2f2200b6f0150eeaaaf9a9434960f4f67634901",
+          "size": 4112
+        }
+      ]
+    },
+    {
+      "path": "runs/29ae734d-a8ea-43a3-9828-5e3de3425c91/result.json",
+      "sha256": "6b318470888784f07620a863105d08752c2b1254e2b5268024c31f703ef07e15",
+      "size": 1487,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/29ae734d-a8ea-43a3-9828-5e3de3425c91/result.json",
+          "sha256": "0b44dd792d062d44e18db9439d50e55a7f666d13a8a66fc08f3d36254cc408da",
+          "size": 1487
+        }
+      ]
+    },
+    {
+      "path": "runs/blocked-probes/blocked-225043fa-036d-4f8b-b2a3-a5b57228db1f/result.json",
+      "sha256": "ba071d9121da7707893b6b8d9ec0181eb187968a47e0f66024a68b91bdf56b6e",
+      "size": 2130,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/blocked-225043fa-036d-4f8b-b2a3-a5b57228db1f/result.json",
+          "sha256": "12966b3f4ade835dbe4f3d9190b7434a627591788905e1b50d49bf6cfc354c7c",
+          "size": 2130
+        }
+      ]
+    },
+    {
+      "path": "runs/blocked-probes/blocked-47b03b83-238e-4ce7-ae68-8571776444d3/result.json",
+      "sha256": "624f8db5ff63b77874188539fe3a70708301d7a20e65f06de8828f8a0a1f585d",
+      "size": 2120,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/blocked-47b03b83-238e-4ce7-ae68-8571776444d3/result.json",
+          "sha256": "4a8ab4438da312739d18b2c2d4edb5cb6d713b21029f578e7362b748ad6682f4",
+          "size": 2120
+        }
+      ]
+    },
+    {
+      "path": "runs/blocked-probes/blocked-6706e721-fad1-4e00-8fbe-8ba858da4bfc/result.json",
+      "sha256": "e046ae7687220e42544cc5e896d7b2e2e0130ae2ce8264bbce721b2d3659965f",
+      "size": 2120,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/blocked-6706e721-fad1-4e00-8fbe-8ba858da4bfc/result.json",
+          "sha256": "2b08414fb1f733b5d84b4f6fd0a2e95bcee159f09c75fe8b4b506eaf7cf0bab2",
+          "size": 2120
+        }
+      ]
+    },
+    {
+      "path": "runs/cc42b040-cbb5-4e95-b6c4-61999e6acafe/result.json",
+      "sha256": "0ebff07e2d248873fd3463533614b2779cc7a5aa7aa9a667bf2c714e76ce6ee3",
+      "size": 1477,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/amigaos31-a4000-qualified-3/disposition/runs/cc42b040-cbb5-4e95-b6c4-61999e6acafe/result.json",
+          "sha256": "725cb72bafbfbc19dbe581a98c23b8f7e61aa3c5923cf0a700884a1b9e6ee483",
+          "size": 1477
+        }
+      ]
+    },
+    {
+      "path": "sessions/disposable-amigaos31-a4000-qualified-3-f9e85b978429.json",
+      "sha256": "d209ba29150b7c048d8a296ea1ea7618933865439135f81c0c4ff17649133ebb",
+      "size": 2567,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/sessions/disposable-amigaos31-a4000-qualified-3-f9e85b978429.json",
+          "sha256": "5da050697365a8c640d6ea46179f5c49fe965b39d2c9e09a1e6fc630f4ec0255",
+          "size": 2714
+        }
+      ]
+    },
+    {
+      "path": "summaries/amigaos31-a4000-qualified-3.json",
+      "sha256": "5cb0e8ebf7ffb4c64160b0441c6aba603aabc5cc4dfe6e7fabd76e51527fa16e",
+      "size": 1882510,
+      "sources": [
+        {
+          "kind": "sanitised_copy",
+          "path": ".atestframework/host-state/independent-disposable/qualified-application-lifecycle-validation/summary-amigaos31-a4000-qualified-3.json",
+          "sha256": "2d207ea38f942fb0c6a56d657e6b4bc60fc73c378c4c614f599204d5aaba21ff",
+          "size": 1931764
+        }
+      ]
+    }
+  ],
+  "source_digests": [
+    {
+      "path": "src/atestframework/adapt/amigent/disposable_lifecycle_adapter.py",
+      "sha256": "867c7166caaca5b1107b49c8b9cedd148f6cf18f279ecda46ca1df3352253a08",
+      "size": 101257
+    },
+    {
+      "path": "examples/amigaos31-independent-consumer/qualified_application_lifecycle.py",
+      "sha256": "f8e906f557943baa783e7d0b48c09a0e324a42b6773f8bba801d2280204abea2",
+      "size": 61478
+    },
+    {
+      "path": "examples/amigaos31-independent-consumer/specs/environment_qualification.json",
+      "sha256": "3629aeed349f84ca8acfe21cdda66b87e82b2b757b78c74d0673d84405496120",
+      "size": 1365
+    },
+    {
+      "path": "examples/amigaos31-independent-consumer/specs/avail_lifecycle_pass.json",
+      "sha256": "3f3d00105465d488276cbd28227fb711ce23559fbdeb08b15da14fe95ad7c8d5",
+      "size": 1474
+    },
+    {
+      "path": "docs/discovery/qualified-application-lifecycle-validation-plan.md",
+      "sha256": "0a5a6a069a8edb1c81a274c04e0a12ee0429b1dd1a24bd233346ddf9eac8ed72",
+      "size": 7724
+    }
+  ]
+}
