@@ -161,6 +161,29 @@ def evaluate_assertions(
             )
             if not ok:
                 return False, f"avail_memory_table_valid: {detail}"
+        elif a.kind == "file_bytes_equals":
+            path = str(a.args.get("path", ""))
+            stored = getattr(view, "last_file_bytes", None) or {}
+            actual = stored.get(path)
+            if actual is None:
+                return False, f"file_bytes_equals: no retrieved bytes for {path!r}"
+            if "data_hex" in a.args:
+                try:
+                    expected = bytes.fromhex(str(a.args["data_hex"]))
+                except ValueError:
+                    return False, "file_bytes_equals: invalid data_hex"
+            else:
+                expected = str(a.args.get("value", "")).encode("iso-8859-1")
+            if actual != expected:
+                if len(actual) != len(expected):
+                    return False, (
+                        f"file_bytes_equals: {path} length {len(actual)} "
+                        f"!= expected {len(expected)}"
+                    )
+                return False, (
+                    f"file_bytes_equals: {path} content mismatch "
+                    f"(length {len(actual)})"
+                )
         else:
             ext = get_assertion(a.kind)
             if ext is None:

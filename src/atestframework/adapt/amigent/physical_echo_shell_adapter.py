@@ -249,6 +249,7 @@ class PhysicalEchoShellAdapter:
             last_output=self.last_output,
             scratch_used_bytes=self.scratch_used_bytes,
             last_rc=self.last_rc,
+            last_file_bytes=dict(getattr(self, "last_file_bytes", {}) or {}),
         )
 
     def verify_cleanup(self, baseline: BaselineSnapshot) -> tuple[bool, list[str]]:

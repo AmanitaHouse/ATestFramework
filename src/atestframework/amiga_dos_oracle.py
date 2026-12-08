@@ -30,10 +30,36 @@ ORACLE_CAPTURE_CEILING_BYTES = 32
 AVAIL_COMMAND_ABSOLUTE = "C:Avail"
 AVAIL_CAPTURE_CEILING_BYTES = 512
 
+# Sealed multi-application lifecycle utilities (MULTI_APPLICATION_LIFECYCLE_VALIDATION).
+# Exact command text only — no argument expansion or unrestricted EXEC.
+DISPOSABLE_LIFECYCLE_SESSION_PATH = "RAM:atest/lifecycle-disposable/"
+SORT_UNSORTED_PATH = DISPOSABLE_LIFECYCLE_SESSION_PATH + "unsorted.txt"
+SORT_SORTED_PATH = DISPOSABLE_LIFECYCLE_SESSION_PATH + "sorted.txt"
+COPY_SOURCE_PATH = DISPOSABLE_LIFECYCLE_SESSION_PATH + "source.bin"
+COPY_DEST_PATH = DISPOSABLE_LIFECYCLE_SESSION_PATH + "dest.bin"
+SORT_COMMAND_ABSOLUTE = (
+    f"C:Sort FROM {SORT_UNSORTED_PATH} TO {SORT_SORTED_PATH}"
+)
+COPY_COMMAND_ABSOLUTE = (
+    f"C:Copy FROM {COPY_SOURCE_PATH} TO {COPY_DEST_PATH}"
+)
+# Independent host oracles (byte-identical destination checks).
+SORT_FIXTURE_BYTES = b"delta\nalpha\ncharlie\nbravo\n"
+SORT_EXPECTED_BYTES = b"alpha\nbravo\ncharlie\ndelta\n"
+COPY_FIXTURE_BYTES = bytes(range(32))  # 0x00..0x1f; Latin-1 round-trip safe
+FILE_UTILITY_CAPTURE_CEILING_BYTES = 64
+FILE_UTILITY_COMMANDS = frozenset(
+    {
+        SORT_COMMAND_ABSOLUTE,
+        COPY_COMMAND_ABSOLUTE,
+    }
+)
+
 ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS = frozenset(
     {
         ORACLE_COMMAND_ABSOLUTE,
         AVAIL_COMMAND_ABSOLUTE,
+        *FILE_UTILITY_COMMANDS,
     }
 )
 
@@ -287,3 +313,20 @@ def require_admitted_disposable_lifecycle_command(command: str) -> str:
             f"allowlist {sorted(ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS)}"
         )
     return command
+
+
+def evaluate_file_utility_capture(
+    raw: str | bytes, rc: int | None
+) -> tuple[bool, str]:
+    """Route success for sealed Sort/Copy: require rc 0; ignore stdout body."""
+    if rc is None:
+        return False, "return code not recorded"
+    if rc != ORACLE_RC:
+        return False, f"rc {rc!r} != {ORACLE_RC}"
+    if isinstance(raw, (bytes, bytearray)) and len(raw) > FILE_UTILITY_CAPTURE_CEILING_BYTES:
+        return False, f"capture exceeds ceiling {FILE_UTILITY_CAPTURE_CEILING_BYTES}"
+    if isinstance(raw, str) and len(raw.encode("iso-8859-1", errors="replace")) > (
+        FILE_UTILITY_CAPTURE_CEILING_BYTES
+    ):
+        return False, f"capture exceeds ceiling {FILE_UTILITY_CAPTURE_CEILING_BYTES}"
+    return True, "file utility rc==0"

@@ -1,0 +1,67 @@
+{
+  "id": "amigaos31.multi.copy_lifecycle",
+  "description": "Bounded genuine AmigaOS 3.1 C:Copy lifecycle with independent destination-byte oracle on an independently admitted disposable target.",
+  "environment": "workbench",
+  "required_capabilities": [
+    "lifecycle.application",
+    "obs.amiga_dos_command",
+    "sim.baseline",
+    "sim.cleanup",
+    "sim.filesystem"
+  ],
+  "resources": {
+    "min_free_bytes": 1048576,
+    "max_scratch_bytes": 65536
+  },
+  "safety": {
+    "write_scope": "ram_volatile",
+    "allow_unclassified_writes": false
+  },
+  "prepare": [
+    {
+      "op": "mkdir",
+      "path": "RAM:atest/lifecycle-disposable/"
+    },
+    {
+      "op": "write",
+      "path": "RAM:atest/lifecycle-disposable/source.bin",
+      "data_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    }
+  ],
+  "execute": [
+    {
+      "op": "observe_application_lifecycle",
+      "command": "C:Copy FROM RAM:atest/lifecycle-disposable/source.bin TO RAM:atest/lifecycle-disposable/dest.bin"
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "file_bytes_equals",
+      "path": "RAM:atest/lifecycle-disposable/dest.bin",
+      "data_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    }
+  ],
+  "evidence": [
+    {
+      "kind": "stdout"
+    },
+    {
+      "kind": "application_lifecycle"
+    },
+    {
+      "kind": "baseline"
+    }
+  ],
+  "cleanup": [
+    {
+      "op": "rmdir",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ],
+  "cleanup_verify": [
+    {
+      "kind": "path_absent",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ]
+}

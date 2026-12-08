@@ -57,7 +57,13 @@ from atestframework.adapt.application_ready_baseline import (
 )
 from atestframework.amiga_dos_oracle import (
     AVAIL_COMMAND_ABSOLUTE,
+    COPY_COMMAND_ABSOLUTE,
+    COPY_DEST_PATH,
+    DISPOSABLE_LIFECYCLE_SESSION_PATH,
+    FILE_UTILITY_COMMANDS,
     ORACLE_COMMAND_ABSOLUTE,
+    SORT_COMMAND_ABSOLUTE,
+    SORT_SORTED_PATH,
     evaluate_avail_oracle,
     require_admitted_disposable_lifecycle_command,
 )
@@ -126,8 +132,7 @@ from atestframework.qualification_profile import (
     build_application_ready_baseline_record,
 )
 
-# Must remain under framework workspace prefix ``RAM:atest/``.
-DISPOSABLE_LIFECYCLE_SESSION_PATH = "RAM:atest/lifecycle-disposable/"
+# Session path is defined in amiga_dos_oracle (shared with sealed utility commands).
 _WORKSPACE_PARENT = "RAM:atest"
 _MARKER_NAME = "owned-marker"
 _MARKER_BYTES = b"ATF-LIFECYCLE-OWNED\n"
@@ -227,6 +232,8 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     last_runtime_verification: dict[str, Any] | None = None
     last_executed_command: str = ORACLE_COMMAND_ABSOLUTE
     last_avail_report: dict[str, Any] | None = None
+    # Destination bytes retrieved after sealed Sort/Copy (for assertions).
+    last_file_bytes: dict[str, bytes] = field(default_factory=dict)
     # Measured free_bytes variation vs stage-3 baseline (investigation only).
     last_reclaim_delta_bytes: int | None = None
     # Workspace parent created by this adapter after it was observed absent.
@@ -715,65 +722,108 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             diag.series("P1_settling", 3, 5.0)
         with self._with_helpers() as helpers:
             for op in ops:
-                if op.op.lower() != "mkdir":
-                    raise AdapterError("disposable lifecycle prepare admits mkdir only")
-                path = _norm(str(op.args["path"]))
-                if path != DISPOSABLE_LIFECYCLE_SESSION_PATH:
-                    raise AdapterError(
-                        f"refusing prepare mkdir of unauthorised path {path}"
-                    )
-                if path in self.owned_paths:
-                    raise AdapterError(f"refusing duplicate prepare of {path}")
-                # AmigaDOS MakeDir is not mkdir -p. Each directory becomes owned
-                # only when observed absent and then created here; nothing is
-                # created while ownership cannot be established.
-                self._acquire_workspace_parent(helpers)
-                if diag is not None:
-                    diag.light("P2_after_parent")
-                self._acquire_workspace_leaf(helpers, path)
-                if diag is not None:
-                    diag.light("P3_after_leaf_mkdir")
-                marker = path + _MARKER_NAME
-                try:
-                    helpers["put_bytes"](_MARKER_BYTES, marker)
-                except Exception as exc:  # noqa: BLE001
-                    # AdapterError routes the runner to the authorised cleanup of
-                    # what this run has already acquired.
-                    raise AdapterError(
-                        f"workspace marker write failed after acquiring {path}: {exc}"
-                    ) from exc
-                if diag is not None:
-                    diag.light("P4_after_marker_put")
-                self.paths.add(marker)
-                self.owned_paths.add(marker)
-                self.allocations[marker] = len(_MARKER_BYTES)
-                self.scratch_used_bytes += len(_MARKER_BYTES)
-                record = self.artefact_store.retain(
-                    domain="filesystem",
-                    payload={
-                        "binding": self._binding_dict(VerificationStage.EXECUTE.value),
-                        "raw": {
-                            "event": "acquisition",
-                            "path": path,
-                            "marker": marker,
-                            "marker_bytes": len(_MARKER_BYTES),
-                            "authorised_op": "mkdir",
-                            "observed_at": _utc_now(),
-                            "presence_status": "present",
+                name = op.op.lower()
+                if name == "mkdir":
+                    path = _norm(str(op.args["path"]))
+                    if path != DISPOSABLE_LIFECYCLE_SESSION_PATH:
+                        raise AdapterError(
+                            f"refusing prepare mkdir of unauthorised path {path}"
+                        )
+                    if path in self.owned_paths:
+                        raise AdapterError(f"refusing duplicate prepare of {path}")
+                    # AmigaDOS MakeDir is not mkdir -p. Each directory becomes owned
+                    # only when observed absent and then created here; nothing is
+                    # created while ownership cannot be established.
+                    self._acquire_workspace_parent(helpers)
+                    if diag is not None:
+                        diag.light("P2_after_parent")
+                    self._acquire_workspace_leaf(helpers, path)
+                    if diag is not None:
+                        diag.light("P3_after_leaf_mkdir")
+                    marker = path + _MARKER_NAME
+                    try:
+                        helpers["put_bytes"](_MARKER_BYTES, marker)
+                    except Exception as exc:  # noqa: BLE001
+                        # AdapterError routes the runner to the authorised cleanup of
+                        # what this run has already acquired.
+                        raise AdapterError(
+                            f"workspace marker write failed after acquiring {path}: {exc}"
+                        ) from exc
+                    if diag is not None:
+                        diag.light("P4_after_marker_put")
+                    self.paths.add(marker)
+                    self.owned_paths.add(marker)
+                    self.allocations[marker] = len(_MARKER_BYTES)
+                    self.scratch_used_bytes += len(_MARKER_BYTES)
+                    record = self.artefact_store.retain(
+                        domain="filesystem",
+                        payload={
+                            "binding": self._binding_dict(VerificationStage.EXECUTE.value),
+                            "raw": {
+                                "event": "acquisition",
+                                "path": path,
+                                "marker": marker,
+                                "marker_bytes": len(_MARKER_BYTES),
+                                "authorised_op": "mkdir",
+                                "observed_at": _utc_now(),
+                                "presence_status": "present",
+                            },
+                            "semantic": {
+                                "owned_paths": [path],
+                                "still_present": [path],
+                            },
                         },
-                        "semantic": {
-                            "owned_paths": [path],
-                            "still_present": [path],
-                        },
-                    },
-                )
-                self.pending_acquisitions.append(
-                    VerifiedAcquisition(
-                        path=path,
-                        artefact_id=record.artefact_id,
-                        content_digest=record.content_digest,
-                        authorised_op="mkdir",
                     )
+                    self.pending_acquisitions.append(
+                        VerifiedAcquisition(
+                            path=path,
+                            artefact_id=record.artefact_id,
+                            content_digest=record.content_digest,
+                            authorised_op="mkdir",
+                        )
+                    )
+                    continue
+                if name == "write":
+                    if DISPOSABLE_LIFECYCLE_SESSION_PATH not in self.owned_paths:
+                        raise AdapterError(
+                            "prepare write requires prior mkdir of the session path"
+                        )
+                    path = _norm(str(op.args["path"]))
+                    if not (
+                        path.startswith(DISPOSABLE_LIFECYCLE_SESSION_PATH)
+                        and path != DISPOSABLE_LIFECYCLE_SESSION_PATH
+                    ):
+                        raise AdapterError(
+                            f"refusing prepare write outside session path: {path}"
+                        )
+                    if "data_hex" in op.args:
+                        try:
+                            data = bytes.fromhex(str(op.args["data_hex"]))
+                        except ValueError as exc:
+                            raise AdapterError(
+                                f"prepare write data_hex is invalid for {path}"
+                            ) from exc
+                    else:
+                        data = str(op.args.get("data", "")).encode("iso-8859-1")
+                    if self.scratch_used_bytes + len(data) > max_scratch_bytes:
+                        raise AdapterError(
+                            f"prepare write of {path} exceeds max_scratch_bytes"
+                        )
+                    try:
+                        helpers["put_bytes"](data, path)
+                    except Exception as exc:  # noqa: BLE001
+                        raise AdapterError(
+                            f"prepare write failed for {path}: {exc}"
+                        ) from exc
+                    self.paths.add(path)
+                    self.owned_paths.add(path)
+                    self.allocations[path] = len(data)
+                    self.scratch_used_bytes += len(data)
+                    if diag is not None:
+                        diag.light("P4b_after_fixture_write")
+                    continue
+                raise AdapterError(
+                    "disposable lifecycle prepare admits mkdir and write only"
                 )
         out: dict[str, Any] = {
             "phase": "prepare",
@@ -1450,6 +1500,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 )
         self.last_executed_command = command
         self.last_avail_report = None
+        self.last_file_bytes = {}
         route = self._run_route(command)
         self.last_route = route
         self.last_output = route.normalised_stdout or ""
@@ -1459,6 +1510,28 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 f"lifecycle workload ({command}) failed: outcome={route.outcome} "
                 f"rc={route.rc} detail={route.oracle_detail}"
             )
+        if command in FILE_UTILITY_COMMANDS:
+            dest = (
+                SORT_SORTED_PATH
+                if command == SORT_COMMAND_ABSOLUTE
+                else COPY_DEST_PATH
+            )
+            with self._with_helpers() as helpers:
+                try:
+                    raw = helpers["read_text"](dest)
+                except Exception as exc:  # noqa: BLE001
+                    raise AdapterError(
+                        f"failed to read utility destination {dest}: {exc}"
+                    ) from exc
+            if isinstance(raw, str):
+                data = raw.encode("iso-8859-1", errors="replace")
+            else:
+                data = bytes(raw)
+            self.last_file_bytes[dest] = data
+            self.paths.add(dest)
+            self.owned_paths.add(dest)
+            self.allocations[dest] = len(data)
+            self.scratch_used_bytes += len(data)
         if command == AVAIL_COMMAND_ABSOLUTE:
             sysinfo_totals: dict[str, int] | None = None
             if self.last_runtime_verification:

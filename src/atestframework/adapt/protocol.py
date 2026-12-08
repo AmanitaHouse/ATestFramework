@@ -46,6 +46,8 @@ class AdapterStateView:
     # AmigaDOS-style return code from the last execute op when the adapter
     # records one; None means the adapter does not expose rc (assertion must fail).
     last_rc: int | None = None
+    # Destination bytes retrieved after sealed Sort/Copy (empty when unused).
+    last_file_bytes: dict[str, bytes] = field(default_factory=dict)
 
 
 @runtime_checkable

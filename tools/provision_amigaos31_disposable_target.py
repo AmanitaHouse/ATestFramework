@@ -87,6 +87,9 @@ ENVIRONMENT_QUALIFICATION_COMMANDS = (
 QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVE = (
     "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION"
 )
+MULTI_APPLICATION_LIFECYCLE_OBJECTIVE = (
+    "MULTI_APPLICATION_LIFECYCLE_VALIDATION"
+)
 APOLLOEXPLORER_QUALIFIED_LIFECYCLE_OBJECTIVE = (
     "APOLLOEXPLORER_QUALIFIED_LIFECYCLE_ACCEPTANCE"
 )
@@ -97,6 +100,7 @@ APOLLOEXPLORER_RESOURCE_RECLAMATION_OBJECTIVE = (
 QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVES = (
     "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
     QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVE,
+    MULTI_APPLICATION_LIFECYCLE_OBJECTIVE,
     APOLLOEXPLORER_QUALIFIED_LIFECYCLE_OBJECTIVE,
     APOLLOEXPLORER_RESOURCE_RECLAMATION_OBJECTIVE,
 )
@@ -129,6 +133,23 @@ def objective_grant_scope(
     permit_environment_qualification: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     """Return capabilities, execute operations and commands for one objective."""
+    if objective_id == MULTI_APPLICATION_LIFECYCLE_OBJECTIVE:
+        from atestframework.amiga_dos_oracle import (
+            COPY_COMMAND_ABSOLUTE,
+            SORT_COMMAND_ABSOLUTE,
+        )
+
+        return (
+            (*PERMITTED_DISPOSABLE_CAPABILITIES, ENVIRONMENT_QUALIFICATION_CAPABILITY),
+            ("observe_application_lifecycle", ENVIRONMENT_QUALIFICATION_OP),
+            (
+                ORACLE_COMMAND_ABSOLUTE,
+                AVAIL_COMMAND_ABSOLUTE,
+                SORT_COMMAND_ABSOLUTE,
+                COPY_COMMAND_ABSOLUTE,
+                *ENVIRONMENT_QUALIFICATION_COMMANDS,
+            ),
+        )
     if objective_id in QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVES:
         return (
             (*PERMITTED_DISPOSABLE_CAPABILITIES, ENVIRONMENT_QUALIFICATION_CAPABILITY),
@@ -438,12 +459,15 @@ def provision_target(
             f"base_version_sha256={base_digests['C/Version']}",
         ),
     )
+    prepare_ops: tuple[str, ...] = ("mkdir",)
+    if objective_id == MULTI_APPLICATION_LIFECYCLE_OBJECTIVE:
+        prepare_ops = ("mkdir", "write")
     grant = ObjectiveAuthorisationGrant(
         objective_id=objective_id,
         authorised_under=authorised_under,
         permitted_capabilities=capabilities,
         allowed_commands=allowed_commands,
-        permitted_prepare_ops=("mkdir",),
+        permitted_prepare_ops=prepare_ops,
         permitted_cleanup_ops=("rmdir",),
         permitted_execute_ops=execute_ops,
         max_reclaim_tolerance_bytes=max_reclaim_tolerance_bytes,

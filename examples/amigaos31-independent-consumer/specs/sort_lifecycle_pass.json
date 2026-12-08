@@ -1,0 +1,67 @@
+{
+  "id": "amigaos31.multi.sort_lifecycle",
+  "description": "Bounded genuine AmigaOS 3.1 C:Sort lifecycle with independent sorted-byte oracle on an independently admitted disposable target.",
+  "environment": "workbench",
+  "required_capabilities": [
+    "lifecycle.application",
+    "obs.amiga_dos_command",
+    "sim.baseline",
+    "sim.cleanup",
+    "sim.filesystem"
+  ],
+  "resources": {
+    "min_free_bytes": 1048576,
+    "max_scratch_bytes": 65536
+  },
+  "safety": {
+    "write_scope": "ram_volatile",
+    "allow_unclassified_writes": false
+  },
+  "prepare": [
+    {
+      "op": "mkdir",
+      "path": "RAM:atest/lifecycle-disposable/"
+    },
+    {
+      "op": "write",
+      "path": "RAM:atest/lifecycle-disposable/unsorted.txt",
+      "data_hex": "64656c74610a616c7068610a636861726c69650a627261766f0a"
+    }
+  ],
+  "execute": [
+    {
+      "op": "observe_application_lifecycle",
+      "command": "C:Sort FROM RAM:atest/lifecycle-disposable/unsorted.txt TO RAM:atest/lifecycle-disposable/sorted.txt"
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "file_bytes_equals",
+      "path": "RAM:atest/lifecycle-disposable/sorted.txt",
+      "data_hex": "616c7068610a627261766f0a636861726c69650a64656c74610a"
+    }
+  ],
+  "evidence": [
+    {
+      "kind": "stdout"
+    },
+    {
+      "kind": "application_lifecycle"
+    },
+    {
+      "kind": "baseline"
+    }
+  ],
+  "cleanup": [
+    {
+      "op": "rmdir",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ],
+  "cleanup_verify": [
+    {
+      "kind": "path_absent",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ]
+}
