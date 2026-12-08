@@ -1513,6 +1513,24 @@ def test_qualified_defect_detection_rejects_non_refusal_prelaunch_responses(
     assert "post_taint_followup_refused_before_contact" in bad_bind["unsatisfied"]
 
 
+def test_bind_lifecycle_prefers_registered_machine_over_consumer_workload_id(
+    monkeypatch, tmp_path
+):
+    """Live consumer-* workload ids must not displace registered machine evidence."""
+    ram = rd.FakeRam(missing_raises=True)
+    adapter = _file_adapter(monkeypatch, tmp_path, ram)
+    adapter.expected_machine_id = "amigaos31-a4000-r2-sort"
+    adapter.registration = SimpleNamespace(machine_id="amigaos31-a4000-r2-sort")
+    adapter.bind_lifecycle_run_context(
+        run_id="run-1",
+        objective_id=OBJECTIVE_ID,
+        target_id="consumer-amigaos31-qualified-avail-workload",
+        session_id=OFFLINE_SESSION,
+        max_reclaim_tolerance_bytes=64,
+    )
+    assert adapter.lifecycle_target_id == "amigaos31-a4000-r2-sort"
+
+
 def test_missing_destination_evidence_fails_execute(monkeypatch, tmp_path):
     ram = rd.FakeRam(missing_raises=True)
     adapter = _file_adapter(monkeypatch, tmp_path, ram)

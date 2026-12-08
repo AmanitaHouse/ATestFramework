@@ -1,0 +1,267 @@
+{
+  "schema": "atestframework.qualified_application_lifecycle_invocation.v1",
+  "recorded_at": "2026-12-08T09:01:37Z",
+  "expected_git_commit": "65d8c8a8d5a11f4a26f3615efdbaf06fcfbef16a",
+  "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2",
+  "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+  "qualified_environment_scope": true,
+  "acceptance": {
+    "schema": "atestframework.independent_consumer_acceptance.v3",
+    "scope": "qualified_environment",
+    "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+    "machine_id": "amigaos31-a4000-r2-sort",
+    "primary_run_id": "0f2dd259-53ac-4793-86fa-05e29f567414",
+    "verdict": "REJECTED",
+    "exit_code": 1,
+    "functional_application_pass": false,
+    "teardown_verified": true,
+    "teardown_note": "teardown verification is reported separately and never implies workload or evidence acceptance",
+    "recorded_command_rc": 0,
+    "criteria": [
+      {
+        "criterion": "installation_non_editable_distinct_from_rc2",
+        "satisfied": true,
+        "detail": "editable=False distinct_from_rc2=True"
+      },
+      {
+        "criterion": "held_legacy_target_refused_and_preserved",
+        "satisfied": true,
+        "detail": "qualified scope protected records unchanged=True"
+      },
+      {
+        "criterion": "limitation_refused_for_stated_reason",
+        "satisfied": true,
+        "detail": "not part of the qualified-environment preflight"
+      },
+      {
+        "criterion": "amiga_exec_refused_for_stated_reason",
+        "satisfied": true,
+        "detail": "not part of the qualified-environment preflight"
+      },
+      {
+        "criterion": "state_dir_bypass_refused",
+        "satisfied": true,
+        "detail": "registered target configuration supplies no state-dir override"
+      },
+      {
+        "criterion": "outside_session_refused_before_contact",
+        "satisfied": true,
+        "detail": "managed session verification failed for 'amigaos31-a4000-r2-sort': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+      },
+      {
+        "criterion": "managed_session_teardown_verified",
+        "satisfied": true,
+        "detail": "status=COMPLETED_TEARDOWN_VERIFIED teardown_verified=True"
+      },
+      {
+        "criterion": "summary_held_target_preserved",
+        "satisfied": true,
+        "detail": "preserved=True protected_count=9"
+      },
+      {
+        "criterion": "qualified_environment_scope_and_profile",
+        "satisfied": true,
+        "detail": "qualified=True profile_id=amigaos31-a4000-disposable-workbench-newshell-avail profile_verdict=ACCEPT"
+      },
+      {
+        "criterion": "six_independent_result_sections",
+        "satisfied": true,
+        "detail": "sections=['application', 'application_ready_baseline', 'cold_start_comparison', 'disposition_and_teardown', 'initialisation_accounting', 'qualification']"
+      },
+      {
+        "criterion": "mandatory_hold_stopped_contact",
+        "satisfied": true,
+        "detail": "qualification_disposition=CLEAN application_executed=True"
+      },
+      {
+        "criterion": "cold_start_failure_preserved_independently",
+        "satisfied": true,
+        "detail": "cold_verdict=REJECT independent=True overwritten=False"
+      },
+      {
+        "criterion": "disposition_clean_before_primary",
+        "satisfied": true,
+        "detail": "CLEAN (inner report)"
+      },
+      {
+        "criterion": "retained_evidence_complete_and_valid",
+        "satisfied": false,
+        "detail": "destination_file target_id disagrees with retained machine; destination artefact binding target_id disagrees; fixture_write binding target_id disagrees with retained machine; destination_retrieve binding target_id disagrees with retained machine; destination_file target_id disagrees with retained machine; destination artefact binding target_id disagrees; fixture_write binding target_id disagrees with retained machine; destination_retrieve binding target_id disagrees with retained machine"
+      },
+      {
+        "criterion": "application_ready_and_qualification_evidence_integrity",
+        "satisfied": true,
+        "detail": "durable_artefact_contract=qualified_file_utility"
+      },
+      {
+        "criterion": "cold_start_section_matches_retained_qualification",
+        "satisfied": true,
+        "detail": "section_cold={'chip_free': 2027528, 'fast_free': 7528920, 'total_free': 9556448} retained_cold={'total_free': 9556448, 'chip_free': 2027528, 'fast_free': 7528920}"
+      },
+      {
+        "criterion": "actual_command_return_code_recorded",
+        "satisfied": true,
+        "detail": "recorded rc=0; workload=file_utility; oracle: file utility destination matches independent oracle"
+      },
+      {
+        "criterion": "assertions_satisfied_before_cleanup",
+        "satisfied": true,
+        "detail": "stage 6 assertions passed=True"
+      },
+      {
+        "criterion": "target_verified_healthy_after_cleanup",
+        "satisfied": true,
+        "detail": "post-cleanup target_health verified healthy=True entailment_issues=[]"
+      },
+      {
+        "criterion": "orderly_termination_observed",
+        "satisfied": true,
+        "detail": "post-cleanup termination=ORDERLY entailment_issues=[]"
+      },
+      {
+        "criterion": "filesystem_cleanup_confirmed",
+        "satisfied": true,
+        "detail": "presence=confirmed_absent still_present=[] entailment_issues=[]"
+      },
+      {
+        "criterion": "reclamation_measured_against_sealed_tolerance",
+        "satisfied": true,
+        "detail": "baseline=9555040 final=9555040 delta=0 tolerance=64 (sealed maximum 64) consistent=True"
+      },
+      {
+        "criterion": "functional_pass_clean_transition",
+        "satisfied": true,
+        "detail": "functional=PASS cleanup=CLEAN disposition_after=CLEAN (inner report)"
+      },
+      {
+        "criterion": "reclamation_within_sealed_tolerance",
+        "satisfied": true,
+        "detail": "reclaim_delta=0 tolerance=64 final_issues=[] stage8_verify=[] failed_stages=[]"
+      },
+      {
+        "criterion": "wrong_expected_followup_clean_fail",
+        "satisfied": true,
+        "detail": "mode=qualified_scope_no_followup result=None/None/None"
+      },
+      {
+        "criterion": "reclaim_taint_bound_to_this_run",
+        "satisfied": false,
+        "detail": "disposition=CLEAN taint_run_id= reclaim_delta=0 tolerance=64 reason='initialised at registration' (inner report)"
+      },
+      {
+        "criterion": "reclamation_failure_is_sole_failure",
+        "satisfied": false,
+        "detail": "final_issues=[] stage8_verify=[] failed_stages=[] messages=[]"
+      },
+      {
+        "criterion": "post_taint_followup_refused_before_contact",
+        "satisfied": false,
+        "detail": "mode=qualified_scope_no_followup exit=None prelaunch_status=None admissible=None bound_target=None bound_run=None/None; no refusal retained"
+      }
+    ],
+    "unsatisfied": [
+      "retained_evidence_complete_and_valid",
+      "reclaim_taint_bound_to_this_run",
+      "reclamation_failure_is_sole_failure",
+      "post_taint_followup_refused_before_contact"
+    ]
+  },
+  "managed_session": {
+    "session_id": "disposable-amigaos31-a4000-r2-sort-1abf372f611b",
+    "status": "COMPLETED_TEARDOWN_VERIFIED",
+    "teardown_verified": true,
+    "post_check_endpoint_free": true,
+    "cli_exit_code": 0
+  },
+  "registered_target": {
+    "machine_id": "amigaos31-a4000-r2-sort",
+    "endpoint": "127.0.0.1:16821",
+    "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-r2-sort\\disposition"
+  },
+  "genuine_execution": {
+    "disposition_before_primary": "CLEAN",
+    "disposition_after_primary": "CLEAN",
+    "positive_run_result": {
+      "run_id": "0f2dd259-53ac-4793-86fa-05e29f567414",
+      "test_id": "amigaos31.multi.sort_lifecycle",
+      "target_id": "consumer-amigaos31-qualified-avail-workload",
+      "functional": "PASS",
+      "infrastructure": "COMPLETED",
+      "cleanup": "CLEAN",
+      "evidence_completeness": "COMPLETE",
+      "stages": [
+        {
+          "stage": 1,
+          "name": "capability_and_prerequisite_checks",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 2,
+          "name": "resource_and_safety_checks",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 3,
+          "name": "capture_initial_state",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 4,
+          "name": "prepare_test_environment",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 5,
+          "name": "execute_test",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 6,
+          "name": "evaluate_assertions",
+          "status": "completed",
+          "detail": "assertions satisfied"
+        },
+        {
+          "stage": 7,
+          "name": "retrieve_evidence",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 8,
+          "name": "cleanup_and_verify",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 9,
+          "name": "record_result",
+          "status": "completed",
+          "detail": ""
+        }
+      ],
+      "messages": [],
+      "tainted": false,
+      "taint_reason": "",
+      "disposition_persist_failed": false
+    },
+    "evidence_problems": [
+      "destination_file target_id disagrees with retained machine",
+      "destination artefact binding target_id disagrees",
+      "fixture_write binding target_id disagrees with retained machine",
+      "destination_retrieve binding target_id disagrees with retained machine"
+    ],
+    "followup_check": {
+      "mode": "qualified_scope_no_followup"
+    }
+  },
+  "protected_records_unchanged": true,
+  "held_target_preserved": true,
+  "sanitised_repository_copy": true,
+  "note": "Trimmed for repository retention; full host summary remains under .atestframework/host-state/.../summary-r2-sort.json"
+}

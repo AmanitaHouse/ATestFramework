@@ -493,7 +493,30 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             )
         self.lifecycle_run_id = run_id
         self.lifecycle_objective_id = objective_id
-        self.lifecycle_target_id = target_id
+        # Durable evidence must bind the registered machine_id. LifecycleRunner
+        # may pass a consumer workload target_id (consumer-*); that logical id
+        # must not displace the authoritative machine identity on artefacts.
+        # Offline harnesses without a registration keep the runner target_id.
+        registered = getattr(self, "registration", None)
+        prefer_machine = (
+            registered is not None and bool(self.expected_machine_id)
+        ) or (
+            bool(self.expected_machine_id)
+            and str(target_id).startswith("consumer-")
+        )
+        if prefer_machine:
+            if (
+                target_id
+                and target_id != self.expected_machine_id
+                and not str(target_id).startswith("consumer-")
+            ):
+                raise TargetAdmissionError(
+                    f"lifecycle bind target_id {target_id!r} does not match "
+                    f"registered machine_id {self.expected_machine_id!r}"
+                )
+            self.lifecycle_target_id = self.expected_machine_id
+        else:
+            self.lifecycle_target_id = target_id
         self.lifecycle_session_id = session_id
         self.lifecycle_max_tolerance = max_reclaim_tolerance_bytes
         if permitted_prepare_write_paths is not None:

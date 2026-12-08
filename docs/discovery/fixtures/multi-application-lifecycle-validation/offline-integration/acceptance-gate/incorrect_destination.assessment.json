@@ -4,7 +4,7 @@
     "scope": "cold_start",
     "profile_id": null,
     "machine_id": "offline-sim-target",
-    "primary_run_id": "b5955f8b-5738-483f-9d69-c8362aec2470",
+    "primary_run_id": "6488fab5-df90-4987-a8c2-5ce6be5cc187",
     "verdict": "REJECTED",
     "exit_code": 1,
     "functional_application_pass": false,
