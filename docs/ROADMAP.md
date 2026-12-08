@@ -78,7 +78,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
 | **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
-| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — multi-app Sort held; offline corrections on PR #54** | ADR-0014 admission delivered; ADR-0015 `qualified-3` preserved; AE Target A Δ176 TAINTED preserved; upstream FreeArgs PR #15 open; Sort run `b1b6a333` SETUP_FAILED/CLEAN preserved; offline prepare/cleanup/oracle/e2e gate in progress |
+| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — R3_COPY closed; portable readiness proposed** | ADR-0014 admission delivered; ADR-0015 `qualified-3` preserved; AE Target A Δ176 TAINTED preserved; upstream FreeArgs PR #15 open; Sort `b1b6a333`/`0f2dd259` preserved (formal Sort acceptance outstanding); R3_COPY `5da95ea3` FUNCTIONAL_PASS merged (PR #56); portable compatibility readiness proposal pending ratification |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
 
 ---
@@ -621,23 +621,41 @@ ADR-0012; Sort closed / Copy not provisioned; review PR #55 merged):**
   Tolerance remains **64**.
 
 **Under `MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY` (authorised
-2026-12-08; ADR-0012; Copy closed FUNCTIONAL_PASS):**
+2026-12-08; ADR-0012; Copy closed FUNCTIONAL_PASS; PR #56 merged):**
 
 - Execution revision `1a8c727`. One fresh ADR-0015 disposable
   `amigaos31-a4000-r3-copy` :16822; sealed `C:Copy` only (Sort not authorised).
 - Live Copy run `5da95ea3`: functional PASS / CLEAN / teardown verified;
   independent acceptance **FUNCTIONAL_PASS** with destination evidence bound to
-  the registered machine id. Record:
+  the registered machine id (nine lifecycle stages; thirteen durable artefacts;
+  application-ready/final memory 9,555,040; reclaim Δ 0). Record:
   [`discovery/multi-application-lifecycle-validation-r3-copy.md`](discovery/multi-application-lifecycle-validation-r3-copy.md).
+- PR #56 merged (squash `485e9e1`; reviewed tree
+  `84a4f5db99f7fe32b90797ff395941c806e04f9a`). Preservation closeout:
+  [`discovery/multi-application-lifecycle-validation-r3-copy-closeout.md`](discovery/multi-application-lifecycle-validation-r3-copy-closeout.md).
 - Historical Sort results preserved without rewrite. Tolerance remains **64**.
-- Formal Sort acceptance remains outstanding separately.
+- Formal Sort acceptance remains outstanding separately. R3_COPY closed;
+  registered-machine identity correction demonstrated live.
+
+**Portable Compatibility Readiness (offline objective authorised 2026-12-08;
+live validation NOT authorised):**
+
+- Amended proposal (common Echo workload; do not repeat Copy/Sort):
+  [`discovery/portable-compatibility-readiness-proposal.md`](discovery/portable-compatibility-readiness-proposal.md).
+- Objective id: `PORTABLE_COMPATIBILITY_READINESS` (strictly offline readiness).
+- Common functional contract: `C:Echo ATEST_ORACLE_OK` → exact normalised stdout
+  and rc 0 via platform-specific adapters with equivalent resource accounting.
+- Future live budget (separate authorisation): ≤1 fresh AmigaOS 3.1 disposable
+  then ≤1 bounded physical ApolloOS session, sequential; not authorised here.
+- Do **not** assume ADR-0015 applies to ApolloOS; tolerance remains **64**.
 
 **Remaining in Phase 5:**
-- Review and (only with further authorisation) merge the R3_COPY review PR.
-  Isolated-guest onboarding and FreeArgs live validation remain deferred.
+- Offline readiness implementation review PR; live common-Echo validation only
+  with further ADR-0012 authorisation. Isolated-guest onboarding and FreeArgs
+  live validation remain deferred.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
-  and ApolloOS, and published release packaging of the `ADR-0014` admission
-  capabilities.
+  and ApolloOS (live still unauthorised), and published release packaging of
+  the `ADR-0014` admission capabilities. Phase 5 is **not** complete.
 
 ---
 

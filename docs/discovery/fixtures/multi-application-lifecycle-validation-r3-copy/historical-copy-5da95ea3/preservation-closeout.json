@@ -1,0 +1,562 @@
+{
+  "schema": "atestframework.r3_copy_preservation_closeout.v1",
+  "verification_kind": "offline_read_only_retrospective_plus_contemporaneous_record",
+  "merge": {
+    "pr": 56,
+    "reviewed_head": "84a4f5db99f7fe32b90797ff395941c806e04f9a",
+    "squash_main": "485e9e12410fc85e05215b8e3c8912dd636e787b",
+    "tree_match_reviewed": true
+  },
+  "registration_digest_comparisons": {
+    "kind": "registration_digest_comparison",
+    "source": "target-registry/targets/*.json SHA-256",
+    "contemporaneous_r3_copy_registration_digests": {
+      "source_before_live": "invocation/protected-before-live.json",
+      "source_after": "invocation/protected-after.json",
+      "authority_anchor_sha256": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+      "authority_anchor_unchanged_recorded": true,
+      "machines": {
+        "amigaos31-a4000-ae-1": {
+          "before_live": "d741e0d98924394e3d160d051931fd76e55c79048dc6c0be3cd412693b9e520e",
+          "after": "d741e0d98924394e3d160d051931fd76e55c79048dc6c0be3cd412693b9e520e",
+          "match": true
+        },
+        "amigaos31-a4000-indep-10": {
+          "before_live": "b79751a958e9fd3a97b4b2feeb17e00ada06652b6f08d98bcab73f9e684f105d",
+          "after": "b79751a958e9fd3a97b4b2feeb17e00ada06652b6f08d98bcab73f9e684f105d",
+          "match": true
+        },
+        "amigaos31-a4000-indep-8": {
+          "before_live": "c388a28d205bcca10865e69d58bc1605381a73b1bcd763df870c24736dc77802",
+          "after": "c388a28d205bcca10865e69d58bc1605381a73b1bcd763df870c24736dc77802",
+          "match": true
+        },
+        "amigaos31-a4000-indep-9": {
+          "before_live": "176b547d67f54c1476b6d2629706c78f96a5bad28709330dd341f3722e4150a0",
+          "after": "176b547d67f54c1476b6d2629706c78f96a5bad28709330dd341f3722e4150a0",
+          "match": true
+        },
+        "amigaos31-a4000-multi-sort": {
+          "before_live": "63649f9837eeea8e06fa579b46d89745b99e697b1e468a3ea3f4bf2585d5d5c1",
+          "after": "63649f9837eeea8e06fa579b46d89745b99e697b1e468a3ea3f4bf2585d5d5c1",
+          "match": true
+        },
+        "amigaos31-a4000-qualified-1": {
+          "before_live": "0d46d5268e8f19c5b87407cca66e349fa0aea9a10654d2ac4d28fdce3ed15eb2",
+          "after": "0d46d5268e8f19c5b87407cca66e349fa0aea9a10654d2ac4d28fdce3ed15eb2",
+          "match": true
+        },
+        "amigaos31-a4000-qualified-2": {
+          "before_live": "3493590cb3810af6c3f5060bbb9ecde316c613bd6204966e024317fddb038835",
+          "after": "3493590cb3810af6c3f5060bbb9ecde316c613bd6204966e024317fddb038835",
+          "match": true
+        },
+        "amigaos31-a4000-qualified-3": {
+          "before_live": "a6cbac35099a25e839624672a2f2200b6f0150eeaaaf9a9434960f4f67634901",
+          "after": "a6cbac35099a25e839624672a2f2200b6f0150eeaaaf9a9434960f4f67634901",
+          "match": true
+        },
+        "amigaos31-a4000-r2-sort": {
+          "before_live": "f22106328ebbb20a300d0af0686b4e82f6a51196b166582455caae25c1244a1d",
+          "after": "f22106328ebbb20a300d0af0686b4e82f6a51196b166582455caae25c1244a1d",
+          "match": true
+        },
+        "amigaos31-a4000-rrc-a": {
+          "before_live": "65e269ae37c01e1a19ad8c5a31df66ff7950f07749e3e29d97c0fa4a69f49ad2",
+          "after": "65e269ae37c01e1a19ad8c5a31df66ff7950f07749e3e29d97c0fa4a69f49ad2",
+          "match": true
+        }
+      },
+      "all_common_match": true,
+      "count": 10
+    },
+    "retrospective_registry_vs_protected_before": {
+      "source_before": "invocation/protected-before.json",
+      "entries": {
+        "amigaos31-a4000-r2-sort": {
+          "protected_before": "f22106328ebbb20a300d0af0686b4e82f6a51196b166582455caae25c1244a1d",
+          "current_registry": "f22106328ebbb20a300d0af0686b4e82f6a51196b166582455caae25c1244a1d",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-qualified-1": {
+          "protected_before": "0d46d5268e8f19c5b87407cca66e349fa0aea9a10654d2ac4d28fdce3ed15eb2",
+          "current_registry": "0d46d5268e8f19c5b87407cca66e349fa0aea9a10654d2ac4d28fdce3ed15eb2",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-indep-6": {
+          "protected_before": "d268a2fcf1e234218af0f64da280513bab98f711e2fd85c0f3d10ff6fc3cd0b9",
+          "current_registry": "d268a2fcf1e234218af0f64da280513bab98f711e2fd85c0f3d10ff6fc3cd0b9",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-qualified-2": {
+          "protected_before": "3493590cb3810af6c3f5060bbb9ecde316c613bd6204966e024317fddb038835",
+          "current_registry": "3493590cb3810af6c3f5060bbb9ecde316c613bd6204966e024317fddb038835",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-indep-4": {
+          "protected_before": "2f246de4a640ae9193ba3b102a2018cfe0eb53938bf9be4262340b4d19506596",
+          "current_registry": "2f246de4a640ae9193ba3b102a2018cfe0eb53938bf9be4262340b4d19506596",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-qualified-3": {
+          "protected_before": "a6cbac35099a25e839624672a2f2200b6f0150eeaaaf9a9434960f4f67634901",
+          "current_registry": "a6cbac35099a25e839624672a2f2200b6f0150eeaaaf9a9434960f4f67634901",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-rrc-a": {
+          "protected_before": "65e269ae37c01e1a19ad8c5a31df66ff7950f07749e3e29d97c0fa4a69f49ad2",
+          "current_registry": "65e269ae37c01e1a19ad8c5a31df66ff7950f07749e3e29d97c0fa4a69f49ad2",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-indep-8": {
+          "protected_before": "c388a28d205bcca10865e69d58bc1605381a73b1bcd763df870c24736dc77802",
+          "current_registry": "c388a28d205bcca10865e69d58bc1605381a73b1bcd763df870c24736dc77802",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-indep-7": {
+          "protected_before": "f6faa344f8e8d654277af662a9de39133814b0ef4ca6a0d068d3c15d96e8a92d",
+          "current_registry": "f6faa344f8e8d654277af662a9de39133814b0ef4ca6a0d068d3c15d96e8a92d",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-indep-1": {
+          "protected_before": "e1d5567983556c947d64591d6b871f96e1be4db4befdeea78a9b28645236741f",
+          "current_registry": "e1d5567983556c947d64591d6b871f96e1be4db4befdeea78a9b28645236741f",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-ae-1": {
+          "protected_before": "d741e0d98924394e3d160d051931fd76e55c79048dc6c0be3cd412693b9e520e",
+          "current_registry": "d741e0d98924394e3d160d051931fd76e55c79048dc6c0be3cd412693b9e520e",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-indep-10": {
+          "protected_before": "b79751a958e9fd3a97b4b2feeb17e00ada06652b6f08d98bcab73f9e684f105d",
+          "current_registry": "b79751a958e9fd3a97b4b2feeb17e00ada06652b6f08d98bcab73f9e684f105d",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-indep-5": {
+          "protected_before": "5c33ae1c71324700a134a9720ea555537eefd4178bab1e8d0b7bb97282d27789",
+          "current_registry": "5c33ae1c71324700a134a9720ea555537eefd4178bab1e8d0b7bb97282d27789",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-indep-3": {
+          "protected_before": "4679cb0d7568468e87bede986a7a51e12520a639f8cc095f9d3423539dec9a3c",
+          "current_registry": "4679cb0d7568468e87bede986a7a51e12520a639f8cc095f9d3423539dec9a3c",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-multi-sort": {
+          "protected_before": "63649f9837eeea8e06fa579b46d89745b99e697b1e468a3ea3f4bf2585d5d5c1",
+          "current_registry": "63649f9837eeea8e06fa579b46d89745b99e697b1e468a3ea3f4bf2585d5d5c1",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-indep-9": {
+          "protected_before": "176b547d67f54c1476b6d2629706c78f96a5bad28709330dd341f3722e4150a0",
+          "current_registry": "176b547d67f54c1476b6d2629706c78f96a5bad28709330dd341f3722e4150a0",
+          "match": true,
+          "present_now": true
+        },
+        "amigaos31-a4000-indep-2": {
+          "protected_before": "e6d3eb94780263c6989daeefc65bcb94c5c29815fb57affa5d9e117b5a79bd3f",
+          "current_registry": "e6d3eb94780263c6989daeefc65bcb94c5c29815fb57affa5d9e117b5a79bd3f",
+          "match": true,
+          "present_now": true
+        }
+      },
+      "all_present_match": true,
+      "missing_now": [],
+      "added_since_before": [
+        "amigaos31-a4000-r3-copy"
+      ],
+      "disclosure_added": "amigaos31-a4000-r3-copy is the expected additive registration from the authorised R3_COPY objective; not present in protected-before."
+    },
+    "vs_established_qala_registry_digests": {
+      "amigaos31-a4000-indep-1": {
+        "established_qala_before": "e1d5567983556c947d64591d6b871f96e1be4db4befdeea78a9b28645236741f",
+        "protected_before_r3": "e1d5567983556c947d64591d6b871f96e1be4db4befdeea78a9b28645236741f",
+        "current": "e1d5567983556c947d64591d6b871f96e1be4db4befdeea78a9b28645236741f",
+        "matches_established": true,
+        "matches_r3_before": true
+      },
+      "amigaos31-a4000-indep-10": {
+        "established_qala_before": "b79751a958e9fd3a97b4b2feeb17e00ada06652b6f08d98bcab73f9e684f105d",
+        "protected_before_r3": "b79751a958e9fd3a97b4b2feeb17e00ada06652b6f08d98bcab73f9e684f105d",
+        "current": "b79751a958e9fd3a97b4b2feeb17e00ada06652b6f08d98bcab73f9e684f105d",
+        "matches_established": true,
+        "matches_r3_before": true
+      },
+      "amigaos31-a4000-indep-2": {
+        "established_qala_before": "e6d3eb94780263c6989daeefc65bcb94c5c29815fb57affa5d9e117b5a79bd3f",
+        "protected_before_r3": "e6d3eb94780263c6989daeefc65bcb94c5c29815fb57affa5d9e117b5a79bd3f",
+        "current": "e6d3eb94780263c6989daeefc65bcb94c5c29815fb57affa5d9e117b5a79bd3f",
+        "matches_established": true,
+        "matches_r3_before": true
+      },
+      "amigaos31-a4000-indep-3": {
+        "established_qala_before": "4679cb0d7568468e87bede986a7a51e12520a639f8cc095f9d3423539dec9a3c",
+        "protected_before_r3": "4679cb0d7568468e87bede986a7a51e12520a639f8cc095f9d3423539dec9a3c",
+        "current": "4679cb0d7568468e87bede986a7a51e12520a639f8cc095f9d3423539dec9a3c",
+        "matches_established": true,
+        "matches_r3_before": true
+      },
+      "amigaos31-a4000-indep-4": {
+        "established_qala_before": "2f246de4a640ae9193ba3b102a2018cfe0eb53938bf9be4262340b4d19506596",
+        "protected_before_r3": "2f246de4a640ae9193ba3b102a2018cfe0eb53938bf9be4262340b4d19506596",
+        "current": "2f246de4a640ae9193ba3b102a2018cfe0eb53938bf9be4262340b4d19506596",
+        "matches_established": true,
+        "matches_r3_before": true
+      },
+      "amigaos31-a4000-indep-5": {
+        "established_qala_before": "5c33ae1c71324700a134a9720ea555537eefd4178bab1e8d0b7bb97282d27789",
+        "protected_before_r3": "5c33ae1c71324700a134a9720ea555537eefd4178bab1e8d0b7bb97282d27789",
+        "current": "5c33ae1c71324700a134a9720ea555537eefd4178bab1e8d0b7bb97282d27789",
+        "matches_established": true,
+        "matches_r3_before": true
+      },
+      "amigaos31-a4000-indep-6": {
+        "established_qala_before": "d268a2fcf1e234218af0f64da280513bab98f711e2fd85c0f3d10ff6fc3cd0b9",
+        "protected_before_r3": "d268a2fcf1e234218af0f64da280513bab98f711e2fd85c0f3d10ff6fc3cd0b9",
+        "current": "d268a2fcf1e234218af0f64da280513bab98f711e2fd85c0f3d10ff6fc3cd0b9",
+        "matches_established": true,
+        "matches_r3_before": true
+      },
+      "amigaos31-a4000-indep-7": {
+        "established_qala_before": "f6faa344f8e8d654277af662a9de39133814b0ef4ca6a0d068d3c15d96e8a92d",
+        "protected_before_r3": "f6faa344f8e8d654277af662a9de39133814b0ef4ca6a0d068d3c15d96e8a92d",
+        "current": "f6faa344f8e8d654277af662a9de39133814b0ef4ca6a0d068d3c15d96e8a92d",
+        "matches_established": true,
+        "matches_r3_before": true
+      },
+      "amigaos31-a4000-indep-8": {
+        "established_qala_before": "c388a28d205bcca10865e69d58bc1605381a73b1bcd763df870c24736dc77802",
+        "protected_before_r3": "c388a28d205bcca10865e69d58bc1605381a73b1bcd763df870c24736dc77802",
+        "current": "c388a28d205bcca10865e69d58bc1605381a73b1bcd763df870c24736dc77802",
+        "matches_established": true,
+        "matches_r3_before": true
+      },
+      "amigaos31-a4000-indep-9": {
+        "established_qala_before": "176b547d67f54c1476b6d2629706c78f96a5bad28709330dd341f3722e4150a0",
+        "protected_before_r3": "176b547d67f54c1476b6d2629706c78f96a5bad28709330dd341f3722e4150a0",
+        "current": "176b547d67f54c1476b6d2629706c78f96a5bad28709330dd341f3722e4150a0",
+        "matches_established": true,
+        "matches_r3_before": true
+      },
+      "amigaos31-a4000-qualified-1": {
+        "established_qala_before": "0d46d5268e8f19c5b87407cca66e349fa0aea9a10654d2ac4d28fdce3ed15eb2",
+        "protected_before_r3": "0d46d5268e8f19c5b87407cca66e349fa0aea9a10654d2ac4d28fdce3ed15eb2",
+        "current": "0d46d5268e8f19c5b87407cca66e349fa0aea9a10654d2ac4d28fdce3ed15eb2",
+        "matches_established": true,
+        "matches_r3_before": true
+      },
+      "amigaos31-a4000-qualified-2": {
+        "established_qala_before": "3493590cb3810af6c3f5060bbb9ecde316c613bd6204966e024317fddb038835",
+        "protected_before_r3": "3493590cb3810af6c3f5060bbb9ecde316c613bd6204966e024317fddb038835",
+        "current": "3493590cb3810af6c3f5060bbb9ecde316c613bd6204966e024317fddb038835",
+        "matches_established": true,
+        "matches_r3_before": true
+      }
+    }
+  },
+  "disposition_file_comparisons": {
+    "kind": "disposition_file_comparison",
+    "source": "disposition/targets/*.json SHA-256 where found under host-state",
+    "key_disposition_files_now": {
+      "amigaos31-a4000-qualified-3": {
+        "path": ".atestframework\\host-state\\independent-disposable\\amigaos31-a4000-qualified-3\\disposition\\targets\\amigaos31-a4000-qualified-3.json",
+        "sha256": "dfd4d84b7af54c87acc84c0268bcf4f7313ed1628e9e266edd0479edb7934329"
+      },
+      "amigaos31-a4000-multi-sort": {
+        "path": ".atestframework\\host-state\\independent-disposable\\amigaos31-a4000-multi-sort\\disposition\\targets\\amigaos31-a4000-multi-sort.json",
+        "sha256": "a3e16469abac58568e2ca389eff30249c2030e3d5ed516087b38224f237cc75b"
+      },
+      "amigaos31-a4000-r2-sort": {
+        "path": ".atestframework\\host-state\\independent-disposable\\amigaos31-a4000-r2-sort\\disposition\\targets\\amigaos31-a4000-r2-sort.json",
+        "sha256": "4b91eb7c30db50e4e41caa45025199a81f71783344cb8a2b86eeb5fe56ab2568"
+      },
+      "amigaos31-a4000-r3-copy": {
+        "path": ".atestframework\\host-state\\independent-disposable\\amigaos31-a4000-r3-copy\\disposition\\targets\\amigaos31-a4000-r3-copy.json",
+        "sha256": "d4ed875034058831ce094b3a60fb4b1d5c284a7a2387a5bd497e9228b7452585"
+      },
+      "amigaos31-a4000-ae-1": {
+        "path": ".atestframework\\host-state\\independent-disposable\\amigaos31-a4000-ae-1\\disposition\\targets\\amigaos31-a4000-ae-1.json",
+        "sha256": "18cfffcade815bb14563f52a14925c623ec986786408a06edb94ba3d4b47bbe0"
+      },
+      "amigaos31-a4000-rrc-a": {
+        "path": ".atestframework\\host-state\\independent-disposable\\amigaos31-a4000-rrc-a\\disposition\\targets\\amigaos31-a4000-rrc-a.json",
+        "sha256": "f1385fc857d359594d9a6fa601fa7993b58b6b1a471727e27e447a993ba25cd2"
+      }
+    },
+    "disclosure": "Disposition-file digests below are retrospective current observations. They are not registration digests. Complete contemporaneous disposition before/after pairs for all historical holds were not packaged in the R3_COPY before-live snapshot; missing before-state evidence is not reconstructed.",
+    "contemporaneous_disposition_before_after_pairs_available": false
+  },
+  "authority_anchor": {
+    "path": "C:\\Users\\drobo\\AppData\\Local\\ATestFramework\\host-admission-authority.json",
+    "present": true,
+    "sha256_now": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+    "expected": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+    "unchanged": true
+  },
+  "release_tags": {
+    "local": {
+      "v0.1.0rc1": {
+        "tag_object": "a2c483e91179c1c5607aca70dd207100da0602d1",
+        "peeled_commit": "43efdd771319486e8be4b70942690a7b6ae0a4ec"
+      },
+      "v0.1.0rc2": {
+        "tag_object": "6c5259a9dea78f79c8f8662897d945ea7f602ea8",
+        "peeled_commit": "468cf49deda5b11bc592c0d3a2207b1332f1b11c"
+      }
+    },
+    "remote": {
+      "refs/tags/v0.1.0rc1": "a2c483e91179c1c5607aca70dd207100da0602d1",
+      "refs/tags/v0.1.0rc1^{}": "43efdd771319486e8be4b70942690a7b6ae0a4ec",
+      "refs/tags/v0.1.0rc2": "6c5259a9dea78f79c8f8662897d945ea7f602ea8",
+      "refs/tags/v0.1.0rc2^{}": "468cf49deda5b11bc592c0d3a2207b1332f1b11c"
+    },
+    "expected": {
+      "v0.1.0rc1": "43efdd771319486e8be4b70942690a7b6ae0a4ec",
+      "v0.1.0rc2": "468cf49deda5b11bc592c0d3a2207b1332f1b11c"
+    },
+    "local_match_expected": {
+      "v0.1.0rc1": true,
+      "v0.1.0rc2": true
+    },
+    "remote_peeled_match": {
+      "v0.1.0rc1": true,
+      "v0.1.0rc2": true
+    }
+  },
+  "historical_evidence_packages_present": {
+    "sort_b1b6a333_preservation_report": {
+      "path": "docs/discovery/fixtures/multi-application-lifecycle-validation/historical-sort-b1b6a333/preservation_report.json",
+      "present": true,
+      "sha256": "c36351fcfa6bf843c70aad05c5f2ec595c754efd7eabc8701671a046b57d0e92",
+      "git_blob": "8fbe486da65fa491b7d8d37570630afcfba12433"
+    },
+    "sort_0f2dd259_preservation_report": {
+      "path": "docs/discovery/fixtures/multi-application-lifecycle-validation-r2/historical-sort-0f2dd259/preservation_report.json",
+      "present": true,
+      "sha256": "cd104ddc3d8207d87a5701616447d82f07d141fe185841f5131c4b7faa7a0be1",
+      "git_blob": "37445fa4a518bbf80bb42762617791b531db377c"
+    },
+    "copy_5da95ea3_preservation_report": {
+      "path": "docs/discovery/fixtures/multi-application-lifecycle-validation-r3-copy/historical-copy-5da95ea3/preservation_report.json",
+      "present": true,
+      "sha256": "51f1c7172626c026b831b988f00d7758a8700488ee64106a2c41b7ed30eeb281",
+      "git_blob": "103a980171d73f48ba9128b76712d9faef039544"
+    },
+    "r3_summary": {
+      "path": "docs/discovery/fixtures/multi-application-lifecycle-validation-r3-copy/summary-r3-copy.json",
+      "present": true,
+      "sha256": "b38dfb9d1dfcea175133edd5f38e738ee7edb49f15dd28bd5daede3600b8ec1e",
+      "git_blob": "d13bcebf525c0483e258422b30518877f95cc0b5"
+    },
+    "r2_summary_sort": {
+      "path": "docs/discovery/fixtures/multi-application-lifecycle-validation-r2/summary-r2-sort.json",
+      "present": true,
+      "sha256": "3a2a457efd6a4658ef268d2cd655e3e03699949c10dd55770647df98d71fa8a8",
+      "git_blob": "a42c5474462b653b3fad423fc7079bfd6f71ba85",
+      "note": "Corrected path; retained packaged R2 Sort summary blob identity verified at closeout amendment."
+    }
+  },
+  "disclosures": [
+    "Contemporaneous before/after comparison for the disposition-backed protected set of ten machines is recorded in protected-state-comparison.json and re-verified here from those snapshots.",
+    "protected-before.json includes a broader contemporaneous registry snapshot (seventeen machines including indep-1..7); retrospective verification compares those digests to the current registry.",
+    "Complete contemporaneous disposition digests for all historical holds were not packaged in the R3_COPY before-live snapshot; this closeout reports current disposition file digests where found without claiming a missing before/after pair.",
+    "Original Sort outcomes (b1b6a333 SETUP_FAILED/CLEAN; 0f2dd259 PASS/CLEAN with REJECTED acceptance) are preserved as historical packages without rewrite; formal Sort acceptance remains outstanding.",
+    "Registration digest comparisons (target-registry) are distinct from disposition-file comparisons; do not conflate the two.",
+    "summary-r2.json was an incorrect path; the retained packaged summary is summary-r2-sort.json (blob verified)."
+  ],
+  "winuae_pids": [],
+  "zero_winuae": true,
+  "reclaim_tolerance_bytes_unchanged_at_64": true,
+  "contemporaneous_r3_copy": {
+    "source_before_live": "invocation/protected-before-live.json",
+    "source_after": "invocation/protected-after.json",
+    "authority_anchor_sha256": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+    "authority_anchor_unchanged_recorded": true,
+    "machines": {
+      "amigaos31-a4000-ae-1": {
+        "before_live": "d741e0d98924394e3d160d051931fd76e55c79048dc6c0be3cd412693b9e520e",
+        "after": "d741e0d98924394e3d160d051931fd76e55c79048dc6c0be3cd412693b9e520e",
+        "match": true
+      },
+      "amigaos31-a4000-indep-10": {
+        "before_live": "b79751a958e9fd3a97b4b2feeb17e00ada06652b6f08d98bcab73f9e684f105d",
+        "after": "b79751a958e9fd3a97b4b2feeb17e00ada06652b6f08d98bcab73f9e684f105d",
+        "match": true
+      },
+      "amigaos31-a4000-indep-8": {
+        "before_live": "c388a28d205bcca10865e69d58bc1605381a73b1bcd763df870c24736dc77802",
+        "after": "c388a28d205bcca10865e69d58bc1605381a73b1bcd763df870c24736dc77802",
+        "match": true
+      },
+      "amigaos31-a4000-indep-9": {
+        "before_live": "176b547d67f54c1476b6d2629706c78f96a5bad28709330dd341f3722e4150a0",
+        "after": "176b547d67f54c1476b6d2629706c78f96a5bad28709330dd341f3722e4150a0",
+        "match": true
+      },
+      "amigaos31-a4000-multi-sort": {
+        "before_live": "63649f9837eeea8e06fa579b46d89745b99e697b1e468a3ea3f4bf2585d5d5c1",
+        "after": "63649f9837eeea8e06fa579b46d89745b99e697b1e468a3ea3f4bf2585d5d5c1",
+        "match": true
+      },
+      "amigaos31-a4000-qualified-1": {
+        "before_live": "0d46d5268e8f19c5b87407cca66e349fa0aea9a10654d2ac4d28fdce3ed15eb2",
+        "after": "0d46d5268e8f19c5b87407cca66e349fa0aea9a10654d2ac4d28fdce3ed15eb2",
+        "match": true
+      },
+      "amigaos31-a4000-qualified-2": {
+        "before_live": "3493590cb3810af6c3f5060bbb9ecde316c613bd6204966e024317fddb038835",
+        "after": "3493590cb3810af6c3f5060bbb9ecde316c613bd6204966e024317fddb038835",
+        "match": true
+      },
+      "amigaos31-a4000-qualified-3": {
+        "before_live": "a6cbac35099a25e839624672a2f2200b6f0150eeaaaf9a9434960f4f67634901",
+        "after": "a6cbac35099a25e839624672a2f2200b6f0150eeaaaf9a9434960f4f67634901",
+        "match": true
+      },
+      "amigaos31-a4000-r2-sort": {
+        "before_live": "f22106328ebbb20a300d0af0686b4e82f6a51196b166582455caae25c1244a1d",
+        "after": "f22106328ebbb20a300d0af0686b4e82f6a51196b166582455caae25c1244a1d",
+        "match": true
+      },
+      "amigaos31-a4000-rrc-a": {
+        "before_live": "65e269ae37c01e1a19ad8c5a31df66ff7950f07749e3e29d97c0fa4a69f49ad2",
+        "after": "65e269ae37c01e1a19ad8c5a31df66ff7950f07749e3e29d97c0fa4a69f49ad2",
+        "match": true
+      }
+    },
+    "all_common_match": true,
+    "count": 10,
+    "comparison_kind": "registration_digests_only",
+    "note": "Alias of registration_digest_comparisons.contemporaneous_r3_copy_registration_digests"
+  },
+  "retrospective_registry_vs_protected_before": {
+    "source_before": "invocation/protected-before.json",
+    "entries": {
+      "amigaos31-a4000-r2-sort": {
+        "protected_before": "f22106328ebbb20a300d0af0686b4e82f6a51196b166582455caae25c1244a1d",
+        "current_registry": "f22106328ebbb20a300d0af0686b4e82f6a51196b166582455caae25c1244a1d",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-qualified-1": {
+        "protected_before": "0d46d5268e8f19c5b87407cca66e349fa0aea9a10654d2ac4d28fdce3ed15eb2",
+        "current_registry": "0d46d5268e8f19c5b87407cca66e349fa0aea9a10654d2ac4d28fdce3ed15eb2",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-indep-6": {
+        "protected_before": "d268a2fcf1e234218af0f64da280513bab98f711e2fd85c0f3d10ff6fc3cd0b9",
+        "current_registry": "d268a2fcf1e234218af0f64da280513bab98f711e2fd85c0f3d10ff6fc3cd0b9",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-qualified-2": {
+        "protected_before": "3493590cb3810af6c3f5060bbb9ecde316c613bd6204966e024317fddb038835",
+        "current_registry": "3493590cb3810af6c3f5060bbb9ecde316c613bd6204966e024317fddb038835",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-indep-4": {
+        "protected_before": "2f246de4a640ae9193ba3b102a2018cfe0eb53938bf9be4262340b4d19506596",
+        "current_registry": "2f246de4a640ae9193ba3b102a2018cfe0eb53938bf9be4262340b4d19506596",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-qualified-3": {
+        "protected_before": "a6cbac35099a25e839624672a2f2200b6f0150eeaaaf9a9434960f4f67634901",
+        "current_registry": "a6cbac35099a25e839624672a2f2200b6f0150eeaaaf9a9434960f4f67634901",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-rrc-a": {
+        "protected_before": "65e269ae37c01e1a19ad8c5a31df66ff7950f07749e3e29d97c0fa4a69f49ad2",
+        "current_registry": "65e269ae37c01e1a19ad8c5a31df66ff7950f07749e3e29d97c0fa4a69f49ad2",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-indep-8": {
+        "protected_before": "c388a28d205bcca10865e69d58bc1605381a73b1bcd763df870c24736dc77802",
+        "current_registry": "c388a28d205bcca10865e69d58bc1605381a73b1bcd763df870c24736dc77802",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-indep-7": {
+        "protected_before": "f6faa344f8e8d654277af662a9de39133814b0ef4ca6a0d068d3c15d96e8a92d",
+        "current_registry": "f6faa344f8e8d654277af662a9de39133814b0ef4ca6a0d068d3c15d96e8a92d",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-indep-1": {
+        "protected_before": "e1d5567983556c947d64591d6b871f96e1be4db4befdeea78a9b28645236741f",
+        "current_registry": "e1d5567983556c947d64591d6b871f96e1be4db4befdeea78a9b28645236741f",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-ae-1": {
+        "protected_before": "d741e0d98924394e3d160d051931fd76e55c79048dc6c0be3cd412693b9e520e",
+        "current_registry": "d741e0d98924394e3d160d051931fd76e55c79048dc6c0be3cd412693b9e520e",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-indep-10": {
+        "protected_before": "b79751a958e9fd3a97b4b2feeb17e00ada06652b6f08d98bcab73f9e684f105d",
+        "current_registry": "b79751a958e9fd3a97b4b2feeb17e00ada06652b6f08d98bcab73f9e684f105d",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-indep-5": {
+        "protected_before": "5c33ae1c71324700a134a9720ea555537eefd4178bab1e8d0b7bb97282d27789",
+        "current_registry": "5c33ae1c71324700a134a9720ea555537eefd4178bab1e8d0b7bb97282d27789",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-indep-3": {
+        "protected_before": "4679cb0d7568468e87bede986a7a51e12520a639f8cc095f9d3423539dec9a3c",
+        "current_registry": "4679cb0d7568468e87bede986a7a51e12520a639f8cc095f9d3423539dec9a3c",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-multi-sort": {
+        "protected_before": "63649f9837eeea8e06fa579b46d89745b99e697b1e468a3ea3f4bf2585d5d5c1",
+        "current_registry": "63649f9837eeea8e06fa579b46d89745b99e697b1e468a3ea3f4bf2585d5d5c1",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-indep-9": {
+        "protected_before": "176b547d67f54c1476b6d2629706c78f96a5bad28709330dd341f3722e4150a0",
+        "current_registry": "176b547d67f54c1476b6d2629706c78f96a5bad28709330dd341f3722e4150a0",
+        "match": true,
+        "present_now": true
+      },
+      "amigaos31-a4000-indep-2": {
+        "protected_before": "e6d3eb94780263c6989daeefc65bcb94c5c29815fb57affa5d9e117b5a79bd3f",
+        "current_registry": "e6d3eb94780263c6989daeefc65bcb94c5c29815fb57affa5d9e117b5a79bd3f",
+        "match": true,
+        "present_now": true
+      }
+    },
+    "all_present_match": true,
+    "missing_now": [],
+    "added_since_before": [
+      "amigaos31-a4000-r3-copy"
+    ],
+    "disclosure_added": "amigaos31-a4000-r3-copy is the expected additive registration from the authorised R3_COPY objective; not present in protected-before.",
+    "comparison_kind": "registration_digests_only"
+  }
+}
