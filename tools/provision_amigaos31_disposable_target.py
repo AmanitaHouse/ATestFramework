@@ -87,11 +87,26 @@ ENVIRONMENT_QUALIFICATION_COMMANDS = (
 QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVE = (
     "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION"
 )
+APOLLOEXPLORER_QUALIFIED_LIFECYCLE_OBJECTIVE = (
+    "APOLLOEXPLORER_QUALIFIED_LIFECYCLE_ACCEPTANCE"
+)
 # Historical closed objective retains the same grant shape for fixture continuity.
 QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVES = (
     "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
     QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVE,
+    APOLLOEXPLORER_QUALIFIED_LIFECYCLE_OBJECTIVE,
 )
+# Built-in adapters always permitted; AE consumer adapter is granted only for
+# the ApolloExplorer qualified lifecycle objective (narrow reusable extension).
+BASE_PERMITTED_ADAPTERS = ("disposable_lifecycle", "confined_echo_shell")
+AE_APPLICATION_LIFECYCLE_ADAPTER = "ae_application_lifecycle"
+
+
+def permitted_adapters_for_objective(objective_id: str) -> tuple[str, ...]:
+    """Return the adapter allowlist for a freshly provisioned target."""
+    if objective_id == APOLLOEXPLORER_QUALIFIED_LIFECYCLE_OBJECTIVE:
+        return (*BASE_PERMITTED_ADAPTERS, AE_APPLICATION_LIFECYCLE_ADAPTER)
+    return BASE_PERMITTED_ADAPTERS
 
 
 def _utc_now() -> str:
@@ -456,7 +471,7 @@ def provision_target(
         ),
         provenance=provenance,
         permitted_capabilities=capabilities,
-        permitted_adapters=("disposable_lifecycle", "confined_echo_shell"),
+        permitted_adapters=permitted_adapters_for_objective(objective_id),
         objective_grants=(grant,),
         key_path=str(host_key_file.resolve()),
         environment="workbench",

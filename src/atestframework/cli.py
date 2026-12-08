@@ -343,9 +343,9 @@ def _prepare_runtime(cfg: TargetConfig):
         return store, adapter, target_id, machine_id, state_dir, auth_provider
 
     # Omitting registered_target must not bypass registration or a held disposition.
-    if cfg.adapter == "disposable_lifecycle":
+    if cfg.adapter in {"disposable_lifecycle", "ae_application_lifecycle"}:
         raise CliInputError(
-            "adapter 'disposable_lifecycle' requires registered_target selecting a "
+            f"adapter {cfg.adapter!r} requires registered_target selecting a "
             "target in the host's authoritative registry"
         )
 
