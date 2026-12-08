@@ -1,12 +1,16 @@
 # MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY — live record
 
-Status: **Copy completed — independent `FUNCTIONAL_PASS`**.
+Status: **closed — independent `FUNCTIONAL_PASS`; PR #56 merged; preservation
+closeout complete**.
 
 ## Identity
 
 - Objective: `MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY`
 - Execution revision: `1a8c7272f1401330636499ae43d66258ccffcd9a`
 - Merged PR #55 baseline: squash `1addea5` (reviewed tree `8d7ac28`)
+- Review PR #56: squash `485e9e1` (reviewed head `84a4f5d`; tree match)
+- Closeout:
+  [`multi-application-lifecycle-validation-r3-copy-closeout.md`](multi-application-lifecycle-validation-r3-copy-closeout.md)
 - Profile: ADR-0015 `Q-amigaos31-a4000-workbench-newshell`
 - Reclaim tolerance: 64 bytes
 - Sort is not authorised under this objective; formal Sort acceptance remains
