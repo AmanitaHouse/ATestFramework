@@ -1,7 +1,9 @@
 # Successor proposal — one-target Copy-only validation (post R2)
 
-Status: **authorised** as `MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY`
-(operator authorisation 2026-12-08). Execution plan:
+Status: **executed** as `MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY`
+(operator authorisation 2026-12-08). Live record:
+[`multi-application-lifecycle-validation-r3-copy.md`](multi-application-lifecycle-validation-r3-copy.md).
+Execution plan:
 [`multi-application-lifecycle-validation-r3-copy-plan.md`](multi-application-lifecycle-validation-r3-copy-plan.md).
 
 ## Purpose

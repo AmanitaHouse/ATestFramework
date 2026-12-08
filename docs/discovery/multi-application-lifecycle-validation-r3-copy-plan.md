@@ -1,7 +1,8 @@
 # Multi-application lifecycle validation R3 Copy plan
 
-Status: **authorised under ADR-0012**
-(`MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY`).
+Status: **executed** under ADR-0012
+(`MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY`). Live record:
+[`multi-application-lifecycle-validation-r3-copy.md`](multi-application-lifecycle-validation-r3-copy.md).
 
 PR #55 identity-contract review merged at squash `1addea5` (reviewed tree
 `8d7ac2861b76ef04e009ee784524136c108dc4fe`).

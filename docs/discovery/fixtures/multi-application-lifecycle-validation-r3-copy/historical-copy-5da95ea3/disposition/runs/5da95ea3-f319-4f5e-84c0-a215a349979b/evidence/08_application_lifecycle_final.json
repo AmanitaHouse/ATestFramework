@@ -1,0 +1,118 @@
+{
+  "name": "application_lifecycle_final",
+  "stage": 8,
+  "payload": {
+    "evidence": {
+      "startup": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "readiness": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "execution": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "shutdown": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "reclamation": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "target_health": {
+        "observed": true,
+        "healthy": true,
+        "software_failure_detected": false,
+        "software_failure_code": null,
+        "alert_text": "verified_healthy",
+        "observer": "disposable.lifecycle.winuae.final"
+      },
+      "termination": {
+        "observed": true,
+        "classification": "ORDERLY",
+        "listen_port_open": false,
+        "orderly_shutdown_acknowledged": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "echo_shell_route_mechanism_demo"
+      },
+      "filesystem": {
+        "observed": true,
+        "owned_paths": [
+          "RAM:atest/lifecycle-disposable/",
+          "RAM:atest/lifecycle-disposable/dest.bin",
+          "RAM:atest/lifecycle-disposable/source.bin"
+        ],
+        "still_present": [],
+        "observer": "disposable.lifecycle.winuae.final"
+      },
+      "resources": {
+        "observed": true,
+        "baseline_free_bytes": 9555040,
+        "final_free_bytes": 9555040,
+        "tolerance_bytes": 64,
+        "observer": "disposable.lifecycle.winuae.final"
+      },
+      "provenance": "observed",
+      "verification_stage": "post_cleanup",
+      "run_id": "5da95ea3-f319-4f5e-84c0-a215a349979b",
+      "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY",
+      "target_id": "amigaos31-a4000-r3-copy",
+      "session_id": "disposable-amigaos31-a4000-r3-copy-d4dc134a84e7",
+      "session_owned_paths": [
+        "RAM:atest/lifecycle-disposable/",
+        "RAM:atest/lifecycle-disposable/dest.bin",
+        "RAM:atest/lifecycle-disposable/source.bin"
+      ],
+      "observation_artefacts": [
+        {
+          "domain": "target_health",
+          "artefact_id": "art-target_health-9d2254ce5233a18c",
+          "content_digest": "990a6c94af1365875e3bed1154428522d7b6e6e3a78a09d11a5958ccda0f6dd2",
+          "captured_seq": 10
+        },
+        {
+          "domain": "process_termination",
+          "artefact_id": "art-process_termination-edaa95804c280da6",
+          "content_digest": "fa6e3c076af2e70b9a5cc428454e1165bd980900e5df2990488939acb864cfe7",
+          "captured_seq": 11
+        },
+        {
+          "domain": "filesystem",
+          "artefact_id": "art-filesystem-26ffceaa60a58e2f",
+          "content_digest": "a1555b8719cbcdac7462498d1726592b22c0f1b2a1d7475966df0ca9a4993123",
+          "captured_seq": 12
+        },
+        {
+          "domain": "resources",
+          "artefact_id": "art-resources-238d57d01deac717",
+          "content_digest": "ce7ee72df723df297a6bfdc77829fab78f7660da3ca7fb17777528f5f3dd26ee",
+          "captured_seq": 13
+        }
+      ],
+      "adapter_declared_success": true,
+      "notes": "Echo Shell-route is an observation-mechanism demonstration; not long-running application lifecycle proof"
+    },
+    "issues": [],
+    "cleanup_disposition": "CLEAN",
+    "runner_session_owned_paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/dest.bin",
+      "RAM:atest/lifecycle-disposable/source.bin"
+    ]
+  },
+  "note": ""
+}

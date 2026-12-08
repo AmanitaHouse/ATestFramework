@@ -1,0 +1,10 @@
+{
+  "run_id": "5da95ea3-f319-4f5e-84c0-a215a349979b",
+  "target_id": "amigaos31-a4000-r3-copy",
+  "test_id": "amigaos31.multi.copy_lifecycle",
+  "started_at": "2026-12-08T09:43:05.087157+00:00",
+  "status": "completed",
+  "pid": 35700,
+  "holder": "active",
+  "completed_at": "2026-12-08T09:43:41.865305+00:00"
+}

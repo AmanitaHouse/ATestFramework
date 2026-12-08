@@ -621,17 +621,20 @@ ADR-0012; Sort closed / Copy not provisioned; review PR #55 merged):**
   Tolerance remains **64**.
 
 **Under `MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY` (authorised
-2026-12-08; ADR-0012; Copy-only):**
+2026-12-08; ADR-0012; Copy closed FUNCTIONAL_PASS):**
 
-- One fresh ADR-0015 disposable; sealed `C:Copy` only; no Sort under this
-  objective. Plan:
-  [`discovery/multi-application-lifecycle-validation-r3-copy-plan.md`](discovery/multi-application-lifecycle-validation-r3-copy-plan.md).
+- Execution revision `1a8c727`. One fresh ADR-0015 disposable
+  `amigaos31-a4000-r3-copy` :16822; sealed `C:Copy` only (Sort not authorised).
+- Live Copy run `5da95ea3`: functional PASS / CLEAN / teardown verified;
+  independent acceptance **FUNCTIONAL_PASS** with destination evidence bound to
+  the registered machine id. Record:
+  [`discovery/multi-application-lifecycle-validation-r3-copy.md`](discovery/multi-application-lifecycle-validation-r3-copy.md).
+- Historical Sort results preserved without rewrite. Tolerance remains **64**.
 - Formal Sort acceptance remains outstanding separately.
 
 **Remaining in Phase 5:**
-- Complete R3_COPY live validation and (only with further authorisation) merge
-  its review PR. Isolated-guest onboarding and FreeArgs live validation remain
-  deferred.
+- Review and (only with further authorisation) merge the R3_COPY review PR.
+  Isolated-guest onboarding and FreeArgs live validation remain deferred.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.

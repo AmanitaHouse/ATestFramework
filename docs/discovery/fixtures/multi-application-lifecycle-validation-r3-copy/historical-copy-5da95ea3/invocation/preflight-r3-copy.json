@@ -1,0 +1,321 @@
+{
+  "schema": "atestframework.qualified_application_lifecycle_preflight.v1",
+  "recorded_at": "2026-12-08T09:38:58Z",
+  "interpreter": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Scripts\\python.exe",
+  "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY",
+  "plan": "Q-amigaos31-a4000-workbench-newshell",
+  "application_spec": "examples\\amigaos31-independent-consumer\\specs\\copy_lifecycle_pass.json",
+  "expected_git_commit": "1a8c7272f1401330636499ae43d66258ccffcd9a",
+  "target_mode": "registered",
+  "installation": {
+    "installed_version": "0.1.0rc3.dev0",
+    "published_rc2_version": "0.1.0rc2",
+    "wheel_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\dist-1a8c727\\atestframework-0.1.0rc3.dev0-py3-none-any.whl",
+    "wheel_sha256": "7c1148f77b2d9bef616a059439a32cf6976f341a04b5be683f9b70f644d54c1e",
+    "published_rc2_wheel_sha256": "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225",
+    "distinct_from_rc2": true,
+    "editable": false,
+    "module_file": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages\\atestframework\\__init__.py",
+    "venv_prefix": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d"
+  },
+  "selected_target": {
+    "machine_id": "amigaos31-a4000-r3-copy",
+    "endpoint_host": "127.0.0.1",
+    "endpoint_port": 16822,
+    "authoritative_disposition_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-r3-copy\\disposition",
+    "objective_grant": {
+      "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY",
+      "permitted_capabilities": [
+        "lifecycle.application",
+        "obs.amiga_dos_command",
+        "sim.baseline",
+        "sim.cleanup",
+        "sim.filesystem",
+        "diag.environment_qualification"
+      ],
+      "permitted_execute_ops": [
+        "observe_application_lifecycle",
+        "qualify_execution_environment"
+      ],
+      "allowed_commands": [
+        "C:Echo ATEST_ORACLE_OK",
+        "C:Avail",
+        "C:Copy FROM RAM:atest/lifecycle-disposable/source.bin TO RAM:atest/lifecycle-disposable/dest.bin",
+        "C:Avail >NIL:",
+        "C:Resident",
+        "NewShell",
+        "NewCLI",
+        "NewShell FROM NIL:"
+      ],
+      "max_reclaim_tolerance_bytes": 64
+    }
+  },
+  "checks": [
+    {
+      "check": "installed_package_provenance",
+      "passed": true,
+      "detail": {
+        "installed_version": "0.1.0rc3.dev0",
+        "published_rc2_version": "0.1.0rc2",
+        "wheel_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\dist-1a8c727\\atestframework-0.1.0rc3.dev0-py3-none-any.whl",
+        "wheel_sha256": "7c1148f77b2d9bef616a059439a32cf6976f341a04b5be683f9b70f644d54c1e",
+        "published_rc2_wheel_sha256": "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225",
+        "distinct_from_rc2": true,
+        "editable": false,
+        "module_file": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages\\atestframework\\__init__.py",
+        "venv_prefix": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d"
+      }
+    },
+    {
+      "check": "source_revision_and_wheel_content",
+      "passed": true,
+      "detail": {
+        "revision": {
+          "expected_commit": "1a8c7272f1401330636499ae43d66258ccffcd9a",
+          "head_commit": "1a8c7272f1401330636499ae43d66258ccffcd9a",
+          "tracked_worktree_clean": true
+        },
+        "wheel_source": {
+          "source_root": "D:\\Development\\per\\ATestFramework\\src\\atestframework",
+          "files_compared": 125,
+          "missing_from_wheel": [],
+          "content_mismatches": [],
+          "extra_wheel_package_files": [],
+          "wheel_data_package_files": []
+        }
+      }
+    },
+    {
+      "check": "required_imports",
+      "passed": true,
+      "detail": {
+        "atestframework": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages\\atestframework\\__init__.py",
+        "atestframework.session.cli": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages\\atestframework\\session\\cli.py",
+        "atestframework.qualification_profile": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages\\atestframework\\qualification_profile.py",
+        "PIL": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages\\PIL\\__init__.py",
+        "PIL.Image": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages\\PIL\\Image.py",
+        "capstone": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages\\capstone\\__init__.py",
+        "packaging": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages\\packaging\\__init__.py"
+      }
+    },
+    {
+      "check": "amigent_source_and_import_location",
+      "passed": true,
+      "detail": {
+        "source": "D:\\Development\\per\\amigent\\src",
+        "module": "D:\\Development\\per\\amigent\\src\\amigent\\__init__.py"
+      }
+    },
+    {
+      "check": "amigent_dependency_contract_and_helpers",
+      "passed": true,
+      "detail": {
+        "interpreter": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Scripts\\python.exe",
+        "source": "D:\\Development\\per\\amigent\\src",
+        "declaration": "D:\\Development\\per\\amigent\\pyproject.toml",
+        "declared_dependencies": [
+          {
+            "declaration": "mcp>=1.2,<2",
+            "name": "mcp",
+            "specifier": "<2,>=1.2",
+            "installed_version": "1.30.0",
+            "distribution_location": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages",
+            "top_level_packages": [
+              "mcp"
+            ],
+            "imported_locations": {
+              "mcp": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages\\mcp\\__init__.py"
+            },
+            "import_errors": {},
+            "import_locations_match_distribution": true,
+            "version_satisfies_declaration": true,
+            "passed": true
+          },
+          {
+            "declaration": "pillow>=10",
+            "name": "pillow",
+            "specifier": ">=10",
+            "installed_version": "13.0.0",
+            "distribution_location": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages",
+            "top_level_packages": [
+              "PIL"
+            ],
+            "imported_locations": {
+              "PIL": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages\\PIL\\__init__.py"
+            },
+            "import_errors": {},
+            "import_locations_match_distribution": true,
+            "version_satisfies_declaration": true,
+            "passed": true
+          },
+          {
+            "declaration": "capstone>=5",
+            "name": "capstone",
+            "specifier": ">=5",
+            "installed_version": "5.0.9",
+            "distribution_location": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages",
+            "top_level_packages": [
+              "capstone"
+            ],
+            "imported_locations": {
+              "capstone": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Lib\\site-packages\\capstone\\__init__.py"
+            },
+            "import_errors": {},
+            "import_locations_match_distribution": true,
+            "version_satisfies_declaration": true,
+            "passed": true
+          }
+        ],
+        "helper_imports": {
+          "amigent.safety": "D:\\Development\\per\\amigent\\src\\amigent\\safety.py",
+          "amigent.screentext": "D:\\Development\\per\\amigent\\src\\amigent\\screentext.py",
+          "amigent.amigentd": "D:\\Development\\per\\amigent\\src\\amigent\\amigentd.py",
+          "amigent.channel": "D:\\Development\\per\\amigent\\src\\amigent\\channel.py",
+          "amigent.pictures": "D:\\Development\\per\\amigent\\src\\amigent\\pictures.py"
+        },
+        "helper_initialisation": {
+          "screen_type": "Amigentd",
+          "channel_type": "AmigaChannel",
+          "picture_png_signature": "89504e470d0a1a0a",
+          "screen_text_rendered": true,
+          "network_contact": false
+        },
+        "problems": []
+      }
+    },
+    {
+      "check": "host_admission_authority_present",
+      "passed": true,
+      "detail": {
+        "anchor_present": true,
+        "registry_root_present": true,
+        "protected_target_count": 1
+      }
+    },
+    {
+      "check": "target_configuration_shape",
+      "passed": true,
+      "detail": {
+        "machine_id": "amigaos31-a4000-r3-copy",
+        "endpoint_host": "127.0.0.1",
+        "endpoint_port": 16822,
+        "authoritative_disposition_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-r3-copy\\disposition",
+        "objective_grant": {
+          "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY",
+          "permitted_capabilities": [
+            "lifecycle.application",
+            "obs.amiga_dos_command",
+            "sim.baseline",
+            "sim.cleanup",
+            "sim.filesystem",
+            "diag.environment_qualification"
+          ],
+          "permitted_execute_ops": [
+            "observe_application_lifecycle",
+            "qualify_execution_environment"
+          ],
+          "allowed_commands": [
+            "C:Echo ATEST_ORACLE_OK",
+            "C:Avail",
+            "C:Copy FROM RAM:atest/lifecycle-disposable/source.bin TO RAM:atest/lifecycle-disposable/dest.bin",
+            "C:Avail >NIL:",
+            "C:Resident",
+            "NewShell",
+            "NewCLI",
+            "NewShell FROM NIL:"
+          ],
+          "max_reclaim_tolerance_bytes": 64
+        }
+      }
+    },
+    {
+      "check": "objective_scope_and_permitted_operations",
+      "passed": true,
+      "detail": {
+        "machine_id": "amigaos31-a4000-r3-copy",
+        "endpoint_host": "127.0.0.1",
+        "endpoint_port": 16822,
+        "authoritative_disposition_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-r3-copy\\disposition",
+        "objective_grant": {
+          "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY",
+          "permitted_capabilities": [
+            "lifecycle.application",
+            "obs.amiga_dos_command",
+            "sim.baseline",
+            "sim.cleanup",
+            "sim.filesystem",
+            "diag.environment_qualification"
+          ],
+          "permitted_execute_ops": [
+            "observe_application_lifecycle",
+            "qualify_execution_environment"
+          ],
+          "allowed_commands": [
+            "C:Echo ATEST_ORACLE_OK",
+            "C:Avail",
+            "C:Copy FROM RAM:atest/lifecycle-disposable/source.bin TO RAM:atest/lifecycle-disposable/dest.bin",
+            "C:Avail >NIL:",
+            "C:Resident",
+            "NewShell",
+            "NewCLI",
+            "NewShell FROM NIL:"
+          ],
+          "max_reclaim_tolerance_bytes": 64
+        }
+      }
+    },
+    {
+      "check": "outside_session_refusal",
+      "passed": true,
+      "detail": {
+        "exit_code": 1,
+        "run_id": "blocked-ed984615-7e9d-49ff-8645-ec180cff7332",
+        "infrastructure": "PREREQUISITE_BLOCKED",
+        "functional": "NOT_EXECUTED",
+        "messages": [
+          "managed session verification failed for 'amigaos31-a4000-r3-copy': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+        ],
+        "stderr": "run_id=blocked-ed984615-7e9d-49ff-8645-ec180cff7332\nadapter=disposable_lifecycle\ntarget_id=consumer-amigaos31-qualified-avail-workload\nmachine_id=amigaos31-a4000-r3-copy\nevidence_dir=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-r3-copy\\disposition\\runs\\blocked-ed984615-7e9d-49ff-8645-ec180cff7332",
+        "refused_at_session_gate_before_contact": true,
+        "refusal": "managed session verification failed for 'amigaos31-a4000-r3-copy': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+      }
+    },
+    {
+      "check": "authoritative_disposition_path_writable",
+      "passed": true,
+      "detail": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-r3-copy\\disposition"
+    },
+    {
+      "check": "host_execution_capability",
+      "passed": true,
+      "detail": {
+        "python": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-0f8d52d\\Scripts\\python.exe",
+        "platform": "win32"
+      }
+    },
+    {
+      "check": "no_conflicting_emulator_or_listener",
+      "passed": true,
+      "detail": {
+        "winuae_processes": [],
+        "process_check_error": "",
+        "endpoint_port": 16822,
+        "listener_complete": true,
+        "listener_count": 0,
+        "listener_pids": []
+      }
+    },
+    {
+      "check": "harness_arguments",
+      "passed": true,
+      "detail": {
+        "objective": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY",
+        "plan": "Q-amigaos31-a4000-workbench-newshell",
+        "application_spec": "examples\\amigaos31-independent-consumer\\specs\\copy_lifecycle_pass.json"
+      }
+    }
+  ],
+  "ready": true,
+  "live_launch_ready": true,
+  "emulator_launched": false
+}
