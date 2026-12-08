@@ -665,8 +665,10 @@ investigation; genuine physical Echo BLOCKED):**
   FreeArgs live validation remain deferred (upstream ApolloExplorer PR #15
   stays with its maintainers).
 - Cross-target portable compatibility across AmigaOS 3.1 and ApolloOS is not
-  demonstrated. Phase 5 is **not** complete. Next offline work is a
-  release-readiness assessment against published `v0.1.0rc2`, not a release.
+  demonstrated. Phase 5 is **not** complete.
+- Offline release-readiness assessment against published `v0.1.0rc2` (for
+  review; not a release):
+  [`discovery/release-readiness-assessment.md`](discovery/release-readiness-assessment.md).
 
 ---
 
