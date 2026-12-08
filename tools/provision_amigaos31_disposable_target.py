@@ -90,21 +90,30 @@ QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVE = (
 APOLLOEXPLORER_QUALIFIED_LIFECYCLE_OBJECTIVE = (
     "APOLLOEXPLORER_QUALIFIED_LIFECYCLE_ACCEPTANCE"
 )
+APOLLOEXPLORER_RESOURCE_RECLAMATION_OBJECTIVE = (
+    "APOLLOEXPLORER_RESOURCE_RECLAMATION_CORRECTION"
+)
 # Historical closed objective retains the same grant shape for fixture continuity.
 QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVES = (
     "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
     QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVE,
     APOLLOEXPLORER_QUALIFIED_LIFECYCLE_OBJECTIVE,
+    APOLLOEXPLORER_RESOURCE_RECLAMATION_OBJECTIVE,
 )
 # Built-in adapters always permitted; AE consumer adapter is granted only for
-# the ApolloExplorer qualified lifecycle objective (narrow reusable extension).
+# the ApolloExplorer qualified lifecycle / FreeArgs correction objectives
+# (narrow reusable extension).
 BASE_PERMITTED_ADAPTERS = ("disposable_lifecycle", "confined_echo_shell")
 AE_APPLICATION_LIFECYCLE_ADAPTER = "ae_application_lifecycle"
+AE_APPLICATION_OBJECTIVES = (
+    APOLLOEXPLORER_QUALIFIED_LIFECYCLE_OBJECTIVE,
+    APOLLOEXPLORER_RESOURCE_RECLAMATION_OBJECTIVE,
+)
 
 
 def permitted_adapters_for_objective(objective_id: str) -> tuple[str, ...]:
     """Return the adapter allowlist for a freshly provisioned target."""
-    if objective_id == APOLLOEXPLORER_QUALIFIED_LIFECYCLE_OBJECTIVE:
+    if objective_id in AE_APPLICATION_OBJECTIVES:
         return (*BASE_PERMITTED_ADAPTERS, AE_APPLICATION_LIFECYCLE_ADAPTER)
     return BASE_PERMITTED_ADAPTERS
 
