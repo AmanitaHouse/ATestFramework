@@ -1,185 +1,109 @@
 # Proposal — Portable Compatibility Readiness (Phase 5)
 
-Status: **proposal only** (pending operator ratification).  
-Epistemic class: **proposal**. No live objective is authorised by this
-document. No emulator launch, target provisioning, physical ApolloOS contact,
-historical recovery, hold clearance, firewall change, authority
-re-establishment, unrestricted EXEC or release publication is requested or
-implied.
+Status: **operator-amended proposal** (offline objective authorised
+2026-12-08 as `PORTABLE_COMPATIBILITY_READINESS`).  
+Epistemic class: **proposal / authorised offline objective**. No live
+disposable or physical contact is authorised by this document.
 
 ## Purpose
 
-Define the smallest offline-ready next Phase 5 milestone that prepares
-**reusable cross-target** compatibility testing across Commodore AmigaOS 3.1
-(disposable) and ApolloOS (physical), reusing existing mechanisms rather than
-introducing new framework architecture.
+Prepare **common workload** compatibility testing across Commodore AmigaOS 3.1
+(disposable) and ApolloOS (physical) by reusing the existing formal Echo
+definition — not by pairing dissimilar platform-specific application workloads.
 
 ## Context (independently verified / operator-accepted)
 
-- AmigaOS 3.1 disposable lifecycle with ADR-0015 qualification and sealed
-  `C:Copy` reached independent `FUNCTIONAL_PASS` under
+- AmigaOS 3.1 sealed `C:Copy` under
   `MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY` (run `5da95ea3`; PR #56
-  merged). Registered-machine identity binding is demonstrated live.
-- Sealed `C:Sort` has a historical functional PASS / CLEAN run (`0f2dd259`)
-  whose independent acceptance remains **REJECTED** for the original identity
-  binding defect. Formal Sort acceptance is outstanding and must **not** be
-  pursued by automatic re-run under this proposal.
-- Phase 3c already demonstrated portable observation defs against physical
-  ApolloOS **confined Echo** and disposable AmigaOS-shaped observation
-  ([`phase3-real-target-portability-closeout.md`](phase3-real-target-portability-closeout.md)).
-- ADR-0015 is **bounded** to the AmigaOS 3.1 disposable A4000 Workbench →
-  NewShell → Avail → EndShell profile. It does **not** apply to ApolloOS.
-- Physical ApolloOS exhibits a documented NewShell/EndShell unreclaimed-memory
-  defect candidate (~53 KiB per cycle)
-  ([`phase3-apolloos-newshell-reclaim-defect.md`](phase3-apolloos-newshell-reclaim-defect.md)).
-  Treating the AmigaOS 3.1 qualification signature as portable would be false.
-- Physical target `apollo-v4-sa-phys-1` remains registered with
-  `physical_admission_enabled: false` under host physical-enablement state;
-  historical disposition is CLEAN but admission is not live-enabled. Area C /
-  unrestricted EXEC remains gated. Upstream ApolloExplorer FreeArgs PR #15
-  stays with upstream maintainers; FreeArgs runtime comparison remains deferred.
+  merged) remains the substantive AmigaOS application result. **Do not repeat
+  Copy** under this objective.
+- Historical Sort outcomes (`b1b6a333`, `0f2dd259` with REJECTED acceptance)
+  are preserved. **Do not repeat Sort.**
+- Phase 3c historically exercised confined ApolloOS Echo and disposable
+  observation; that demonstration used `objective_authorised=True` and a
+  temporary disposition store and is **not** current authoritative admission.
+- ADR-0011's restricted discovery contract is **not** authorisation for ordinary
+  Echo execution. Formal observation leases remain list-observation only.
+- `PhysicalEchoShellAdapter.verify_cleanup` returning unconditional success is
+  **not** sufficient independent cleanup evidence.
+- ADR-0015 is bounded to AmigaOS 3.1 disposable qualification and does **not**
+  apply to ApolloOS. ApolloOS NewShell cycles are known-lossy (~53 KiB).
+- Physical target `apollo-v4-sa-phys-1`: registration present;
+  `physical_admission_enabled: false`; disposition CLEAN with
+  `recovery_verified: false`. CLEAN does **not** authorise contact.
 - Reclaim clamp remains `ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES = 64`.
 
-## Proposed objective (exact id)
+## Common compatibility workload
+
+| Field | Value |
+| --- | --- |
+| Definition | `examples/tests/amiga_dos_echo_oracle_formal.json` |
+| Command | `C:Echo ATEST_ORACLE_OK` |
+| Functional contract | exact normalised stdout `ATEST_ORACLE_OK` and return code `0` |
+| Routes | platform-specific adapters permitted; equivalent independently verifiable functional **and** resource-accounting requirements retained |
+
+Copy-on-AmigaOS paired with Echo-on-ApolloOS is **not** treated as common
+workload compatibility.
+
+## Authorised objective (exact id)
 
 `PORTABLE_COMPATIBILITY_READINESS`
 
 ### Kind
 
-**Offline preparation and readiness demonstration only** in its first
-authorised form: contracts, consumer wiring, evidence schemas, admission
-seals and CI regressions. Any later live AmigaOS 3.1 disposable or physical
-ApolloOS contact requires a **separate** ADR-0012 authorisation with explicit
-target budget.
+**Strictly offline.** Reuse existing mechanisms; implement the smallest
+necessary readiness corrections; Host CI offline gates. No live grants, no new
+target authority, no emulator launch, provisioning, physical contact, hold
+clearance, historical recovery, production AmiGent upgrade, unrestricted EXEC,
+firewall changes, authority re-establishment or release publication.
 
-### Bounded target scope (when later live work is authorised)
+### Future live budget (NOT authorised here)
 
-| Lane | Target class | Max fresh targets (suggested) | Workload |
-| --- | --- | --- | --- |
-| A | Fresh AmigaOS 3.1 disposable A4000 | 1 | Sealed `C:Copy` + deterministic binary fixture (reuse R3_COPY pattern) under ADR-0015 |
-| B | Physical ApolloOS (`apollo-v4-sa-phys-1` or successor registration) | 1 supervised session | Confined `C:Echo` oracle route already demonstrated (`confined_echo_shell`); **not** ADR-0015 NewShell qualification |
+Strictly sequential, separate ADR-0012 authorisation required:
 
-Parallel execution, historical target reuse, automatic retry and Sort execution
-are out of scope unless separately authorised.
+1. At most **one** fresh AmigaOS 3.1 disposable — common Echo definition.
+2. At most **one** bounded physical ApolloOS session — same Echo definition.
 
-## Smallest meaningful portable workload suite
+## Offline readiness requirements
 
-Prefer **two sealed, independently oracled commands** already present in the
-framework/consumer path:
+1. Bind the confined Echo route to a genuine, externally authorised physical
+   session model: exact registered identity, authoritative disposition, bounded
+   operations and durable evidence — without enabling live admission.
+2. Offline refusal of: disabled admission; held disposition; missing or foreign
+   session authority; mismatched target identity; unauthorised command;
+   unrelated operations. Legacy demo entry points must not bypass these gates.
+3. Drive the shared Echo definition through both intended adapter paths with
+   controlled offline helpers; independently verify output and return code;
+   retain target/session/objective/run identity; define route-specific
+   ownership, termination, cleanup and resource observations.
+4. Physical route: explicitly measured and defensible baseline; account for any
+   pre-existing dedicated Shell residency; do not create another Shell or hide
+   retained allocations; do not assume ADR-0015. Tolerance remains 64 bytes.
+5. Genuine offline runner→evidence→assessment regressions. Distinguish
+   **functional success** from **lifecycle acceptance**. Do not claim equivalent
+   live platform behaviour from simulated observations.
 
-1. **Copy** — byte-preserving destination oracle (AmigaOS 3.1 disposable lane).
-2. **Echo** — fixed stdout oracle `ATEST_ORACLE_OK` via confined Shell-route
-   (ApolloOS physical lane; also runnable on disposable where MCP materials
-   exist).
+## Physical readiness (inspection only under this objective)
 
-Shared portable **mechanisms** (already demonstrated):
+Routine host-side inspection of registration, admission and disposition records
+determines whether the physical target is merely contact-disabled or requires
+recovery. Report only genuine unavoidable operator prerequisites for a later
+live objective. Do not request repeated telemetry already available through
+authorised discovery. Retain ADR-0011 autonomous bounded discovery and
+ADR-0012 objective-level authorisation.
 
-- Installed-package consumer CLI and suite accounting.
-- Host admission authority + durable disposition / TAINTED refusal.
-- `ManagedSession` / verified teardown for disposable WinUAE.
-- Sealed lifecycle objective grants; `qualified_file_utility` evidence contract
-  (AmigaOS 3.1 qualified lane).
-- Distinct logical consumer workload id vs registered `machine_id` binding.
-- Absolute reclaim tolerance of **64** bytes (unchanged).
+## Acceptance criteria (offline)
 
-Operating-system-specific **execution routes** (must remain explicit):
-
-| Concern | AmigaOS 3.1 disposable | ApolloOS physical |
-| --- | --- | --- |
-| Qualification profile | ADR-0015 `Q-amigaos31-a4000-workbench-newshell` | **Unsupported / unverified** as a portable profile; do not reuse |
-| Application-ready baseline | Post-qualification measured baseline | Not established under ADR-0015; cold or separately proposed ApolloOS profile required |
-| Primary adapter path | Disposable AmiGent / WinUAE MCP | Restricted physical AmiGent; real session issuance |
-| Shell initialisation | Stable after five qualification cycles (AmigaOS 3.1) | NewShell cycles known-lossy (~53 KiB) — unsuitable as portable init |
-
-Unsupported or unverified for this milestone:
-
-- Formal Sort acceptance / Sort re-run.
-- FreeArgs / ApolloExplorer GUI lifecycle on either OS.
-- Unrestricted EXEC / Area C.
-- Claiming a verified operational baseline for ApolloOS solely from catalogue PASS counts.
-- Any assumption that Chip/Fast initialisation signatures transfer across OS.
-
-## Required qualification, evidence and admission contracts
-
-**Offline (this proposal’s immediate deliverable when authorised as an offline
-objective):**
-
-- Exact objective id enabled in provisioner / admission / consumer entry points
-  for **preparation seals only** (no live grant until a later objective).
-- Portable suite definition that labels each case with `os_lane`,
-  `execution_route`, `oracle_kind` and `qualification_profile` (nullable).
-- Distinct-identity regressions retained; Copy/Echo admission matrices:
-  allowed command sets per lane; Sort refused under this objective.
-- Evidence contract stubs: AmigaOS lane continues `qualified_file_utility`;
-  ApolloOS Echo lane reuses the existing confined Echo formal observation /
-  oracle artefacts without inventing an ADR-0015-equivalent profile.
-- Host CI offline gates only.
-
-**Live (future, separately authorised):**
-
-- AmigaOS lane: full ADR-0015 cold baseline, measured initialisation, five
-  stable cycles, fresh application-ready baseline; Copy destination bytes;
-  CLEAN/TAINTED disposition; verified teardown; zero WinUAE.
-- ApolloOS lane: supervised physical session under existing safety gates;
-  confined Echo only; durable evidence; no NewShell-based “qualification”
-  borrowed from AmigaOS 3.1; 64-byte reclaim rule applied only where the
-  chosen measurement baseline is explicitly declared for that route.
-
-## Physical-target recovery prerequisites (operator)
-
-Disclose before any physical lane authorisation:
-
-1. Confirm whether `apollo-v4-sa-phys-1` (or replacement) requires operator
-   recovery, hold clearance or re-registration — current local registration
-   shows `physical_admission_enabled: false` with CLEAN disposition; this
-   proposal does **not** clear or enable it.
-2. Real physical session issuance (`issue_real_session_approval` / equivalent)
-   under ADR-0011 supervised operating model; informational
-   `REAL_PHYSICAL_EXECUTION_AVAILABLE` remains false until issued.
-3. Operator-confirmed capacity and site readiness (no concurrent AmiGent
-   clients; Workbench desktop terminology; no production AmiGent upgrade).
-4. Explicit decision that confined Echo (not NewShell qualification) is the
-   ApolloOS workload for the first portable live pair.
-5. Firewall / network path remains operator-controlled; this proposal requests
-   **no** firewall changes.
-
-## Release-readiness gaps (not claimed solved here)
-
-- Published packaging of ADR-0014 admission capabilities beyond current
-  developer-preview `0.1.0rc2` (tag preserved; no new release in this work).
-- Formal Sort acceptance still outstanding.
-- Isolated-guest onboarding still deferred.
-- Phase 5 remains **in progress** after this proposal; portable live exercise
-  and release packaging are still open.
-
-## Acceptance criteria (for the offline readiness objective)
-
-1. Proposal ratified; offline objective (if authorised) lands contracts, suite
-   labels, admission seals and CI without any live target contact.
-2. Documentation distinguishes demonstrated portable mechanisms vs
-   OS-specific routes vs unsupported capabilities.
-3. AmigaOS 3.1 ADR-0015 profile is **not** referenced as applying to ApolloOS.
-4. Tolerance remains 64 bytes; historical Sort / R3_COPY / AE / qualified-3
-   evidence and holds preserved without rewrite.
-5. Concrete follow-on live objective text is ready for separate ADR-0012
-   authorisation (Copy disposable + confined Echo physical), including the
-   operator prerequisites above.
+1. Closeout corrections and this amended proposal landed; CI green.
+2. Offline readiness implementation demonstrates refusals, dual-path Echo
+   assessment wiring and a proposed common Echo live validation contract.
+3. R3_COPY evidence and both Sort outcomes preserved without rewrite.
+4. Phase 5 remains in progress; no live validation commenced.
 
 ## Explicitly out of scope until separately authorised
 
-- Any live disposable or physical run under
-  `PORTABLE_COMPATIBILITY_READINESS`.
-- Sort re-execution or formal Sort acceptance.
-- Hold clearance, historical recovery, authority re-establishment.
-- Upstream FreeArgs acceptance; unrestricted EXEC; release publication.
-- Merging any review PR created for this proposal without further
-  authorisation.
-
-## Recommended next operator decision
-
-Ratify or amend this proposal, then authorise either:
-
-- **Offline only:** implement `PORTABLE_COMPATIBILITY_READINESS` preparation
-  seals and CI; or
-- **Decline / defer:** keep Phase 5 focused on release packaging or formal Sort
-  acceptance as a separate objective.
+- Live disposable or physical Echo validation.
+- Copy or Sort re-execution.
+- Enabling `physical_admission_enabled`, hold clearance, recovery, or new
+  authority.
+- Merging the readiness **implementation** PR without further authorisation.

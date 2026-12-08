@@ -637,21 +637,22 @@ ADR-0012; Sort closed / Copy not provisioned; review PR #55 merged):**
 - Formal Sort acceptance remains outstanding separately. R3_COPY closed;
   registered-machine identity correction demonstrated live.
 
-**Portable Compatibility Readiness (proposal — not yet authorised as a live
-objective):**
+**Portable Compatibility Readiness (offline objective authorised 2026-12-08;
+live validation NOT authorised):**
 
-- Offline proposal:
+- Amended proposal (common Echo workload; do not repeat Copy/Sort):
   [`discovery/portable-compatibility-readiness-proposal.md`](discovery/portable-compatibility-readiness-proposal.md).
-- Proposed objective id: `PORTABLE_COMPATIBILITY_READINESS` (offline preparation
-  first; any live AmigaOS 3.1 Copy disposable + ApolloOS confined Echo pair
-  requires separate ADR-0012 authorisation).
-- Do **not** assume the AmigaOS 3.1 ADR-0015 qualification profile applies to
-  ApolloOS; do not automatically repeat Sort; tolerance remains **64**.
+- Objective id: `PORTABLE_COMPATIBILITY_READINESS` (strictly offline readiness).
+- Common functional contract: `C:Echo ATEST_ORACLE_OK` → exact normalised stdout
+  and rc 0 via platform-specific adapters with equivalent resource accounting.
+- Future live budget (separate authorisation): ≤1 fresh AmigaOS 3.1 disposable
+  then ≤1 bounded physical ApolloOS session, sequential; not authorised here.
+- Do **not** assume ADR-0015 applies to ApolloOS; tolerance remains **64**.
 
 **Remaining in Phase 5:**
-- Operator ratification (or amendment) of the portable compatibility readiness
-  proposal; offline implementation only when authorised. Isolated-guest
-  onboarding and FreeArgs live validation remain deferred.
+- Offline readiness implementation review PR; live common-Echo validation only
+  with further ADR-0012 authorisation. Isolated-guest onboarding and FreeArgs
+  live validation remain deferred.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS (live still unauthorised), and published release packaging of
   the `ADR-0014` admission capabilities. Phase 5 is **not** complete.
