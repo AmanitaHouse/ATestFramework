@@ -1164,6 +1164,11 @@ def test_offline_acceptance_uses_file_utility_oracle(monkeypatch, tmp_path):
     assert reclaim_problems == [], reclaim_problems
     assert reclaim_facts.get("durable_artefact_contract") == "qualified_file_utility"
     taint_reason = reclaim_record.reason or ""
+    disposition_reason = (
+        f"target {OFFLINE_TARGET} blocked by authoritative disposition "
+        f"TAINTED: {taint_reason}"
+    )
+    prelaunch_reason = f"pre-launch admission refused for {OFFLINE_TARGET!r}: {disposition_reason}"
     reclaim_summary = _simulated_assess_summary(
         run_id=reclaim_result.run_id,
         result=reclaim_result,
@@ -1176,21 +1181,23 @@ def test_offline_acceptance_uses_file_utility_oracle(monkeypatch, tmp_path):
             "result": {
                 "infrastructure": "PREREQUISITE_BLOCKED",
                 "functional": "NOT_EXECUTED",
-                "messages": [
-                    (
-                        f"target {OFFLINE_TARGET} blocked by authoritative disposition "
-                        f"TAINTED: {taint_reason}"
-                    )
-                ],
+                "messages": [disposition_reason, prelaunch_reason],
             },
             "disposition_after": "TAINTED",
-            "disposition_reason": (
-                f"target {OFFLINE_TARGET} blocked by authoritative disposition "
-                f"TAINTED: {taint_reason}"
-            ),
+            "disposition_admissible": False,
+            "disposition_reason": disposition_reason,
             "bound_run_id": reclaim_result.run_id,
             "bound_taint_run_id": reclaim_record.taint_run_id,
             "bound_target_id": OFFLINE_TARGET,
+            "prelaunch": {
+                "exit_code": 1,
+                "payload": {
+                    "status": "refused",
+                    "target": OFFLINE_TARGET,
+                    "reason": prelaunch_reason,
+                },
+                "refused": True,
+            },
         },
     )
     reclaim_assessed = acceptance.assess(
@@ -1259,88 +1266,251 @@ def test_file_utility_destination_requires_exact_identity_binding(monkeypatch, t
     assert any("content_digest_record missing" in p for p in empty_problems), empty_problems
 
 
-def test_qualified_followup_branches_on_tainted_application():
-    """Qualified consumer follow-up is conditional: CLEAN no-followup, TAINTED host refuse."""
+def test_qualified_followup_uses_real_host_side_prelaunch_refusal(tmp_path, monkeypatch):
+    """TAINTED follow-up must exercise actual verify-prelaunch against offline records."""
     import importlib
+    import os
     import sys
-    from types import SimpleNamespace
+
+    from atestframework.admit import host_authority
+    from atestframework.admit.disposable_registry import (
+        ACTIVE_OBJECTIVE_ENV,
+        TARGET_REGISTRY_ENV,
+        DisposableTargetRegistry,
+        ObjectiveAuthorisationGrant,
+    )
+    from atestframework.amiga_dos_oracle import (
+        AVAIL_COMMAND_ABSOLUTE,
+        COPY_COMMAND_ABSOLUTE,
+        ORACLE_COMMAND_ABSOLUTE,
+        SORT_COMMAND_ABSOLUTE,
+    )
+    from tests.unit.test_independent_disposable_admission import (
+        DEFAULT_CAPS,
+        _FixtureHarness,
+        _free_port,
+    )
+
+    # Mirror the host-authority isolation used by disposable-admission unit tests.
+    anchor = tmp_path / "host-authority" / host_authority.AUTHORITY_FILENAME
+    monkeypatch.setattr(host_authority, "authority_file_path", lambda: anchor)
+    monkeypatch.setattr(host_authority, "_interpreter_package_family", lambda: None)
+    monkeypatch.setattr(
+        host_authority, "_package_private_root", lambda: tmp_path / "isolated-packages"
+    )
+    monkeypatch.setattr(host_authority, "_running_under_wsl", lambda: False)
+    monkeypatch.delenv(TARGET_REGISTRY_ENV, raising=False)
+    monkeypatch.delenv(ACTIVE_OBJECTIVE_ENV, raising=False)
 
     cons = Path(__file__).resolve().parents[2] / "examples" / "amigaos31-independent-consumer"
     sys.path.insert(0, str(cons))
     qal = importlib.import_module("qualified_application_lifecycle")
 
     clean = qal._qualified_followup_check(
-        registry=SimpleNamespace(root=Path(".")),
-        registration=SimpleNamespace(machine_id="t"),
+        registry=type("R", (), {"root": Path(".")})(),
+        registration=type("T", (), {"machine_id": "t"})(),
         objective_id=OBJECTIVE_ID,
         application={"disposition_after": "CLEAN", "result": {"run_id": "r1"}},
         env={},
     )
     assert clean == {"mode": "qualified_scope_no_followup"}
 
-    class _Reg:
-        root = Path(".")
-
-    class _Registration:
-        machine_id = OFFLINE_TARGET
-
-    def fake_inspect(registration, **kwargs):
-        return (
-            False,
-            (
-                f"target {OFFLINE_TARGET} blocked by authoritative disposition TAINTED: "
-                "application lifecycle evidence failed: free memory not restored"
+    harness = _FixtureHarness(tmp_path)
+    monkeypatch.setenv(TARGET_REGISTRY_ENV, str(harness.registry_dir))
+    port = _free_port()
+    run_id = "run-taint-offline-prelaunch"
+    taint_reason = (
+        "application lifecycle evidence failed: free memory not restored to baseline "
+        "(baseline=5000000, final=4999800)"
+    )
+    multi_caps = tuple(
+        dict.fromkeys(
+            DEFAULT_CAPS
+            + (
+                "diag.environment_qualification",
+                "lifecycle.application",
+                "obs.amiga_dos_command",
+                "sim.baseline",
+                "sim.cleanup",
+                "sim.filesystem",
+            )
+        )
+    )
+    grants = (
+        ObjectiveAuthorisationGrant(
+            objective_id="MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2",
+            authorised_under="ADR-0012",
+            permitted_capabilities=multi_caps,
+            allowed_commands=(
+                ORACLE_COMMAND_ABSOLUTE,
+                AVAIL_COMMAND_ABSOLUTE,
+                SORT_COMMAND_ABSOLUTE,
+                COPY_COMMAND_ABSOLUTE,
+                "C:Avail >NIL:",
+                "C:Resident",
+                "NewShell",
+                "NewCLI",
+                "NewShell FROM NIL:",
             ),
-            TargetDisposition.TAINTED,
-        )
+            permitted_execute_ops=(
+                "qualify_execution_environment",
+                "observe_application_lifecycle",
+            ),
+            permitted_prepare_ops=("mkdir", "write"),
+            permitted_cleanup_ops=("rmdir",),
+            max_reclaim_tolerance_bytes=64,
+        ),
+    )
+    reg, _ = harness.build_registration(
+        "amigaos31-a4000-r2-preflight",
+        port=port,
+        grants=grants,
+        caps=multi_caps,
+    )
+    harness.registry.register(reg)
+    store = DispositionStore(Path(reg.authoritative_disposition_dir))
+    store.mark_tainted(reg.machine_id, reason=taint_reason, run_id=run_id)
+    registry = DisposableTargetRegistry(harness.registry_dir)
+    registration = registry.load(reg.machine_id)
+    env = dict(os.environ)
+    env[TARGET_REGISTRY_ENV] = str(harness.registry_dir)
 
-    class _Completed:
-        returncode = 1
-        stdout = json.dumps(
-            {
-                "status": "refused",
-                "reason": (
-                    f"target {OFFLINE_TARGET} blocked by authoritative disposition "
-                    "TAINTED: application lifecycle evidence failed: free memory not restored"
-                ),
-            }
-        )
-        stderr = ""
+    followup = qal._qualified_followup_check(
+        registry=registry,
+        registration=registration,
+        objective_id="MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2",
+        application={
+            "disposition_after": "TAINTED",
+            "result": {"run_id": run_id},
+            "disposition_record_after": {
+                "disposition": "TAINTED",
+                "taint_run_id": run_id,
+                "reason": taint_reason,
+            },
+        },
+        env=env,
+    )
+    assert followup["mode"] == "post_taint_prerequisite_blocked_check"
+    assert followup["exit_code"] not in (None, 0)
+    assert followup["disposition_after"] == "TAINTED"
+    assert followup["disposition_admissible"] is False
+    assert followup["bound_target_id"] == reg.machine_id
+    assert followup["bound_run_id"] == run_id
+    assert followup["bound_taint_run_id"] == run_id
+    assert followup["result"]["infrastructure"] == "PREREQUISITE_BLOCKED"
+    assert followup["prelaunch"]["payload"]["status"] == "refused"
+    assert followup["prelaunch"]["refused"] is True
+    msgs = " ".join(followup["result"]["messages"])
+    assert "authoritative disposition TAINTED" in msgs
+    assert taint_reason in msgs
+    assert reg.machine_id in msgs
+    # Hold must remain unchanged by the host-side check.
+    after = store.load_target(reg.machine_id)
+    assert after.disposition == TargetDisposition.TAINTED
+    assert after.taint_run_id == run_id
 
-    monkey = pytest.MonkeyPatch()
-    try:
-        monkey.setattr(
-            "atestframework.admit.disposable_registry.inspect_registered_disposition",
-            fake_inspect,
-        )
-        monkey.setattr(qal.subprocess, "run", lambda *a, **k: _Completed())
-        tainted = qal._qualified_followup_check(
-            registry=_Reg(),
-            registration=_Registration(),
-            objective_id=OBJECTIVE_ID,
-            application={
-                "disposition_after": "TAINTED",
-                "result": {"run_id": "run-taint"},
-                "disposition_record_after": {
-                    "disposition": "TAINTED",
-                    "taint_run_id": "run-taint",
+
+def test_qualified_defect_detection_rejects_non_refusal_prelaunch_responses(
+    monkeypatch, tmp_path
+):
+    """Successful, malformed or unrelated admission responses cannot satisfy DEFECT."""
+    acceptance = _acceptance_module()
+    reclaim_result, _, _, reclaim_store = _run_lifecycle(
+        tmp_path / "reclaim-neg",
+        monkeypatch,
+        "sort_lifecycle_pass.json",
+        reclaim_delta=200,
+    )
+    packaging = _attach_simulated_qualified_packaging(
+        reclaim_store, run_id=reclaim_result.run_id
+    )
+    record = reclaim_store.load_target(OFFLINE_TARGET)
+    taint_reason = record.reason or ""
+    disposition_reason = (
+        f"target {OFFLINE_TARGET} blocked by authoritative disposition "
+        f"TAINTED: {taint_reason}"
+    )
+
+    def assess_with(followup_mutator):
+        followup = {
+            "mode": "post_taint_prerequisite_blocked_check",
+            "exit_code": 1,
+            "result": {
+                "infrastructure": "PREREQUISITE_BLOCKED",
+                "functional": "NOT_EXECUTED",
+                "messages": [disposition_reason],
+            },
+            "disposition_after": "TAINTED",
+            "disposition_admissible": False,
+            "disposition_reason": disposition_reason,
+            "bound_run_id": reclaim_result.run_id,
+            "bound_taint_run_id": record.taint_run_id,
+            "bound_target_id": OFFLINE_TARGET,
+            "prelaunch": {
+                "exit_code": 1,
+                "payload": {
+                    "status": "refused",
+                    "target": OFFLINE_TARGET,
                     "reason": (
-                        "application lifecycle evidence failed: "
-                        "free memory not restored"
+                        f"pre-launch admission refused for {OFFLINE_TARGET!r}: "
+                        f"{disposition_reason}"
                     ),
                 },
             },
-            env={},
+        }
+        followup_mutator(followup)
+        summary = _simulated_assess_summary(
+            run_id=reclaim_result.run_id,
+            result=reclaim_result,
+            store=reclaim_store,
+            disposition_after="TAINTED",
+            qualified_packaging=packaging,
+            followup=followup,
         )
-    finally:
-        monkey.undo()
-    assert tainted["mode"] == "post_taint_prerequisite_blocked_check"
-    assert tainted["result"]["infrastructure"] == "PREREQUISITE_BLOCKED"
-    assert tainted["result"]["functional"] == "NOT_EXECUTED"
-    msgs = " ".join(tainted["result"]["messages"])
-    assert "authoritative disposition TAINTED" in msgs
-    assert tainted["bound_run_id"] == "run-taint"
-    assert tainted["bound_target_id"] == OFFLINE_TARGET
+        return acceptance.assess(summary, disposition_dir=Path(reclaim_store.root))
+
+    good = assess_with(lambda f: None)
+    assert good["verdict"] == acceptance.VERDICT_DEFECT_DETECTION, good["unsatisfied"]
+
+    def set_success(f):
+        f["exit_code"] = 0
+        f["prelaunch"]["exit_code"] = 0
+        f["prelaunch"]["payload"] = {
+            "status": "admissible",
+            "machine_id": OFFLINE_TARGET,
+        }
+        f["result"]["infrastructure"] = "ADMISSION_CHECK_INCOMPLETE"
+
+    bad_success = assess_with(set_success)
+    assert bad_success["verdict"] == acceptance.VERDICT_REJECTED
+    assert "post_taint_followup_refused_before_contact" in bad_success["unsatisfied"]
+
+    def set_malformed(f):
+        f["prelaunch"]["payload"] = {"status": "refused"}  # missing reason/target
+
+    bad_malformed = assess_with(set_malformed)
+    assert bad_malformed["verdict"] == acceptance.VERDICT_REJECTED
+    assert "post_taint_followup_refused_before_contact" in bad_malformed["unsatisfied"]
+
+    def set_unrelated(f):
+        f["prelaunch"]["payload"] = {
+            "status": "refused",
+            "target": OFFLINE_TARGET,
+            "reason": "pre-launch admission refused: endpoint already occupied",
+        }
+        f["result"]["messages"] = [disposition_reason, "endpoint already occupied"]
+
+    bad_unrelated = assess_with(set_unrelated)
+    assert bad_unrelated["verdict"] == acceptance.VERDICT_REJECTED
+    assert "post_taint_followup_refused_before_contact" in bad_unrelated["unsatisfied"]
+
+    def set_foreign_run(f):
+        f["bound_run_id"] = "other-run"
+        f["bound_taint_run_id"] = "other-run"
+
+    bad_bind = assess_with(set_foreign_run)
+    assert bad_bind["verdict"] == acceptance.VERDICT_REJECTED
+    assert "post_taint_followup_refused_before_contact" in bad_bind["unsatisfied"]
 
 
 def test_missing_destination_evidence_fails_execute(monkeypatch, tmp_path):

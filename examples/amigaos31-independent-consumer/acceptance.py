@@ -1925,15 +1925,60 @@ def assess(summary: dict, *, disposition_dir: Path | None = None) -> dict:
         f"messages={result_messages}",
     )
     fu_msgs = " ".join(str(m) for m in fu_result.get("messages") or [])
-    c.check(
-        defect_names[2],
+    prelaunch = followup.get("prelaunch") if isinstance(followup.get("prelaunch"), dict) else {}
+    prelaunch_exit = followup.get("exit_code")
+    if prelaunch_exit is None:
+        prelaunch_exit = prelaunch.get("exit_code")
+    prelaunch_payload = (
+        prelaunch.get("payload") if isinstance(prelaunch.get("payload"), dict) else {}
+    )
+    # Cold-start Avail follow-ups retain a blocked LifecycleRunner result.
+    # Qualified-environment follow-ups must retain the actual host-side
+    # verify-prelaunch refusal (nonzero exit, status=refused) plus exact
+    # target/run/disposition-reason binding. A successful, malformed or
+    # unrelated admission response must not satisfy defect detection.
+    common_followup_ok = (
         followup.get("mode") == "post_taint_prerequisite_blocked_check"
         and fu_result.get("infrastructure") == "PREREQUISITE_BLOCKED"
         and fu_result.get("functional") == "NOT_EXECUTED"
         and "authoritative disposition TAINTED" in fu_msgs
         and bool(taint_reason)
-        and taint_reason in fu_msgs,
-        fu_msgs[-300:] or f"mode={followup.get('mode')}; no refusal retained",
+        and taint_reason in fu_msgs
+        and prelaunch_exit not in (None, 0)
+    )
+    if qualified_scope:
+        disposition_reason = str(followup.get("disposition_reason") or "")
+        prelaunch_reason = str(prelaunch_payload.get("reason") or "")
+        qualified_followup_ok = (
+            followup.get("disposition_after") == "TAINTED"
+            and followup.get("disposition_admissible") is False
+            and followup.get("bound_target_id") == machine_id
+            and followup.get("bound_run_id") == run_id
+            and followup.get("bound_taint_run_id") == run_id
+            and "authoritative disposition TAINTED" in disposition_reason
+            and taint_reason in disposition_reason
+            and machine_id in disposition_reason
+            and prelaunch_payload.get("status") == "refused"
+            and "authoritative disposition TAINTED" in prelaunch_reason
+            and taint_reason in prelaunch_reason
+            and machine_id in (
+                str(prelaunch_payload.get("target") or "") + prelaunch_reason
+            )
+        )
+    else:
+        qualified_followup_ok = True
+    c.check(
+        defect_names[2],
+        common_followup_ok and qualified_followup_ok,
+        (
+            f"mode={followup.get('mode')} exit={prelaunch_exit} "
+            f"prelaunch_status={prelaunch_payload.get('status')!r} "
+            f"admissible={followup.get('disposition_admissible')} "
+            f"bound_target={followup.get('bound_target_id')!r} "
+            f"bound_run={followup.get('bound_run_id')!r}/"
+            f"{followup.get('bound_taint_run_id')!r}; "
+            f"{fu_msgs[-200:] or 'no refusal retained'}"
+        ),
     )
 
     common_names = tuple(
