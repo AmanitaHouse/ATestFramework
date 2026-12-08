@@ -1,9 +1,11 @@
 # `QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION`
 
-> **Status:** Complete (2026-12-08). Authorised under ADR-0012 with ADR-0015
-> bounded adoption unchanged. Live qualified-environment acceptance verdict
-> **`FUNCTIONAL_PASS`**. Focused PR returned for merge review — do **not** merge
-> without explicit operator authorisation.
+> **Status:** Closed / accepted (2026-12-08). Authorised under ADR-0012 with
+> ADR-0015 bounded adoption unchanged. Live qualified-environment acceptance
+> verdict **`FUNCTIONAL_PASS`**. PR #49 squash-merged → `main` `201bb09`
+> (tree == reviewed `9972e71`). Cold-start rejection and unidentified first-use
+> allocation remain separately reported and are not generalised beyond the
+> demonstrated AmigaOS 3.1 disposable profile.
 >
 > **Prior objective:** `QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE` remains
 > authentic **`REJECTED`**. Runs `4398759e` and `d843fcbc`, their evidence and
