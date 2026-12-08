@@ -63,11 +63,11 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > **Status note (2026-12-08):** Release-readiness assessment merged (Pull Request
 > #59, squash `f2c39c6`). Qualified application lifecycle on `qualified-3` is a
 > preserved `FUNCTIONAL_PASS` and does not reclassify the earlier `REJECTED`
-> qualification objective. **Developer preview `0.1.0rc3` is in preparation and
-> is not published**
+> qualification objective. **Developer preview `0.1.0rc3` is published** as
+> GitHub pre-release `v0.1.0rc3` → `be115b8`
 > ([`releases/0.1.0rc3-developer-preview.md`](releases/0.1.0rc3-developer-preview.md)).
-> Phase 5 remains in progress. Genuine non-loopback confined Echo contact stays
-> refused.
+> PyPI remains deferred. Phase 5 remains in progress. Genuine non-loopback
+> confined Echo contact stays refused.
 
 ---
 
@@ -86,7 +86,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Lifecycle AE** | ApolloExplorer disposable lifecycle adoption | **Accepted / closed** | Independent consumer adoption (`36c762a` / AE `d6b8583`); genuine reclaim defect detected on disposable AmigaOS 3.1 (`289d6efd`, Δ 209,728); target TAINTED |
 | **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
 | **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
-| **Preview 3** | Developer preview `0.1.0rc3` | **In preparation — not published** | Version set to `0.1.0rc3`; tagging and publication separately authorised. Phase 5 not complete |
+| **Preview 3** | Developer preview `0.1.0rc3` | **Published** | GitHub pre-release `v0.1.0rc3` → `be115b8`, six verified assets; PyPI deferred. Phase 5 not complete |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
 | **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — Echo readiness closed BLOCKED** | ADR-0014 admission delivered; ADR-0015 `qualified-3` preserved; AE Target A Δ176 TAINTED preserved; upstream FreeArgs PR #15 open (left to maintainers); Sort `b1b6a333`/`0f2dd259` preserved (formal Sort acceptance outstanding); R3_COPY `5da95ea3` FUNCTIONAL_PASS (PR #56); `PORTABLE_COMPATIBILITY_READINESS` closed as investigation with genuine physical Echo **BLOCKED**; live cross-platform compatibility not demonstrated; Phase 5 not complete |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
@@ -679,9 +679,10 @@ investigation; genuine physical Echo BLOCKED):**
 - Offline release-readiness assessment accepted and merged (Pull Request #59,
   squash `f2c39c6`, tree `9c67f84cef71f9a657f2abd84d680f3a5e5872e3`):
   [`discovery/release-readiness-assessment.md`](discovery/release-readiness-assessment.md).
-- Proposed developer preview `0.1.0rc3` is in preparation and is not published:
+- Developer preview `0.1.0rc3` is published as GitHub pre-release `v0.1.0rc3`
+  → `be115b8`:
   [`releases/0.1.0rc3-developer-preview.md`](releases/0.1.0rc3-developer-preview.md).
-  Historical results cited there were not executed with an rc3 release wheel.
+  Historical results cited there were not executed with the rc3 release wheel.
 
 ---
 
