@@ -4,10 +4,13 @@
 framework for functional, integration, compatibility, stability, and regression testing of
 **Amiga-compatible operating systems and their applications**.
 
-> **Project status:** Developer preview **`0.1.0rc2`** (GitHub pre-release; not on
-> PyPI) — [release notes](docs/releases/0.1.0rc2-developer-preview.md). The earlier
-> preview [`0.1.0rc1`](docs/releases/0.1.0rc1-developer-preview.md) remains available
-> from its tag. Host simulated lifecycle runner accepted
+> **Project status:** The published developer preview is **`0.1.0rc2`** (GitHub
+> pre-release; not on PyPI) — [release notes](docs/releases/0.1.0rc2-developer-preview.md).
+> The earlier preview [`0.1.0rc1`](docs/releases/0.1.0rc1-developer-preview.md) remains
+> available from its tag. **`0.1.0rc3` is proposed and is not published**
+> ([preparation notes](docs/releases/0.1.0rc3-developer-preview.md)). This tree reports
+> `0.1.0rc3` so a local build is not mistaken for `0.1.0rc2`; that version string is
+> not a release. Host simulated lifecycle runner accepted
 > ([`ADR-0010`](docs/adr/0010-initial-implementation-technology-stack.md)). Physical Stage 2
 > discovery and Phase 3 formal observation / behavioural paths have produced a substantial
 > **ApolloOS validation baseline** (138-case native catalogue accounting; defects retained).
@@ -49,7 +52,7 @@ ATestFramework is designed to:
 | Application lifecycle contract | `observe_application_lifecycle` + sealed authorisation ([`ADR-0013`](docs/adr/0013-application-lifecycle-acceptance-contract.md)); offline and disposable WinUAE |
 | Managed emulator sessions | `atestframework.session.ManagedSession`: verified teardown on every exit path |
 | Out-of-tree consumer | Installed wheel verified on Windows and Linux outside the checkout (`tools/verify_installed_package.py`, Host CI) |
-| Real-target portability | Live consumer CLI: physical ApolloOS + disposable WinUAE Echo/app; key_path refs |
+| Real-target portability | Registered disposable targets under ADR-0014; physical confined Echo contact stays refused; key references only |
 
 ## Quick start for consumers (simulated — no target contacted)
 
@@ -66,11 +69,14 @@ atest run tests/my_test.json --target-config targets/simulated.json
 ```
 
 The [`v0.1.0rc2` release](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc2)
-also provides the wheel and sdist with `SHA256SUMS` and verification reports; the
+is the published preview. It provides the wheel and sdist with `SHA256SUMS` and
+verification reports; the
 [release notes](docs/releases/0.1.0rc2-developer-preview.md#installation) show how
-to check and install them. `atest --version` and `atest list-capabilities` do not
-exist in the earlier `0.1.0rc1`; the quick start lists the
-[other differences](docs/user/quick-start.md#if-you-installed-010rc1).
+to check and install them. A proposed `0.1.0rc3` preview is in preparation and
+has no tag and no release assets
+([notes](docs/releases/0.1.0rc3-developer-preview.md)). `atest --version` and
+`atest list-capabilities` do not exist in the earlier `0.1.0rc1`; the quick start
+lists the [other differences](docs/user/quick-start.md#if-you-installed-010rc1).
 
 The [Quick start](docs/user/quick-start.md) walks through writing the target
 configuration and the first test. The [consumer documentation](docs/user/README.md)

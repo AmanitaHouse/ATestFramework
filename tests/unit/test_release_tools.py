@@ -36,7 +36,7 @@ def _dist(tmp_path: Path) -> Path:
 # --- release identity ------------------------------------------------------
 
 def test_release_identity_and_licence_configuration():
-    assert VERSION == "0.1.0rc3.dev0"
+    assert VERSION == "0.1.0rc3"
     licence = (ROOT / "LICENSE").read_text(encoding="utf-8")
     assert licence.startswith("MIT License") and "Copyright (c) 2026 AmanitaHouse" in licence
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
@@ -233,3 +233,29 @@ def test_checksums_verify_detects_substitution(tmp_path, capsys, case):
         _report(report, dist, checks=[{"check": "wheel_filename", "ok": True}])
     rc = release_checksums.main(["verify", str(sums), "--dist-dir", str(dist), "--report", str(report)])
     assert rc == 1 and "RELEASE_ASSETS_NOT_VERIFIED" in capsys.readouterr().out
+
+
+def test_installed_admission_probe_uses_an_isolated_anchor(tmp_path):
+    import subprocess
+
+    from atestframework.admit.host_authority import authority_file_path
+
+    anchor = authority_file_path()
+    before = anchor.read_bytes() if anchor.is_file() else None
+    scratch = tmp_path / "admission"
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "verify_installed_admission.py"), "--scratch", str(scratch)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    report = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert report["result"] == "PASS"
+    assert report["transmissions"] == 0 and report["emulators_launched"] == 0
+    assert report["authority_anchor_unchanged"] is True
+    after = anchor.read_bytes() if anchor.is_file() else None
+    assert before == after

@@ -39,7 +39,7 @@ for invalid input and exits `2` for usage mistakes (see
 | Message | Meaning |
 | --- | --- |
 | `target configuration not found: <path>` / `<path>: invalid JSON: ...` | Fix the path or the JSON. |
-| `unknown target config fields: [...]` | Allowed fields: `adapter`, `target_id`, `machine_id`, `state_dir`, `extensions`, `adapter_options`. |
+| `unknown target config fields: [...]` | Allowed fields include `adapter`, `target_id`, `machine_id`, `state_dir`, `extensions`, `adapter_options` and, in the proposed `0.1.0rc3` package, `registered_target`. The published `0.1.0rc2` package does not accept `registered_target`. |
 | `unknown adapter 'x'` | Not built in and not registered by a loaded extension. `atest list-adapters` shows what is available. |
 | `failed to import extension module 'x'` | The module is not importable. Extensions are imported by module name; the current directory is searched first, so run `atest` from the directory containing the module or install it. |
 | `cannot override built-in ...` | Extensions may add operations, assertions and adapters but not replace built-ins. |
