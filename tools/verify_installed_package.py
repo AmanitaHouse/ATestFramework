@@ -47,6 +47,11 @@ PUBLIC_MODULES = (
     "atestframework",
     "atestframework.cli",
     "atestframework.adapt",
+    "atestframework.admit",
+    "atestframework.admit.host_authority",
+    "atestframework.qualification_profile",
+    "atestframework.qualification_plans",
+    "atestframework.adapt.amigent.environment_qualification",
     "atestframework.extensions",
     "atestframework.model",
     "atestframework.validate",
@@ -323,6 +328,29 @@ def consumer_scenarios(checks: Checks, py: Path, atest: Path, consumer: Path, ve
                   f"exit={proc.returncode}")
 
 
+def admission_probe(checks: Checks, py: Path, work: Path) -> None:
+    """Run admission checks with the installed interpreter, outside the checkout."""
+    script = work / "verify_installed_admission.py"
+    shutil.copyfile(ROOT / "tools" / "verify_installed_admission.py", script)
+    fixture = work / "admission-scratch"
+    proc = run([py, script, "--scratch", fixture], cwd=work)
+    payload = {}
+    if proc.stdout.strip():
+        try:
+            payload = json.loads(proc.stdout.strip().splitlines()[-1])
+        except json.JSONDecodeError:
+            payload = {}
+    ok = (
+        proc.returncode == 0
+        and payload.get("result") == "PASS"
+        and payload.get("transmissions") == 0
+        and payload.get("emulators_launched") == 0
+        and payload.get("authority_anchor_unchanged") is True
+    )
+    detail = payload.get("result") or (proc.stderr or proc.stdout)[-300:]
+    checks.record("installed_admission_probe", ok, str(detail))
+
+
 def install_checks(checks: Checks, py: Path, wheel: Path, venv_dir: Path, consumer: Path, version: str) -> None:
     proc = run([py, "-m", "pip", "install", "--no-index", "--no-deps", wheel], cwd=consumer)
     checks.record("wheel_installs_offline", proc.returncode == 0, (proc.stderr or "")[-300:] if proc.returncode else "pip install --no-index")
@@ -426,6 +454,7 @@ def main(argv: list[str] | None = None) -> int:
         shutil.copytree(CONSUMER_EXAMPLE, consumer, ignore=shutil.ignore_patterns("__pycache__", ".atestframework"))
         install_checks(checks, py, wheel, venv_dir, consumer, version)
         consumer_scenarios(checks, py, atest, consumer, version)
+        admission_probe(checks, py, work)
 
         recorded = report["distributions"]
         checks.record(

@@ -149,12 +149,12 @@ spec = SessionSpec(
     name="my-emulator",
     argv=["/path/to/emulator", "--config", "/path/to/disposable.cfg"],
     record_dir=Path(".atestframework/sessions"),
-    endpoint=Endpoint("127.0.0.1", 16801),   # waited for; must be free at start
+    endpoint=Endpoint("127.0.0.1", 17601),   # the registered endpoint; must be free at start
     max_duration=1800,                       # watchdog, seconds
     identity_image_needle="emulator",        # executable name check for reaping
 )
 with ManagedSession(spec) as session:
-    run_tests_against("127.0.0.1", 16801)
+    run_tests_against("127.0.0.1", 17601)
     # session.mark_outcome("failure") records a failed workload
 # Leaving the block tears down and verifies; SessionTeardownError if not verified.
 ```
@@ -171,7 +171,7 @@ with ManagedSession(spec) as session:
 | `SessionError`, `SessionRefused`, `SessionLaunchError`, `SessionTeardownError`, `SessionCancelled` | Failures; `SessionCancelled` derives from `BaseException` so workloads cannot swallow it. |
 | `ManagedSession.leave_running_with_operator_authorisation(ref)` | The only way to leave a session running, recorded against an operator authorisation. |
 
-### Selecting a registered disposable target from CLI (`0.1.0rc3.dev0+`)
+### Selecting a registered disposable target (`proposed 0.1.0rc3`, not published)
 
 Under [ADR-0014](../adr/0014-independent-disposable-target-registration-and-admission.md),
 an operator provisions and registers an independent disposable target in the
@@ -187,7 +187,7 @@ overrides, `objective_authorised` or a registry location:
   "target_id": "my-amigaos31-workload",
   "registered_target": "<registered-machine-id>",
   "adapter_options": {
-    "amigent_src": "D:\\Development\\per\\amigent\\src"
+    "amigent_src": "<path-to-amigent-src>"
   }
 }
 ```

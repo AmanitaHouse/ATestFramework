@@ -87,7 +87,15 @@ def test_install_instructions_match_the_installed_version():
             assert "@v0.1.0rc2\"" in readme_quick_start, readme_quick_start
             assert f"@v{atestframework.__version__}\"" not in readme_quick_start
         else:
-            assert f"@v{atestframework.__version__}\"" in readme_quick_start, readme_quick_start
+            # The package version may be set before its tag exists. The quick
+            # start then keeps the published tag and says the new version is
+            # not published, instead of advertising a tag that does not exist.
+            proposed = f"@v{atestframework.__version__}\""
+            if proposed not in readme_quick_start:
+                assert "@v0.1.0rc2\"" in readme_quick_start, readme_quick_start
+                assert "not published" in readme.lower()
+            else:
+                assert proposed in readme_quick_start
 
 
 def test_quick_start_target_configuration_is_valid():

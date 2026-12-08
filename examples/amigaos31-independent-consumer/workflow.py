@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Genuine AmigaOS 3.1 consumer workflow on an independently admitted disposable target.
 
-Exercises ATestFramework from a non-editable wheel installation of the exact
-development revision (``0.1.0rc3.dev0``, explicitly distinguished from the
-published ``0.1.0rc2`` wheel):
+Exercises ATestFramework from a non-editable wheel installation of the version
+this tree reports (``0.1.0rc3``, the proposed developer preview, not a
+published release and explicitly distinguished from the published
+``0.1.0rc2`` wheel). Historical live runs recorded ``0.1.0rc3.dev0`` wheels
+and did not execute an rc3 release wheel.
 
 1. Verifies non-editable wheel provenance, archive SHA-256, stripped PYTHONPATH,
-   and package version ``0.1.0rc3.dev0`` != ``0.1.0rc2``.
+   and package version ``0.1.0rc3`` != ``0.1.0rc2``.
 2. Exercises pre-launch negative boundaries:
    - Historical ``disposable-amigaos-a4000`` remains ``TAINTED`` byte-for-byte
      and is refused before launch.
@@ -58,7 +60,7 @@ PUBLISHED_RC2_WHEEL_SHA256 = (
     "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225"
 )
 PUBLISHED_RC2_VERSION = "0.1.0rc2"
-EXPECTED_DEV_VERSION = "0.1.0rc3.dev0"
+EXPECTED_DEV_VERSION = "0.1.0rc3"
 
 
 def _utc_now() -> str:

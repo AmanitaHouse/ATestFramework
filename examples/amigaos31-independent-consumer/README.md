@@ -6,8 +6,9 @@ target under [`ADR-0014`](../../docs/adr/0014-independent-disposable-target-regi
 
 Unlike [`examples/amigaos31-reference-consumer/`](../amigaos31-reference-consumer/README.md)
 (which replays statically inspected facts offline on the published `0.1.0rc2`
-wheel), this consumer installs a **non-editable wheel built from the exact
-`0.1.0rc3.dev0` development revision**, selects an independently registered
+wheel), this consumer installs a **non-editable wheel built from this tree's
+proposed `0.1.0rc3` preview** (not a published release; historical live runs
+used `0.1.0rc3.dev0` wheels and did not execute an rc3 release wheel), selects an independently registered
 host target (`registered_target`), launches WinUAE exclusively inside
 `ManagedSession`, executes Commodore AmigaOS 3.1 `C:Avail` (`avail 40.1`) on the
 live Workbench environment, evaluates an independent memory-pool conservation
@@ -27,8 +28,8 @@ python -m venv .venv-consumer
 # Linux:   source .venv-consumer/bin/activate
 python -m pip install -U pip
 python -m pip install "pillow>=10" "capstone>=5"
-python -m pip install --no-deps atestframework-0.1.0rc3.dev0-py3-none-any.whl
-atest --version    # atest 0.1.0rc3.dev0 (distinct from published 0.1.0rc2)
+python -m pip install --no-deps atestframework-0.1.0rc3-py3-none-any.whl
+atest --version    # atest 0.1.0rc3 (proposed preview; distinct from published 0.1.0rc2)
 ```
 
 Do **not** pass `--editable`, and do **not** put the framework checkout on
@@ -52,7 +53,7 @@ anchor; a `registry_dir` naming any other location is refused:
   "target_id": "consumer-amigaos31-avail-workload",
   "registered_target": "<registered-machine-id>",
   "adapter_options": {
-    "amigent_src": "D:\\Development\\per\\amigent\\src"
+    "amigent_src": "<amigent-src>"
   }
 }
 ```
@@ -65,7 +66,7 @@ via `tools/provision_amigaos31_disposable_target.py` (see
 
 ```bash
 python workflow.py run \
-  --wheel <path-to-0.1.0rc3.dev0-wheel> \
+  --wheel <path-to-0.1.0rc3-wheel> \
   --expected-commit <40-hex-commit-sha> \
   --target <registered-machine-id> \
   --amigent <path-to-amigent-src> \

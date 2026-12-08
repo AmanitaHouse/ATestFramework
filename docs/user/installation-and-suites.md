@@ -14,8 +14,9 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate
 # Unix:    source .venv/bin/activate
 python -m pip install -U pip
-# the 0.1.0rc2 release wheel, after checking it against SHA256SUMS:
+# the published 0.1.0rc2 release wheel, after checking it against SHA256SUMS:
 python -m pip install atestframework-0.1.0rc2-py3-none-any.whl
+# Proposed 0.1.0rc3 has no release asset yet (docs/releases/0.1.0rc3-developer-preview.md).
 # or from a tag or commit:
 # python -m pip install "atestframework @ git+https://github.com/AmanitaHouse/ATestFramework@<tag-or-commit>"
 ```
@@ -60,10 +61,18 @@ Do **not** put adapter credentials or adapter names inside test JSON.
 | `machine_id` | `target_id` | Physical or emulated machine; workloads sharing a machine share holds and exclusive execution. |
 | `state_dir` | `.atestframework/host-state` under the current directory | Host state and evidence directory. |
 | `extensions` | `[]` | Extension modules to import before the run. |
-| `adapter_options` | `{}` | Adapter-specific settings (credentials by reference only). |
+| `adapter_options` | `{}` | Adapter-specific settings (credentials by reference only, for example `amigent_src`). |
+| `registered_target` | none | Machine id already registered in the per-user admission registry. Required for `disposable_lifecycle`. Not a host, port or path. |
 
 Unknown fields are refused. Command-line `--adapter`, `--target-id` and
-`--state-dir` override the file.
+`--state-dir` override the file. They do not choose a different admission
+registry. The registry is the one pinned by the per-user host admission
+authority. A missing anchor, a foreign machine id, a held disposition and a
+run without a managed-session record are refused before contact.
+[Independent disposable onboarding](independent-disposable-onboarding.md)
+describes that boundary. Port `16801` is only the legacy sentinel for
+`disposable-amigaos-a4000`, which remains held. The published `0.1.0rc2` wheel
+does not contain `registered_target`.
 
 `targets/simulated.json`:
 

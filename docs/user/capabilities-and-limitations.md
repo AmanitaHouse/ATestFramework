@@ -22,8 +22,8 @@ scopes of your installation.
 | `simulated` | nothing | nothing | Authoring and CI. Deterministic simulated Amiga with `RAM:`, memory accounting and fault injection (`SimulatedAdapter.inject`). Supports the generic application lifecycle with a fictional authorisation. |
 | `isolated_observation` | nothing (in-process MCP fixture) | nothing | Read-only directory observation through the AmiGent-style protocol path. |
 | `disposable_amigaos_observation` | nothing (in-process MCP fixture) | nothing | Same observation path with an AmigaOS-shaped `RAM:` listing; portable observation tests. |
-| `confined_echo_shell` | an authorised AmiGent endpoint | AmiGent source tree, key reference (`key_path` / `key_env`), `objective_authorised: true` | Locked Echo oracle and optionally one hash-bound native micro-app through the Shell route. Physical targets require operator authorisation. |
-| `disposable_lifecycle` | the disposable WinUAE endpoint `127.0.0.1:16801` | AmiGent source tree, key reference, a managed WinUAE session, sealed lifecycle authorisation | Genuine application-lifecycle observation on a disposable emulator. |
+| `confined_echo_shell` | nothing, for genuine non-loopback contact | AmiGent source tree and a key reference when a future contract allows contact | Genuine non-loopback confined Echo contact is unconditionally refused in this package. Offline simulated execution is a separate seal and is not live contact. |
+| `disposable_lifecycle` | a registered loopback WinUAE endpoint, only inside a `ManagedSession` that owns it | AmiGent source tree, `registered_target`, the per-user admission anchor, authoritative disposition `CLEAN`, a live managed session | Application-lifecycle observation on an independently registered disposable target. See [Independent disposable onboarding](independent-disposable-onboarding.md). |
 
 Further adapters can be added from extension modules with `register_adapter`
 without changing the framework.
@@ -52,6 +52,9 @@ without changing the framework.
 - No unrestricted command execution: `exec`, `amiga_exec` and `physical_exec` are
   always refused. Real-target adapters run only locked oracles or hash-bound,
   authorised workloads.
+- No genuine non-loopback confined Echo contact. Membership of an operation name
+  in the physical permit list does not enable it. Offline simulated Echo
+  execution is not live compatibility.
 - Target writes are confined to the `RAM:atest/` workspace and require
   `write_scope: ram_volatile`, cleanup and cleanup verification.
 - Physical targets are contacted only with an explicit authorisation flag and
@@ -82,8 +85,10 @@ without changing the framework.
 ### Version identity
 
 The package version is defined once, in `atestframework.__version__`, and the wheel
-metadata is derived from it. The current developer preview is `0.1.0rc2`
-([release notes](../releases/0.1.0rc2-developer-preview.md)); the earlier
-`0.1.0rc1` remains available from its tag. Development after `0.1.0rc2` still
-reports `0.1.0rc2` until the next version is set, so a version number alone does
-not distinguish them: pin a commit when installing unreleased development.
+metadata is derived from it. The published developer preview is `0.1.0rc2`
+([release notes](../releases/0.1.0rc2-developer-preview.md)). The earlier
+`0.1.0rc1` remains available from its tag. This preparation tree reports
+`0.1.0rc3`, which is the proposed next preview and is **not published**
+([preparation notes](../releases/0.1.0rc3-developer-preview.md)). Historical live
+runs that reported `0.1.0rc3.dev0` used development wheels; they did not execute
+an `0.1.0rc3` release wheel. Pin a commit when installing unreleased development.
