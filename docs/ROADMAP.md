@@ -584,21 +584,24 @@ ADR-0012):**
   64-byte reclaim tolerance **unchanged**.
 
 **Under `MULTI_APPLICATION_LIFECYCLE_VALIDATION` (authorised 2026-12-08;
-ADR-0012; in progress):**
+ADR-0012; closed unsuccessful for this attempt):**
 
-- Framework pin `e8589aa` (PR #53). Workloads: sealed `C:Sort` and `C:Copy`
-  on fresh ADR-0015 disposables (≤2 sequential targets). Plan:
+- Framework execution HEAD `5a3d5a2` (offline foundation). Workloads planned:
+  sealed `C:Sort` then `C:Copy` on ≤2 fresh ADR-0015 disposables. Plan:
   [`discovery/multi-application-lifecycle-validation-plan.md`](discovery/multi-application-lifecycle-validation-plan.md).
-- Upstream FreeArgs PR submitted: WDrijver/ApolloExplorer #15 (`3e59edd`);
-  not merged by this project. Live AmigaOS FreeArgs validation remains
-  outstanding; no claim that FreeArgs resolves the observed Δ176.
-- Offline Sort/Copy contracts, prepare-write admission, `file_bytes_equals`
-  assertions and simulated runner regressions precede provisioning.
+- Live Sort on `amigaos31-a4000-multi-sort` :16820: qualification ACCEPT;
+  application **`SETUP_FAILED`** (`prepare write` directory-normalised file
+  path). Teardown verified; disposition CLEAN; evaluator **`REJECTED`**.
+  Copy not provisioned (infrastructure stop rule). Record:
+  [`discovery/multi-application-lifecycle-validation.md`](discovery/multi-application-lifecycle-validation.md).
+- Follow-up `_norm_file` correction prepared on the review branch; live retry
+  requires a new authorised objective / fresh targets.
+- Upstream FreeArgs PR: WDrijver/ApolloExplorer #15 (`3e59edd`) OPEN.
 
 **Remaining in Phase 5:**
-- Complete multi-application live Sort then Copy evidence PRs; isolated-guest
-  onboarding only after separate authorisation; FreeArgs live validation
-  remains deferred.
+- Authorise successor multi-application live attempt with the prepare-write
+  path fix; isolated-guest onboarding only after separate authorisation;
+  FreeArgs live validation remains deferred.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.

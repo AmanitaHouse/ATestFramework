@@ -198,3 +198,15 @@ def test_fixture_oracles_match_plan_constants():
     assert SORT_FIXTURE_BYTES == b"delta\nalpha\ncharlie\nbravo\n"
     assert SORT_EXPECTED_BYTES == b"alpha\nbravo\ncharlie\ndelta\n"
     assert COPY_FIXTURE_BYTES == bytes(range(32))
+
+
+def test_prepare_write_file_paths_are_not_directory_normalised():
+    from atestframework.adapt.amigent.disposable_lifecycle_adapter import (
+        _norm,
+        _norm_file,
+    )
+
+    file_path = "RAM:atest/lifecycle-disposable/unsorted.txt"
+    assert _norm(file_path).endswith("/")
+    assert _norm_file(file_path) == file_path
+    assert not _norm_file(file_path).endswith("/")

@@ -145,6 +145,11 @@ def _norm(path: str) -> str:
     return path.rstrip("/") + "/"
 
 
+def _norm_file(path: str) -> str:
+    """Normalise an Amiga file path without forcing a trailing directory slash."""
+    return path.rstrip("/")
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -788,10 +793,10 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                         raise AdapterError(
                             "prepare write requires prior mkdir of the session path"
                         )
-                    path = _norm(str(op.args["path"]))
+                    path = _norm_file(str(op.args["path"]))
                     if not (
                         path.startswith(DISPOSABLE_LIFECYCLE_SESSION_PATH)
-                        and path != DISPOSABLE_LIFECYCLE_SESSION_PATH
+                        and path != DISPOSABLE_LIFECYCLE_SESSION_PATH.rstrip("/")
                     ):
                         raise AdapterError(
                             f"refusing prepare write outside session path: {path}"
