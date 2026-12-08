@@ -1,12 +1,25 @@
 # Proposed live contract — common Echo portable validation
 
 Status: **proposal only**. Not authorised. No live contact may proceed under
-`PORTABLE_COMPATIBILITY_READINESS`.
+`PORTABLE_COMPATIBILITY_READINESS`. That offline readiness objective is
+explicitly distinct from this proposed future live objective and never
+authorises live physical contact.
 
 ## Objective id (future)
 
 `PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION` (name indicative; exact id to be
 sealed at authorisation time).
+
+## Executable routes (actual)
+
+| Lane | Adapter / entry | Admission |
+| --- | --- | --- |
+| Disposable | Registered `disposable_lifecycle` confined Echo path under host registry + `ManagedSession` | ADR-0014 registered disposable + loopback binding |
+| Physical | `confined_echo_shell` (`PhysicalEchoShellAdapter`) | Sealed portable Echo binding resolving existing registration, disposition and issued session approval stores |
+
+Common definition: `examples/tests/amiga_dos_echo_oracle_formal.json` via
+`LifecycleRunner` (preparation, command delivery, output retrieval, cleanup,
+resource measurement, durable evidence, independent assessment).
 
 ## Common workload
 
@@ -21,10 +34,25 @@ sealed at authorisation time).
 
 1. At most **one** fresh AmigaOS 3.1 disposable A4000.
 2. At most **one** bounded physical ApolloOS session (`apollo-v4-sa-phys-1` or
-   successor), only after disposable lane completes or is preserved as a
-   terminal failure without retry.
+   successor), only after the disposable lane reaches an accepted stop criterion
+   below.
 
 No parallel execution, historical target reuse, automatic retry, Copy, or Sort.
+
+## Explicit stop criteria
+
+- **Disposable lane failure stops physical execution.** Any shared
+  infrastructure, admission or evidence-integrity failure on the disposable
+  lane must prevent physical contact; do not proceed to the physical lane.
+- Disposable lane success (functional + lifecycle acceptance with durable
+  evidence) is required before physical admission enablement is even considered
+  under a separate live authorisation.
+- Physical lane stop: functional oracle fail, cleanup observations missing /
+  unbound / contradictory, reclaim outside 64-byte tolerance, absent /
+  ambiguous / unrelated dedicated Shell, or authority refusal — terminate the
+  objective without retry.
+- Process termination must not be claimed where only window or command
+  completion is observable.
 
 ## Shared requirements (both routes)
 
@@ -33,8 +61,11 @@ No parallel execution, historical target reuse, automatic retry, Copy, or Sort.
 - Authoritative disposition store (no temporary demo store).
 - Externally authorised objective grant; no consumer `objective_authorised`
   self-authorisation.
-- Independent functional assessment of stdout/rc.
-- Route-specific ownership, termination, cleanup and resource observations.
+- Independent functional assessment of **observed** stdout/rc (never
+  pre-assigned).
+- Cleanup acceptance derived from retained observations of owned paths,
+  baseline/final resources and route termination or quiescence — not from a
+  caller boolean.
 - Distinguish **functional success** from **lifecycle acceptance**.
 - Durable evidence retaining target, session, objective and run identities.
 
@@ -51,14 +82,23 @@ No parallel execution, historical target reuse, automatic retry, Copy, or Sort.
 ## ApolloOS physical route
 
 - Adapter: `confined_echo_shell` bound via sealed portable Echo physical
-  binding to issued session authority and authoritative disposition.
+  binding that resolves independently from existing physical registration,
+  disposition and issued-session-approval stores (no parallel authority
+  system; no caller-sealed enablement/disposition).
+- Contact boundaries (`read_resources`, channel helper bind, execute route and
+  supporting ops) require genuine physical authority for every non-loopback
+  target; registered-disposable loopback protections retained.
 - `physical_admission_enabled` must be true under separate enablement
   authorisation before contact.
 - ADR-0011 restricted discovery is **not** Echo authorisation.
-- Baseline: explicitly measured and defensible; account for any pre-existing
-  dedicated Shell residency inside the measured boundary; **do not** create
-  another Shell; **do not** apply ADR-0015 or its AmigaOS 3.1 initialisation
-  signature.
+- Dedicated ATEST-FW Shell only: verify existing Shell identity and ownership;
+  refuse absent, ambiguous or unrelated Shells; **do not** create a replacement
+  Shell; **do not** terminate a pre-existing dedicated Shell under this
+  contract. Account for Shell residency inside the measured baseline.
+- If required observations cannot be obtained through existing production
+  AmiGent capabilities, report that limitation — do not invent acceptance.
+- Baseline: explicitly measured and defensible; **do not** apply ADR-0015 or
+  its AmigaOS 3.1 initialisation signature.
 - Cleanup: independent evidence required; unconditional `verify_cleanup`
   success is insufficient for lifecycle acceptance.
 
@@ -79,3 +119,4 @@ No parallel execution, historical target reuse, automatic retry, Copy, or Sort.
 - Hold clearance / historical recovery / authority re-establishment unless a
   future inspection shows an actual held disposition requiring it.
 - Unrestricted EXEC / Area C / FreeArgs / release publication.
+- Live contact under `PORTABLE_COMPATIBILITY_READINESS`.

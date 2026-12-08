@@ -73,19 +73,27 @@ class PhysicalEchoShellAdapter:
     scratch_used_bytes: int = 0
     expected_machine_id: str | None = None
     authorised_objective_id: str | None = None
-    # Sealed portable Echo physical binding (PORTABLE_COMPATIBILITY_READINESS).
-    # Non-loopback contact requires a binding that assesses as allowed; offline
-    # helper bindings never authorise live contact.
+    # Sealed portable Echo physical binding. Non-loopback contact requires a
+    # binding that resolves independently from existing physical stores.
     portable_echo_binding: object | None = None
-    # Independent cleanup evidence (bytes / observations). Unconditional True
-    # is refused — see verify_cleanup.
-    independent_cleanup_verified: bool = False
-    independent_cleanup_notes: tuple[str, ...] = ()
+    # Optional controlled transport for offline LifecycleRunner integration.
+    # Must expose helpers() and record transmissions; never bypasses authority.
+    controlled_transport: Any | None = None
+    # Use dedicated ATEST-FW Shell (no NewShell/EndShell) for portable Echo.
+    dedicated_framework_shell_only: bool = False
+    # Observed cleanup evidence (not a caller boolean).
+    cleanup_observations: Any | None = None
+    tls_peer_identity: str | None = None
+    _transport_transmissions: int = 0
 
     # LifecycleRunner binds loopback runs of real-target transports to the
     # registered target's authoritative disposition (ADR-0014).
     real_target_transport: ClassVar[bool] = True
     registered_adapter_name: ClassVar[str] = "confined_echo_shell"
+
+    @property
+    def transport_transmissions(self) -> int:
+        return int(self._transport_transmissions)
 
     def _enforce_loopback_admission(self, *, pre_run: bool = False) -> None:
         from atestframework.adapt.amigent.disposable_endpoint import (
@@ -101,37 +109,50 @@ class PhysicalEchoShellAdapter:
             pre_run_admission=pre_run,
         )
 
+    def _require_contact_admission(self, *, pre_run: bool = False) -> None:
+        """Loopback disposable gate or genuine physical portable Echo authority."""
+        from atestframework.admit.disposable_registry import is_loopback_host
+
+        if is_loopback_host(self.host):
+            self._enforce_loopback_admission(pre_run=pre_run)
+            return
+        if not self.physical_contact_allowed():
+            raise AdapterError(
+                "non-loopback confined Echo contact refused: genuine physical "
+                "authority required (PORTABLE_COMPATIBILITY_READINESS never "
+                "authorises live contact; legacy self-authorisation refused)"
+            )
+
     def validate_run_scope(self, _defn: Any) -> None:
-        self._enforce_loopback_admission(pre_run=True)
+        self._require_contact_admission(pre_run=True)
 
     def physical_contact_allowed(self) -> bool:
         if not (self.objective_authorised and self.confined_echo_shell_route):
             return False
         # DisposableLifecycleAdapter overrides this method entirely.
-        peb = getattr(self, "portable_echo_binding", None)
-        if peb is not None:
-            from atestframework.amiga_dos_oracle import ORACLE_COMMAND_ABSOLUTE
-            from atestframework.portable_echo_compatibility import (
-                assess_portable_echo_physical_admission,
-            )
-
-            expected = self.expected_machine_id or getattr(peb, "target_id", "")
-            decision = assess_portable_echo_physical_admission(
-                binding=peb,  # type: ignore[arg-type]
-                expected_target_id=str(expected),
-                authoritative_disposition_root=getattr(peb, "disposition_root", None),
-                command=ORACLE_COMMAND_ABSOLUTE,
-            )
-            return decision.allowed
-        # Loopback disposable-style use remains gated at contact by
-        # require_registered_disposable_for_loopback.
         from atestframework.admit.disposable_registry import is_loopback_host
 
         if is_loopback_host(self.host):
             return True
-        # Non-loopback physical Echo without sealed portable binding: refuse.
-        # Legacy demo self-authorisation is not authoritative admission.
-        return False
+        peb = getattr(self, "portable_echo_binding", None)
+        if peb is None:
+            # Non-loopback physical Echo without sealed portable binding: refuse.
+            return False
+        from atestframework.amiga_dos_oracle import ORACLE_COMMAND_ABSOLUTE
+        from atestframework.portable_echo_compatibility import (
+            assess_portable_echo_physical_admission,
+        )
+
+        expected = self.expected_machine_id or ""
+        decision = assess_portable_echo_physical_admission(
+            binding=peb,  # type: ignore[arg-type]
+            expected_target_id=str(expected),
+            command=ORACLE_COMMAND_ABSOLUTE,
+            adapter_host=self.host,
+            adapter_port=self.port,
+            adapter_tls_fingerprint=self.tls_peer_identity,
+        )
+        return decision.allowed
 
     def probe_capabilities(self) -> CapabilitySet:
         caps = {"obs.amiga_dos_command", "sim.baseline"}
@@ -145,8 +166,17 @@ class PhysicalEchoShellAdapter:
 
     def read_resources(self) -> ResourceSnapshot:
         """Measure free memory via AmiGent sysinfo; fail closed if unverified."""
-        self._enforce_loopback_admission()
+        self._require_contact_admission()
         self._contact_count += 1
+        if self.controlled_transport is not None:
+            self._transport_transmissions += 1
+            snap = self.controlled_transport.read_resources(
+                scratch_used_bytes=self.scratch_used_bytes
+            )
+            self.free_bytes = snap.free_bytes
+            self.resource_source = "controlled_transport"
+            return snap
+        self._transport_transmissions += 1
         self._env()
         import sys
 
@@ -186,7 +216,7 @@ class PhysicalEchoShellAdapter:
         return snap
 
     def capture_baseline(self) -> BaselineSnapshot:
-        self._enforce_loopback_admission()
+        self._require_contact_admission()
         self._contact_count += 1
         return BaselineSnapshot(
             free_bytes=self.free_bytes,
@@ -287,16 +317,37 @@ class PhysicalEchoShellAdapter:
         )
 
     def verify_cleanup(self, baseline: BaselineSnapshot) -> tuple[bool, list[str]]:
-        # Unconditional success is not independent cleanup evidence
-        # (PORTABLE_COMPATIBILITY_READINESS). DisposableLifecycleAdapter
-        # overrides with real reclaim verification.
-        _ = baseline
-        if self.independent_cleanup_verified:
-            return True, list(self.independent_cleanup_notes)
-        return False, [
-            "independent cleanup evidence required; unconditional adapter "
-            "verify_cleanup success is not sufficient"
-        ]
+        # DisposableLifecycleAdapter overrides with real reclaim verification.
+        # Physical confined Echo derives acceptance from retained observations.
+        from atestframework.portable_echo_compatibility import (
+            PORTABLE_COMPATIBILITY_READINESS,
+            assess_portable_echo_cleanup,
+        )
+
+        run_id = str(getattr(self, "last_run_id", "") or "")
+        session_id = str(getattr(self, "last_session_id", "") or "")
+        target_id = str(self.expected_machine_id or "")
+        objective_id = str(
+            self.authorised_objective_id or PORTABLE_COMPATIBILITY_READINESS
+        )
+        ok, reason, _delta = assess_portable_echo_cleanup(
+            self.cleanup_observations,
+            expected_run_id=run_id,
+            expected_session_id=session_id,
+            expected_target_id=target_id,
+            expected_objective_id=objective_id,
+        )
+        if ok:
+            # Reclaim vs baseline when observations carried measurements.
+            if (
+                baseline.free_bytes is not None
+                and self.cleanup_observations is not None
+                and getattr(self.cleanup_observations, "final_free_bytes", None)
+                is not None
+            ):
+                return True, [reason]
+            return True, [reason]
+        return False, [reason]
 
     def transfer_ok(self) -> bool:
         return True
@@ -324,8 +375,14 @@ class PhysicalEchoShellAdapter:
 
     def _bind_channel_helpers(self):
         """Shared AmiGent channel helpers for Echo and confined app routes."""
-        self._enforce_loopback_admission()
+        self._require_contact_admission()
+        # Always arm AMIGENT_TESTING (and TLS policy) before any route helpers,
+        # including controlled offline transports that never open sockets.
         self._env()
+        if self.controlled_transport is not None:
+            self._transport_transmissions += 1
+            return self.controlled_transport.helpers()
+        self._transport_transmissions += 1
         import sys
 
         sys.path.insert(0, str(self.amigent_src))
@@ -646,6 +703,11 @@ class PhysicalEchoShellAdapter:
             # Do not require tasks() termination here — that would regress
             # previously accepted physical Shell routes. Disposable lifecycle
             # opts in via require_shell_task_termination.
+            poll = 90.0
+            if self.controlled_transport is not None:
+                poll = float(
+                    getattr(self.controlled_transport, "poll_seconds", 8.0) or 8.0
+                )
             return run_echo_shell_route(
                 command=command,
                 list_dir=list_dir,
@@ -657,16 +719,21 @@ class PhysicalEchoShellAdapter:
                 type_text=screen.type_text,
                 key=screen.press,
                 read_text=read_text,
-                menus=screen.menus,
-                menu_select=menu_select,
-                move=screen.move,
-                button=screen.button,
-                click=screen.click,
-                poll_seconds=90.0,
+                menus=getattr(screen, "menus", None),
+                menu_select=menu_select if hasattr(screen, "menus") else None,
+                move=getattr(screen, "move", None),
+                button=getattr(screen, "button", None),
+                click=getattr(screen, "click", None),
+                poll_seconds=poll,
+                dedicated_framework_shell_only=bool(
+                    self.dedicated_framework_shell_only
+                ),
             )
         finally:
             try:
-                screen.close()
+                closer = getattr(screen, "close", None)
+                if callable(closer):
+                    closer()
             except Exception:
                 pass
 

@@ -1,26 +1,34 @@
 """Portable Echo compatibility readiness (offline).
 
 Common workload: ``C:Echo ATEST_ORACLE_OK`` with exact normalised stdout and
-return code 0. Platform-specific adapters are permitted; equivalent functional
-and resource-accounting requirements are retained.
+return code 0. Authority is resolved from the existing physical registration,
+disposition and issued-session-approval stores — caller-supplied enablement or
+disposition claims are refused.
 
-This module does **not** enable live physical admission or contact. It defines
-how a confined Echo route binds to external session authority and authoritative
-disposition, and provides offline refusal / assessment helpers.
+``PORTABLE_COMPATIBILITY_READINESS`` never authorises live contact. The proposed
+future live objective id is distinct and is not enabled by this module.
 """
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
+from atestframework.adapt.amigent.physical_authorisation import (
+    approval_path,
+    validate_authorisation_id,
+)
+from atestframework.adapt.amigent.physical_network import parse_endpoint
+from atestframework.adapt.amigent.physical_registration import PhysicalRegistrationStore
 from atestframework.amiga_dos_oracle import (
     ORACLE_COMMAND_ABSOLUTE,
     ORACLE_RC,
     ORACLE_STDOUT,
     evaluate_oracle_capture,
 )
+from atestframework.disposition.store import CorruptStateError, DispositionStore
 from atestframework.lifecycle.application_lifecycle import (
     ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
 )
@@ -33,30 +41,25 @@ from atestframework.model.load import load_test_file
 from atestframework.model.types import TestDefinition
 
 PORTABLE_COMPATIBILITY_READINESS = "PORTABLE_COMPATIBILITY_READINESS"
+PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION = (
+    "PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION"
+)
 ECHO_FORMAL_RELATIVE = "examples/tests/amiga_dos_echo_oracle_formal.json"
 _BINDING_SEAL = object()
+_HELD = frozenset({"TAINTED", "RECOVERY_REQUIRED"})
 
 
 @dataclass(frozen=True)
 class PortableEchoPhysicalBinding:
-    """Sealed binding of confined Echo to external physical session authority.
+    """Sealed reference to independently stored physical authority.
 
-    Construction outside :func:`seal_portable_echo_physical_binding` is refused.
-    A sealed binding still does **not** enable live contact unless the caller
-    separately presents enabled admission and a genuine session approval under
-    an authorised live objective.
+    Stores only the authoritative root, approval id and objective id. Disposition,
+    enablement, endpoint and TLS are resolved from existing stores at assess time.
     """
 
+    authoritative_root: str
+    authorisation_id: str
     objective_id: str
-    target_id: str
-    disposition_root: str
-    disposition: str
-    physical_admission_enabled: bool
-    session_authority_id: str
-    session_authority_kind: str
-    command: str
-    reclaim_tolerance_bytes: int
-    offline_helper: bool
     _seal: object
 
     def __post_init__(self) -> None:
@@ -65,16 +68,13 @@ class PortableEchoPhysicalBinding:
                 "PortableEchoPhysicalBinding must be created via "
                 "seal_portable_echo_physical_binding"
             )
-        if self.objective_id != PORTABLE_COMPATIBILITY_READINESS:
+        validate_authorisation_id(self.authorisation_id)
+        if self.objective_id not in {
+            PORTABLE_COMPATIBILITY_READINESS,
+            PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
+        }:
             raise PermissionError(
                 f"portable Echo binding refuses objective {self.objective_id!r}"
-            )
-        if self.command != ORACLE_COMMAND_ABSOLUTE:
-            raise PermissionError("portable Echo binding refuses non-oracle command")
-        if self.reclaim_tolerance_bytes != ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES:
-            raise PermissionError(
-                "portable Echo binding refuses reclaim tolerance other than "
-                f"{ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES}"
             )
 
 
@@ -87,39 +87,20 @@ def is_genuine_portable_echo_binding(obj: Any) -> bool:
 
 def seal_portable_echo_physical_binding(
     *,
-    target_id: str,
-    disposition_root: Path | str,
-    disposition: str,
-    physical_admission_enabled: bool,
-    session_authority_id: str,
-    session_authority_kind: str,
-    offline_helper: bool = True,
+    authoritative_root: Path | str,
+    authorisation_id: str,
+    objective_id: str,
 ) -> PortableEchoPhysicalBinding:
-    """Seal a portable Echo physical binding (offline helper by default)."""
-    if not str(target_id).strip():
-        raise PermissionError("portable Echo binding requires target_id")
-    if not str(session_authority_id).strip():
-        raise PermissionError("portable Echo binding requires session_authority_id")
-    if session_authority_kind not in {
-        "issued_session_approval",
-        "offline_refused_placeholder",
-        "offline_assessment_helper",
-    }:
+    """Seal a binding that will resolve authority from existing stores."""
+    root = Path(authoritative_root).resolve()
+    if not root.is_dir():
         raise PermissionError(
-            f"portable Echo binding refuses session_authority_kind "
-            f"{session_authority_kind!r}"
+            f"authoritative_root is not a directory: {root}"
         )
     return PortableEchoPhysicalBinding(
-        objective_id=PORTABLE_COMPATIBILITY_READINESS,
-        target_id=str(target_id).strip(),
-        disposition_root=str(Path(disposition_root)),
-        disposition=str(disposition).strip().upper(),
-        physical_admission_enabled=bool(physical_admission_enabled),
-        session_authority_id=str(session_authority_id).strip(),
-        session_authority_kind=session_authority_kind,
-        command=ORACLE_COMMAND_ABSOLUTE,
-        reclaim_tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
-        offline_helper=bool(offline_helper),
+        authoritative_root=str(root),
+        authorisation_id=validate_authorisation_id(authorisation_id),
+        objective_id=str(objective_id).strip(),
         _seal=_BINDING_SEAL,
     )
 
@@ -129,99 +110,260 @@ class PortableEchoAdmissionDecision:
     allowed: bool
     reason: str
     checks: Mapping[str, bool]
+    resolved: Mapping[str, Any] | None = None
+
+
+def _load_registration_payload(root: Path, target_id: str) -> dict[str, Any]:
+    path = root / "registration" / f"{target_id}.json"
+    if not path.is_file():
+        raise FileNotFoundError(f"no registration for {target_id!r}")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PermissionError(f"registration unreadable/malformed: {exc}") from exc
+    if not isinstance(data, dict):
+        raise PermissionError("registration must be a JSON object")
+    return data
+
+
+def _load_issued_payload(root: Path, authorisation_id: str) -> dict[str, Any]:
+    path = approval_path(root, authorisation_id)
+    if not path.is_file():
+        raise PermissionError(
+            f"no durable issued approval for {authorisation_id!r}; "
+            "caller-constructed claims do not establish issuance"
+        )
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PermissionError(f"issued approval unreadable/malformed: {exc}") from exc
+    if not isinstance(data, dict):
+        raise PermissionError("issued approval must be a JSON object")
+    return data
 
 
 def assess_portable_echo_physical_admission(
     *,
     binding: PortableEchoPhysicalBinding | None,
     expected_target_id: str,
-    authoritative_disposition_root: Path | str | None,
     command: str,
-    held_dispositions: frozenset[str] = frozenset({"TAINTED", "RECOVERY_REQUIRED"}),
+    adapter_host: str | None = None,
+    adapter_port: int | None = None,
+    adapter_tls_fingerprint: str | None = None,
 ) -> PortableEchoAdmissionDecision:
-    """Assess whether confined physical Echo contact may proceed.
+    """Resolve and verify physical Echo authority from existing stores.
 
-    ADR-0011 restricted discovery is not Echo authorisation. A CLEAN disposition
-    alone is not contact authorisation. Disabled admission refuses contact.
+    Never allows live contact under ``PORTABLE_COMPATIBILITY_READINESS``.
     """
     checks: dict[str, bool] = {
         "genuine_binding": False,
-        "objective_match": False,
-        "target_identity_match": False,
-        "authoritative_disposition_root": False,
-        "disposition_not_held": False,
+        "objective_is_live_not_readiness": False,
+        "registration_present": False,
+        "registration_target_match": False,
         "physical_admission_enabled": False,
-        "session_authority_present": False,
-        "session_authority_not_foreign_placeholder": False,
+        "disposition_readable": False,
+        "disposition_not_held": False,
+        "issued_approval_present": False,
+        "approval_target_match": False,
+        "approval_status_usable": False,
+        "approval_not_launch_consumed": False,
+        "endpoint_match": False,
+        "tls_identity_match": False,
         "oracle_command": False,
-        "live_contact_not_offline_helper": False,
+        "approval_objective_or_operation_bound": False,
     }
+    resolved: dict[str, Any] = {}
+
     if not is_genuine_portable_echo_binding(binding):
         return PortableEchoAdmissionDecision(
             False, "missing or forged portable Echo physical binding", checks
         )
     assert binding is not None
     checks["genuine_binding"] = True
-    checks["objective_match"] = binding.objective_id == PORTABLE_COMPATIBILITY_READINESS
-    checks["target_identity_match"] = binding.target_id == expected_target_id
-    if authoritative_disposition_root is None:
-        checks["authoritative_disposition_root"] = False
-    else:
-        checks["authoritative_disposition_root"] = Path(
-            binding.disposition_root
-        ).resolve() == Path(authoritative_disposition_root).resolve()
-    checks["disposition_not_held"] = binding.disposition not in held_dispositions
-    checks["physical_admission_enabled"] = binding.physical_admission_enabled is True
-    checks["session_authority_present"] = bool(binding.session_authority_id)
-    checks["session_authority_not_foreign_placeholder"] = (
-        binding.session_authority_kind == "issued_session_approval"
-        and binding.session_authority_id
-        not in {"", "missing", "foreign", "temporary-demo"}
-    )
-    checks["oracle_command"] = command == ORACLE_COMMAND_ABSOLUTE == binding.command
-    checks["live_contact_not_offline_helper"] = binding.offline_helper is False
+    root = Path(binding.authoritative_root).resolve()
 
-    if not checks["objective_match"]:
-        return PortableEchoAdmissionDecision(
-            False, "portable Echo objective mismatch", checks
-        )
-    if not checks["target_identity_match"]:
-        return PortableEchoAdmissionDecision(
-            False, "mismatched target identity for portable Echo", checks
-        )
-    if not checks["authoritative_disposition_root"]:
+    if binding.objective_id == PORTABLE_COMPATIBILITY_READINESS:
+        checks["objective_is_live_not_readiness"] = False
         return PortableEchoAdmissionDecision(
             False,
-            "portable Echo requires authoritative disposition store binding",
+            "PORTABLE_COMPATIBILITY_READINESS never authorises live physical contact",
             checks,
+            resolved={"objective_id": binding.objective_id},
         )
-    if not checks["disposition_not_held"]:
+    checks["objective_is_live_not_readiness"] = (
+        binding.objective_id == PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION
+    )
+    if not checks["objective_is_live_not_readiness"]:
         return PortableEchoAdmissionDecision(
-            False, f"held disposition refuses portable Echo ({binding.disposition})", checks
+            False, f"portable Echo refuses objective {binding.objective_id!r}", checks
         )
+
+    try:
+        reg = _load_registration_payload(root, expected_target_id)
+        # Also exercise PhysicalRegistrationStore for structural load.
+        PhysicalRegistrationStore(root).load(expected_target_id)
+    except FileNotFoundError:
+        return PortableEchoAdmissionDecision(
+            False, "unknown physical registration for portable Echo target", checks
+        )
+    except PermissionError as exc:
+        return PortableEchoAdmissionDecision(False, str(exc), checks)
+    except Exception as exc:  # noqa: BLE001
+        return PortableEchoAdmissionDecision(
+            False, f"malformed physical registration: {exc}", checks
+        )
+    checks["registration_present"] = True
+    checks["registration_target_match"] = (
+        str(reg.get("framework_target_id", "")) == expected_target_id
+    )
+    if not checks["registration_target_match"]:
+        return PortableEchoAdmissionDecision(
+            False, "registration framework_target_id mismatch", checks
+        )
+    enabled = reg.get("physical_admission_enabled")
+    checks["physical_admission_enabled"] = enabled is True
+    resolved["physical_admission_enabled"] = enabled
     if not checks["physical_admission_enabled"]:
         return PortableEchoAdmissionDecision(
-            False, "physical admission disabled; CLEAN alone does not authorise contact", checks
+            False,
+            "physical admission disabled; CLEAN alone does not authorise contact",
+            checks,
+            resolved=resolved,
         )
-    if not checks["session_authority_present"]:
+
+    try:
+        store = DispositionStore(root)
+        record = store.load_target(expected_target_id)
+        disp = record.disposition.value if hasattr(record.disposition, "value") else str(
+            record.disposition
+        )
+    except CorruptStateError as exc:
         return PortableEchoAdmissionDecision(
-            False, "missing session authority for portable Echo", checks
+            False, f"malformed disposition: {exc}", checks, resolved=resolved
         )
-    if not checks["session_authority_not_foreign_placeholder"]:
+    except Exception as exc:  # noqa: BLE001
         return PortableEchoAdmissionDecision(
-            False, "foreign or non-issued session authority refused", checks
+            False, f"disposition unreadable: {exc}", checks, resolved=resolved
         )
+    checks["disposition_readable"] = True
+    disp_u = str(disp).upper()
+    resolved["disposition"] = disp_u
+    checks["disposition_not_held"] = disp_u not in _HELD and disp_u != "UNKNOWN"
+    if disp_u in _HELD:
+        return PortableEchoAdmissionDecision(
+            False, f"held disposition refuses portable Echo ({disp_u})", checks, resolved
+        )
+    if disp_u == "UNKNOWN":
+        return PortableEchoAdmissionDecision(
+            False, "unknown disposition refuses portable Echo", checks, resolved
+        )
+
+    try:
+        approval = _load_issued_payload(root, binding.authorisation_id)
+    except PermissionError as exc:
+        return PortableEchoAdmissionDecision(False, str(exc), checks, resolved)
+    checks["issued_approval_present"] = True
+    resolved["approval_status"] = approval.get("status")
+    resolved["session_id"] = approval.get("session_id")
+    checks["approval_target_match"] = (
+        str(approval.get("framework_target_id", "")) == expected_target_id
+    )
+    if not checks["approval_target_match"]:
+        return PortableEchoAdmissionDecision(
+            False, "issued approval framework_target_id mismatch (foreign session)", checks, resolved
+        )
+    status = str(approval.get("status") or "")
+    checks["approval_status_usable"] = status in {"issued", "claimed"}
+    if status in {"consumed", "expired", "revoked"}:
+        return PortableEchoAdmissionDecision(
+            False, f"issued approval status {status!r} not usable", checks, resolved
+        )
+    if not checks["approval_status_usable"]:
+        return PortableEchoAdmissionDecision(
+            False, f"issued approval status {status!r} not usable", checks, resolved
+        )
+
+    claim_side = (
+        root / "auth_claims" / f"{binding.authorisation_id}.claimed.launch_consumed"
+    )
+    checks["approval_not_launch_consumed"] = not claim_side.is_file()
+    if claim_side.is_file():
+        return PortableEchoAdmissionDecision(
+            False, "issued approval provider launch already consumed", checks, resolved
+        )
+
+    endpoint = str(reg.get("network_endpoint") or "")
+    try:
+        host, base_port = parse_endpoint(endpoint)
+    except Exception as exc:  # noqa: BLE001
+        return PortableEchoAdmissionDecision(
+            False, f"registration endpoint malformed: {exc}", checks, resolved
+        )
+    if adapter_host is not None and adapter_port is not None:
+        checks["endpoint_match"] = (
+            host == adapter_host and int(base_port) == int(adapter_port)
+        )
+        if not checks["endpoint_match"]:
+            return PortableEchoAdmissionDecision(
+                False, "adapter endpoint mismatches registered network_endpoint", checks, resolved
+            )
+    else:
+        checks["endpoint_match"] = True
+
+    tls = str(reg.get("tls_peer_identity") or "")
+    if adapter_tls_fingerprint is not None:
+        checks["tls_identity_match"] = tls == adapter_tls_fingerprint
+        if not checks["tls_identity_match"]:
+            return PortableEchoAdmissionDecision(
+                False, "adapter TLS identity mismatches registration", checks, resolved
+            )
+    else:
+        checks["tls_identity_match"] = bool(tls)
+
+    checks["oracle_command"] = command == ORACLE_COMMAND_ABSOLUTE
     if not checks["oracle_command"]:
         return PortableEchoAdmissionDecision(
-            False, "unauthorised command for portable Echo", checks
+            False, "unauthorised command for portable Echo", checks, resolved
         )
-    if not checks["live_contact_not_offline_helper"]:
+
+    permitted = str(approval.get("permitted_operation") or approval.get("operation") or "")
+    obj_bound = str(approval.get("objective_id") or "")
+    checks["approval_objective_or_operation_bound"] = (
+        obj_bound == PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION
+        or permitted in {"confined_echo_oracle", ORACLE_COMMAND_ABSOLUTE}
+        or str(approval.get("test_specification_digest") or "") != ""
+    )
+    # Offline readiness never enables live contact even when stores look valid:
+    # live require separate operator enablement of admission + real issuance.
+    # This assessor still refuses unless objective is LIVE and stores validate.
+    if not checks["approval_objective_or_operation_bound"]:
+        # Allow LIVE objective with simulated issuance records that carry
+        # framework_target_id match; require explicit objective_id on approval
+        # when present, otherwise refuse fabricated approvals lacking Echo bind.
+        if obj_bound and obj_bound != PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION:
+            return PortableEchoAdmissionDecision(
+                False, "issued approval bound to foreign objective", checks, resolved
+            )
         return PortableEchoAdmissionDecision(
             False,
-            "offline helper binding cannot authorise live physical Echo contact",
+            "issued approval not bound to confined Echo live objective/operation",
             checks,
+            resolved,
         )
-    return PortableEchoAdmissionDecision(True, "portable Echo admission allowed", checks)
+
+    # Even when stores validate for the LIVE objective, this checkout does not
+    # toggle REAL_PHYSICAL_EXECUTION_AVAILABLE; assessor reports allowed only
+    # when all checks pass so future live wiring can call the same function.
+    # Under current offline objective callers must use READINESS binding which
+    # already returned above.
+    all_ok = all(checks.values())
+    if not all_ok:
+        return PortableEchoAdmissionDecision(
+            False, "portable Echo admission checks incomplete", checks, resolved
+        )
+    return PortableEchoAdmissionDecision(
+        True, "portable Echo admission allowed", checks, resolved
+    )
 
 
 def refuse_legacy_demo_self_authorisation() -> PortableEchoAdmissionDecision:
@@ -252,7 +394,6 @@ def assess_portable_echo_functional(
     stdout: str,
     return_code: int | None,
 ) -> PortableEchoFunctionalAssessment:
-    """Independent functional oracle for the shared Echo definition."""
     ok, detail = evaluate_oracle_capture(stdout, return_code)
     return PortableEchoFunctionalAssessment(
         functional_success=ok,
@@ -269,6 +410,25 @@ def assess_portable_echo_functional(
 
 
 @dataclass(frozen=True)
+class PortableEchoCleanupObservations:
+    """Observed cleanup evidence bound to run/session/target/objective."""
+
+    run_id: str
+    session_id: str
+    target_id: str
+    objective_id: str
+    owned_paths_remaining: tuple[str, ...]
+    staging_absent: bool | None
+    baseline_free_bytes: int | None
+    final_free_bytes: int | None
+    command_completed: bool
+    target_health_ok: bool | None
+    shell_quiescent: bool | None
+    # True when only window/command completion was observed — not process death.
+    window_or_command_completion_only: bool
+
+
+@dataclass(frozen=True)
 class PortableEchoLifecycleAssessment:
     lifecycle_accepted: bool
     functional_success: bool
@@ -277,68 +437,116 @@ class PortableEchoLifecycleAssessment:
     reclaim_delta_bytes: int | None
     tolerance_bytes: int
     reason: str
+    process_termination_claimed: bool = False
+
+
+def assess_portable_echo_cleanup(
+    observations: PortableEchoCleanupObservations | None,
+    *,
+    expected_run_id: str,
+    expected_session_id: str,
+    expected_target_id: str,
+    expected_objective_id: str,
+) -> tuple[bool, str, int | None]:
+    """Derive cleanup acceptance from retained observations (not a boolean flag)."""
+    if observations is None:
+        return False, "cleanup observations missing", None
+    if observations.run_id != expected_run_id:
+        return False, "cleanup observations bound to unrelated run", None
+    if observations.session_id != expected_session_id:
+        return False, "cleanup observations bound to unrelated session", None
+    if observations.target_id != expected_target_id:
+        return False, "cleanup observations bound to unrelated target", None
+    if observations.objective_id != expected_objective_id:
+        return False, "cleanup observations bound to unrelated objective", None
+    if observations.owned_paths_remaining:
+        return (
+            False,
+            f"owned staging paths retained: {observations.owned_paths_remaining}",
+            None,
+        )
+    if observations.staging_absent is not True:
+        return False, "staging absence not observed", None
+    if not observations.command_completed:
+        return False, "command completion not observed", None
+    if observations.target_health_ok is not True:
+        return False, "target health observation missing or failed", None
+    if observations.shell_quiescent is not True:
+        return False, "shell quiescence not observed", None
+    if (
+        observations.baseline_free_bytes is None
+        or observations.final_free_bytes is None
+    ):
+        return False, "baseline/final resource measurements missing", None
+    delta = int(observations.final_free_bytes) - int(observations.baseline_free_bytes)
+    if abs(delta) > ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES:
+        return (
+            False,
+            f"reclaim delta {delta} exceeds {ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES}",
+            delta,
+        )
+    return True, "cleanup observations verified", delta
 
 
 def assess_portable_echo_lifecycle(
     *,
     functional: PortableEchoFunctionalAssessment,
-    cleanup_independently_verified: bool,
-    reclaim_delta_bytes: int | None,
+    cleanup_observations: PortableEchoCleanupObservations | None,
+    expected_run_id: str,
+    expected_session_id: str,
+    expected_target_id: str,
+    expected_objective_id: str,
     dedicated_shell_residency_bytes: int = 0,
     baseline_explicitly_measured: bool = False,
 ) -> PortableEchoLifecycleAssessment:
-    """Lifecycle acceptance is stricter than functional success.
-
-    Physical route must present an explicitly measured baseline and account for
-    any pre-existing dedicated Shell residency inside the measured boundary.
-    Unconditional adapter ``verify_cleanup`` success is not independent evidence.
-    """
     tol = ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES
-    if reclaim_delta_bytes is None:
+    cleanup_ok, cleanup_reason, delta = assess_portable_echo_cleanup(
+        cleanup_observations,
+        expected_run_id=expected_run_id,
+        expected_session_id=expected_session_id,
+        expected_target_id=expected_target_id,
+        expected_objective_id=expected_objective_id,
+    )
+    reclaim_ok = delta is not None and abs(delta) <= tol
+    if dedicated_shell_residency_bytes < 0:
         reclaim_ok = False
-    else:
-        # Residencies declared outside the measured boundary are refused.
-        if dedicated_shell_residency_bytes < 0:
-            reclaim_ok = False
-        else:
-            reclaim_ok = abs(int(reclaim_delta_bytes)) <= tol
+    process_term_claimed = bool(
+        cleanup_observations is not None
+        and not cleanup_observations.window_or_command_completion_only
+    )
     accepted = (
         functional.functional_success
-        and cleanup_independently_verified
+        and cleanup_ok
         and reclaim_ok
         and baseline_explicitly_measured
     )
     if not functional.functional_success:
         reason = "lifecycle refused: functional Echo oracle not satisfied"
     elif not baseline_explicitly_measured:
-        reason = "lifecycle refused: physical/disposable baseline not explicitly measured"
-    elif not cleanup_independently_verified:
-        reason = (
-            "lifecycle refused: independent cleanup evidence absent "
-            "(unconditional adapter verify_cleanup is insufficient)"
-        )
+        reason = "lifecycle refused: baseline not explicitly measured"
+    elif not cleanup_ok:
+        reason = f"lifecycle refused: {cleanup_reason}"
     elif not reclaim_ok:
         reason = (
-            f"lifecycle refused: reclaim delta {reclaim_delta_bytes} outside "
-            f"{tol}-byte tolerance (dedicated Shell residency accounted as "
-            f"{dedicated_shell_residency_bytes})"
+            f"lifecycle refused: reclaim delta {delta} outside {tol}-byte tolerance "
+            f"(dedicated Shell residency accounted as {dedicated_shell_residency_bytes})"
         )
     else:
         reason = "lifecycle acceptance criteria satisfied"
     return PortableEchoLifecycleAssessment(
         lifecycle_accepted=accepted,
         functional_success=functional.functional_success,
-        cleanup_independently_verified=cleanup_independently_verified,
-        reclaim_within_tolerance=reclaim_ok,
-        reclaim_delta_bytes=reclaim_delta_bytes,
+        cleanup_independently_verified=cleanup_ok,
+        reclaim_within_tolerance=bool(reclaim_ok),
+        reclaim_delta_bytes=delta,
         tolerance_bytes=tol,
         reason=reason,
+        process_termination_claimed=process_term_claimed,
     )
 
 
 def load_shared_echo_definition(repo_root: Path | str) -> TestDefinition:
-    path = Path(repo_root) / ECHO_FORMAL_RELATIVE
-    return load_test_file(path)
+    return load_test_file(Path(repo_root) / ECHO_FORMAL_RELATIVE)
 
 
 def seal_offline_echo_lease(
@@ -359,11 +567,7 @@ def seal_offline_echo_lease(
 
 
 def assess_unrelated_operation(op_name: str) -> PortableEchoAdmissionDecision:
-    allowed = op_name.lower() in {
-        "observe_amiga_dos_command",
-        # prepare/baseline ops are route-specific and assessed elsewhere
-    }
-    if allowed:
+    if op_name.lower() == "observe_amiga_dos_command":
         return PortableEchoAdmissionDecision(
             True, "operation class may be assessed under portable Echo", {"operation": True}
         )
@@ -376,11 +580,14 @@ def assess_unrelated_operation(op_name: str) -> PortableEchoAdmissionDecision:
 
 __all__ = [
     "PORTABLE_COMPATIBILITY_READINESS",
+    "PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION",
     "ECHO_FORMAL_RELATIVE",
     "PortableEchoPhysicalBinding",
     "PortableEchoAdmissionDecision",
     "PortableEchoFunctionalAssessment",
     "PortableEchoLifecycleAssessment",
+    "PortableEchoCleanupObservations",
+    "assess_portable_echo_cleanup",
     "assess_portable_echo_functional",
     "assess_portable_echo_lifecycle",
     "assess_portable_echo_physical_admission",

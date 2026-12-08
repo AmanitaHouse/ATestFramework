@@ -1,0 +1,42 @@
+{
+  "observation_kind": "offline_controlled_transport",
+  "note": "Offline observations via controlled helper transports; not equivalent to live AmigaOS 3.1 disposable or ApolloOS physical behaviour",
+  "routes": {
+    "disposable_shaped_offline": {
+      "run_id": "5d212493-4cfe-421a-9d7f-56cd3c1f3ac8",
+      "functional": true,
+      "lifecycle_accepted": true,
+      "transport_transmissions": 2,
+      "route_outcome": "PASS",
+      "observed_stdout": "ATEST_ORACLE_OK",
+      "observed_rc": 0
+    },
+    "physical_controlled_offline": {
+      "run_id": "72510bac-36b6-40cd-b507-4079f26a9e3a",
+      "functional": true,
+      "lifecycle_accepted": true,
+      "transport_transmissions": 2,
+      "route_outcome": "PASS",
+      "observed_stdout": "ATEST_ORACLE_OK",
+      "observed_rc": 0
+    },
+    "incorrect_output_rejected": {
+      "run_id": "c7f4e317-bdf4-4186-a81c-bea07452624c",
+      "functional": false,
+      "observed_stdout": "WRONG",
+      "observed_rc": 0
+    },
+    "invalid_authority_refused": {
+      "transport_transmissions": 0,
+      "allowed": false
+    },
+    "retained_staging_or_excess_reclaim_rejected": {
+      "lifecycle_accepted": false,
+      "reason": "lifecycle refused: owned staging paths retained: ('RAM:atest-apollo-behav',)"
+    },
+    "missing_cleanup_evidence_rejected": {
+      "lifecycle_accepted": false,
+      "reason": "lifecycle refused: cleanup observations missing"
+    }
+  }
+}
