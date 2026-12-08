@@ -525,11 +525,18 @@ def test_route_checkpoints_are_observational_and_failures_noted(monkeypatch):
 
 
 class FakeRam:
-    def __init__(self, existing: set[str] | None = None, *, list_fails: bool = False) -> None:
+    def __init__(
+        self,
+        existing: set[str] | None = None,
+        *,
+        list_fails: bool = False,
+        missing_raises: bool = False,
+    ) -> None:
         self.dirs: set[str] = {d.lower() for d in (existing or set())}
         self.files: dict[str, bytes] = {}
         self.list_fails = list_fails
         self.list_fails_for: set[str] = set()
+        self.missing_raises = missing_raises
         self.malformed_listing = False
         # path -> True: fails after creating; False: fails without effect.
         self.mkdir_fails: dict[str, bool] = {}
@@ -537,6 +544,7 @@ class FakeRam:
         self.put_fails = False
         self.mutations: list[str] = []
         self.deleted: list[str] = []
+        self.listed: list[str] = []
 
     @staticmethod
     def _n(path: str) -> str:
@@ -544,8 +552,12 @@ class FakeRam:
 
     def list_dir(self, path: str) -> list[dict[str, str]]:
         p = self._n(path)
+        self.listed.append(p)
         if self.list_fails or p in self.list_fails_for:
             raise ConnectionError("list failed")
+        # Volume roots remain listable; genuine AmiGent raises for missing dirs.
+        if self.missing_raises and not p.endswith(":") and p not in self.dirs:
+            raise RuntimeError(f"{path}: object not found")
         prefix = p + ("" if p.endswith(":") else "/")
         names = {
             e[len(prefix):].split("/", 1)[0]
@@ -619,6 +631,27 @@ def _adapter(monkeypatch, tmp_path: Path, ram: FakeRam, *, free: int = 5_000_000
 
 PREP = (Operation(op="mkdir", args={"path": dla.DISPOSABLE_LIFECYCLE_SESSION_PATH}),)
 CLEAN = (Operation(op="rmdir", args={"path": dla.DISPOSABLE_LIFECYCLE_SESSION_PATH}),)
+
+
+def test_nested_absence_uses_parent_listing_and_models_missing_directory_errors():
+    ram = FakeRam(missing_raises=True)
+    assert dla._nested_directory_present(ram.list_dir, "RAM:atest/lifecycle-disposable/") is False
+    assert "ram:" in ram.listed
+    assert "ram:atest" not in ram.listed
+    with pytest.raises(RuntimeError, match="object not found"):
+        ram.list_dir("RAM:atest")
+
+    ram = FakeRam({"ram:atest"}, missing_raises=True)
+    assert dla._nested_directory_present(ram.list_dir, "RAM:atest/lifecycle-disposable/") is False
+    assert "ram:atest" in ram.listed
+
+    ram = FakeRam({"ram:atest", "ram:atest/lifecycle-disposable"}, missing_raises=True)
+    assert dla._nested_directory_present(ram.list_dir, "RAM:atest/lifecycle-disposable/") is True
+
+    ram = FakeRam(missing_raises=True)
+    ram.list_fails_for.add("ram:")
+    with pytest.raises(dla._OwnershipUnavailable, match="listing RAM: failed"):
+        dla._nested_directory_present(ram.list_dir, "RAM:atest/lifecycle-disposable/")
 
 
 def test_parent_created_after_absence_is_owned_and_removed(monkeypatch, tmp_path):

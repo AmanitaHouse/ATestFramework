@@ -117,11 +117,18 @@ def test_grant_never_includes_exec_or_arbitrary_commands():
     }
 
 
-def test_qualified_objective_grants_qualification_and_application_only_to_that_scope():
+@pytest.mark.parametrize(
+    "objective_id",
+    [
+        "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+        "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
+    ],
+)
+def test_qualified_objective_grants_qualification_and_application_only_to_that_scope(
+    objective_id,
+):
     tool = _provisioning_tool()
-    capabilities, execute_ops, commands = tool.objective_grant_scope(
-        "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE"
-    )
+    capabilities, execute_ops, commands = tool.objective_grant_scope(objective_id)
     assert "diag.environment_qualification" in capabilities
     assert set(execute_ops) == {
         "qualify_execution_environment",
@@ -129,7 +136,7 @@ def test_qualified_objective_grants_qualification_and_application_only_to_that_s
     }
     assert {"C:Avail", "NewShell"}.issubset(commands)
     _, execute_ops_with_unrelated_flag, _ = tool.objective_grant_scope(
-        "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+        objective_id,
         permit_reclamation_diagnosis=True,
     )
     assert set(execute_ops_with_unrelated_flag) == {
@@ -1029,7 +1036,8 @@ class _MemoryRam(rd.FakeRam):
     """RAM filesystem whose directory operations consume and release Fast RAM."""
 
     def __init__(self, model):
-        super().__init__()
+        # Model genuine AmiGent missing-directory errors rather than empty lists.
+        super().__init__(missing_raises=True)
         self.model = model
 
     def mkdir(self, path: str) -> None:
@@ -1181,7 +1189,7 @@ class _OfflineQualificationAdapter(dla.DisposableLifecycleAdapter):
             objective_authorised=True,
         )
         self.last_session_receipt = _receipt(
-            objective_id="QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE"
+            objective_id="QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION"
         )
 
     def _before_contact(self, *, pre_run=False):
@@ -1389,6 +1397,76 @@ def test_empty_prepare_cleanup_still_refuses_residual_workspace(
     assert result.cleanup.value == "CLEANUP_FAILED"
     assert result.tainted is True
     assert dla.DISPOSABLE_LIFECYCLE_SESSION_PATH in adapter.paths
+
+
+def test_empty_prepare_cleanup_confirms_absence_without_listing_missing_parent(
+    monkeypatch, tmp_path
+):
+    """Genuine missing ``RAM:atest`` must not be listed; child absence via ``RAM:``."""
+    model = _MemoryModel()
+    assert not model.ram.dirs
+    result, adapter = _run_offline_qualification_integration(
+        monkeypatch, tmp_path, model=model
+    )
+    assert result.cleanup.value == "CLEAN"
+    assert result.tainted is False
+    assert "ram:atest" not in model.ram.listed
+    assert "ram:" in model.ram.listed
+    assert dla.DISPOSABLE_LIFECYCLE_SESSION_PATH not in adapter.owned_paths
+
+
+def test_empty_prepare_cleanup_refuses_when_ram_listing_fails(monkeypatch, tmp_path):
+    model = _MemoryModel()
+    model.ram.list_fails_for.add("ram:")
+    result, adapter = _run_offline_qualification_integration(
+        monkeypatch, tmp_path, model=model
+    )
+    assert result.cleanup.value == "CLEANUP_FAILED"
+    assert result.tainted is True
+    assert "cannot verify absent unowned qualification workspace" in (
+        result.taint_reason or ""
+    )
+    assert model.ram.deleted == []
+
+
+def test_qualification_to_application_handoff_with_empty_prepare(
+    monkeypatch, tmp_path
+):
+    """After empty-prepare qualification, application prepare may create the workspace."""
+    from atestframework.model.types import Operation
+
+    result, adapter = _run_offline_qualification_integration(
+        monkeypatch, tmp_path
+    )
+    assert result.cleanup.value == "CLEAN"
+    assert not adapter.owned_paths
+    assert "ram:atest" not in adapter.model.ram.dirs
+    adapter.prepare(
+        (Operation(op="mkdir", args={"path": dla.DISPOSABLE_LIFECYCLE_SESSION_PATH}),),
+        max_scratch_bytes=65536,
+    )
+    assert dla.DISPOSABLE_LIFECYCLE_SESSION_PATH in adapter.owned_paths
+    assert {"ram:atest", "ram:atest/lifecycle-disposable"} <= adapter.model.ram.dirs
+    cleanup = adapter.cleanup(
+        (Operation(op="rmdir", args={"path": dla.DISPOSABLE_LIFECYCLE_SESSION_PATH}),)
+    )
+    assert dla.DISPOSABLE_LIFECYCLE_SESSION_PATH not in adapter.owned_paths
+    assert "ram:atest" not in adapter.model.ram.dirs
+    assert cleanup["owned_paths"] == []
+
+
+def test_failed_qualification_halts_before_application_workspace(
+    monkeypatch, tmp_path
+):
+    model = _MemoryModel(route_changes=[(-700, -300), *((0, 0),) * 5])
+    result, adapter = _run_offline_qualification_integration(
+        monkeypatch, tmp_path, model=model
+    )
+    assert result.infrastructure.value == "SETUP_FAILED"
+    assert model.route_calls == 1
+    assert not adapter.owned_paths
+    assert "ram:atest" not in model.ram.dirs
+    assert "ram:atest/lifecycle-disposable" not in model.ram.dirs
 
 
 @pytest.mark.parametrize(

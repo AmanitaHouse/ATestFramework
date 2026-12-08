@@ -21,7 +21,7 @@ from atestframework.qualification_profile import (
 
 IDENTITY = {
     "run_id": "qualification-run",
-    "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+    "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
     "target_id": "amigaos31-a4000-qualified-1",
     "operating_system": PROFILE_OPERATING_SYSTEM,
     "route_id": PROFILE_ROUTE_ID,

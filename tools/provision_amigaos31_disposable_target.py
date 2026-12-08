@@ -85,7 +85,12 @@ ENVIRONMENT_QUALIFICATION_COMMANDS = (
     "NewShell FROM NIL:",
 )
 QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVE = (
-    "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE"
+    "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION"
+)
+# Historical closed objective retains the same grant shape for fixture continuity.
+QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVES = (
+    "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+    QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVE,
 )
 
 
@@ -100,7 +105,7 @@ def objective_grant_scope(
     permit_environment_qualification: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     """Return capabilities, execute operations and commands for one objective."""
-    if objective_id == QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVE:
+    if objective_id in QUALIFIED_APPLICATION_LIFECYCLE_OBJECTIVES:
         return (
             (*PERMITTED_DISPOSABLE_CAPABILITIES, ENVIRONMENT_QUALIFICATION_CAPABILITY),
             ("observe_application_lifecycle", ENVIRONMENT_QUALIFICATION_OP),

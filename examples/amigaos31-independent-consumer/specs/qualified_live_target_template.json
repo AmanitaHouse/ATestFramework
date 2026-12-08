@@ -1,9 +1,9 @@
 {
   "schema": "atestframework.qualified_live_target_template.v1",
-  "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
-  "registered_target": "amigaos31-a4000-qualified-1",
+  "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
+  "registered_target": "amigaos31-a4000-qualified-3",
   "endpoint_host": "127.0.0.1",
-  "endpoint_port": 16812,
+  "endpoint_port": 16814,
   "authoritative_disposition_path": ".atestframework/host-state/independent-disposable/qualified-application-lifecycle/dry-target-disposition",
   "permitted_capabilities": [
     "diag.environment_qualification",
