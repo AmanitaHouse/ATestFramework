@@ -1,0 +1,69 @@
+{
+  "run_id": "0f2dd259-53ac-4793-86fa-05e29f567414",
+  "test_id": "amigaos31.multi.sort_lifecycle",
+  "target_id": "consumer-amigaos31-qualified-avail-workload",
+  "functional": "PASS",
+  "infrastructure": "COMPLETED",
+  "cleanup": "CLEAN",
+  "evidence_completeness": "COMPLETE",
+  "stages": [
+    {
+      "stage": 1,
+      "name": "capability_and_prerequisite_checks",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 2,
+      "name": "resource_and_safety_checks",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 3,
+      "name": "capture_initial_state",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 4,
+      "name": "prepare_test_environment",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 5,
+      "name": "execute_test",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 6,
+      "name": "evaluate_assertions",
+      "status": "completed",
+      "detail": "assertions satisfied"
+    },
+    {
+      "stage": 7,
+      "name": "retrieve_evidence",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 8,
+      "name": "cleanup_and_verify",
+      "status": "completed",
+      "detail": ""
+    },
+    {
+      "stage": 9,
+      "name": "record_result",
+      "status": "completed",
+      "detail": ""
+    }
+  ],
+  "messages": [],
+  "tainted": false,
+  "taint_reason": "",
+  "disposition_persist_failed": false
+}

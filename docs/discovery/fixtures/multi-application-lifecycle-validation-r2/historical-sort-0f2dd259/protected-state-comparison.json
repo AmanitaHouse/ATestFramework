@@ -1,0 +1,90 @@
+{
+  "schema": "atestframework.protected_state_comparison.v1",
+  "source_before": "invocation/protected-before.json",
+  "source_after": "invocation/protected-after.json",
+  "protected_before_machines": [
+    "amigaos31-a4000-ae-1",
+    "amigaos31-a4000-indep-10",
+    "amigaos31-a4000-indep-8",
+    "amigaos31-a4000-indep-9",
+    "amigaos31-a4000-qualified-1",
+    "amigaos31-a4000-qualified-2",
+    "amigaos31-a4000-qualified-3",
+    "amigaos31-a4000-rrc-a",
+    "amigaos31-a4000-multi-sort"
+  ],
+  "protected_after_machines": [
+    "amigaos31-a4000-ae-1",
+    "amigaos31-a4000-indep-10",
+    "amigaos31-a4000-indep-8",
+    "amigaos31-a4000-indep-9",
+    "amigaos31-a4000-qualified-1",
+    "amigaos31-a4000-qualified-2",
+    "amigaos31-a4000-qualified-3",
+    "amigaos31-a4000-rrc-a",
+    "amigaos31-a4000-multi-sort"
+  ],
+  "unchanged_common_digests": true,
+  "changed": [],
+  "missing_in_after": [],
+  "added_in_after": [],
+  "after_claimed_protected_records_unchanged": true,
+  "live_registry_checks": {
+    "amigaos31-a4000-qualified-3": {
+      "present": true,
+      "path": "d:/Development/per/ATestFramework/.atestframework/host-state/target-registry/targets/amigaos31-a4000-qualified-3.json",
+      "sha256": "a6cbac35099a25e839624672a2f2200b6f0150eeaaaf9a9434960f4f67634901",
+      "matches_after_snapshot": true
+    },
+    "amigaos31-a4000-indep-10": {
+      "present": true,
+      "path": "d:/Development/per/ATestFramework/.atestframework/host-state/target-registry/targets/amigaos31-a4000-indep-10.json",
+      "sha256": "b79751a958e9fd3a97b4b2feeb17e00ada06652b6f08d98bcab73f9e684f105d",
+      "matches_after_snapshot": true
+    },
+    "amigaos31-a4000-indep-8": {
+      "present": true,
+      "path": "d:/Development/per/ATestFramework/.atestframework/host-state/target-registry/targets/amigaos31-a4000-indep-8.json",
+      "sha256": "c388a28d205bcca10865e69d58bc1605381a73b1bcd763df870c24736dc77802",
+      "matches_after_snapshot": true
+    },
+    "amigaos31-a4000-multi-sort": {
+      "present": true,
+      "path": "d:/Development/per/ATestFramework/.atestframework/host-state/target-registry/targets/amigaos31-a4000-multi-sort.json",
+      "sha256": "63649f9837eeea8e06fa579b46d89745b99e697b1e468a3ea3f4bf2585d5d5c1",
+      "matches_after_snapshot": true
+    },
+    "amigaos31-a4000-qualified-1": {
+      "present": true,
+      "path": "d:/Development/per/ATestFramework/.atestframework/host-state/target-registry/targets/amigaos31-a4000-qualified-1.json",
+      "sha256": "0d46d5268e8f19c5b87407cca66e349fa0aea9a10654d2ac4d28fdce3ed15eb2",
+      "matches_after_snapshot": true
+    },
+    "amigaos31-a4000-ae-1": {
+      "present": true,
+      "path": "d:/Development/per/ATestFramework/.atestframework/host-state/target-registry/targets/amigaos31-a4000-ae-1.json",
+      "sha256": "d741e0d98924394e3d160d051931fd76e55c79048dc6c0be3cd412693b9e520e",
+      "matches_after_snapshot": true
+    },
+    "amigaos31-a4000-qualified-2": {
+      "present": true,
+      "path": "d:/Development/per/ATestFramework/.atestframework/host-state/target-registry/targets/amigaos31-a4000-qualified-2.json",
+      "sha256": "3493590cb3810af6c3f5060bbb9ecde316c613bd6204966e024317fddb038835",
+      "matches_after_snapshot": true
+    },
+    "amigaos31-a4000-indep-9": {
+      "present": true,
+      "path": "d:/Development/per/ATestFramework/.atestframework/host-state/target-registry/targets/amigaos31-a4000-indep-9.json",
+      "sha256": "176b547d67f54c1476b6d2629706c78f96a5bad28709330dd341f3722e4150a0",
+      "matches_after_snapshot": true
+    },
+    "amigaos31-a4000-rrc-a": {
+      "present": true,
+      "path": "d:/Development/per/ATestFramework/.atestframework/host-state/target-registry/targets/amigaos31-a4000-rrc-a.json",
+      "sha256": "65e269ae37c01e1a19ad8c5a31df66ff7950f07749e3e29d97c0fa4a69f49ad2",
+      "matches_after_snapshot": true
+    }
+  },
+  "missing_live_registry_or_disposition_records": [],
+  "disclosure": "Comparison uses the actual retained R2 protected-before/after snapshots. Live checks verify current host-state files against the after snapshot digests. Missing live records are disclosed rather than asserted preserved."
+}

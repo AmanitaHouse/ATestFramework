@@ -1,0 +1,10 @@
+{
+  "run_id": "c435eeb4-df1b-4b30-bebe-fe0dfecc892c",
+  "target_id": "amigaos31-a4000-r2-sort",
+  "test_id": "amigaos31.indep.environment_qualification",
+  "started_at": "2026-12-08T09:01:54.913902+00:00",
+  "status": "completed",
+  "pid": 42512,
+  "holder": "active",
+  "completed_at": "2026-12-08T09:05:28.480161+00:00"
+}

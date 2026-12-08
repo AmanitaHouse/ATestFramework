@@ -379,8 +379,10 @@ class LifecycleRunner:
                         )
                         if callable(seal_fn):
                             try:
+                                # Seal against disposition ownership (registered
+                                # machine_id when distinct from logical workload id).
                                 lifecycle_auth = seal_fn(
-                                    defn, target_id=self.target_id
+                                    defn, target_id=self.ownership_id
                                 )
                             except Exception as exc:  # noqa: BLE001
                                 raise AdmissionError(
@@ -394,6 +396,13 @@ class LifecycleRunner:
                             test_specific=False,
                         )
                     assert lifecycle_auth is not None
+                    if lifecycle_auth.target_id != self.ownership_id:
+                        raise AdmissionError(
+                            "lifecycle authorisation target_id "
+                            f"{lifecycle_auth.target_id!r} does not match "
+                            f"runner ownership_id {self.ownership_id!r}",
+                            test_specific=False,
+                        )
                     lifecycle_auth.bind_run(run_id)
                     ownership_ledger = SessionOwnershipLedger(
                         session_id=lifecycle_auth.session_id,
@@ -426,7 +435,9 @@ class LifecycleRunner:
                     adapter=self.adapter,
                     execution_lease=execution_lease,
                     lifecycle_authorisation=lifecycle_auth,
-                    target_id=self.target_id,
+                    # Lifecycle identity is the registered ownership machine,
+                    # which may differ from the logical workload target_id.
+                    target_id=self.ownership_id if lifecycle_auth is not None else self.target_id,
                 )
                 # Admission refuses non-fictional caps without verified ownership.
                 self._observed_admitted = caps.fictional is False

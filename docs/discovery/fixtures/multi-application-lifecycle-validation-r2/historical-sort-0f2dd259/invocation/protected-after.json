@@ -1,0 +1,26 @@
+{
+    "machines":  [
+                     "amigaos31-a4000-ae-1",
+                     "amigaos31-a4000-indep-10",
+                     "amigaos31-a4000-indep-8",
+                     "amigaos31-a4000-indep-9",
+                     "amigaos31-a4000-qualified-1",
+                     "amigaos31-a4000-qualified-2",
+                     "amigaos31-a4000-qualified-3",
+                     "amigaos31-a4000-rrc-a",
+                     "amigaos31-a4000-multi-sort"
+                 ],
+    "recorded_at":  "2026-12-08T09:07:22Z",
+    "digests":  {
+                    "amigaos31-a4000-qualified-3":  "a6cbac35099a25e839624672a2f2200b6f0150eeaaaf9a9434960f4f67634901",
+                    "amigaos31-a4000-indep-10":  "b79751a958e9fd3a97b4b2feeb17e00ada06652b6f08d98bcab73f9e684f105d",
+                    "amigaos31-a4000-indep-8":  "c388a28d205bcca10865e69d58bc1605381a73b1bcd763df870c24736dc77802",
+                    "amigaos31-a4000-multi-sort":  "63649f9837eeea8e06fa579b46d89745b99e697b1e468a3ea3f4bf2585d5d5c1",
+                    "amigaos31-a4000-qualified-1":  "0d46d5268e8f19c5b87407cca66e349fa0aea9a10654d2ac4d28fdce3ed15eb2",
+                    "amigaos31-a4000-ae-1":  "d741e0d98924394e3d160d051931fd76e55c79048dc6c0be3cd412693b9e520e",
+                    "amigaos31-a4000-qualified-2":  "3493590cb3810af6c3f5060bbb9ecde316c613bd6204966e024317fddb038835",
+                    "amigaos31-a4000-indep-9":  "176b547d67f54c1476b6d2629706c78f96a5bad28709330dd341f3722e4150a0",
+                    "amigaos31-a4000-rrc-a":  "65e269ae37c01e1a19ad8c5a31df66ff7950f07749e3e29d97c0fa4a69f49ad2"
+                },
+    "protected_records_unchanged":  true
+}

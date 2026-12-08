@@ -190,7 +190,6 @@ def _seal_for_registered_target(
     reg,
     registry_root: Path,
     *,
-    target_id: str,
     adapter_name: str,
     defn,
 ):
@@ -223,9 +222,11 @@ def _seal_for_registered_target(
     except TargetAdmissionError:
         return None
 
+    # Lifecycle evidence binds the verified registered machine identity, not
+    # the consumer's logical workload target_id (which may differ).
     return seal_lifecycle_objective_authorisation(
         objective_id=grant.objective_id,
-        target_id=target_id,
+        target_id=reg.machine_id,
         session_id=receipt.session_id,
         test_id=defn.id,
         permitted_prepare=[{"op": o.op, "args": dict(o.args)} for o in defn.prepare],
@@ -333,10 +334,9 @@ def _prepare_runtime(cfg: TargetConfig):
         adapter = create_adapter(cfg.adapter, options=effective_options)
         target_id = cfg.target_id if cfg.target_id != "sim-target" else reg.machine_id
         machine_id = reg.machine_id
-        auth_provider = lambda defn, _reg=reg, _root=registry.root, _tid=target_id, _ad=cfg.adapter: _seal_for_registered_target(  # noqa: E731
+        auth_provider = lambda defn, _reg=reg, _root=registry.root, _ad=cfg.adapter: _seal_for_registered_target(  # noqa: E731
             _reg,
             _root,
-            target_id=_tid,
             adapter_name=_ad,
             defn=defn,
         )

@@ -1,0 +1,60 @@
+{
+  "machine_id": "amigaos31-a4000-r2-sort",
+  "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2",
+  "session_id": "disposable-amigaos31-a4000-r2-sort-1abf372f611b",
+  "endpoint": {
+    "host": "127.0.0.1",
+    "port": 16821
+  },
+  "command": [
+    "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\venv-consumer-65d8c8a\\Scripts\\python.exe",
+    "D:\\Development\\per\\ATestFramework\\examples\\amigaos31-independent-consumer\\qualified_application_lifecycle.py",
+    "_inner",
+    "--target",
+    "amigaos31-a4000-r2-sort",
+    "--objective",
+    "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2",
+    "--amigent",
+    "D:\\Development\\per\\amigent\\src",
+    "--invocation-dir",
+    "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\multi-application-lifecycle-r2\\invocations\\573910f56f3f41b99f138887b337e899",
+    "--qualification-spec",
+    "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\multi-application-lifecycle-r2\\invocations\\573910f56f3f41b99f138887b337e899\\environment_qualification-Q-amigaos31-a4000-workbench-newshell.json",
+    "--application-spec",
+    "examples\\amigaos31-independent-consumer\\specs\\sort_lifecycle_pass.json"
+  ],
+  "session_record": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\sessions\\disposable-amigaos31-a4000-r2-sort-1abf372f611b.json",
+  "reaped_orphans": [],
+  "process_verification": {
+    "ok": true,
+    "pid": 37780,
+    "creation_token": "win:134411940992889939",
+    "detail": "verified pid=37780 config=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-r2-sort\\amigaos31-a4000-r2-sort.uae"
+  },
+  "teardown": {
+    "session_id": "disposable-amigaos31-a4000-r2-sort-1abf372f611b",
+    "reason": "completed",
+    "verified": true,
+    "pid": 37780,
+    "graceful_method": "window_close",
+    "graceful_result": "wm_close_posted",
+    "forced": false,
+    "force_result": "",
+    "exit_code": 0,
+    "process_gone": true,
+    "descendants_gone": true,
+    "endpoint": {
+      "host": "127.0.0.1",
+      "port": 16821
+    },
+    "endpoint_released": true,
+    "endpoint_listeners_after": [],
+    "errors": [],
+    "record_persisted": true,
+    "record_errors": [],
+    "started_at": "2026-12-08T09:06:08.665631+00:00",
+    "finished_at": "2026-12-08T09:06:09.494686+00:00"
+  },
+  "command_rc": 0,
+  "status": "COMPLETED_TEARDOWN_VERIFIED"
+}

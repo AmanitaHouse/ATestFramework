@@ -1,0 +1,146 @@
+{
+  "name": "execute",
+  "stage": 5,
+  "payload": {
+    "phase": "execute",
+    "output": "",
+    "rc": 0,
+    "command": "C:Sort FROM RAM:atest/lifecycle-disposable/unsorted.txt TO RAM:atest/lifecycle-disposable/sorted.txt",
+    "destination_file": {
+      "path": "RAM:atest/lifecycle-disposable/sorted.txt",
+      "command": "C:Sort FROM RAM:atest/lifecycle-disposable/unsorted.txt TO RAM:atest/lifecycle-disposable/sorted.txt",
+      "bytes": 26,
+      "content_digest": "833940e53452e86ad3cf12deb4054606301b43cec7607677dab4625777c7cee3",
+      "artefact_id": "art-filesystem-4f064a8e810941b1",
+      "content_digest_record": "bd00bbf77fa41d82ea760a4a29609654c6cd654e311ca7f58ab21d3ef7f95ae0",
+      "run_id": "0f2dd259-53ac-4793-86fa-05e29f567414",
+      "session_id": "disposable-amigaos31-a4000-r2-sort-1abf372f611b",
+      "target_id": "consumer-amigaos31-qualified-avail-workload",
+      "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2",
+      "verification_stage": "execute"
+    },
+    "paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker",
+      "RAM:atest/lifecycle-disposable/sorted.txt",
+      "RAM:atest/lifecycle-disposable/unsorted.txt"
+    ],
+    "owned_paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker",
+      "RAM:atest/lifecycle-disposable/sorted.txt",
+      "RAM:atest/lifecycle-disposable/unsorted.txt"
+    ],
+    "free_bytes": 9554352,
+    "application_lifecycle": {
+      "startup": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "readiness": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "execution": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "shutdown": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "reclamation": {
+        "completed": false,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "pending",
+        "adapter_claimed_ok": false
+      },
+      "target_health": {
+        "observed": true,
+        "healthy": true,
+        "software_failure_detected": false,
+        "software_failure_code": null,
+        "alert_text": "verified_healthy",
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "termination": {
+        "observed": true,
+        "classification": "ORDERLY",
+        "listen_port_open": false,
+        "orderly_shutdown_acknowledged": true,
+        "observer": "disposable.lifecycle.winuae",
+        "detail": "echo_shell_route_mechanism_demo"
+      },
+      "filesystem": {
+        "observed": true,
+        "owned_paths": [
+          "RAM:atest/lifecycle-disposable/",
+          "RAM:atest/lifecycle-disposable/owned-marker",
+          "RAM:atest/lifecycle-disposable/sorted.txt",
+          "RAM:atest/lifecycle-disposable/unsorted.txt"
+        ],
+        "still_present": [
+          "RAM:atest/lifecycle-disposable/"
+        ],
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "resources": {
+        "observed": true,
+        "baseline_free_bytes": 9555040,
+        "final_free_bytes": 9554352,
+        "tolerance_bytes": 64,
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "provenance": "observed",
+      "verification_stage": "execute",
+      "run_id": "0f2dd259-53ac-4793-86fa-05e29f567414",
+      "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2",
+      "target_id": "consumer-amigaos31-qualified-avail-workload",
+      "session_id": "disposable-amigaos31-a4000-r2-sort-1abf372f611b",
+      "session_owned_paths": [
+        "RAM:atest/lifecycle-disposable/",
+        "RAM:atest/lifecycle-disposable/owned-marker",
+        "RAM:atest/lifecycle-disposable/sorted.txt",
+        "RAM:atest/lifecycle-disposable/unsorted.txt"
+      ],
+      "observation_artefacts": [
+        {
+          "domain": "target_health",
+          "artefact_id": "art-target_health-3ddb40971e52aa05",
+          "content_digest": "3c8bb8ff849ab5982aeeef3a49fac09606b7aafd9b7b4df69b75a4014fde89f2",
+          "captured_seq": 6
+        },
+        {
+          "domain": "process_termination",
+          "artefact_id": "art-process_termination-0158aa687155ce0d",
+          "content_digest": "76dd6cc7a9da3cb2005d24f0b4b683120ae122c9e7478aae8e88795372166bf0",
+          "captured_seq": 7
+        },
+        {
+          "domain": "filesystem",
+          "artefact_id": "art-filesystem-68e6c05ab96127d9",
+          "content_digest": "8df6ef35d54922754f444c5d44deba9af25727376a29842d4c5e0b64665185a6",
+          "captured_seq": 8
+        },
+        {
+          "domain": "resources",
+          "artefact_id": "art-resources-a1f8d86095fb8e97",
+          "content_digest": "0d5f9c5e9a070ec05456e0b98ce619cde30bbea2e4784a38796cd9752e104c5c",
+          "captured_seq": 9
+        }
+      ],
+      "adapter_declared_success": true,
+      "notes": "Echo Shell-route is an observation-mechanism demonstration; not long-running application lifecycle proof"
+    },
+    "adapter_declared_success": true
+  },
+  "note": ""
+}

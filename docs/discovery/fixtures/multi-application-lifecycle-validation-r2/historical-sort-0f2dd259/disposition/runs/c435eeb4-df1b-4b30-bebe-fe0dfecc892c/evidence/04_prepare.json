@@ -1,0 +1,97 @@
+{
+  "name": "prepare",
+  "stage": 4,
+  "payload": {
+    "phase": "prepare",
+    "paths": [],
+    "owned_paths": [],
+    "free_bytes": 9556448,
+    "workspace_parent": {
+      "path": "RAM:atest",
+      "owned": false,
+      "events": [],
+      "leaf_events": [],
+      "ownership_unestablished": []
+    },
+    "reclamation_diagnostic": {
+      "schema": "atestframework.environment_qualification.v1",
+      "diagnostic_only": true,
+      "stage": "prepare",
+      "artefacts": [
+        {
+          "stage": "prepare",
+          "artefact_id": "art-reclamation_diagnostic-0f8a48c285c6bc5c",
+          "content_digest": "034ddbf33974243ecc137ed6219d0c390d83630531de03a36c1fefde8a54e623"
+        }
+      ],
+      "timeline": [
+        {
+          "seq": 1,
+          "label": "P0_after_baseline",
+          "kind": "full",
+          "chip_free": 2027528,
+          "fast_free": 7528872,
+          "total_free": 9556400,
+          "chip_largest": 2027040,
+          "fast_largest": 7512024,
+          "delta_from_baseline": -48,
+          "delta_from_previous": null,
+          "error": null
+        },
+        {
+          "seq": 2,
+          "label": "P1_settling#1",
+          "kind": "light",
+          "chip_free": 2027528,
+          "fast_free": 7528872,
+          "total_free": 9556400,
+          "chip_largest": 2027040,
+          "fast_largest": 7512024,
+          "delta_from_baseline": -48,
+          "delta_from_previous": 0,
+          "error": null
+        },
+        {
+          "seq": 3,
+          "label": "P1_settling#2",
+          "kind": "light",
+          "chip_free": 2027528,
+          "fast_free": 7528872,
+          "total_free": 9556400,
+          "chip_largest": 2027040,
+          "fast_largest": 7512024,
+          "delta_from_baseline": -48,
+          "delta_from_previous": 0,
+          "error": null
+        },
+        {
+          "seq": 4,
+          "label": "P1_settling#3",
+          "kind": "light",
+          "chip_free": 2027528,
+          "fast_free": 7528872,
+          "total_free": 9556400,
+          "chip_largest": 2027040,
+          "fast_largest": 7512024,
+          "delta_from_baseline": -48,
+          "delta_from_previous": 0,
+          "error": null
+        },
+        {
+          "seq": 5,
+          "label": "P5_after_prepare",
+          "kind": "full",
+          "chip_free": 2027528,
+          "fast_free": 7528872,
+          "total_free": 9556400,
+          "chip_largest": 2027040,
+          "fast_largest": 7512024,
+          "delta_from_baseline": -48,
+          "delta_from_previous": 0,
+          "error": null
+        }
+      ]
+    }
+  },
+  "note": ""
+}

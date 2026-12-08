@@ -1,0 +1,118 @@
+{
+  "name": "application_lifecycle_final",
+  "stage": 8,
+  "payload": {
+    "evidence": {
+      "startup": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "readiness": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "execution": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "shutdown": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "reclamation": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "target_health": {
+        "observed": true,
+        "healthy": true,
+        "software_failure_detected": false,
+        "software_failure_code": null,
+        "alert_text": "verified_healthy",
+        "observer": "disposable.lifecycle.winuae.final"
+      },
+      "termination": {
+        "observed": true,
+        "classification": "ORDERLY",
+        "listen_port_open": false,
+        "orderly_shutdown_acknowledged": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "echo_shell_route_mechanism_demo"
+      },
+      "filesystem": {
+        "observed": true,
+        "owned_paths": [
+          "RAM:atest/lifecycle-disposable/",
+          "RAM:atest/lifecycle-disposable/sorted.txt",
+          "RAM:atest/lifecycle-disposable/unsorted.txt"
+        ],
+        "still_present": [],
+        "observer": "disposable.lifecycle.winuae.final"
+      },
+      "resources": {
+        "observed": true,
+        "baseline_free_bytes": 9555040,
+        "final_free_bytes": 9555040,
+        "tolerance_bytes": 64,
+        "observer": "disposable.lifecycle.winuae.final"
+      },
+      "provenance": "observed",
+      "verification_stage": "post_cleanup",
+      "run_id": "0f2dd259-53ac-4793-86fa-05e29f567414",
+      "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2",
+      "target_id": "consumer-amigaos31-qualified-avail-workload",
+      "session_id": "disposable-amigaos31-a4000-r2-sort-1abf372f611b",
+      "session_owned_paths": [
+        "RAM:atest/lifecycle-disposable/",
+        "RAM:atest/lifecycle-disposable/sorted.txt",
+        "RAM:atest/lifecycle-disposable/unsorted.txt"
+      ],
+      "observation_artefacts": [
+        {
+          "domain": "target_health",
+          "artefact_id": "art-target_health-528baf895c4ada81",
+          "content_digest": "4a26f6033cdd2f8d10fa03561087f8e898ce5bb88f1730a549fa70cd7fca5d51",
+          "captured_seq": 10
+        },
+        {
+          "domain": "process_termination",
+          "artefact_id": "art-process_termination-20bf2a0ec6f2b86c",
+          "content_digest": "6cfa5ff56ce26c53d94f1d4068e06d878581256a8ab5e59b7b22609f5ce0fd0e",
+          "captured_seq": 11
+        },
+        {
+          "domain": "filesystem",
+          "artefact_id": "art-filesystem-bf2f994dffc7f2c9",
+          "content_digest": "57af6141f1a00c26df50044e2b855292f3e29b3178c90a4e9a186111f81bdd2d",
+          "captured_seq": 12
+        },
+        {
+          "domain": "resources",
+          "artefact_id": "art-resources-14ad3f10e31477cb",
+          "content_digest": "ec52230190583f38344699122bbbee934d2b877f8f3a4de46b12a9b85177763b",
+          "captured_seq": 13
+        }
+      ],
+      "adapter_declared_success": true,
+      "notes": "Echo Shell-route is an observation-mechanism demonstration; not long-running application lifecycle proof"
+    },
+    "issues": [],
+    "cleanup_disposition": "CLEAN",
+    "runner_session_owned_paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/sorted.txt",
+      "RAM:atest/lifecycle-disposable/unsorted.txt"
+    ]
+  },
+  "note": ""
+}

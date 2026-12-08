@@ -1,0 +1,9 @@
+{
+  "adapter": "disposable_lifecycle",
+  "target_id": "consumer-amigaos31-qualified-avail-workload",
+  "registered_target": "amigaos31-a4000-r2-sort",
+  "adapter_options": {
+    "amigent_src": "D:\\Development\\per\\amigent\\src",
+    "qualified_environment_admission_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\multi-application-lifecycle-r2\\invocations\\573910f56f3f41b99f138887b337e899\\qualified-environment-admission.json"
+  }
+}

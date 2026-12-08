@@ -1,8 +1,10 @@
 # Successor proposal — multi-application Sort/Copy (post PR #54 offline gate)
 
-Status: **authorised** as `MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2`
-(operator authorisation 2026-12-08). Execution plan:
-[`multi-application-lifecycle-validation-r2-plan.md`](multi-application-lifecycle-validation-r2-plan.md).
+Status: **executed as R2** (`MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2`);
+live Sort completed with acceptance REJECTED; Copy not provisioned. Record:
+[`multi-application-lifecycle-validation-r2.md`](multi-application-lifecycle-validation-r2.md).
+Next proposal (Copy-only, not live-authorised):
+[`multi-application-lifecycle-validation-r3-copy-proposal.md`](multi-application-lifecycle-validation-r3-copy-proposal.md).
 
 ## Context
 

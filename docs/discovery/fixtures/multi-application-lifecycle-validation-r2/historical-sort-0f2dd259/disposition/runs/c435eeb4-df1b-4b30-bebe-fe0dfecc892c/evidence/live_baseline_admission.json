@@ -1,0 +1,20 @@
+{
+  "schema": "atestframework.live_baseline_admission.v1",
+  "run_id": "c435eeb4-df1b-4b30-bebe-fe0dfecc892c",
+  "target_id": "amigaos31-a4000-r2-sort",
+  "session_id": "disposable-amigaos31-a4000-r2-sort-1abf372f611b",
+  "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2",
+  "free_bytes": 9556448,
+  "markers": {
+    "live_baseline_artefact_id": "art-baseline_observation-367d27842f180f05",
+    "live_baseline_content_digest": "e17f316bc41d5c264d15dbe57b6469a8677606a4268a63349528b4dab273e664",
+    "live_baseline_observed_at_utc": "2026-12-08T09:02:02Z",
+    "live_baseline_observer": "sysinfo.total_free",
+    "live_baseline_provenance_source": "registered_disposable_current_run",
+    "live_baseline_provenance_tier": "observed",
+    "live_baseline_run_id": "c435eeb4-df1b-4b30-bebe-fe0dfecc892c",
+    "live_baseline_session_id": "disposable-amigaos31-a4000-r2-sort-1abf372f611b",
+    "live_baseline_target_id": "amigaos31-a4000-r2-sort",
+    "live_current_run_observation": true
+  }
+}
