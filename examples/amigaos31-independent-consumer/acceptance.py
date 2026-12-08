@@ -660,10 +660,16 @@ def _validate_file_utility_filesystem_roles(
     *,
     run_id: str,
     expected_command: str,
+    machine_id: str | None = None,
+    session_id: str | None = None,
+    objective_id: str | None = None,
 ) -> list[str]:
     """Validate fixture_write and destination_retrieve uniqueness and binding."""
+    import hashlib
+
     from atestframework.amiga_dos_oracle import (
         FILE_UTILITY_DESTINATION_BY_COMMAND,
+        FILE_UTILITY_FIXTURE_BYTES_BY_COMMAND,
         FILE_UTILITY_SOURCE_BY_COMMAND,
     )
     from atestframework.lifecycle.durable_artefacts import decode_observation_payload
@@ -671,6 +677,7 @@ def _validate_file_utility_filesystem_roles(
     problems: list[str] = []
     source = FILE_UTILITY_SOURCE_BY_COMMAND[expected_command]
     dest = FILE_UTILITY_DESTINATION_BY_COMMAND[expected_command]
+    sealed_fixture = FILE_UTILITY_FIXTURE_BYTES_BY_COMMAND[expected_command]
     fixtures: list[tuple[Any, dict]] = []
     destinations: list[tuple[Any, dict]] = []
     for rec in records:
@@ -707,8 +714,43 @@ def _validate_file_utility_filesystem_roles(
             problems.append(
                 f"fixture_write path {raw.get('path')!r} != sealed source {source!r}"
             )
-        if bind.get("run_id") not in (None, run_id):
-            problems.append("fixture_write binding run_id is foreign to this run")
+        if bind.get("run_id") != run_id:
+            problems.append(
+                f"fixture_write binding run_id {bind.get('run_id')!r} != {run_id!r}"
+            )
+        if session_id is not None and bind.get("session_id") != session_id:
+            problems.append("fixture_write binding session_id disagrees with run session")
+        if machine_id is not None and bind.get("target_id") != machine_id:
+            problems.append(
+                "fixture_write binding target_id disagrees with retained machine"
+            )
+        if objective_id is not None and bind.get("objective_id") != objective_id:
+            problems.append(
+                "fixture_write binding objective_id disagrees with retained objective"
+            )
+        data_hex = raw.get("data_hex")
+        if not isinstance(data_hex, str) or not data_hex:
+            problems.append("fixture_write lacks lossless data_hex bytes")
+        else:
+            try:
+                fixture_bytes = bytes.fromhex(data_hex)
+            except ValueError:
+                problems.append("fixture_write data_hex is malformed")
+                fixture_bytes = None
+            if fixture_bytes is not None:
+                if fixture_bytes != sealed_fixture:
+                    problems.append(
+                        "fixture_write bytes disagree with sealed workload fixture"
+                    )
+                body_digest = hashlib.sha256(fixture_bytes).hexdigest()
+                if raw.get("content_digest") != body_digest:
+                    problems.append(
+                        "fixture_write content_digest disagrees with retained data_hex"
+                    )
+                if raw.get("bytes") != len(fixture_bytes):
+                    problems.append(
+                        "fixture_write byte count disagrees with retained data_hex"
+                    )
     if len(destinations) == 1:
         rec, payload = destinations[0]
         raw = payload.get("raw") or {}
@@ -717,16 +759,30 @@ def _validate_file_utility_filesystem_roles(
             problems.append(
                 f"destination_retrieve path {raw.get('path')!r} != sealed {dest!r}"
             )
-        if raw.get("command") not in (None, expected_command):
+        if raw.get("command") != expected_command:
             problems.append(
                 f"destination_retrieve command {raw.get('command')!r} disagrees "
                 f"with sealed {expected_command!r}"
             )
-        if bind.get("run_id") not in (None, run_id):
+        if bind.get("run_id") != run_id:
             problems.append(
-                "destination_retrieve binding run_id is foreign to this run"
+                f"destination_retrieve binding run_id {bind.get('run_id')!r} "
+                f"!= {run_id!r}"
             )
-        if bind.get("verification_stage") not in (None, "execute"):
+        if session_id is not None and bind.get("session_id") != session_id:
+            problems.append(
+                "destination_retrieve binding session_id disagrees with run session"
+            )
+        if machine_id is not None and bind.get("target_id") != machine_id:
+            problems.append(
+                "destination_retrieve binding target_id disagrees with retained machine"
+            )
+        if objective_id is not None and bind.get("objective_id") != objective_id:
+            problems.append(
+                "destination_retrieve binding objective_id disagrees with retained "
+                "objective"
+            )
+        if bind.get("verification_stage") != "execute":
             problems.append(
                 "destination_retrieve verification_stage must be execute"
             )
@@ -792,6 +848,9 @@ def _validate_durable_artefact_contract(
                 records,
                 run_id=run_id,
                 expected_command=file_utility_command,
+                machine_id=machine_id,
+                session_id=session_id,
+                objective_id=objective_id,
             )
         )
 
@@ -1074,31 +1133,38 @@ def inspect_run_evidence(
             summary_digest = dest_summary.get("content_digest")
             record_digest = dest_summary.get("content_digest_record")
             path = dest_summary.get("path")
-            if dest_summary.get("command") not in (None, fu_cmd):
+            if dest_summary.get("command") != fu_cmd:
                 problems.append(
                     "destination_file command disagrees with admitted execute command"
                 )
             if path != FILE_UTILITY_DESTINATION_BY_COMMAND.get(fu_cmd):
                 problems.append(f"destination path mismatch: {path!r}")
-            if dest_summary.get("run_id") not in (None, run_id):
-                problems.append("destination_file run_id is foreign to this run")
-            if session_id and dest_summary.get("session_id") not in (None, session_id):
+            if dest_summary.get("run_id") != run_id:
+                problems.append(
+                    f"destination_file run_id {dest_summary.get('run_id')!r} "
+                    f"!= retained run {run_id!r}"
+                )
+            if session_id is not None and dest_summary.get("session_id") != session_id:
                 problems.append("destination_file session_id disagrees with run session")
-            if objective_id and dest_summary.get("objective_id") not in (
-                None,
-                objective_id,
+            if (
+                objective_id is not None
+                and dest_summary.get("objective_id") != objective_id
             ):
                 problems.append(
                     "destination_file objective_id disagrees with retained objective"
                 )
-            if machine_id and dest_summary.get("target_id") not in (None, machine_id):
+            if machine_id is not None and dest_summary.get("target_id") != machine_id:
                 problems.append(
                     "destination_file target_id disagrees with retained machine"
                 )
-            if dest_summary.get("verification_stage") not in (None, "execute"):
+            if dest_summary.get("verification_stage") != "execute":
                 problems.append(
                     "destination_file verification_stage must be execute"
                 )
+            if not isinstance(record_digest, str) or not record_digest:
+                oracle_ok = False
+                oracle_detail = "destination_file content_digest_record missing"
+                problems.append(oracle_detail)
             matched = [
                 rec
                 for rec in records
@@ -1108,16 +1174,18 @@ def inspect_run_evidence(
                 oracle_ok = False
                 oracle_detail = "destination artefact reference missing or not unique"
                 problems.append(oracle_detail)
-            else:
+            elif isinstance(record_digest, str) and record_digest:
                 rec = matched[0]
-                verify_digest = (
-                    str(record_digest)
-                    if isinstance(record_digest, str) and record_digest
-                    else str(rec.content_digest)
-                )
+                if rec.content_digest != record_digest:
+                    oracle_ok = False
+                    oracle_detail = (
+                        "destination_file content_digest_record disagrees with "
+                        "retained artefact digest"
+                    )
+                    problems.append(oracle_detail)
                 issues = store.verify(
                     artefact_id=str(art_id),
-                    expected_digest=verify_digest,
+                    expected_digest=record_digest,
                     domain="filesystem",
                 )
                 if issues:
@@ -1141,7 +1209,7 @@ def inspect_run_evidence(
                             problems.append(
                                 "destination artefact event is not destination_retrieve"
                             )
-                        if raw.get("command") not in (None, fu_cmd):
+                        if raw.get("command") != fu_cmd:
                             problems.append(
                                 "destination artefact command disagrees with admitted command"
                             )
@@ -1149,9 +1217,28 @@ def inspect_run_evidence(
                             problems.append(
                                 "destination artefact path disagrees with execute summary"
                             )
-                        if bind.get("run_id") not in (None, run_id):
+                        if bind.get("run_id") != run_id:
                             problems.append(
                                 "destination artefact binding run_id is foreign"
+                            )
+                        if session_id is not None and bind.get("session_id") != session_id:
+                            problems.append(
+                                "destination artefact binding session_id disagrees"
+                            )
+                        if machine_id is not None and bind.get("target_id") != machine_id:
+                            problems.append(
+                                "destination artefact binding target_id disagrees"
+                            )
+                        if (
+                            objective_id is not None
+                            and bind.get("objective_id") != objective_id
+                        ):
+                            problems.append(
+                                "destination artefact binding objective_id disagrees"
+                            )
+                        if bind.get("verification_stage") != "execute":
+                            problems.append(
+                                "destination artefact verification_stage must be execute"
                             )
                         data_hex = raw.get("data_hex")
                         actual_bytes = None

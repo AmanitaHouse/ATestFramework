@@ -1298,6 +1298,80 @@ def _require_live_preflight(
     return report
 
 
+def _qualified_followup_check(
+    *,
+    registry,
+    registration,
+    objective_id: str,
+    application: dict[str, Any],
+    env: dict[str, str],
+) -> dict[str, Any]:
+    """Host-side follow-up after a qualified application run.
+
+    CLEAN outcomes need no further check under qualified scope. TAINTED outcomes
+    require an independent authoritative disposition read and a host-side
+    admission refusal that cannot contact the target, open another session, or
+    transmit another target command.
+    """
+    from atestframework.admit.disposable_registry import inspect_registered_disposition
+
+    disposition_after = application.get("disposition_after")
+    if disposition_after != "TAINTED":
+        return {"mode": "qualified_scope_no_followup"}
+
+    record = application.get("disposition_record_after") or {}
+    app_result = application.get("result") or {}
+    run_id = str(app_result.get("run_id") or "")
+    ok, reason, disp = inspect_registered_disposition(
+        registration,
+        registry_root=registry.root,
+        allow_active_self_lock=True,
+    )
+    # Host-side only: verify-prelaunch never starts an emulator or opens a
+    # managed session, and therefore cannot contact the target.
+    prelaunch = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "atestframework.session.cli",
+            "verify-prelaunch",
+            "--target",
+            registration.machine_id,
+            "--objective",
+            objective_id,
+        ],
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+    prelaunch_payload = _json_or_empty(prelaunch.stdout)
+    refusal_messages = [
+        reason,
+        str(prelaunch_payload.get("reason") or prelaunch.stderr.strip() or ""),
+    ]
+    return {
+        "mode": "post_taint_prerequisite_blocked_check",
+        "exit_code": prelaunch.returncode,
+        "result": {
+            "infrastructure": "PREREQUISITE_BLOCKED",
+            "functional": "NOT_EXECUTED",
+            "messages": [m for m in refusal_messages if m],
+        },
+        "disposition_after": disp.value,
+        "disposition_reason": reason,
+        "disposition_admissible": ok,
+        "bound_run_id": run_id,
+        "bound_taint_run_id": record.get("taint_run_id"),
+        "bound_target_id": registration.machine_id,
+        "prelaunch": {
+            "exit_code": prelaunch.returncode,
+            "stdout": prelaunch.stdout.strip(),
+            "stderr": prelaunch.stderr.strip(),
+            "payload": prelaunch_payload,
+        },
+    }
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     summary_path = Path(args.summary)
     if summary_path.exists():
@@ -1543,7 +1617,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
             ).get("disposition_after"),
             "disposition_after_primary": app.get("disposition_after"),
             "disposition_record_after_primary": app.get("disposition_record_after"),
-            "followup_check": {"mode": "qualified_scope_no_followup"},
+            "followup_check": _qualified_followup_check(
+                registry=registry,
+                registration=reg,
+                objective_id=args.objective,
+                application=app,
+                env=env,
+            ),
         }
     summary["protected_records_after"] = protected_digests(
         registry, list(args.protected)

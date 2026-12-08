@@ -522,6 +522,361 @@ def _acceptance_module():
     return importlib.import_module("acceptance")
 
 
+OBJECTIVE_ID = "MULTI_APPLICATION_LIFECYCLE_VALIDATION"
+OFFLINE_TARGET = "offline-sim-target"
+OFFLINE_SESSION = "offline-sim-session"
+QUAL_RUN_ID = "offline-qualification-run"
+PROFILE_ID = "amigaos31-a4000-disposable-workbench-newshell-avail"
+
+
+def _attach_simulated_qualified_packaging(
+    store,
+    *,
+    run_id: str,
+    free_bytes: int = 5_000_000,
+) -> dict:
+    """Attach retained qualification + sealed application-ready evidence (simulated).
+
+    Observations are labelled controlled offline integration evidence. They are
+    never represented as genuine live measurements, but they satisfy the
+    qualified_file_utility durable contract the successor acceptance path uses.
+    """
+    from atestframework.adapt.application_ready_baseline import (
+        APPLICATION_READY_ADMISSION_FILENAME,
+        APPLICATION_READY_ADMISSION_SCHEMA,
+        APPLICATION_READY_BASELINE_DOMAIN,
+        build_application_ready_record,
+        build_qualification_evidence_record,
+        build_qualified_environment_admission,
+    )
+    from atestframework.adapt.live_baseline import (
+        LIVE_BASELINE_ADMISSION_FILENAME,
+        LIVE_BASELINE_ADMISSION_SCHEMA,
+        LIVE_BASELINE_DOMAIN,
+        LIVE_PROVENANCE_SOURCE,
+        LIVE_PROVENANCE_TIER,
+        build_live_baseline_artefact,
+    )
+    from atestframework.lifecycle.durable_artefacts import DurableRetainedArtefactStore
+    from atestframework.qualification_profile import (
+        PROFILE_OPERATING_SYSTEM,
+        PROFILE_ROUTE_ID,
+    )
+
+    disp = Path(store.root)
+    session_id = OFFLINE_SESSION
+    objective_id = OBJECTIVE_ID
+    target_id = OFFLINE_TARGET
+    chip_free = min(2_000_000, free_bytes // 2)
+    cold = {
+        "total_free": free_bytes + 1_000,
+        "chip_free": chip_free + 500,
+        "fast_free": free_bytes + 1_000 - (chip_free + 500),
+    }
+    ready = {
+        "total_free": free_bytes,
+        "chip_free": chip_free,
+        "fast_free": free_bytes - chip_free,
+    }
+    cold_comparison = {
+        "verdict": "REJECT",
+        "independent": True,
+        "cold": cold,
+        "final": ready,
+        "observation_class": "simulated_offline_integration",
+    }
+    accepted = {"verdict": "ACCEPT"}
+    qualification = build_qualification_evidence_record(
+        evidence_id=f"{QUAL_RUN_ID}:qualification",
+        profile_id=PROFILE_ID,
+        initialisation=accepted,
+        qualification=accepted,
+        framework_resources=accepted,
+        run_id=QUAL_RUN_ID,
+        objective_id=objective_id,
+        target_id=target_id,
+        operating_system=PROFILE_OPERATING_SYSTEM,
+        route_id=PROFILE_ROUTE_ID,
+        boot_id=session_id,
+        session_id=session_id,
+    )
+    qualification_run_dir = disp / "runs" / QUAL_RUN_ID
+    (qualification_run_dir / "evidence").mkdir(parents=True, exist_ok=True)
+    (qualification_run_dir / "result.json").write_text(
+        json.dumps(
+            {
+                "run_id": QUAL_RUN_ID,
+                "functional": "PASS",
+                "infrastructure": "COMPLETED",
+                "cleanup": "CLEAN",
+                "tainted": False,
+                "evidence_completeness": "COMPLETE",
+                "messages": [],
+                "stages": [
+                    {"stage": stage, "status": "completed", "detail": ""}
+                    for stage in range(1, 10)
+                ],
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (qualification_run_dir / "marker.json").write_text(
+        json.dumps(
+            {
+                "run_id": QUAL_RUN_ID,
+                "target_id": target_id,
+                "status": "complete",
+                "observation_class": "simulated_offline_integration",
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (qualification_run_dir / "evidence" / "03_baseline.json").write_text(
+        json.dumps(
+            {
+                "payload": {
+                    "free_bytes": cold["total_free"],
+                    "paths": [],
+                    "owned_paths": [],
+                    "environment": "workbench",
+                    "fictional": False,
+                    "notes": (
+                        "controlled offline qualification baseline "
+                        "(simulated; not a genuine live measurement)"
+                    ),
+                    "observation_class": "simulated_offline_integration",
+                }
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    qualification_store = DurableRetainedArtefactStore(
+        root=disp / "artefacts" / QUAL_RUN_ID
+    )
+    observed_at = "2026-12-08T00:00:00Z"
+    qual_live_record = qualification_store.retain(
+        domain=LIVE_BASELINE_DOMAIN,
+        payload=build_live_baseline_artefact(
+            run_id=QUAL_RUN_ID,
+            session_id=session_id,
+            target_id=target_id,
+            objective_id=objective_id,
+            observer="sysinfo.total_free",
+            observed_at=observed_at,
+            free_bytes=cold["total_free"],
+            sysinfo={
+                "total_free": str(cold["total_free"]),
+                "chip_free": str(cold["chip_free"]),
+                "fast_free": str(cold["fast_free"]),
+            },
+        ),
+    )
+    qual_live = {
+        "live_current_run_observation": True,
+        "live_baseline_provenance_tier": LIVE_PROVENANCE_TIER,
+        "live_baseline_provenance_source": LIVE_PROVENANCE_SOURCE,
+        "live_baseline_run_id": QUAL_RUN_ID,
+        "live_baseline_session_id": session_id,
+        "live_baseline_target_id": target_id,
+        "live_baseline_observer": "sysinfo.total_free",
+        "live_baseline_observed_at_utc": observed_at,
+        "live_baseline_artefact_id": qual_live_record.artefact_id,
+        "live_baseline_content_digest": qual_live_record.content_digest,
+    }
+    qual_baseline_path = qualification_run_dir / "evidence" / "03_baseline.json"
+    qual_baseline = json.loads(qual_baseline_path.read_text(encoding="utf-8"))
+    qual_baseline["payload"].update(qual_live)
+    qual_baseline_path.write_text(
+        json.dumps(qual_baseline, indent=2) + "\n", encoding="utf-8"
+    )
+    cold_provenance = {
+        "schema": LIVE_BASELINE_ADMISSION_SCHEMA,
+        "run_id": QUAL_RUN_ID,
+        "target_id": target_id,
+        "session_id": session_id,
+        "objective_id": objective_id,
+        "free_bytes": cold["total_free"],
+        "markers": dict(qual_live),
+        "observation_class": "simulated_offline_integration",
+    }
+    (
+        qualification_run_dir / "evidence" / LIVE_BASELINE_ADMISSION_FILENAME
+    ).write_text(json.dumps(cold_provenance, indent=2) + "\n", encoding="utf-8")
+    qualification_store.retain(
+        domain="reclamation_diagnostic",
+        payload={
+            "binding": {
+                "run_id": QUAL_RUN_ID,
+                "objective_id": objective_id,
+                "target_id": target_id,
+                "session_id": session_id,
+                "verification_stage": "cleanup",
+            },
+            "raw": {
+                "qualification": {
+                    "profile_assessment": {
+                        "profile_id": PROFILE_ID,
+                        "verdict": "ACCEPT",
+                        "initialisation": accepted,
+                        "qualification": accepted,
+                        "framework_resources": accepted,
+                        "cold_start_comparison": cold_comparison,
+                    }
+                },
+                "observation_class": "simulated_offline_integration",
+            },
+            "semantic": {"diagnostic_only": True, "acceptance_result": False},
+        },
+    )
+    qualified_admission = build_qualified_environment_admission(
+        qualification_evidence=qualification,
+        cold_baseline=cold,
+        cold_baseline_provenance=cold_provenance,
+        profile_id=PROFILE_ID,
+    )
+
+    # Application run: add current-format live baseline, then application-ready.
+    app_store = DurableRetainedArtefactStore.load(disp / "artefacts" / run_id)
+    app_live_record = app_store.retain(
+        domain=LIVE_BASELINE_DOMAIN,
+        payload=build_live_baseline_artefact(
+            run_id=run_id,
+            session_id=session_id,
+            target_id=target_id,
+            objective_id=objective_id,
+            observer="sysinfo.total_free",
+            observed_at=observed_at,
+            free_bytes=ready["total_free"],
+            sysinfo={
+                "total_free": str(ready["total_free"]),
+                "chip_free": str(ready["chip_free"]),
+                "fast_free": str(ready["fast_free"]),
+            },
+        ),
+    )
+    app_live = {
+        "live_current_run_observation": True,
+        "live_baseline_provenance_tier": LIVE_PROVENANCE_TIER,
+        "live_baseline_provenance_source": LIVE_PROVENANCE_SOURCE,
+        "live_baseline_run_id": run_id,
+        "live_baseline_session_id": session_id,
+        "live_baseline_target_id": target_id,
+        "live_baseline_observer": "sysinfo.total_free",
+        "live_baseline_observed_at_utc": observed_at,
+        "live_baseline_artefact_id": app_live_record.artefact_id,
+        "live_baseline_content_digest": app_live_record.content_digest,
+    }
+    app_run_dir = disp / "runs" / run_id
+    app_baseline_path = app_run_dir / "evidence" / "03_baseline.json"
+    app_baseline = json.loads(app_baseline_path.read_text(encoding="utf-8"))
+    payload = app_baseline.get("payload") or app_baseline
+    payload = dict(payload)
+    payload["free_bytes"] = ready["total_free"]
+    payload["fictional"] = False
+    payload["notes"] = (
+        "controlled offline application Stage 3 baseline "
+        "(simulated; not a genuine live measurement)"
+    )
+    payload["observation_class"] = "simulated_offline_integration"
+    payload.update(app_live)
+    if "payload" in app_baseline:
+        app_baseline["payload"] = payload
+    else:
+        app_baseline = payload
+    app_baseline_path.write_text(
+        json.dumps(app_baseline, indent=2) + "\n", encoding="utf-8"
+    )
+    live_admission = {
+        "schema": LIVE_BASELINE_ADMISSION_SCHEMA,
+        "run_id": run_id,
+        "target_id": target_id,
+        "session_id": session_id,
+        "objective_id": objective_id,
+        "free_bytes": ready["total_free"],
+        "markers": dict(app_live),
+        "observation_class": "simulated_offline_integration",
+    }
+    (app_run_dir / "evidence" / LIVE_BASELINE_ADMISSION_FILENAME).write_text(
+        json.dumps(live_admission, indent=2) + "\n", encoding="utf-8"
+    )
+    record = build_application_ready_record(
+        ready,
+        profile_id=PROFILE_ID,
+        qualification_evidence=qualification,
+        cold_baseline=cold,
+        observed_at=observed_at,
+        run_id=QUAL_RUN_ID,
+        objective_id=objective_id,
+        target_id=target_id,
+        operating_system=PROFILE_OPERATING_SYSTEM,
+        route_id=PROFILE_ROUTE_ID,
+        boot_id=session_id,
+        session_id=session_id,
+    )
+    retained = app_store.retain(
+        domain=APPLICATION_READY_BASELINE_DOMAIN,
+        payload={
+            "binding": {
+                "run_id": run_id,
+                "qualification_run_id": QUAL_RUN_ID,
+                "objective_id": objective_id,
+                "target_id": target_id,
+                "session_id": session_id,
+                "verification_stage": "baseline",
+            },
+            "raw": {
+                "record": record,
+                "qualification_evidence": qualification,
+                "qualified_environment_admission": qualified_admission,
+                "qualified_environment_admission_digest": qualified_admission[
+                    "content_digest"
+                ],
+                "observation_class": "simulated_offline_integration",
+            },
+            "semantic": {
+                "fresh_live_reading": True,
+                "profile_id": PROFILE_ID,
+                "application_ready_free_bytes": ready["total_free"],
+            },
+        },
+    )
+    sealed = {
+        "schema": APPLICATION_READY_ADMISSION_SCHEMA,
+        "application_run_id": run_id,
+        "record": record,
+        "artefact": {
+            "artefact_id": retained.artefact_id,
+            "content_digest": retained.content_digest,
+        },
+        "live_baseline_admission": live_admission,
+        "qualified_environment_admission": qualified_admission,
+        "observation_class": "simulated_offline_integration",
+    }
+    (app_run_dir / "evidence" / APPLICATION_READY_ADMISSION_FILENAME).write_text(
+        json.dumps(sealed, indent=2) + "\n", encoding="utf-8"
+    )
+    profile = {
+        "profile_id": PROFILE_ID,
+        "verdict": "ACCEPT",
+        "initialisation": {"verdict": "ACCEPT"},
+        "qualification": {"verdict": "ACCEPT"},
+        "framework_resources": {"verdict": "ACCEPT"},
+        "cold_start_comparison": cold_comparison,
+    }
+    return {
+        "profile": profile,
+        "sealed": sealed,
+        "cold_comparison": cold_comparison,
+        "ready": ready,
+    }
+
+
 def _simulated_assess_summary(
     *,
     run_id: str,
@@ -529,9 +884,10 @@ def _simulated_assess_summary(
     store,
     followup=None,
     disposition_after="CLEAN",
+    qualified_packaging: dict | None = None,
 ):
     """Consumer summary wrapper around runner-produced disposition (simulated)."""
-    record = store.load_target("offline-sim-target")
+    record = store.load_target(OFFLINE_TARGET)
     disp = (
         record.disposition.value
         if hasattr(record.disposition, "value")
@@ -541,9 +897,9 @@ def _simulated_assess_summary(
         record, "tainted_by_run_id", None
     )
     reason = getattr(record, "reason", "") or ""
-    return {
+    summary = {
         "schema": "atestframework.independent_consumer_workflow_summary.v1",
-        "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION",
+        "objective_id": OBJECTIVE_ID,
         "observation_class": "simulated_offline_integration",
         "held_target_preserved": True,
         "installation": {"editable": False, "distinct_from_rc2": True},
@@ -583,13 +939,13 @@ def _simulated_assess_summary(
             },
         },
         "managed_session": {
-            "session_id": "offline-sim-session",
+            "session_id": OFFLINE_SESSION,
             "status": "COMPLETED_TEARDOWN_VERIFIED",
             "teardown_verified": True,
             "post_check_endpoint_free": True,
         },
         "registered_target": {
-            "machine_id": "offline-sim-target",
+            "machine_id": OFFLINE_TARGET,
             "authoritative_disposition_dir": str(store.root),
         },
         "genuine_execution": {
@@ -609,6 +965,7 @@ def _simulated_assess_summary(
                 if hasattr(result.evidence_completeness, "value")
                 else str(result.evidence_completeness),
                 "tainted": result.tainted,
+                "taint_reason": getattr(result, "taint_reason", None) or reason,
             },
             "followup_check": followup
             or {
@@ -624,6 +981,45 @@ def _simulated_assess_summary(
             "evidence_problems": [],
         },
     }
+    if qualified_packaging is not None:
+        profile = qualified_packaging["profile"]
+        sealed = qualified_packaging["sealed"]
+        summary.update(
+            qualified_environment_scope=True,
+            profile_id=PROFILE_ID,
+            protected_records_unchanged=True,
+            protected_records_before={"held-cold-failure": "sha256"},
+            protected_records_after={"held-cold-failure": "sha256"},
+            held_target_preserved=True,
+            cold_start_result_remains_independent=True,
+            historical_cold_start_failure_overwritten=False,
+            qualified_execution={
+                "qualification": {
+                    "profile_assessment": profile,
+                    "disposition_after": "CLEAN",
+                },
+                "application": {"result": {"run_id": run_id}},
+            },
+            result_sections={
+                "cold_start_comparison": profile["cold_start_comparison"],
+                "initialisation_accounting": profile["initialisation"],
+                "qualification": profile["qualification"],
+                "application_ready_baseline": sealed,
+                "application": {
+                    "functional": result.functional.value,
+                    "run_id": run_id,
+                },
+                "disposition_and_teardown": {
+                    "disposition": disposition_after,
+                    "teardown_verified": True,
+                },
+            },
+        )
+        if followup is None and disposition_after == "CLEAN":
+            summary["genuine_execution"]["followup_check"] = {
+                "mode": "qualified_scope_no_followup"
+            }
+    return summary
 
 
 def test_offline_acceptance_uses_file_utility_oracle(monkeypatch, tmp_path):
@@ -639,54 +1035,72 @@ def test_offline_acceptance_uses_file_utility_oracle(monkeypatch, tmp_path):
     )
     out_root.mkdir(parents=True, exist_ok=True)
 
-    # Sort FUNCTIONAL_PASS via inspect + assess
+    def _inspect(store, run_id):
+        return acceptance.inspect_run_evidence(
+            Path(store.root),
+            run_id,
+            machine_id=OFFLINE_TARGET,
+            session_id=OFFLINE_SESSION,
+            objective_id=OBJECTIVE_ID,
+        )
+
+    # Sort FUNCTIONAL_PASS on the qualified-environment successor path
     result, _, _, store = _run_lifecycle(
         tmp_path / "sort", monkeypatch, "sort_lifecycle_pass.json"
     )
     assert result.functional == FunctionalVerdict.PASS
-    facts, problems = acceptance.inspect_run_evidence(
-        Path(store.root),
-        result.run_id,
-        machine_id="offline-sim-target",
-        session_id="offline-sim-session",
-        objective_id="MULTI_APPLICATION_LIFECYCLE_VALIDATION",
-    )
+    packaging = _attach_simulated_qualified_packaging(store, run_id=result.run_id)
+    facts, problems = _inspect(store, result.run_id)
     assert problems == [], problems
     assert facts.get("workload_oracle") == "file_utility"
     assert facts.get("workload_oracle_ok") is True
-    assert facts.get("durable_artefact_contract") == "historical_file_utility"
+    assert facts.get("durable_artefact_contract") == "qualified_file_utility"
     assert facts.get("avail_oracle_ok") is False
     summary = _simulated_assess_summary(
-        run_id=result.run_id, result=result, store=store
+        run_id=result.run_id,
+        result=result,
+        store=store,
+        qualified_packaging=packaging,
     )
     assessed = acceptance.assess(summary, disposition_dir=Path(store.root))
     (out_root / "sort_functional_pass.assessment.json").write_text(
         json.dumps(assessed, indent=2) + "\n", encoding="utf-8"
     )
     (out_root / "sort_functional_pass.problems.json").write_text(
-        json.dumps({"problems": problems, "facts_oracle": facts.get("workload_oracle_detail")}, indent=2)
+        json.dumps(
+            {
+                "problems": problems,
+                "facts_oracle": facts.get("workload_oracle_detail"),
+                "contract": facts.get("durable_artefact_contract"),
+            },
+            indent=2,
+        )
         + "\n",
         encoding="utf-8",
     )
     assert assessed["verdict"] == acceptance.VERDICT_FUNCTIONAL_PASS, assessed[
         "unsatisfied"
     ]
+    assert assessed["scope"] == "qualified_environment"
+    assert assessed.get("evidence_problems") in (None, [])
+    assert problems == []
 
     # Copy FUNCTIONAL_PASS
     copy_result, _, _, copy_store = _run_lifecycle(
         tmp_path / "copy", monkeypatch, "copy_lifecycle_pass.json"
     )
     assert copy_result.functional == FunctionalVerdict.PASS
-    copy_facts, copy_problems = acceptance.inspect_run_evidence(
-        Path(copy_store.root),
-        copy_result.run_id,
-        machine_id="offline-sim-target",
-        session_id="offline-sim-session",
-        objective_id="MULTI_APPLICATION_LIFECYCLE_VALIDATION",
+    copy_packaging = _attach_simulated_qualified_packaging(
+        copy_store, run_id=copy_result.run_id
     )
+    copy_facts, copy_problems = _inspect(copy_store, copy_result.run_id)
     assert copy_problems == [], copy_problems
+    assert copy_facts.get("durable_artefact_contract") == "qualified_file_utility"
     copy_summary = _simulated_assess_summary(
-        run_id=copy_result.run_id, result=copy_result, store=copy_store
+        run_id=copy_result.run_id,
+        result=copy_result,
+        store=copy_store,
+        qualified_packaging=copy_packaging,
     )
     copy_assessed = acceptance.assess(
         copy_summary, disposition_dir=Path(copy_store.root)
@@ -695,19 +1109,15 @@ def test_offline_acceptance_uses_file_utility_oracle(monkeypatch, tmp_path):
         json.dumps(copy_assessed, indent=2) + "\n", encoding="utf-8"
     )
     assert copy_assessed["verdict"] == acceptance.VERDICT_FUNCTIONAL_PASS
+    assert copy_assessed["scope"] == "qualified_environment"
+    assert copy_problems == []
 
     # Incorrect destination → REJECTED
     bad_result, _, _, bad_store = _run_lifecycle(
         tmp_path / "wrong", monkeypatch, "sort_lifecycle_wrong_expected.json"
     )
     assert bad_result.functional == FunctionalVerdict.FAIL
-    bad_facts, bad_problems = acceptance.inspect_run_evidence(
-        Path(bad_store.root),
-        bad_result.run_id,
-        machine_id="offline-sim-target",
-        session_id="offline-sim-session",
-        objective_id="MULTI_APPLICATION_LIFECYCLE_VALIDATION",
-    )
+    bad_facts, bad_problems = _inspect(bad_store, bad_result.run_id)
     assert bad_problems, "incorrect destination must produce evidence problems"
     bad_summary = _simulated_assess_summary(
         run_id=bad_result.run_id, result=bad_result, store=bad_store
@@ -722,7 +1132,11 @@ def test_offline_acceptance_uses_file_utility_oracle(monkeypatch, tmp_path):
 
     # Missing destination artefact / forged summary digest → REJECTED
     forged_root = Path(store.root)
-    exec_path = next(forged_root.rglob("05_execute.json"))
+    exec_path = next(
+        p
+        for p in forged_root.rglob("05_execute.json")
+        if result.run_id in str(p)
+    )
     doc = json.loads(exec_path.read_text(encoding="utf-8"))
     body = doc.get("payload") or doc
     dest = dict(body.get("destination_file") or {})
@@ -730,55 +1144,53 @@ def test_offline_acceptance_uses_file_utility_oracle(monkeypatch, tmp_path):
     dest["artefact_id"] = "art-filesystem-missing"
     body["destination_file"] = dest
     exec_path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-    forged_facts, forged_problems = acceptance.inspect_run_evidence(
-        forged_root,
-        result.run_id,
-        machine_id="offline-sim-target",
-        session_id="offline-sim-session",
-        objective_id="MULTI_APPLICATION_LIFECYCLE_VALIDATION",
-    )
+    forged_facts, forged_problems = _inspect(store, result.run_id)
     assert forged_problems
     (out_root / "forged_digest.problems.json").write_text(
         json.dumps(forged_problems, indent=2) + "\n", encoding="utf-8"
     )
 
-    # Reclamation-only TAINTED → DEFECT_DETECTION_DEMONSTRATED when sole failure
+    # Authentic reclamation-only TAINTED → DEFECT_DETECTION_DEMONSTRATED
     reclaim_result, _, _, reclaim_store = _run_lifecycle(
         tmp_path / "reclaim", monkeypatch, "sort_lifecycle_pass.json", reclaim_delta=200
     )
     assert reclaim_result.tainted
-    assert (
-        reclaim_store.load_target("offline-sim-target").disposition
-        == TargetDisposition.TAINTED
+    reclaim_record = reclaim_store.load_target(OFFLINE_TARGET)
+    assert reclaim_record.disposition == TargetDisposition.TAINTED
+    reclaim_packaging = _attach_simulated_qualified_packaging(
+        reclaim_store, run_id=reclaim_result.run_id
     )
-    blocked = LifecycleRunner(
-        reclaim_store,
-        _file_adapter(
-            monkeypatch,
-            tmp_path / "held",
-            rd.FakeRam(missing_raises=True),
-            artefact_root=Path(reclaim_store.root) / "artefacts-held",
-        ),
-        target_id="offline-sim-target",
-        machine_id="offline-sim-target",
-    ).run(_load_spec("sort_lifecycle_pass.json")[0])
-    assert blocked.functional == FunctionalVerdict.NOT_EXECUTED
+    reclaim_facts, reclaim_problems = _inspect(reclaim_store, reclaim_result.run_id)
+    assert reclaim_problems == [], reclaim_problems
+    assert reclaim_facts.get("durable_artefact_contract") == "qualified_file_utility"
+    taint_reason = reclaim_record.reason or ""
     reclaim_summary = _simulated_assess_summary(
         run_id=reclaim_result.run_id,
         result=reclaim_result,
         store=reclaim_store,
         disposition_after="TAINTED",
+        qualified_packaging=reclaim_packaging,
         followup={
             "mode": "post_taint_prerequisite_blocked_check",
+            "exit_code": 1,
             "result": {
                 "infrastructure": "PREREQUISITE_BLOCKED",
                 "functional": "NOT_EXECUTED",
-                "messages": list(blocked.messages)
-                or [
-                    "authoritative disposition TAINTED",
-                    str(getattr(reclaim_store.load_target("offline-sim-target"), "reason", "")),
+                "messages": [
+                    (
+                        f"target {OFFLINE_TARGET} blocked by authoritative disposition "
+                        f"TAINTED: {taint_reason}"
+                    )
                 ],
             },
+            "disposition_after": "TAINTED",
+            "disposition_reason": (
+                f"target {OFFLINE_TARGET} blocked by authoritative disposition "
+                f"TAINTED: {taint_reason}"
+            ),
+            "bound_run_id": reclaim_result.run_id,
+            "bound_taint_run_id": reclaim_record.taint_run_id,
+            "bound_target_id": OFFLINE_TARGET,
         },
     )
     reclaim_assessed = acceptance.assess(
@@ -787,16 +1199,148 @@ def test_offline_acceptance_uses_file_utility_oracle(monkeypatch, tmp_path):
     (out_root / "reclaim_taint.assessment.json").write_text(
         json.dumps(reclaim_assessed, indent=2) + "\n", encoding="utf-8"
     )
-    # Offline reclaim path may carry additional lifecycle messages; accept
-    # DEFECT_DETECTION when criteria match, otherwise REJECTED is still a hard fail-closed gate.
-    assert reclaim_assessed["verdict"] in {
-        acceptance.VERDICT_DEFECT_DETECTION,
-        acceptance.VERDICT_REJECTED,
-    }
-    if reclaim_assessed["verdict"] == acceptance.VERDICT_REJECTED:
-        assert "retained_evidence_complete_and_valid" in reclaim_assessed.get(
-            "unsatisfied", []
-        ) or reclaim_assessed.get("unsatisfied")
+    assert (
+        reclaim_assessed["verdict"] == acceptance.VERDICT_DEFECT_DETECTION
+    ), reclaim_assessed["unsatisfied"]
+    assert reclaim_assessed["scope"] == "qualified_environment"
+    assert reclaim_problems == []
+
+
+def test_file_utility_destination_requires_exact_identity_binding(monkeypatch, tmp_path):
+    """Missing or foreign destination identity fields fail closed under file-utility."""
+    acceptance = _acceptance_module()
+    result, _, _, store = _run_lifecycle(
+        tmp_path / "bind", monkeypatch, "sort_lifecycle_pass.json"
+    )
+    exec_path = next(Path(store.root).rglob("05_execute.json"))
+    doc = json.loads(exec_path.read_text(encoding="utf-8"))
+    body = doc.get("payload") or doc
+    original = dict(body.get("destination_file") or {})
+
+    missing = dict(original)
+    missing.pop("content_digest_record", None)
+    body["destination_file"] = missing
+    exec_path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    _, problems = acceptance.inspect_run_evidence(
+        Path(store.root),
+        result.run_id,
+        machine_id=OFFLINE_TARGET,
+        session_id=OFFLINE_SESSION,
+        objective_id=OBJECTIVE_ID,
+    )
+    assert any("content_digest_record missing" in p for p in problems), problems
+
+    foreign = dict(original)
+    foreign["run_id"] = "foreign-run"
+    body["destination_file"] = foreign
+    exec_path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    _, foreign_problems = acceptance.inspect_run_evidence(
+        Path(store.root),
+        result.run_id,
+        machine_id=OFFLINE_TARGET,
+        session_id=OFFLINE_SESSION,
+        objective_id=OBJECTIVE_ID,
+    )
+    assert any("run_id" in p and "foreign" not in p.lower() for p in foreign_problems) or any(
+        "run_id" in p for p in foreign_problems
+    ), foreign_problems
+
+    no_fallback = dict(original)
+    no_fallback["content_digest_record"] = ""
+    body["destination_file"] = no_fallback
+    exec_path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    _, empty_problems = acceptance.inspect_run_evidence(
+        Path(store.root),
+        result.run_id,
+        machine_id=OFFLINE_TARGET,
+        session_id=OFFLINE_SESSION,
+        objective_id=OBJECTIVE_ID,
+    )
+    assert any("content_digest_record missing" in p for p in empty_problems), empty_problems
+
+
+def test_qualified_followup_branches_on_tainted_application():
+    """Qualified consumer follow-up is conditional: CLEAN no-followup, TAINTED host refuse."""
+    import importlib
+    import sys
+    from types import SimpleNamespace
+
+    cons = Path(__file__).resolve().parents[2] / "examples" / "amigaos31-independent-consumer"
+    sys.path.insert(0, str(cons))
+    qal = importlib.import_module("qualified_application_lifecycle")
+
+    clean = qal._qualified_followup_check(
+        registry=SimpleNamespace(root=Path(".")),
+        registration=SimpleNamespace(machine_id="t"),
+        objective_id=OBJECTIVE_ID,
+        application={"disposition_after": "CLEAN", "result": {"run_id": "r1"}},
+        env={},
+    )
+    assert clean == {"mode": "qualified_scope_no_followup"}
+
+    class _Reg:
+        root = Path(".")
+
+    class _Registration:
+        machine_id = OFFLINE_TARGET
+
+    def fake_inspect(registration, **kwargs):
+        return (
+            False,
+            (
+                f"target {OFFLINE_TARGET} blocked by authoritative disposition TAINTED: "
+                "application lifecycle evidence failed: free memory not restored"
+            ),
+            TargetDisposition.TAINTED,
+        )
+
+    class _Completed:
+        returncode = 1
+        stdout = json.dumps(
+            {
+                "status": "refused",
+                "reason": (
+                    f"target {OFFLINE_TARGET} blocked by authoritative disposition "
+                    "TAINTED: application lifecycle evidence failed: free memory not restored"
+                ),
+            }
+        )
+        stderr = ""
+
+    monkey = pytest.MonkeyPatch()
+    try:
+        monkey.setattr(
+            "atestframework.admit.disposable_registry.inspect_registered_disposition",
+            fake_inspect,
+        )
+        monkey.setattr(qal.subprocess, "run", lambda *a, **k: _Completed())
+        tainted = qal._qualified_followup_check(
+            registry=_Reg(),
+            registration=_Registration(),
+            objective_id=OBJECTIVE_ID,
+            application={
+                "disposition_after": "TAINTED",
+                "result": {"run_id": "run-taint"},
+                "disposition_record_after": {
+                    "disposition": "TAINTED",
+                    "taint_run_id": "run-taint",
+                    "reason": (
+                        "application lifecycle evidence failed: "
+                        "free memory not restored"
+                    ),
+                },
+            },
+            env={},
+        )
+    finally:
+        monkey.undo()
+    assert tainted["mode"] == "post_taint_prerequisite_blocked_check"
+    assert tainted["result"]["infrastructure"] == "PREREQUISITE_BLOCKED"
+    assert tainted["result"]["functional"] == "NOT_EXECUTED"
+    msgs = " ".join(tainted["result"]["messages"])
+    assert "authoritative disposition TAINTED" in msgs
+    assert tainted["bound_run_id"] == "run-taint"
+    assert tainted["bound_target_id"] == OFFLINE_TARGET
 
 
 def test_missing_destination_evidence_fails_execute(monkeypatch, tmp_path):
