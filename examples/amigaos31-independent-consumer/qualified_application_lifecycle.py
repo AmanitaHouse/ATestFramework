@@ -1329,31 +1329,45 @@ def _qualified_followup_check(
     )
     # Host-side only: verify-prelaunch never starts an emulator or opens a
     # managed session, and therefore cannot contact the target.
+    prelaunch_cmd = [
+        sys.executable,
+        "-m",
+        "atestframework.session.cli",
+        "verify-prelaunch",
+        "--target",
+        registration.machine_id,
+        "--objective",
+        objective_id,
+        "--registry-dir",
+        str(registry.root),
+    ]
     prelaunch = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "atestframework.session.cli",
-            "verify-prelaunch",
-            "--target",
-            registration.machine_id,
-            "--objective",
-            objective_id,
-        ],
+        prelaunch_cmd,
         env=env,
         text=True,
         capture_output=True,
     )
     prelaunch_payload = _json_or_empty(prelaunch.stdout)
-    refusal_messages = [
-        reason,
-        str(prelaunch_payload.get("reason") or prelaunch.stderr.strip() or ""),
-    ]
+    prelaunch_reason = str(
+        prelaunch_payload.get("reason") or prelaunch.stderr.strip() or ""
+    )
+    refused = (
+        prelaunch.returncode != 0
+        and prelaunch_payload.get("status") == "refused"
+        and bool(prelaunch_reason)
+    )
+    refusal_messages = [reason]
+    if prelaunch_reason:
+        refusal_messages.append(prelaunch_reason)
     return {
         "mode": "post_taint_prerequisite_blocked_check",
         "exit_code": prelaunch.returncode,
         "result": {
-            "infrastructure": "PREREQUISITE_BLOCKED",
+            # Only an actual host-side refusal may claim PREREQUISITE_BLOCKED.
+            # Successful or malformed admission responses remain incomplete.
+            "infrastructure": (
+                "PREREQUISITE_BLOCKED" if refused else "ADMISSION_CHECK_INCOMPLETE"
+            ),
             "functional": "NOT_EXECUTED",
             "messages": [m for m in refusal_messages if m],
         },
@@ -1368,6 +1382,8 @@ def _qualified_followup_check(
             "stdout": prelaunch.stdout.strip(),
             "stderr": prelaunch.stderr.strip(),
             "payload": prelaunch_payload,
+            "refused": refused,
+            "command": prelaunch_cmd,
         },
     }
 

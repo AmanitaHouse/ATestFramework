@@ -427,10 +427,20 @@ def test_failed_command_claims_partial_output_for_cleanup(monkeypatch, tmp_path)
     assert ram._n(SORT_SORTED_PATH) not in ram.files
 
 
-def _run_lifecycle(tmp_path: Path, monkeypatch, spec_name: str, *, reclaim_delta: int = 0):
+def _run_lifecycle(
+    tmp_path: Path,
+    monkeypatch,
+    spec_name: str,
+    *,
+    reclaim_delta: int = 0,
+    target_id: str = "offline-sim-target",
+    machine_id: str | None = None,
+    registration: object | None = None,
+):
     from atestframework.adapt.protocol import ResourceSnapshot
 
     store = DispositionStore(tmp_path / "disp")
+    ownership = machine_id if machine_id is not None else target_id
     # Match live consumer layout: artefacts live under the disposition root.
     ram = rd.FakeRam(missing_raises=True)
     adapter = _file_adapter(
@@ -440,6 +450,9 @@ def _run_lifecycle(tmp_path: Path, monkeypatch, spec_name: str, *, reclaim_delta
         free=5_000_000,
         artefact_root=Path(store.root) / "artefacts",
     )
+    if registration is not None:
+        adapter.registration = registration
+        adapter.expected_machine_id = getattr(registration, "machine_id", ownership)
     baseline_free = {"value": 5_000_000}
     stage = {"n": 0}
 
@@ -463,8 +476,8 @@ def _run_lifecycle(tmp_path: Path, monkeypatch, spec_name: str, *, reclaim_delta
     runner = LifecycleRunner(
         store,
         adapter,
-        target_id="offline-sim-target",
-        machine_id="offline-sim-target",
+        target_id=target_id,
+        machine_id=ownership,
     )
     result = runner.run(defn)
     return result, adapter, ram, store
@@ -534,6 +547,7 @@ def _attach_simulated_qualified_packaging(
     *,
     run_id: str,
     free_bytes: int = 5_000_000,
+    machine_id: str = OFFLINE_TARGET,
 ) -> dict:
     """Attach retained qualification + sealed application-ready evidence (simulated).
 
@@ -566,7 +580,7 @@ def _attach_simulated_qualified_packaging(
     disp = Path(store.root)
     session_id = OFFLINE_SESSION
     objective_id = OBJECTIVE_ID
-    target_id = OFFLINE_TARGET
+    target_id = machine_id
     chip_free = min(2_000_000, free_bytes // 2)
     cold = {
         "total_free": free_bytes + 1_000,
@@ -885,9 +899,10 @@ def _simulated_assess_summary(
     followup=None,
     disposition_after="CLEAN",
     qualified_packaging: dict | None = None,
+    machine_id: str = OFFLINE_TARGET,
 ):
     """Consumer summary wrapper around runner-produced disposition (simulated)."""
-    record = store.load_target(OFFLINE_TARGET)
+    record = store.load_target(machine_id)
     disp = (
         record.disposition.value
         if hasattr(record.disposition, "value")
@@ -925,7 +940,7 @@ def _simulated_assess_summary(
                 "infrastructure": "PREREQUISITE_BLOCKED",
                 "functional": "NOT_EXECUTED",
                 "messages": [
-                    "managed session verification failed for 'offline-sim-target': "
+                    f"managed session verification failed for {machine_id!r}: "
                     "ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session"
                 ],
             },
@@ -945,7 +960,7 @@ def _simulated_assess_summary(
             "post_check_endpoint_free": True,
         },
         "registered_target": {
-            "machine_id": OFFLINE_TARGET,
+            "machine_id": machine_id,
             "authoritative_disposition_dir": str(store.root),
         },
         "genuine_execution": {
@@ -1164,6 +1179,11 @@ def test_offline_acceptance_uses_file_utility_oracle(monkeypatch, tmp_path):
     assert reclaim_problems == [], reclaim_problems
     assert reclaim_facts.get("durable_artefact_contract") == "qualified_file_utility"
     taint_reason = reclaim_record.reason or ""
+    disposition_reason = (
+        f"target {OFFLINE_TARGET} blocked by authoritative disposition "
+        f"TAINTED: {taint_reason}"
+    )
+    prelaunch_reason = f"pre-launch admission refused for {OFFLINE_TARGET!r}: {disposition_reason}"
     reclaim_summary = _simulated_assess_summary(
         run_id=reclaim_result.run_id,
         result=reclaim_result,
@@ -1176,21 +1196,23 @@ def test_offline_acceptance_uses_file_utility_oracle(monkeypatch, tmp_path):
             "result": {
                 "infrastructure": "PREREQUISITE_BLOCKED",
                 "functional": "NOT_EXECUTED",
-                "messages": [
-                    (
-                        f"target {OFFLINE_TARGET} blocked by authoritative disposition "
-                        f"TAINTED: {taint_reason}"
-                    )
-                ],
+                "messages": [disposition_reason, prelaunch_reason],
             },
             "disposition_after": "TAINTED",
-            "disposition_reason": (
-                f"target {OFFLINE_TARGET} blocked by authoritative disposition "
-                f"TAINTED: {taint_reason}"
-            ),
+            "disposition_admissible": False,
+            "disposition_reason": disposition_reason,
             "bound_run_id": reclaim_result.run_id,
             "bound_taint_run_id": reclaim_record.taint_run_id,
             "bound_target_id": OFFLINE_TARGET,
+            "prelaunch": {
+                "exit_code": 1,
+                "payload": {
+                    "status": "refused",
+                    "target": OFFLINE_TARGET,
+                    "reason": prelaunch_reason,
+                },
+                "refused": True,
+            },
         },
     )
     reclaim_assessed = acceptance.assess(
@@ -1259,88 +1281,543 @@ def test_file_utility_destination_requires_exact_identity_binding(monkeypatch, t
     assert any("content_digest_record missing" in p for p in empty_problems), empty_problems
 
 
-def test_qualified_followup_branches_on_tainted_application():
-    """Qualified consumer follow-up is conditional: CLEAN no-followup, TAINTED host refuse."""
+def test_qualified_followup_uses_real_host_side_prelaunch_refusal(tmp_path, monkeypatch):
+    """TAINTED follow-up must exercise actual verify-prelaunch against offline records."""
     import importlib
+    import os
     import sys
-    from types import SimpleNamespace
+
+    from atestframework.admit import host_authority
+    from atestframework.admit.disposable_registry import (
+        ACTIVE_OBJECTIVE_ENV,
+        TARGET_REGISTRY_ENV,
+        DisposableTargetRegistry,
+        ObjectiveAuthorisationGrant,
+    )
+    from atestframework.amiga_dos_oracle import (
+        AVAIL_COMMAND_ABSOLUTE,
+        COPY_COMMAND_ABSOLUTE,
+        ORACLE_COMMAND_ABSOLUTE,
+        SORT_COMMAND_ABSOLUTE,
+    )
+    from tests.unit.test_independent_disposable_admission import (
+        DEFAULT_CAPS,
+        _FixtureHarness,
+        _free_port,
+    )
+
+    # Mirror the host-authority isolation used by disposable-admission unit tests.
+    anchor = tmp_path / "host-authority" / host_authority.AUTHORITY_FILENAME
+    monkeypatch.setattr(host_authority, "authority_file_path", lambda: anchor)
+    monkeypatch.setattr(host_authority, "_interpreter_package_family", lambda: None)
+    monkeypatch.setattr(
+        host_authority, "_package_private_root", lambda: tmp_path / "isolated-packages"
+    )
+    monkeypatch.setattr(host_authority, "_running_under_wsl", lambda: False)
+    monkeypatch.delenv(TARGET_REGISTRY_ENV, raising=False)
+    monkeypatch.delenv(ACTIVE_OBJECTIVE_ENV, raising=False)
 
     cons = Path(__file__).resolve().parents[2] / "examples" / "amigaos31-independent-consumer"
     sys.path.insert(0, str(cons))
     qal = importlib.import_module("qualified_application_lifecycle")
 
     clean = qal._qualified_followup_check(
-        registry=SimpleNamespace(root=Path(".")),
-        registration=SimpleNamespace(machine_id="t"),
+        registry=type("R", (), {"root": Path(".")})(),
+        registration=type("T", (), {"machine_id": "t"})(),
         objective_id=OBJECTIVE_ID,
         application={"disposition_after": "CLEAN", "result": {"run_id": "r1"}},
         env={},
     )
     assert clean == {"mode": "qualified_scope_no_followup"}
 
-    class _Reg:
-        root = Path(".")
-
-    class _Registration:
-        machine_id = OFFLINE_TARGET
-
-    def fake_inspect(registration, **kwargs):
-        return (
-            False,
-            (
-                f"target {OFFLINE_TARGET} blocked by authoritative disposition TAINTED: "
-                "application lifecycle evidence failed: free memory not restored"
+    harness = _FixtureHarness(tmp_path)
+    monkeypatch.setenv(TARGET_REGISTRY_ENV, str(harness.registry_dir))
+    port = _free_port()
+    run_id = "run-taint-offline-prelaunch"
+    taint_reason = (
+        "application lifecycle evidence failed: free memory not restored to baseline "
+        "(baseline=5000000, final=4999800)"
+    )
+    multi_caps = tuple(
+        dict.fromkeys(
+            DEFAULT_CAPS
+            + (
+                "diag.environment_qualification",
+                "lifecycle.application",
+                "obs.amiga_dos_command",
+                "sim.baseline",
+                "sim.cleanup",
+                "sim.filesystem",
+            )
+        )
+    )
+    grants = (
+        ObjectiveAuthorisationGrant(
+            objective_id="MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2",
+            authorised_under="ADR-0012",
+            permitted_capabilities=multi_caps,
+            allowed_commands=(
+                ORACLE_COMMAND_ABSOLUTE,
+                AVAIL_COMMAND_ABSOLUTE,
+                SORT_COMMAND_ABSOLUTE,
+                COPY_COMMAND_ABSOLUTE,
+                "C:Avail >NIL:",
+                "C:Resident",
+                "NewShell",
+                "NewCLI",
+                "NewShell FROM NIL:",
             ),
-            TargetDisposition.TAINTED,
-        )
+            permitted_execute_ops=(
+                "qualify_execution_environment",
+                "observe_application_lifecycle",
+            ),
+            permitted_prepare_ops=("mkdir", "write"),
+            permitted_cleanup_ops=("rmdir",),
+            max_reclaim_tolerance_bytes=64,
+        ),
+    )
+    reg, _ = harness.build_registration(
+        "amigaos31-a4000-r2-preflight",
+        port=port,
+        grants=grants,
+        caps=multi_caps,
+    )
+    harness.registry.register(reg)
+    store = DispositionStore(Path(reg.authoritative_disposition_dir))
+    store.mark_tainted(reg.machine_id, reason=taint_reason, run_id=run_id)
+    registry = DisposableTargetRegistry(harness.registry_dir)
+    registration = registry.load(reg.machine_id)
+    env = dict(os.environ)
+    env[TARGET_REGISTRY_ENV] = str(harness.registry_dir)
 
-    class _Completed:
-        returncode = 1
-        stdout = json.dumps(
-            {
-                "status": "refused",
-                "reason": (
-                    f"target {OFFLINE_TARGET} blocked by authoritative disposition "
-                    "TAINTED: application lifecycle evidence failed: free memory not restored"
-                ),
-            }
-        )
-        stderr = ""
+    followup = qal._qualified_followup_check(
+        registry=registry,
+        registration=registration,
+        objective_id="MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2",
+        application={
+            "disposition_after": "TAINTED",
+            "result": {"run_id": run_id},
+            "disposition_record_after": {
+                "disposition": "TAINTED",
+                "taint_run_id": run_id,
+                "reason": taint_reason,
+            },
+        },
+        env=env,
+    )
+    assert followup["mode"] == "post_taint_prerequisite_blocked_check"
+    assert followup["exit_code"] not in (None, 0)
+    assert followup["disposition_after"] == "TAINTED"
+    assert followup["disposition_admissible"] is False
+    assert followup["bound_target_id"] == reg.machine_id
+    assert followup["bound_run_id"] == run_id
+    assert followup["bound_taint_run_id"] == run_id
+    assert followup["result"]["infrastructure"] == "PREREQUISITE_BLOCKED"
+    assert followup["prelaunch"]["payload"]["status"] == "refused"
+    assert followup["prelaunch"]["refused"] is True
+    msgs = " ".join(followup["result"]["messages"])
+    assert "authoritative disposition TAINTED" in msgs
+    assert taint_reason in msgs
+    assert reg.machine_id in msgs
+    # Hold must remain unchanged by the host-side check.
+    after = store.load_target(reg.machine_id)
+    assert after.disposition == TargetDisposition.TAINTED
+    assert after.taint_run_id == run_id
 
-    monkey = pytest.MonkeyPatch()
-    try:
-        monkey.setattr(
-            "atestframework.admit.disposable_registry.inspect_registered_disposition",
-            fake_inspect,
-        )
-        monkey.setattr(qal.subprocess, "run", lambda *a, **k: _Completed())
-        tainted = qal._qualified_followup_check(
-            registry=_Reg(),
-            registration=_Registration(),
-            objective_id=OBJECTIVE_ID,
-            application={
-                "disposition_after": "TAINTED",
-                "result": {"run_id": "run-taint"},
-                "disposition_record_after": {
-                    "disposition": "TAINTED",
-                    "taint_run_id": "run-taint",
+
+def test_qualified_defect_detection_rejects_non_refusal_prelaunch_responses(
+    monkeypatch, tmp_path
+):
+    """Successful, malformed or unrelated admission responses cannot satisfy DEFECT."""
+    acceptance = _acceptance_module()
+    reclaim_result, _, _, reclaim_store = _run_lifecycle(
+        tmp_path / "reclaim-neg",
+        monkeypatch,
+        "sort_lifecycle_pass.json",
+        reclaim_delta=200,
+    )
+    packaging = _attach_simulated_qualified_packaging(
+        reclaim_store, run_id=reclaim_result.run_id
+    )
+    record = reclaim_store.load_target(OFFLINE_TARGET)
+    taint_reason = record.reason or ""
+    disposition_reason = (
+        f"target {OFFLINE_TARGET} blocked by authoritative disposition "
+        f"TAINTED: {taint_reason}"
+    )
+
+    def assess_with(followup_mutator):
+        followup = {
+            "mode": "post_taint_prerequisite_blocked_check",
+            "exit_code": 1,
+            "result": {
+                "infrastructure": "PREREQUISITE_BLOCKED",
+                "functional": "NOT_EXECUTED",
+                "messages": [disposition_reason],
+            },
+            "disposition_after": "TAINTED",
+            "disposition_admissible": False,
+            "disposition_reason": disposition_reason,
+            "bound_run_id": reclaim_result.run_id,
+            "bound_taint_run_id": record.taint_run_id,
+            "bound_target_id": OFFLINE_TARGET,
+            "prelaunch": {
+                "exit_code": 1,
+                "payload": {
+                    "status": "refused",
+                    "target": OFFLINE_TARGET,
                     "reason": (
-                        "application lifecycle evidence failed: "
-                        "free memory not restored"
+                        f"pre-launch admission refused for {OFFLINE_TARGET!r}: "
+                        f"{disposition_reason}"
                     ),
                 },
             },
-            env={},
+        }
+        followup_mutator(followup)
+        summary = _simulated_assess_summary(
+            run_id=reclaim_result.run_id,
+            result=reclaim_result,
+            store=reclaim_store,
+            disposition_after="TAINTED",
+            qualified_packaging=packaging,
+            followup=followup,
         )
-    finally:
-        monkey.undo()
-    assert tainted["mode"] == "post_taint_prerequisite_blocked_check"
-    assert tainted["result"]["infrastructure"] == "PREREQUISITE_BLOCKED"
-    assert tainted["result"]["functional"] == "NOT_EXECUTED"
-    msgs = " ".join(tainted["result"]["messages"])
-    assert "authoritative disposition TAINTED" in msgs
-    assert tainted["bound_run_id"] == "run-taint"
-    assert tainted["bound_target_id"] == OFFLINE_TARGET
+        return acceptance.assess(summary, disposition_dir=Path(reclaim_store.root))
+
+    good = assess_with(lambda f: None)
+    assert good["verdict"] == acceptance.VERDICT_DEFECT_DETECTION, good["unsatisfied"]
+
+    def set_success(f):
+        f["exit_code"] = 0
+        f["prelaunch"]["exit_code"] = 0
+        f["prelaunch"]["payload"] = {
+            "status": "admissible",
+            "machine_id": OFFLINE_TARGET,
+        }
+        f["result"]["infrastructure"] = "ADMISSION_CHECK_INCOMPLETE"
+
+    bad_success = assess_with(set_success)
+    assert bad_success["verdict"] == acceptance.VERDICT_REJECTED
+    assert "post_taint_followup_refused_before_contact" in bad_success["unsatisfied"]
+
+    def set_malformed(f):
+        f["prelaunch"]["payload"] = {"status": "refused"}  # missing reason/target
+
+    bad_malformed = assess_with(set_malformed)
+    assert bad_malformed["verdict"] == acceptance.VERDICT_REJECTED
+    assert "post_taint_followup_refused_before_contact" in bad_malformed["unsatisfied"]
+
+    def set_unrelated(f):
+        f["prelaunch"]["payload"] = {
+            "status": "refused",
+            "target": OFFLINE_TARGET,
+            "reason": "pre-launch admission refused: endpoint already occupied",
+        }
+        f["result"]["messages"] = [disposition_reason, "endpoint already occupied"]
+
+    bad_unrelated = assess_with(set_unrelated)
+    assert bad_unrelated["verdict"] == acceptance.VERDICT_REJECTED
+    assert "post_taint_followup_refused_before_contact" in bad_unrelated["unsatisfied"]
+
+    def set_foreign_run(f):
+        f["bound_run_id"] = "other-run"
+        f["bound_taint_run_id"] = "other-run"
+
+    bad_bind = assess_with(set_foreign_run)
+    assert bad_bind["verdict"] == acceptance.VERDICT_REJECTED
+    assert "post_taint_followup_refused_before_contact" in bad_bind["unsatisfied"]
+
+
+def test_registered_bind_requires_exact_machine_identity(monkeypatch, tmp_path):
+    """Registered adapters refuse logical workload ids; no consumer-* remapping."""
+    from atestframework.admit.disposable_registry import TargetAdmissionError
+
+    ram = rd.FakeRam(missing_raises=True)
+    adapter = _file_adapter(monkeypatch, tmp_path, ram)
+    machine = "amigaos31-a4000-r2-sort"
+    adapter.expected_machine_id = machine
+    adapter.registration = SimpleNamespace(machine_id=machine)
+    with pytest.raises(TargetAdmissionError, match="does not match"):
+        adapter.bind_lifecycle_run_context(
+            run_id="run-1",
+            objective_id=OBJECTIVE_ID,
+            target_id="consumer-amigaos31-qualified-avail-workload",
+            session_id=OFFLINE_SESSION,
+            max_reclaim_tolerance_bytes=64,
+        )
+    adapter.bind_lifecycle_run_context(
+        run_id="run-1",
+        objective_id=OBJECTIVE_ID,
+        target_id=machine,
+        session_id=OFFLINE_SESSION,
+        max_reclaim_tolerance_bytes=64,
+    )
+    assert adapter.lifecycle_target_id == machine
+
+
+def test_original_logical_seal_rejected_against_registered_ownership(
+    monkeypatch, tmp_path
+):
+    """Sealing lifecycle auth with the logical workload id fails admission."""
+    from atestframework.lifecycle.application_lifecycle import (
+        seal_lifecycle_objective_authorisation,
+    )
+
+    logical = "consumer-amigaos31-qualified-avail-workload"
+    machine = "offline-sim-registered-machine"
+    store = DispositionStore(tmp_path / "disp")
+    ram = rd.FakeRam(missing_raises=True)
+    adapter = _file_adapter(
+        monkeypatch,
+        tmp_path,
+        ram,
+        artefact_root=Path(store.root) / "artefacts",
+    )
+    adapter.registration = SimpleNamespace(machine_id=machine)
+    adapter.expected_machine_id = machine
+    defn, _ = _load_spec("sort_lifecycle_pass.json")
+    bad_auth = seal_lifecycle_objective_authorisation(
+        objective_id=OBJECTIVE_ID,
+        target_id=logical,
+        session_id=OFFLINE_SESSION,
+        test_id=defn.id,
+        permitted_prepare=[
+            {"op": op.op, "args": dict(op.args)} for op in defn.prepare
+        ],
+        permitted_execute=[
+            {"op": op.op, "args": dict(op.args)} for op in defn.execute
+        ],
+        permitted_cleanup=[
+            {"op": op.op, "args": dict(op.args)} for op in defn.cleanup
+        ],
+        max_reclaim_tolerance_bytes=64,
+        fictional=True,
+    )
+    runner = LifecycleRunner(
+        store, adapter, target_id=logical, machine_id=machine
+    )
+    result = runner.run(defn, lifecycle_authorisation=bad_auth)
+    assert result.infrastructure in (
+        InfrastructureOutcome.SETUP_FAILED,
+        InfrastructureOutcome.PREREQUISITE_BLOCKED,
+    )
+    assert any("ownership_id" in m for m in result.messages), result.messages
+
+
+def test_qualified_consumer_distinct_identity_acceptance_gate(monkeypatch, tmp_path):
+    """Qualified consumer shape: distinct logical workload vs registered machine.
+
+    Exercises LifecycleRunner, disposable adapter, retained artefacts, framework
+    lifecycle validation and independent acceptance together. Identities must
+    remain distinct — never collapsed to satisfy the gate.
+    """
+    acceptance = _acceptance_module()
+    logical = "consumer-amigaos31-qualified-avail-workload"
+    machine = "offline-sim-registered-machine"
+    registration = SimpleNamespace(machine_id=machine)
+    out_root = (
+        Path(__file__).resolve().parents[2]
+        / "docs"
+        / "discovery"
+        / "fixtures"
+        / "multi-application-lifecycle-validation"
+        / "offline-integration"
+        / "distinct-identity-gate"
+    )
+    out_root.mkdir(parents=True, exist_ok=True)
+
+    def _inspect(store, run_id, *, machine_id=machine):
+        return acceptance.inspect_run_evidence(
+            Path(store.root),
+            run_id,
+            machine_id=machine_id,
+            session_id=OFFLINE_SESSION,
+            objective_id=OBJECTIVE_ID,
+        )
+
+    # Sort FUNCTIONAL_PASS with distinct identities
+    sort_result, sort_adapter, _, sort_store = _run_lifecycle(
+        tmp_path / "sort",
+        monkeypatch,
+        "sort_lifecycle_pass.json",
+        target_id=logical,
+        machine_id=machine,
+        registration=registration,
+    )
+    assert sort_result.functional == FunctionalVerdict.PASS, sort_result.messages
+    assert sort_result.target_id == logical
+    assert sort_adapter.lifecycle_target_id == machine
+    assert sort_store.load_target(machine).disposition == TargetDisposition.CLEAN
+    packaging = _attach_simulated_qualified_packaging(
+        sort_store, run_id=sort_result.run_id, machine_id=machine
+    )
+    facts, problems = _inspect(sort_store, sort_result.run_id)
+    assert problems == [], problems
+    assert facts.get("workload_oracle_ok") is True
+    sort_summary = _simulated_assess_summary(
+        run_id=sort_result.run_id,
+        result=sort_result,
+        store=sort_store,
+        qualified_packaging=packaging,
+        machine_id=machine,
+    )
+    sort_summary["genuine_execution"]["target"] = {
+        "machine_id": machine,
+        "session_id": OFFLINE_SESSION,
+        "logical_target_id": logical,
+    }
+    sort_assessed = acceptance.assess(
+        sort_summary, disposition_dir=Path(sort_store.root)
+    )
+    (out_root / "sort_functional_pass.assessment.json").write_text(
+        json.dumps(sort_assessed, indent=2) + "\n", encoding="utf-8"
+    )
+    assert sort_assessed["verdict"] == acceptance.VERDICT_FUNCTIONAL_PASS, sort_assessed[
+        "unsatisfied"
+    ]
+
+    # Copy FUNCTIONAL_PASS with the same distinct-identity contract
+    copy_result, copy_adapter, _, copy_store = _run_lifecycle(
+        tmp_path / "copy",
+        monkeypatch,
+        "copy_lifecycle_pass.json",
+        target_id=logical,
+        machine_id=machine,
+        registration=registration,
+    )
+    assert copy_result.functional == FunctionalVerdict.PASS, copy_result.messages
+    assert copy_adapter.lifecycle_target_id == machine
+    copy_packaging = _attach_simulated_qualified_packaging(
+        copy_store, run_id=copy_result.run_id, machine_id=machine
+    )
+    copy_facts, copy_problems = _inspect(copy_store, copy_result.run_id)
+    assert copy_problems == [], copy_problems
+    copy_summary = _simulated_assess_summary(
+        run_id=copy_result.run_id,
+        result=copy_result,
+        store=copy_store,
+        qualified_packaging=copy_packaging,
+        machine_id=machine,
+    )
+    copy_summary["genuine_execution"]["target"] = {
+        "machine_id": machine,
+        "session_id": OFFLINE_SESSION,
+        "logical_target_id": logical,
+    }
+    copy_assessed = acceptance.assess(
+        copy_summary, disposition_dir=Path(copy_store.root)
+    )
+    (out_root / "copy_functional_pass.assessment.json").write_text(
+        json.dumps(copy_assessed, indent=2) + "\n", encoding="utf-8"
+    )
+    assert copy_assessed["verdict"] == acceptance.VERDICT_FUNCTIONAL_PASS
+
+    # Reclamation-only DEFECT_DETECTION_DEMONSTRATED
+    reclaim_result, _, _, reclaim_store = _run_lifecycle(
+        tmp_path / "reclaim",
+        monkeypatch,
+        "sort_lifecycle_pass.json",
+        reclaim_delta=200,
+        target_id=logical,
+        machine_id=machine,
+        registration=registration,
+    )
+    assert reclaim_result.tainted
+    reclaim_record = reclaim_store.load_target(machine)
+    assert reclaim_record.disposition == TargetDisposition.TAINTED
+    reclaim_packaging = _attach_simulated_qualified_packaging(
+        reclaim_store, run_id=reclaim_result.run_id, machine_id=machine
+    )
+    reclaim_facts, reclaim_problems = _inspect(reclaim_store, reclaim_result.run_id)
+    assert reclaim_problems == [], reclaim_problems
+    taint_reason = reclaim_record.reason or ""
+    disposition_reason = (
+        f"target {machine} blocked by authoritative disposition "
+        f"TAINTED: {taint_reason}"
+    )
+    prelaunch_reason = (
+        f"pre-launch admission refused for {machine!r}: {disposition_reason}"
+    )
+    reclaim_summary = _simulated_assess_summary(
+        run_id=reclaim_result.run_id,
+        result=reclaim_result,
+        store=reclaim_store,
+        disposition_after="TAINTED",
+        qualified_packaging=reclaim_packaging,
+        machine_id=machine,
+        followup={
+            "mode": "post_taint_prerequisite_blocked_check",
+            "exit_code": 1,
+            "result": {
+                "infrastructure": "PREREQUISITE_BLOCKED",
+                "functional": "NOT_EXECUTED",
+                "messages": [disposition_reason, prelaunch_reason],
+            },
+            "disposition_after": "TAINTED",
+            "disposition_admissible": False,
+            "disposition_reason": disposition_reason,
+            "bound_run_id": reclaim_result.run_id,
+            "bound_taint_run_id": reclaim_record.taint_run_id,
+            "bound_target_id": machine,
+            "prelaunch": {
+                "exit_code": 1,
+                "payload": {
+                    "status": "refused",
+                    "target": machine,
+                    "reason": prelaunch_reason,
+                },
+                "refused": True,
+            },
+        },
+    )
+    reclaim_summary["genuine_execution"]["target"] = {
+        "machine_id": machine,
+        "session_id": OFFLINE_SESSION,
+        "logical_target_id": logical,
+    }
+    reclaim_assessed = acceptance.assess(
+        reclaim_summary, disposition_dir=Path(reclaim_store.root)
+    )
+    (out_root / "reclaim_taint.assessment.json").write_text(
+        json.dumps(reclaim_assessed, indent=2) + "\n", encoding="utf-8"
+    )
+    assert (
+        reclaim_assessed["verdict"] == acceptance.VERDICT_DEFECT_DETECTION
+    ), reclaim_assessed["unsatisfied"]
+
+    # Foreign registered machine identity → REJECTED
+    foreign_machine = "foreign-registered-machine"
+    foreign_facts, foreign_problems = _inspect(
+        sort_store, sort_result.run_id, machine_id=foreign_machine
+    )
+    assert foreign_problems, "foreign machine must produce evidence problems"
+    foreign_summary = json.loads(json.dumps(sort_summary))
+    foreign_summary["registered_target"] = {
+        **dict(foreign_summary.get("registered_target") or {}),
+        "machine_id": foreign_machine,
+    }
+    foreign_summary["genuine_execution"]["target"] = {
+        "machine_id": foreign_machine,
+        "session_id": OFFLINE_SESSION,
+        "logical_target_id": logical,
+    }
+    foreign_assessed = acceptance.assess(
+        foreign_summary, disposition_dir=Path(sort_store.root)
+    )
+    (out_root / "foreign_machine.assessment.json").write_text(
+        json.dumps(
+            {
+                "assessment": foreign_assessed,
+                "problems": foreign_problems,
+                "facts_oracle": foreign_facts.get("workload_oracle_detail"),
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert foreign_assessed["verdict"] == acceptance.VERDICT_REJECTED
+    assert logical != machine, "gate must keep logical and machine identities distinct"
 
 
 def test_missing_destination_evidence_fails_execute(monkeypatch, tmp_path):

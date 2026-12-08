@@ -1,0 +1,83 @@
+{
+  "artefacts": [
+    {
+      "artefact_id": "art-baseline_observation-f354efcdf71f84c9",
+      "captured_seq": 1,
+      "content_digest": "007558692d0da566618ee5b448b35cd3180f2ef74eebaeb912cf090857361a7c",
+      "domain": "baseline_observation"
+    },
+    {
+      "artefact_id": "art-application_ready_baseline-c985fdf58ae09fde",
+      "captured_seq": 2,
+      "content_digest": "417996ec1d259fa0f6bc68d1434971e93bfa74aee06b3993701bc7c239da2ce3",
+      "domain": "application_ready_baseline"
+    },
+    {
+      "artefact_id": "art-filesystem-7a36fc9b6212e62a",
+      "captured_seq": 3,
+      "content_digest": "e18c422c5c42ab38ea123fe01a6a317e566dd8f47ff0c73774ce0cddfe5f9ef7",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-filesystem-2067eddb617e789a",
+      "captured_seq": 4,
+      "content_digest": "3e474b975dc3b56c60629d5ed53338aae7106e85f9a35142097f8a2b59fb6b31",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-filesystem-4f064a8e810941b1",
+      "captured_seq": 5,
+      "content_digest": "bd00bbf77fa41d82ea760a4a29609654c6cd654e311ca7f58ab21d3ef7f95ae0",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-target_health-3ddb40971e52aa05",
+      "captured_seq": 6,
+      "content_digest": "3c8bb8ff849ab5982aeeef3a49fac09606b7aafd9b7b4df69b75a4014fde89f2",
+      "domain": "target_health"
+    },
+    {
+      "artefact_id": "art-process_termination-0158aa687155ce0d",
+      "captured_seq": 7,
+      "content_digest": "76dd6cc7a9da3cb2005d24f0b4b683120ae122c9e7478aae8e88795372166bf0",
+      "domain": "process_termination"
+    },
+    {
+      "artefact_id": "art-filesystem-68e6c05ab96127d9",
+      "captured_seq": 8,
+      "content_digest": "8df6ef35d54922754f444c5d44deba9af25727376a29842d4c5e0b64665185a6",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-resources-a1f8d86095fb8e97",
+      "captured_seq": 9,
+      "content_digest": "0d5f9c5e9a070ec05456e0b98ce619cde30bbea2e4784a38796cd9752e104c5c",
+      "domain": "resources"
+    },
+    {
+      "artefact_id": "art-target_health-528baf895c4ada81",
+      "captured_seq": 10,
+      "content_digest": "4a26f6033cdd2f8d10fa03561087f8e898ce5bb88f1730a549fa70cd7fca5d51",
+      "domain": "target_health"
+    },
+    {
+      "artefact_id": "art-process_termination-20bf2a0ec6f2b86c",
+      "captured_seq": 11,
+      "content_digest": "6cfa5ff56ce26c53d94f1d4068e06d878581256a8ab5e59b7b22609f5ce0fd0e",
+      "domain": "process_termination"
+    },
+    {
+      "artefact_id": "art-filesystem-bf2f994dffc7f2c9",
+      "captured_seq": 12,
+      "content_digest": "57af6141f1a00c26df50044e2b855292f3e29b3178c90a4e9a186111f81bdd2d",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-resources-14ad3f10e31477cb",
+      "captured_seq": 13,
+      "content_digest": "ec52230190583f38344699122bbbee934d2b877f8f3a4de46b12a9b85177763b",
+      "domain": "resources"
+    }
+  ],
+  "current_seq": 13
+}

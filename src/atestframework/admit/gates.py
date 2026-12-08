@@ -177,7 +177,7 @@ def verify_lifecycle_objective_authorisation(
     if authorisation.target_id != target_id:
         raise AdmissionError(
             f"lifecycle authorisation target_id {authorisation.target_id!r} "
-            f"does not match runner target {target_id!r}",
+            f"does not match runner ownership identity {target_id!r}",
             test_specific=False,
         )
     if authorisation.test_id != defn.id:

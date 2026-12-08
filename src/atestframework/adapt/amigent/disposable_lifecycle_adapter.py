@@ -493,7 +493,20 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             )
         self.lifecycle_run_id = run_id
         self.lifecycle_objective_id = objective_id
-        self.lifecycle_target_id = target_id
+        # Durable evidence binds the sealed lifecycle identity. For registered
+        # disposables that identity must be the verified machine_id already
+        # sealed into LifecycleObjectiveAuthorisation — never inferred from a
+        # logical workload id prefix.
+        registered = getattr(self, "registration", None)
+        if registered is not None and self.expected_machine_id:
+            if target_id != self.expected_machine_id:
+                raise TargetAdmissionError(
+                    f"lifecycle bind target_id {target_id!r} does not match "
+                    f"registered machine_id {self.expected_machine_id!r}"
+                )
+            self.lifecycle_target_id = self.expected_machine_id
+        else:
+            self.lifecycle_target_id = target_id
         self.lifecycle_session_id = session_id
         self.lifecycle_max_tolerance = max_reclaim_tolerance_bytes
         if permitted_prepare_write_paths is not None:

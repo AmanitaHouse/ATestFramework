@@ -4,7 +4,7 @@
     "scope": "cold_start",
     "profile_id": null,
     "machine_id": "offline-sim-target",
-    "primary_run_id": "e1a8a7e3-0554-460d-aa48-bee964ab8edf",
+    "primary_run_id": "37b3a14d-9da8-4417-a54d-af79f12c8848",
     "verdict": "REJECTED",
     "exit_code": 1,
     "functional_application_pass": false,
@@ -150,7 +150,7 @@
       {
         "criterion": "post_taint_followup_refused_before_contact",
         "satisfied": false,
-        "detail": "mode=wrong_expected_functional_fail_check; no refusal retained"
+        "detail": "mode=wrong_expected_functional_fail_check exit=1 prelaunch_status=None admissible=None bound_target=None bound_run=None/None; no refusal retained"
       }
     ],
     "unsatisfied": [

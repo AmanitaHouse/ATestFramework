@@ -603,11 +603,25 @@ ADR-0012; closed unsuccessful for this attempt):**
 - Upstream FreeArgs PR: WDrijver/ApolloExplorer #15 (`3e59edd`) OPEN — leave
   acceptance to upstream maintainers.
 
+**Under `MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2` (authorised 2026-12-08;
+ADR-0012; Sort closed / Copy not provisioned):**
+
+- PR #54 offline gate merged (squash `ab524bc`; reviewed tree
+  `2230a9728ce5abcbf5a2e7a2dbee65beca19327e`). Historical Sort `b1b6a333`
+  preserved. Execution revision `65d8c8a`.
+- Live Sort on `amigaos31-a4000-r2-sort` :16821: functional PASS / CLEAN /
+  teardown verified; acceptance **REJECTED** because durable destination
+  evidence bound the consumer workload id instead of the registered machine
+  id. Evidence-integrity stop rule applied; Copy not provisioned. Record:
+  [`discovery/multi-application-lifecycle-validation-r2.md`](discovery/multi-application-lifecycle-validation-r2.md).
+- Narrow adapter correction (registered machine_id on artefact bindings) is
+  retained on the review branch and was **not** used to retry Sort or consume
+  the second target. Tolerance remains **64**.
+
 **Remaining in Phase 5:**
-- Complete offline/CI gate on PR #54; authorise a **successor** multi-application
-  live objective (fresh targets; do not reuse `multi-sort`) only after explicit
-  operator authorisation; isolated-guest onboarding and FreeArgs live validation
-  remain deferred.
+- Review and (only with further authorisation) merge the R2 review PR; any
+  further multi-application live attempt requires a new authorised objective.
+  Isolated-guest onboarding and FreeArgs live validation remain deferred.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.

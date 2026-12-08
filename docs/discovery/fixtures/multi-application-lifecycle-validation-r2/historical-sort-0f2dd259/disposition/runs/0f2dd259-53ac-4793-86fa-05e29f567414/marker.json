@@ -1,0 +1,10 @@
+{
+  "run_id": "0f2dd259-53ac-4793-86fa-05e29f567414",
+  "target_id": "amigaos31-a4000-r2-sort",
+  "test_id": "amigaos31.multi.sort_lifecycle",
+  "started_at": "2026-12-08T09:05:31.777394+00:00",
+  "status": "completed",
+  "pid": 30820,
+  "holder": "active",
+  "completed_at": "2026-12-08T09:06:08.480063+00:00"
+}
