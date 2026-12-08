@@ -161,6 +161,29 @@ def evaluate_assertions(
             )
             if not ok:
                 return False, f"avail_memory_table_valid: {detail}"
+        elif a.kind == "file_bytes_equals":
+            path = str(a.args.get("path", ""))
+            stored = getattr(view, "last_file_bytes", None) or {}
+            actual = stored.get(path)
+            if actual is None:
+                return False, f"file_bytes_equals: no retrieved bytes for {path!r}"
+            if "data_hex" in a.args:
+                try:
+                    expected = bytes.fromhex(str(a.args["data_hex"]))
+                except ValueError:
+                    return False, "file_bytes_equals: invalid data_hex"
+            else:
+                expected = str(a.args.get("value", "")).encode("iso-8859-1")
+            if actual != expected:
+                if len(actual) != len(expected):
+                    return False, (
+                        f"file_bytes_equals: {path} length {len(actual)} "
+                        f"!= expected {len(expected)}"
+                    )
+                return False, (
+                    f"file_bytes_equals: {path} content mismatch "
+                    f"(length {len(actual)})"
+                )
         else:
             ext = get_assertion(a.kind)
             if ext is None:
@@ -381,6 +404,12 @@ class LifecycleRunner:
                         self.adapter, "bind_lifecycle_run_context", None
                     )
                     if callable(bind_ctx):
+                        prepare_writes = tuple(
+                            str(op.args.get("path"))
+                            for op in lifecycle_auth.permitted_prepare
+                            if str(op.op).lower() == "write"
+                            and op.args.get("path")
+                        )
                         bind_ctx(
                             run_id=run_id,
                             objective_id=lifecycle_auth.objective_id,
@@ -389,6 +418,7 @@ class LifecycleRunner:
                             max_reclaim_tolerance_bytes=(
                                 lifecycle_auth.max_reclaim_tolerance_bytes
                             ),
+                            permitted_prepare_write_paths=prepare_writes,
                         )
                 admit_capabilities(
                     defn,
@@ -1340,6 +1370,8 @@ class LifecycleRunner:
         for key in (
             "output",
             "rc",
+            "command",
+            "destination_file",
             "paths",
             "owned_paths",
             "allocations",

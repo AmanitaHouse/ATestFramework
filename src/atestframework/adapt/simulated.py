@@ -160,6 +160,12 @@ class SimulatedAdapter:
     allocations: dict[str, int] = field(default_factory=dict)
     last_output: str = ""
     last_rc: int | None = None
+    # Destination bytes for sealed Sort/Copy offline assertions.
+    last_file_bytes: dict[str, bytes] = field(default_factory=dict)
+    # Written prepare fixtures keyed by Amiga path (offline Sort/Copy).
+    file_contents: dict[str, bytes] = field(default_factory=dict)
+    # When set, Sort/Copy destination bytes are forced to this value (negative).
+    file_utility_override_bytes: bytes | None = None
     # Adapter-local observation cache (not authoritative for assertions).
     last_observation: dict[str, Any] | None = None
     directory_listing_fixtures: dict[str, dict[str, Any]] = field(
@@ -179,6 +185,8 @@ class SimulatedAdapter:
         self.last_lifecycle_evidence = None
         self.last_output = ""
         self.last_rc = None
+        self.last_file_bytes = {}
+        # Retain prepare fixtures across execute within the same run.
         self.lifecycle_session_paths = ()
         self.pending_acquisitions = []
 
@@ -224,12 +232,17 @@ class SimulatedAdapter:
         target_id: str,
         session_id: str,
         max_reclaim_tolerance_bytes: int = 0,
+        permitted_prepare_write_paths: tuple[str, ...] | frozenset[str] | None = None,
     ) -> None:
         self.lifecycle_run_id = run_id
         self.lifecycle_objective_id = objective_id
         self.lifecycle_target_id = target_id
         self.lifecycle_session_id = session_id
         self.lifecycle_max_tolerance = max_reclaim_tolerance_bytes
+        if permitted_prepare_write_paths is not None:
+            self._workload_prepare_write_paths = frozenset(
+                str(p) for p in permitted_prepare_write_paths
+            )
 
     def collect_lifecycle_final_verification(
         self,
@@ -413,6 +426,7 @@ class SimulatedAdapter:
 
     def prepare(self, ops: tuple[Operation, ...], *, max_scratch_bytes: int) -> dict[str, Any]:
         # Drop prior-run observation before stage 4 so prepare evidence stays clean.
+        self.file_contents = {}
         self.clear_run_local_observation_state()
         self._contact(4)
         payload = self._run_ops(ops, phase="prepare", max_scratch_bytes=max_scratch_bytes)
@@ -490,6 +504,7 @@ class SimulatedAdapter:
             last_output=self.last_output,
             scratch_used_bytes=self.scratch_used_bytes,
             last_rc=self.last_rc,
+            last_file_bytes=dict(self.last_file_bytes),
         )
 
     def verify_cleanup(self, baseline: BaselineSnapshot) -> tuple[bool, list[str]]:
@@ -686,13 +701,19 @@ class SimulatedAdapter:
                 if cleanup_mode:
                     raise CleanupError("cleanup cannot perform new allocations")
                 path = str(op.args["path"])
-                data = op.args.get("data", "")
-                if not isinstance(data, str):
-                    raise TypeError("write data must be str")
-                size = op.args.get("bytes", max(len(data), 1))
+                if "data_hex" in op.args:
+                    raw = bytes.fromhex(str(op.args["data_hex"]))
+                    data = raw.decode("iso-8859-1")
+                else:
+                    data = op.args.get("data", "")
+                    if not isinstance(data, str):
+                        raise TypeError("write data must be str")
+                    raw = data.encode("iso-8859-1")
+                size = op.args.get("bytes", max(len(raw), 1))
                 if not isinstance(size, int) or isinstance(size, bool):
                     raise TypeError("write bytes must be int")
                 self._allocate(path, size, max_scratch_bytes)
+                self.file_contents[path] = raw
                 self.last_output = data
             elif name == "rmdir":
                 path = _norm_dir(str(op.args["path"]))
@@ -876,7 +897,8 @@ class SimulatedAdapter:
                 )
                 self.last_lifecycle_evidence = life
                 # Adapter may claim success even when independent evidence fails.
-                if op.args.get("command") == "C:Avail":
+                command = str(op.args.get("command") or "")
+                if command == "C:Avail":
                     chip_avail = min(self.free_bytes, 2_097_152)
                     fast_avail = max(0, self.free_bytes - chip_avail)
                     chip_max = 2_097_152
@@ -890,7 +912,42 @@ class SimulatedAdapter:
                         f"total {tot_avail:9d} {tot_max - tot_avail:9d} {tot_max:9d} {max(chip_avail, fast_avail):9d}"
                     )
                 else:
-                    self.last_output = "LIFECYCLE_PROTOCOL_OK"
+                    from atestframework.amiga_dos_oracle import (
+                        COPY_COMMAND_ABSOLUTE,
+                        COPY_DEST_PATH,
+                        COPY_SOURCE_PATH,
+                        FILE_UTILITY_COMMANDS,
+                        SORT_COMMAND_ABSOLUTE,
+                        SORT_EXPECTED_BYTES,
+                        SORT_SORTED_PATH,
+                        SORT_UNSORTED_PATH,
+                    )
+
+                    if command in FILE_UTILITY_COMMANDS:
+                        if command == SORT_COMMAND_ABSOLUTE:
+                            dest = SORT_SORTED_PATH
+                            source = self.file_contents.get(SORT_UNSORTED_PATH)
+                            if source is None:
+                                default = SORT_EXPECTED_BYTES
+                            else:
+                                parts = source.split(b"\n")
+                                if parts and parts[-1] == b"":
+                                    parts = parts[:-1]
+                                default = b"\n".join(sorted(parts)) + b"\n"
+                        else:
+                            dest = COPY_DEST_PATH
+                            default = self.file_contents.get(COPY_SOURCE_PATH, b"")
+                        payload = (
+                            self.file_utility_override_bytes
+                            if self.file_utility_override_bytes is not None
+                            else default
+                        )
+                        self.last_file_bytes[dest] = payload
+                        self.file_contents[dest] = payload
+                        self._allocate(dest, max(len(payload), 1), max_scratch_bytes)
+                        self.last_output = ""
+                    else:
+                        self.last_output = "LIFECYCLE_PROTOCOL_OK"
                 self.last_rc = 0
                 outputs.append(self.last_output)
             else:

@@ -584,25 +584,49 @@ class FakeRam:
         self.dirs.add(p)
 
     def put_bytes(self, data: bytes, path: str) -> None:
+        # Model AmigaDOS: directory-form paths (trailing slash) are not files.
+        if path.endswith("/"):
+            raise RuntimeError(f"{path}: object not found")
         p = self._n(path)
         self.mutations.append(f"put {p}")
         if self.put_fails:
             if self.put_fails_leaving:
                 self.files[self._n(self.put_fails_leaving)] = b"tmp"
             raise ConnectionError("write failed")
+        if p in self.dirs:
+            raise RuntimeError("object exists")
         self.files[p] = data
+
+    def get_bytes(self, path: str) -> bytes:
+        if path.endswith("/"):
+            raise RuntimeError(f"{path}: object not found")
+        p = self._n(path)
+        if p not in self.files:
+            raise RuntimeError(f"{path}: object not found")
+        return self.files[p]
+
+    def read_text(self, path: str) -> str:
+        return self.get_bytes(path).decode("iso-8859-1", errors="replace")
 
     def delete(self, path: str) -> None:
         p = self._n(path)
         if any(e.startswith(p + "/") for e in (*self.dirs, *self.files)):
             raise RuntimeError("directory not empty")
+        if self.missing_raises and p not in self.dirs and p not in self.files:
+            raise RuntimeError(f"{path}: object not found")
         self.deleted.append(p)
         self.dirs.discard(p)
         self.files.pop(p, None)
 
     def helpers(self) -> dict[str, Any]:
-        return {"list_dir": self.list_dir, "mkdir": self.mkdir,
-                "put_bytes": self.put_bytes, "delete": self.delete}
+        return {
+            "list_dir": self.list_dir,
+            "mkdir": self.mkdir,
+            "put_bytes": self.put_bytes,
+            "delete": self.delete,
+            "get_bytes": self.get_bytes,
+            "read_text": self.read_text,
+        }
 
 
 def _adapter(monkeypatch, tmp_path: Path, ram: FakeRam, *, free: int = 5_000_000):

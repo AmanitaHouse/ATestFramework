@@ -48,9 +48,42 @@ from workflow import (  # noqa: E402
 )
 
 OBJECTIVE = "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION"
+MULTI_OBJECTIVE = "MULTI_APPLICATION_LIFECYCLE_VALIDATION"
+MULTI_OBJECTIVE_R2 = "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2"
+MULTI_OBJECTIVES = frozenset({MULTI_OBJECTIVE, MULTI_OBJECTIVE_R2})
+SUPPORTED_OBJECTIVES = frozenset({OBJECTIVE, *MULTI_OBJECTIVES})
 PLAN = "Q-amigaos31-a4000-workbench-newshell"
 SCHEMA = "atestframework.qualified_application_lifecycle_invocation.v1"
 PREFLIGHT_SCHEMA = "atestframework.qualified_application_lifecycle_preflight.v1"
+DEFAULT_APPLICATION_SPEC = {
+    OBJECTIVE: SPECS / "avail_lifecycle_pass.json",
+    MULTI_OBJECTIVE: SPECS / "sort_lifecycle_pass.json",
+    MULTI_OBJECTIVE_R2: SPECS / "sort_lifecycle_pass.json",
+}
+QUALIFIED_ALLOWED_COMMANDS = frozenset(
+    {
+        "C:Echo ATEST_ORACLE_OK",
+        "C:Avail",
+        "C:Avail >NIL:",
+        "C:Resident",
+        "NewShell",
+        "NewCLI",
+        "NewShell FROM NIL:",
+    }
+)
+MULTI_ALLOWED_COMMANDS = frozenset(
+    {
+        "C:Echo ATEST_ORACLE_OK",
+        "C:Avail",
+        "C:Sort FROM RAM:atest/lifecycle-disposable/unsorted.txt TO RAM:atest/lifecycle-disposable/sorted.txt",
+        "C:Copy FROM RAM:atest/lifecycle-disposable/source.bin TO RAM:atest/lifecycle-disposable/dest.bin",
+        "C:Avail >NIL:",
+        "C:Resident",
+        "NewShell",
+        "NewCLI",
+        "NewShell FROM NIL:",
+    }
+)
 MAX_SESSION_SECONDS = 1800
 # Host-side imports that must resolve in the selected interpreter before any
 # emulator launch. AmiGent screen capture requires Pillow; Capstone is required
@@ -249,6 +282,18 @@ def _write_target_config(
     return config
 
 
+def _resolve_application_spec(objective: str, application_spec: str | None) -> Path:
+    if application_spec:
+        path = Path(application_spec)
+        if not path.is_file():
+            raise SystemExit(f"application spec not found: {path}")
+        return path
+    default = DEFAULT_APPLICATION_SPEC.get(objective)
+    if default is None or not default.is_file():
+        raise SystemExit(f"no default application spec for objective {objective}")
+    return default
+
+
 def _cmd_inner(args: argparse.Namespace) -> int:
     from atestframework.adapt.application_ready_baseline import (
         build_qualification_evidence_record,
@@ -267,6 +312,9 @@ def _cmd_inner(args: argparse.Namespace) -> int:
 
     env = consumer_env()
     inv = Path(args.invocation_dir)
+    application_spec = _resolve_application_spec(
+        args.objective, getattr(args, "application_spec", None)
+    )
     registry = DisposableTargetRegistry()
     reg = registry.load(args.target)
     disposition = Path(reg.authoritative_disposition_dir)
@@ -391,7 +439,7 @@ def _cmd_inner(args: argparse.Namespace) -> int:
         app_proc = _run_atest(
             [
                 "run",
-                str(SPECS / "avail_lifecycle_pass.json"),
+                str(application_spec),
                 "--target-config",
                 str(app_cfg),
             ],
@@ -456,8 +504,10 @@ def _preflight_template(path: Path) -> dict[str, Any]:
         raise ValueError(f"preflight template fields must be exactly {sorted(required)}")
     if value["schema"] != "atestframework.qualified_live_target_template.v1":
         raise ValueError("preflight template schema is not admitted")
-    if value["objective_id"] != OBJECTIVE:
-        raise ValueError(f"objective_id must be {OBJECTIVE}")
+    if value["objective_id"] not in SUPPORTED_OBJECTIVES:
+        raise ValueError(
+            f"objective_id must be one of {sorted(SUPPORTED_OBJECTIVES)}"
+        )
     if value["endpoint_host"] not in {"127.0.0.1", "::1", "localhost"}:
         raise ValueError("endpoint must be loopback")
     if not isinstance(value["endpoint_port"], int) or not 1 <= value["endpoint_port"] <= 65535:
@@ -477,15 +527,12 @@ def _preflight_template(path: Path) -> dict[str, Any]:
         "observe_application_lifecycle",
     }:
         raise ValueError("dry target template execute operations do not match")
-    if set(value["allowed_commands"]) != {
-        "C:Echo ATEST_ORACLE_OK",
-        "C:Avail",
-        "C:Avail >NIL:",
-        "C:Resident",
-        "NewShell",
-        "NewCLI",
-        "NewShell FROM NIL:",
-    }:
+    expected_commands = (
+        MULTI_ALLOWED_COMMANDS
+        if value["objective_id"] in MULTI_OBJECTIVES
+        else QUALIFIED_ALLOWED_COMMANDS
+    )
+    if set(value["allowed_commands"]) != expected_commands:
         raise ValueError("dry target template commands do not match")
     if value["max_reclaim_tolerance_bytes"] != 64:
         raise ValueError("dry target template reclaim tolerance must be 64")
@@ -830,6 +877,7 @@ def run_preflight(
     template: Path | None,
     objective: str = OBJECTIVE,
     expected_commit: str | None = None,
+    application_spec: str | None = None,
 ) -> dict[str, Any]:
     """Run host-only checks and write one invocation JSON; never launch an emulator."""
     from atestframework.admit.host_authority import load_host_authority
@@ -838,10 +886,15 @@ def run_preflight(
     from atestframework.model.load import load_test_file
     from atestframework.session import _platform as session_plat
 
+    if objective not in SUPPORTED_OBJECTIVES:
+        raise SystemExit(
+            f"objective must be one of {sorted(SUPPORTED_OBJECTIVES)}"
+        )
     if target and not expected_commit:
         raise SystemExit("registered-target preflight requires --expected-commit")
     if out.exists():
         raise SystemExit(f"refusing to overwrite preflight result {out}")
+    resolved_application_spec = _resolve_application_spec(objective, application_spec)
     checks: list[dict[str, Any]] = []
     install, problems = verify_non_editable_dev_wheel_install(wheel.resolve())
     _check(checks, "installed_package_provenance", not problems, problems or install)
@@ -914,7 +967,8 @@ def run_preflight(
                 "authoritative_disposition_path": reg.authoritative_disposition_dir,
             }
             port = reg.endpoint_port
-            config_ok = objective == OBJECTIVE
+            application_spec = resolved_application_spec
+            config_ok = objective in SUPPORTED_OBJECTIVES
             grant = reg.find_objective_grant(objective)
             selected["objective_grant"] = {
                 "objective_id": grant.objective_id,
@@ -930,6 +984,11 @@ def run_preflight(
             q_path = out.parent / f".{out.name}.qualification-probe.json"
             q_path.parent.mkdir(parents=True, exist_ok=True)
             q_path.write_text(json.dumps(q_spec), encoding="utf-8")
+            expected_commands = (
+                MULTI_ALLOWED_COMMANDS
+                if objective in MULTI_OBJECTIVES
+                else QUALIFIED_ALLOWED_COMMANDS
+            )
             try:
                 enforce_objective_grant_scope(
                     reg,
@@ -940,7 +999,7 @@ def run_preflight(
                 enforce_objective_grant_scope(
                     reg,
                     grant,
-                    load_test_file(SPECS / "avail_lifecycle_pass.json"),
+                    load_test_file(application_spec),
                     adapter_name="disposable_lifecycle",
                 )
                 scope_ok = (
@@ -958,17 +1017,12 @@ def run_preflight(
                         "qualify_execution_environment",
                         "observe_application_lifecycle",
                     }
-                    and set(grant.allowed_commands)
-                    == {
-                        "C:Echo ATEST_ORACLE_OK",
-                        "C:Avail",
-                        "C:Avail >NIL:",
-                        "C:Resident",
-                        "NewShell",
-                        "NewCLI",
-                        "NewShell FROM NIL:",
-                    }
+                    and set(grant.allowed_commands) == expected_commands
                     and grant.max_reclaim_tolerance_bytes == 64
+                    and (
+                        objective not in MULTI_OBJECTIVES
+                        or set(grant.permitted_prepare_ops) == {"mkdir", "write"}
+                    )
                 )
             finally:
                 q_path.unlink(missing_ok=True)
@@ -977,7 +1031,7 @@ def run_preflight(
             probe = _run_atest(
                 [
                     "run",
-                    str(SPECS / "avail_lifecycle_pass.json"),
+                    str(application_spec),
                     "--target-config",
                     str(probe_cfg),
                 ],
@@ -994,9 +1048,14 @@ def run_preflight(
             selected = _preflight_template(template)
             port = selected["endpoint_port"]
             config_ok = True
+            expected_commands = (
+                MULTI_ALLOWED_COMMANDS
+                if objective in MULTI_OBJECTIVES
+                else QUALIFIED_ALLOWED_COMMANDS
+            )
             scope_ok = (
-                objective == OBJECTIVE
-                and selected["objective_id"] == OBJECTIVE
+                objective in SUPPORTED_OBJECTIVES
+                and selected["objective_id"] == objective
                 and set(selected["permitted_capabilities"])
                 == {
                     "diag.environment_qualification",
@@ -1011,16 +1070,7 @@ def run_preflight(
                     "qualify_execution_environment",
                     "observe_application_lifecycle",
                 }
-                and set(selected["allowed_commands"])
-                == {
-                    "C:Echo ATEST_ORACLE_OK",
-                    "C:Avail",
-                    "C:Avail >NIL:",
-                    "C:Resident",
-                    "NewShell",
-                    "NewCLI",
-                    "NewShell FROM NIL:",
-                }
+                and set(selected["allowed_commands"]) == expected_commands
                 and selected["max_reclaim_tolerance_bytes"] == 64
             )
             outside_detail = "pending real registered target; harness refusal logic unit-tested"
@@ -1051,7 +1101,7 @@ def run_preflight(
     host_capability = (
         sys.executable
         and (HERE / "qualified_application_lifecycle.py").is_file()
-        and (SPECS / "avail_lifecycle_pass.json").is_file()
+        and resolved_application_spec.is_file()
     )
     _check(
         checks,
@@ -1089,8 +1139,13 @@ def run_preflight(
     _check(
         checks,
         "harness_arguments",
-        objective == OBJECTIVE and PLAN == "Q-amigaos31-a4000-workbench-newshell",
-        {"objective": objective, "plan": PLAN},
+        objective in SUPPORTED_OBJECTIVES
+        and PLAN == "Q-amigaos31-a4000-workbench-newshell",
+        {
+            "objective": objective,
+            "plan": PLAN,
+            "application_spec": str(resolved_application_spec),
+        },
     )
     report = {
         "schema": PREFLIGHT_SCHEMA,
@@ -1098,6 +1153,7 @@ def run_preflight(
         "interpreter": sys.executable,
         "objective_id": objective,
         "plan": PLAN,
+        "application_spec": str(resolved_application_spec),
         "expected_git_commit": expected_commit,
         "target_mode": "registered" if target else "dry_template",
         "installation": install,
@@ -1122,6 +1178,7 @@ def _cmd_preflight(args: argparse.Namespace) -> int:
         template=Path(args.dry_target_template) if args.dry_target_template else None,
         objective=args.objective,
         expected_commit=args.expected_commit,
+        application_spec=getattr(args, "application_spec", None),
     )
     if args.sanitised_copy:
         source = Path(args.out)
@@ -1201,7 +1258,11 @@ def _require_live_preflight(
         failures.append("target_mode")
     if report.get("ready") is not True or report.get("live_launch_ready") is not True:
         failures.append("readiness")
-    if report.get("objective_id") != OBJECTIVE or objective != OBJECTIVE:
+    if (
+        report.get("objective_id") not in SUPPORTED_OBJECTIVES
+        or objective not in SUPPORTED_OBJECTIVES
+        or report.get("objective_id") != objective
+    ):
         failures.append("objective")
     if report.get("plan") != PLAN:
         failures.append("plan")
@@ -1237,13 +1298,93 @@ def _require_live_preflight(
     return report
 
 
+def _qualified_followup_check(
+    *,
+    registry,
+    registration,
+    objective_id: str,
+    application: dict[str, Any],
+    env: dict[str, str],
+) -> dict[str, Any]:
+    """Host-side follow-up after a qualified application run.
+
+    CLEAN outcomes need no further check under qualified scope. TAINTED outcomes
+    require an independent authoritative disposition read and a host-side
+    admission refusal that cannot contact the target, open another session, or
+    transmit another target command.
+    """
+    from atestframework.admit.disposable_registry import inspect_registered_disposition
+
+    disposition_after = application.get("disposition_after")
+    if disposition_after != "TAINTED":
+        return {"mode": "qualified_scope_no_followup"}
+
+    record = application.get("disposition_record_after") or {}
+    app_result = application.get("result") or {}
+    run_id = str(app_result.get("run_id") or "")
+    ok, reason, disp = inspect_registered_disposition(
+        registration,
+        registry_root=registry.root,
+        allow_active_self_lock=True,
+    )
+    # Host-side only: verify-prelaunch never starts an emulator or opens a
+    # managed session, and therefore cannot contact the target.
+    prelaunch = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "atestframework.session.cli",
+            "verify-prelaunch",
+            "--target",
+            registration.machine_id,
+            "--objective",
+            objective_id,
+        ],
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+    prelaunch_payload = _json_or_empty(prelaunch.stdout)
+    refusal_messages = [
+        reason,
+        str(prelaunch_payload.get("reason") or prelaunch.stderr.strip() or ""),
+    ]
+    return {
+        "mode": "post_taint_prerequisite_blocked_check",
+        "exit_code": prelaunch.returncode,
+        "result": {
+            "infrastructure": "PREREQUISITE_BLOCKED",
+            "functional": "NOT_EXECUTED",
+            "messages": [m for m in refusal_messages if m],
+        },
+        "disposition_after": disp.value,
+        "disposition_reason": reason,
+        "disposition_admissible": ok,
+        "bound_run_id": run_id,
+        "bound_taint_run_id": record.get("taint_run_id"),
+        "bound_target_id": registration.machine_id,
+        "prelaunch": {
+            "exit_code": prelaunch.returncode,
+            "stdout": prelaunch.stdout.strip(),
+            "stderr": prelaunch.stderr.strip(),
+            "payload": prelaunch_payload,
+        },
+    }
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     summary_path = Path(args.summary)
     if summary_path.exists():
         raise SystemExit(f"refusing to overwrite existing summary {summary_path}")
     wheel = Path(args.wheel).resolve()
-    if args.objective != OBJECTIVE:
-        raise SystemExit(f"qualified lifecycle run objective must be {OBJECTIVE}")
+    if args.objective not in SUPPORTED_OBJECTIVES:
+        raise SystemExit(
+            f"qualified lifecycle run objective must be one of "
+            f"{sorted(SUPPORTED_OBJECTIVES)}"
+        )
+    application_spec = _resolve_application_spec(
+        args.objective, getattr(args, "application_spec", None)
+    )
     revision_ok, revision_detail = verify_source_revision(args.expected_commit)
     wheel_source_ok, wheel_source_detail = verify_wheel_matches_workspace_source(wheel)
     if not revision_ok or not wheel_source_ok:
@@ -1319,7 +1460,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     app_probe_proc = _run_atest(
         [
             "run",
-            str(SPECS / "avail_lifecycle_pass.json"),
+            str(application_spec),
             "--target-config",
             str(probe_cfg),
         ],
@@ -1399,6 +1540,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
                 str(inv),
                 "--qualification-spec",
                 str(qualification_spec),
+                "--application-spec",
+                str(application_spec),
             ],
             env=env,
             text=True,
@@ -1474,7 +1617,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
             ).get("disposition_after"),
             "disposition_after_primary": app.get("disposition_after"),
             "disposition_record_after_primary": app.get("disposition_record_after"),
-            "followup_check": {"mode": "qualified_scope_no_followup"},
+            "followup_check": _qualified_followup_check(
+                registry=registry,
+                registration=reg,
+                objective_id=args.objective,
+                application=app,
+                env=env,
+            ),
         }
     summary["protected_records_after"] = protected_digests(
         registry, list(args.protected)
@@ -1514,6 +1663,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--amigent", required=True)
         parser.add_argument("--invocation-dir", required=True)
         parser.add_argument("--qualification-spec", required=True)
+        parser.add_argument("--application-spec")
         return _cmd_inner(parser.parse_args(values))
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1524,6 +1674,7 @@ def main(argv: list[str] | None = None) -> int:
     choice.add_argument("--target")
     choice.add_argument("--dry-target-template")
     pre.add_argument("--objective", default=OBJECTIVE)
+    pre.add_argument("--application-spec")
     pre.add_argument(
         "--expected-commit",
         help="Required for registered-target preflight; exact clean 40-hex HEAD",
@@ -1539,6 +1690,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--preflight", required=True)
     run.add_argument("--target", required=True)
     run.add_argument("--objective", default=OBJECTIVE)
+    run.add_argument("--application-spec")
     run.add_argument("--amigent", required=True)
     run.add_argument("--summary", required=True)
     run.add_argument("--protected", action="append", required=True)

@@ -1,0 +1,111 @@
+{
+  "schema": "atestframework.multi_application_historical_preservation.v1",
+  "recorded_at": "2026-12-08T07:03:01Z",
+  "run_id": "b1b6a333-5c5c-4df8-8686-b53f33547ad1",
+  "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION",
+  "held_framework_commit_at_failure": "5a3d5a2092bc5018d2454d3b5654a38482d886e5",
+  "observation_class": "historical_live_retained",
+  "result_summary": {
+    "functional": "NOT_EXECUTED",
+    "infrastructure": "SETUP_FAILED",
+    "cleanup": "CLEAN",
+    "tainted": false,
+    "messages": [
+      "prepare write failed for RAM:atest/lifecycle-disposable/unsorted.txt/: object not found"
+    ]
+  },
+  "disposition": {
+    "target_id": "amigaos31-a4000-multi-sort",
+    "disposition": "CLEAN",
+    "note": "Original Sort SETUP_FAILED remained CLEAN; not retrospectively promoted to application acceptance"
+  },
+  "why_clean_legitimate": {
+    "prepare_failed_before_utility_execute": true,
+    "failure_detail": "prepare write failed for RAM:atest/lifecycle-disposable/unsorted.txt/: object not found",
+    "cleanup_stage_completed": true,
+    "owned_paths_after_cleanup": [],
+    "paths_after_cleanup": [],
+    "cleanup_free_bytes": 9555040,
+    "workspace_parent_release": [
+      {
+        "event": "release",
+        "path": "RAM:atest",
+        "observed_at": "2026-12-08T06:44:24Z",
+        "outcome": "removed"
+      }
+    ],
+    "leaf_acquired_then_removed_with_parent": true,
+    "interpretation": "Mkdir/marker ownership was established; trailing-slash write failed before fixture ownership; authorised cleanup removed owned workspace children/marker/leaf/parent; empty owned_paths and CLEAN disposition follow.",
+    "limitation": "No separate contemporaneous Avail reclaim delta table was retained for the prepare-only failure beyond cleanup free_bytes=9555040."
+  },
+  "protected_registration_digests": {
+    "committed_after_historical_unchanged_flag": true,
+    "retrospective_current_vs_protected_before_equal": {
+      "amigaos31-a4000-ae-1": true,
+      "amigaos31-a4000-indep-1": true,
+      "amigaos31-a4000-indep-10": true,
+      "amigaos31-a4000-indep-2": true,
+      "amigaos31-a4000-indep-3": true,
+      "amigaos31-a4000-indep-4": true,
+      "amigaos31-a4000-indep-5": true,
+      "amigaos31-a4000-indep-6": true,
+      "amigaos31-a4000-indep-7": true,
+      "amigaos31-a4000-indep-8": true,
+      "amigaos31-a4000-indep-9": true,
+      "amigaos31-a4000-qualified-1": true,
+      "amigaos31-a4000-qualified-2": true,
+      "amigaos31-a4000-qualified-3": true,
+      "amigaos31-a4000-rrc-a": true
+    },
+    "all_protected_before_still_equal": true,
+    "comparison_class": "retrospective_sha256_of_current_registry_files_vs_committed_protected_before",
+    "limitation": "protected-before/after files compare registration digests only; this report extends retrospective comparison to current registry files and packaged historical disposition/result paths."
+  },
+  "release_tag_identities": {
+    "local_interesting_tags": {
+      "v0.1.0rc1": {
+        "object": "43efdd771319486e8be4b70942690a7b6ae0a4ec",
+        "tagger": "AmanitaHouse <226066545+AmanitaHouse@users.noreply.github.com>"
+      },
+      "v0.1.0rc2": {
+        "object": "468cf49deda5b11bc592c0d3a2207b1332f1b11c",
+        "tagger": "AmanitaHouse <226066545+AmanitaHouse@users.noreply.github.com>"
+      }
+    },
+    "remote_note": "ls-remote succeeded",
+    "remote_tag_count": 2,
+    "matched_local_remote_heads": {
+      "v0.1.0rc1": true,
+      "v0.1.0rc2": true
+    }
+  },
+  "tolerance_bytes": {
+    "absolute_max": 64,
+    "unchanged_at_64": true
+  },
+  "authority_anchor": {
+    "note": "Host authority anchor files were not modified by this packaging step; contemporaneous anchor snapshot was not separately copied into this package.",
+    "limitation": "Where contemporaneous authority-anchor snapshots are absent, only retrospective non-modification is asserted here."
+  },
+  "packaged_file_sha256": {
+    "provisioning-manifest.json": "5fc8717b5c845863ef9d79290d541a2ad1e6ef2fae5c2e341ac2972b75af76ec",
+    "target-registry\\amigaos31-a4000-multi-sort.json": "63649f9837eeea8e06fa579b46d89745b99e697b1e468a3ea3f4bf2585d5d5c1",
+    "disposition\\targets\\amigaos31-a4000-multi-sort.json": "a3e16469abac58568e2ca389eff30249c2030e3d5ed516087b38224f237cc75b",
+    "disposition\\runs\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\evidence_index.json": "29ef629d945d7f7c1c7136ed49fd363673c1224534465e8fb010a11dae474b35",
+    "disposition\\runs\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\marker.json": "f2905706f11870b3e018aee662e5e431cfab1a28c8b2ea5232d0b62eb945df5d",
+    "disposition\\runs\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\result.json": "633f696dd1a3dfe457a30ba672f9a1e433207fee11210e6181f9eb59321478eb",
+    "disposition\\runs\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\evidence\\03_baseline.json": "a17b349fcc0096fcfefec0b46fe69b82e353a7c0459ef86f51224c594cdafe68",
+    "disposition\\runs\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\evidence\\08_cleanup.json": "945330dc155773f9607bef7bcc6af7272388c41151f8624535cbc9f04ea68fcf",
+    "disposition\\runs\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\evidence\\application_ready_baseline_admission.json": "3b3fa696f47aa7a4605eaf5d52ad052b3d88a909ebed56139799ea9824bda077",
+    "disposition\\runs\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\evidence\\live_baseline_admission.json": "fa015242d6dc3889bdeda79224aaae51237cab0533a03de67d58ff026a79ec56",
+    "disposition\\artefacts\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\art-application_ready_baseline-20ccb0c79c5903f0.bin": "70ef4a65bfe7b655ed4b696472aa9f7d146231cbda5e2fdd1f11cff28c3a0012",
+    "disposition\\artefacts\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\art-application_ready_baseline-20ccb0c79c5903f0.json": "21ef12d22fe5f072ff71b0f5ae5a8d03ae3b74c870f6a9e21fc7a5115df74b71",
+    "disposition\\artefacts\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\art-baseline_observation-b9846a834c0e7a32.bin": "581b09ab34cafabb030407f59059ca79fd091dab8b7454089c42f092c51275ee",
+    "disposition\\artefacts\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\art-baseline_observation-b9846a834c0e7a32.json": "5325de596b90b5ba360da8ee4068df38f9a4a8e42fd6091070457ff07627f7cc",
+    "disposition\\artefacts\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\art-filesystem-697dfa5ae1991518.bin": "eedc0766667680fb704151b01ada33b61d42625ee6413e7a7df7b8203383cd4a",
+    "disposition\\artefacts\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\art-filesystem-697dfa5ae1991518.json": "65e0c11266235c69e795dcbc4e6ace998fb1cf86303e2b752e9e1de4f3e8d773",
+    "disposition\\artefacts\\b1b6a333-5c5c-4df8-8686-b53f33547ad1\\index.json": "74aec1324919a8de9bab56d642e3bd8e9aa5dda2ddd369c0e64657ad4e6d1452"
+  },
+  "review_branch_closeout_commit": "234b2f934f5eb4c78c0560d1e860be3b9ff646a8",
+  "note": "Historical Sort executed under offline foundation 5a3d5a2; 234b2f9 is the later review-branch closeout commit, not the execution revision."
+}

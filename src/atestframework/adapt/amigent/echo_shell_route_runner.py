@@ -41,8 +41,11 @@ from atestframework.adapt.amigent.shell_command_delivery import (
 from atestframework.amiga_dos_oracle import (
     AVAIL_CAPTURE_CEILING_BYTES,
     AVAIL_COMMAND_ABSOLUTE,
+    FILE_UTILITY_CAPTURE_CEILING_BYTES,
+    FILE_UTILITY_COMMANDS,
     RESIDENT_CAPTURE_CEILING_BYTES,
     evaluate_avail_oracle,
+    evaluate_file_utility_capture,
     evaluate_oracle_capture,
     normalise_amiga_dos_stdout,
     require_admitted_disposable_lifecycle_command,
@@ -196,11 +199,12 @@ def run_echo_shell_route(
         script_text = build_confined_shell_script(
             command, allow_disposable_utilities=allow_disposable_utilities
         )
-        max_capture_bytes = (
-            AVAIL_CAPTURE_CEILING_BYTES
-            if command == AVAIL_COMMAND_ABSOLUTE
-            else RESULT_MAX_BYTES
-        )
+        if command == AVAIL_COMMAND_ABSOLUTE:
+            max_capture_bytes = AVAIL_CAPTURE_CEILING_BYTES
+        elif command in FILE_UTILITY_COMMANDS:
+            max_capture_bytes = FILE_UTILITY_CAPTURE_CEILING_BYTES
+        else:
+            max_capture_bytes = RESULT_MAX_BYTES
 
     ev = EchoShellRouteEvidence()
 
@@ -533,6 +537,8 @@ def run_echo_shell_route(
         if evaluate_oracle:
             if command == AVAIL_COMMAND_ABSOLUTE:
                 ok, detail, _rep = evaluate_avail_oracle(ev.stdout_raw, ev.rc)
+            elif command in FILE_UTILITY_COMMANDS:
+                ok, detail = evaluate_file_utility_capture(ev.stdout_raw, ev.rc)
             else:
                 ok, detail = evaluate_oracle_capture(ev.stdout_raw, ev.rc)
             ev.oracle_ok = ok

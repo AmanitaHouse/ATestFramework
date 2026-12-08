@@ -78,7 +78,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
 | **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
-| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — qualified control demonstrated; AE reclaim defect open; FreeArgs runtime deferred** | ADR-0014 admission delivered; ADR-0015 `qualified-3` `FUNCTIONAL_PASS` control preserved; AE Target A Δ176 TAINTED preserved; source FreeArgs correction prepared upstream (unsubmitted); contained comparison `BLOCKED_BEFORE_PROVISIONING`; WFAS backend unavailable on this host |
+| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — multi-app Sort held; offline corrections on PR #54** | ADR-0014 admission delivered; ADR-0015 `qualified-3` preserved; AE Target A Δ176 TAINTED preserved; upstream FreeArgs PR #15 open; Sort run `b1b6a333` SETUP_FAILED/CLEAN preserved; offline prepare/cleanup/oracle/e2e gate in progress |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
 
 ---
@@ -583,20 +583,31 @@ ADR-0012):**
 - Binary identities retained: original `a0a164b7…`, corrected `9427c666…`;
   64-byte reclaim tolerance **unchanged**.
 
-**Recommended next ATestFramework application-testing objective (not
-authorised; do not commence):** a bounded **loopback-only** multi-application
-lifecycle campaign on the existing validated disposable AmigaOS 3.1 A4000
-qualified-environment path (`qualified-3` / ADR-0015), exercising one or more
-independent Amiga applications that do **not** require external network
-containment (for example local filesystem / Workbench / DOS workloads using
-AmiGent on registered loopback endpoints only). Hold consumer, framework pin,
-qualification profile and 64-byte reclaim tolerance constant. Exclude
-ApolloExplorer FreeArgs runtime re-entry until isolation is available.
+**Under `MULTI_APPLICATION_LIFECYCLE_VALIDATION` (authorised 2026-12-08;
+ADR-0012; closed unsuccessful for this attempt):**
+
+- Framework execution HEAD `5a3d5a2` (offline foundation). Workloads planned:
+  sealed `C:Sort` then `C:Copy` on ≤2 fresh ADR-0015 disposables. Plan:
+  [`discovery/multi-application-lifecycle-validation-plan.md`](discovery/multi-application-lifecycle-validation-plan.md).
+- Live Sort on `amigaos31-a4000-multi-sort` :16820: qualification ACCEPT;
+  application **`SETUP_FAILED`** (`prepare write` directory-normalised file
+  path). Teardown verified; disposition CLEAN; evaluator **`REJECTED`**.
+  Copy not provisioned (infrastructure stop rule). Record:
+  [`discovery/multi-application-lifecycle-validation.md`](discovery/multi-application-lifecycle-validation.md).
+- Independent review: preserve Sort `b1b6a333`; correct prepare binding,
+  owned-file cleanup, Sort/Copy acceptance oracles, and mandatory offline
+  DisposableLifecycleAdapter e2e before any successor live attempt. Historical
+  package under
+  `discovery/fixtures/multi-application-lifecycle-validation/historical-sort-b1b6a333/`.
+  Tolerance remains **64**. No new live target authorised by the review.
+- Upstream FreeArgs PR: WDrijver/ApolloExplorer #15 (`3e59edd`) OPEN — leave
+  acceptance to upstream maintainers.
 
 **Remaining in Phase 5:**
-- Operator decision on the recommended loopback-only multi-application
-  objective above; upstream FreeArgs PR submission only after explicit
-  authorisation; isolated-guest onboarding only after separate authorisation.
+- Complete offline/CI gate on PR #54; authorise a **successor** multi-application
+  live objective (fresh targets; do not reuse `multi-sort`) only after explicit
+  operator authorisation; isolated-guest onboarding and FreeArgs live validation
+  remain deferred.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.

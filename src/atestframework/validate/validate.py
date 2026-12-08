@@ -169,9 +169,23 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                     raise ValidationError(f"{field}: mkdir bytes must be non-negative")
         elif name == "write":
             _require_arg(op, field, "path")
-            _require_arg(op, field, "data")
             _check_path(field, op.args["path"])
-            _require_type(op.args["data"], str, field, "data")
+            has_data = "data" in op.args
+            has_hex = "data_hex" in op.args
+            if has_data == has_hex:
+                raise ValidationError(
+                    f"{field}: write requires exactly one of data or data_hex"
+                )
+            if has_data:
+                _require_type(op.args["data"], str, field, "data")
+            else:
+                _require_type(op.args["data_hex"], str, field, "data_hex")
+                try:
+                    bytes.fromhex(str(op.args["data_hex"]))
+                except ValueError as exc:
+                    raise ValidationError(
+                        f"{field}: write data_hex is not valid hexadecimal"
+                    ) from exc
             if "bytes" in op.args:
                 _require_type(op.args["bytes"], int, field, "bytes")
                 if op.args["bytes"] < 0:
@@ -653,6 +667,31 @@ def validate_test_definition(defn: TestDefinition, *, raw: dict | None = None) -
                         raise ValidationError(
                             f"assertion avail_memory_table_valid {bound_key} must be >= 0"
                         )
+        if a.kind == "file_bytes_equals":
+            if "path" not in a.args:
+                raise ValidationError("assertion file_bytes_equals requires path")
+            _check_path("assertions", a.args["path"])
+            has_value = "value" in a.args
+            has_hex = "data_hex" in a.args
+            if has_value == has_hex:
+                raise ValidationError(
+                    "assertion file_bytes_equals requires exactly one of value or data_hex"
+                )
+            if has_value:
+                _require_type(a.args["value"], str, "assertions", "value")
+            else:
+                _require_type(a.args["data_hex"], str, "assertions", "data_hex")
+                try:
+                    bytes.fromhex(str(a.args["data_hex"]))
+                except ValueError as exc:
+                    raise ValidationError(
+                        "assertion file_bytes_equals data_hex is not valid hexadecimal"
+                    ) from exc
+            extra = set(a.args) - {"path", "value", "data_hex"}
+            if extra:
+                raise ValidationError(
+                    f"assertion file_bytes_equals unknown args refused: {sorted(extra)}"
+                )
     for e in defn.evidence:
         if e.kind not in KNOWN_EVIDENCE:
             raise ValidationError(f"unknown evidence kind {e.kind!r}")

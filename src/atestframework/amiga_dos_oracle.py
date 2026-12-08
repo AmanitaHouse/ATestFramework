@@ -30,10 +30,78 @@ ORACLE_CAPTURE_CEILING_BYTES = 32
 AVAIL_COMMAND_ABSOLUTE = "C:Avail"
 AVAIL_CAPTURE_CEILING_BYTES = 512
 
+# Sealed multi-application lifecycle utilities (MULTI_APPLICATION_LIFECYCLE_VALIDATION).
+# Exact command text only — no argument expansion or unrestricted EXEC.
+DISPOSABLE_LIFECYCLE_SESSION_PATH = "RAM:atest/lifecycle-disposable/"
+SORT_UNSORTED_PATH = DISPOSABLE_LIFECYCLE_SESSION_PATH + "unsorted.txt"
+SORT_SORTED_PATH = DISPOSABLE_LIFECYCLE_SESSION_PATH + "sorted.txt"
+COPY_SOURCE_PATH = DISPOSABLE_LIFECYCLE_SESSION_PATH + "source.bin"
+COPY_DEST_PATH = DISPOSABLE_LIFECYCLE_SESSION_PATH + "dest.bin"
+SORT_COMMAND_ABSOLUTE = (
+    f"C:Sort FROM {SORT_UNSORTED_PATH} TO {SORT_SORTED_PATH}"
+)
+COPY_COMMAND_ABSOLUTE = (
+    f"C:Copy FROM {COPY_SOURCE_PATH} TO {COPY_DEST_PATH}"
+)
+# Independent host oracles (byte-identical destination checks).
+SORT_FIXTURE_BYTES = b"delta\nalpha\ncharlie\nbravo\n"
+SORT_EXPECTED_BYTES = b"alpha\nbravo\ncharlie\ndelta\n"
+COPY_FIXTURE_BYTES = bytes(range(32))  # 0x00..0x1f; Latin-1 round-trip safe
+FILE_UTILITY_CAPTURE_CEILING_BYTES = 64
+FILE_UTILITY_COMMANDS = frozenset(
+    {
+        SORT_COMMAND_ABSOLUTE,
+        COPY_COMMAND_ABSOLUTE,
+    }
+)
+# Exact prepare-write paths admitted for MULTI_APPLICATION_LIFECYCLE_VALIDATION.
+ADMITTED_PREPARE_WRITE_PATHS = frozenset(
+    {
+        SORT_UNSORTED_PATH,
+        COPY_SOURCE_PATH,
+    }
+)
+FILE_UTILITY_DESTINATION_BY_COMMAND = {
+    SORT_COMMAND_ABSOLUTE: SORT_SORTED_PATH,
+    COPY_COMMAND_ABSOLUTE: COPY_DEST_PATH,
+}
+FILE_UTILITY_EXPECTED_BYTES_BY_COMMAND = {
+    SORT_COMMAND_ABSOLUTE: SORT_EXPECTED_BYTES,
+    COPY_COMMAND_ABSOLUTE: COPY_FIXTURE_BYTES,
+}
+FILE_UTILITY_SOURCE_BY_COMMAND = {
+    SORT_COMMAND_ABSOLUTE: SORT_UNSORTED_PATH,
+    COPY_COMMAND_ABSOLUTE: COPY_SOURCE_PATH,
+}
+FILE_UTILITY_FIXTURE_BYTES_BY_COMMAND = {
+    SORT_COMMAND_ABSOLUTE: SORT_FIXTURE_BYTES,
+    COPY_COMMAND_ABSOLUTE: COPY_FIXTURE_BYTES,
+}
+# Trusted admitted test identities for Sort/Copy (not self-declared counts).
+FILE_UTILITY_TEST_IDS = frozenset(
+    {
+        "amigaos31.multi.sort_lifecycle",
+        "amigaos31.multi.copy_lifecycle",
+    }
+)
+FILE_UTILITY_COMMAND_BY_TEST_ID = {
+    "amigaos31.multi.sort_lifecycle": SORT_COMMAND_ABSOLUTE,
+    "amigaos31.multi.copy_lifecycle": COPY_COMMAND_ABSOLUTE,
+}
+FILE_UTILITY_PREPARE_WRITE_BY_TEST_ID = {
+    "amigaos31.multi.sort_lifecycle": frozenset({SORT_UNSORTED_PATH}),
+    "amigaos31.multi.copy_lifecycle": frozenset({COPY_SOURCE_PATH}),
+}
+FILE_UTILITY_PREPARE_WRITE_BY_COMMAND = {
+    SORT_COMMAND_ABSOLUTE: frozenset({SORT_UNSORTED_PATH}),
+    COPY_COMMAND_ABSOLUTE: frozenset({COPY_SOURCE_PATH}),
+}
+
 ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS = frozenset(
     {
         ORACLE_COMMAND_ABSOLUTE,
         AVAIL_COMMAND_ABSOLUTE,
+        *FILE_UTILITY_COMMANDS,
     }
 )
 
@@ -287,3 +355,85 @@ def require_admitted_disposable_lifecycle_command(command: str) -> str:
             f"allowlist {sorted(ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS)}"
         )
     return command
+
+
+def evaluate_file_utility_capture(
+    raw: str | bytes, rc: int | None
+) -> tuple[bool, str]:
+    """Route success for sealed Sort/Copy: require rc 0; ignore stdout body."""
+    if rc is None:
+        return False, "return code not recorded"
+    if rc != ORACLE_RC:
+        return False, f"rc {rc!r} != {ORACLE_RC}"
+    if isinstance(raw, (bytes, bytearray)) and len(raw) > FILE_UTILITY_CAPTURE_CEILING_BYTES:
+        return False, f"capture exceeds ceiling {FILE_UTILITY_CAPTURE_CEILING_BYTES}"
+    if isinstance(raw, str) and len(raw.encode("iso-8859-1", errors="replace")) > (
+        FILE_UTILITY_CAPTURE_CEILING_BYTES
+    ):
+        return False, f"capture exceeds ceiling {FILE_UTILITY_CAPTURE_CEILING_BYTES}"
+    return True, "file utility rc==0"
+
+
+def require_admitted_prepare_write_path(
+    path: str,
+    *,
+    allowed_paths: frozenset[str] | None = None,
+) -> str:
+    """Admit only exact sealed fixture paths; refuse directory-form or foreign paths.
+
+    ``allowed_paths`` narrows the universe to the selected workload (Sort xor Copy).
+    When omitted, the shared MULTI allowlist remains the outer bound.
+    """
+    if not isinstance(path, str) or not path:
+        raise ValueError("prepare write path must be a non-empty string")
+    if path.endswith("/") or "\\" in path or ".." in path or "//" in path:
+        raise ValueError(f"prepare write path form refused: {path!r}")
+    cleaned = path.rstrip("/")
+    if cleaned != path:
+        raise ValueError(f"prepare write path form refused: {path!r}")
+    if cleaned not in ADMITTED_PREPARE_WRITE_PATHS:
+        raise ValueError(
+            f"prepare write path {cleaned!r} is not in admitted allowlist "
+            f"{sorted(ADMITTED_PREPARE_WRITE_PATHS)}"
+        )
+    if allowed_paths is not None and cleaned not in allowed_paths:
+        raise ValueError(
+            f"prepare write path {cleaned!r} is not admitted for the selected "
+            f"workload; allowed={sorted(allowed_paths)}"
+        )
+    return cleaned
+
+
+def evaluate_file_utility_destination(
+    command: str,
+    *,
+    path: str | None,
+    actual: bytes | None,
+    expected: bytes | None = None,
+    content_digest: str | None = None,
+) -> tuple[bool, str]:
+    """Independent Sort/Copy destination oracle — never derives expected from actual."""
+    if command not in FILE_UTILITY_COMMANDS:
+        return False, f"command {command!r} is not a sealed file utility"
+    expected_path = FILE_UTILITY_DESTINATION_BY_COMMAND[command]
+    if path != expected_path:
+        return False, f"destination path {path!r} != sealed {expected_path!r}"
+    if actual is None:
+        return False, "destination bytes missing"
+    sealed_expected = FILE_UTILITY_EXPECTED_BYTES_BY_COMMAND[command]
+    if expected is None:
+        expected = sealed_expected
+    elif expected != sealed_expected:
+        return False, "supplied expected bytes disagree with sealed independent oracle"
+    if actual != expected:
+        return False, (
+            f"destination content mismatch at {path}: "
+            f"actual_len={len(actual)} expected_len={len(expected)}"
+        )
+    if content_digest is not None:
+        import hashlib
+
+        digest = hashlib.sha256(actual).hexdigest()
+        if digest != content_digest:
+            return False, "destination content_digest disagrees with retained bytes"
+    return True, "file utility destination matches independent oracle"

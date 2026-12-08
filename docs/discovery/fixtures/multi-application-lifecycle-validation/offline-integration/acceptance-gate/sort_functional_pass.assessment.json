@@ -1,0 +1,141 @@
+{
+  "schema": "atestframework.independent_consumer_acceptance.v3",
+  "scope": "qualified_environment",
+  "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+  "machine_id": "offline-sim-target",
+  "primary_run_id": "7239f8dd-8e8f-4ecf-b5a5-51850cf74013",
+  "verdict": "FUNCTIONAL_PASS",
+  "exit_code": 0,
+  "functional_application_pass": true,
+  "teardown_verified": true,
+  "teardown_note": "teardown verification is reported separately and never implies workload or evidence acceptance",
+  "recorded_command_rc": 0,
+  "criteria": [
+    {
+      "criterion": "installation_non_editable_distinct_from_rc2",
+      "satisfied": true,
+      "detail": "editable=False distinct_from_rc2=True"
+    },
+    {
+      "criterion": "held_legacy_target_refused_and_preserved",
+      "satisfied": true,
+      "detail": "qualified scope protected records unchanged=True"
+    },
+    {
+      "criterion": "limitation_refused_for_stated_reason",
+      "satisfied": true,
+      "detail": "not part of the qualified-environment preflight"
+    },
+    {
+      "criterion": "amiga_exec_refused_for_stated_reason",
+      "satisfied": true,
+      "detail": "not part of the qualified-environment preflight"
+    },
+    {
+      "criterion": "state_dir_bypass_refused",
+      "satisfied": true,
+      "detail": "registered target configuration supplies no state-dir override"
+    },
+    {
+      "criterion": "outside_session_refused_before_contact",
+      "satisfied": true,
+      "detail": "managed session verification failed for 'offline-sim-target': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session"
+    },
+    {
+      "criterion": "managed_session_teardown_verified",
+      "satisfied": true,
+      "detail": "status=COMPLETED_TEARDOWN_VERIFIED teardown_verified=True"
+    },
+    {
+      "criterion": "summary_held_target_preserved",
+      "satisfied": true,
+      "detail": "preserved=True protected_count=1"
+    },
+    {
+      "criterion": "qualified_environment_scope_and_profile",
+      "satisfied": true,
+      "detail": "qualified=True profile_id=amigaos31-a4000-disposable-workbench-newshell-avail profile_verdict=ACCEPT"
+    },
+    {
+      "criterion": "six_independent_result_sections",
+      "satisfied": true,
+      "detail": "sections=['application', 'application_ready_baseline', 'cold_start_comparison', 'disposition_and_teardown', 'initialisation_accounting', 'qualification']"
+    },
+    {
+      "criterion": "mandatory_hold_stopped_contact",
+      "satisfied": true,
+      "detail": "qualification_disposition=CLEAN application_executed=True"
+    },
+    {
+      "criterion": "cold_start_failure_preserved_independently",
+      "satisfied": true,
+      "detail": "cold_verdict=REJECT independent=True overwritten=False"
+    },
+    {
+      "criterion": "disposition_clean_before_primary",
+      "satisfied": true,
+      "detail": "CLEAN (inner report)"
+    },
+    {
+      "criterion": "retained_evidence_complete_and_valid",
+      "satisfied": true,
+      "detail": "13 verified artefacts; completeness=COMPLETE; result.json consistent=True"
+    },
+    {
+      "criterion": "application_ready_and_qualification_evidence_integrity",
+      "satisfied": true,
+      "detail": "durable_artefact_contract=qualified_file_utility"
+    },
+    {
+      "criterion": "cold_start_section_matches_retained_qualification",
+      "satisfied": true,
+      "detail": "section_cold={'total_free': 5001000, 'chip_free': 2000500, 'fast_free': 3000500} retained_cold={'total_free': 5001000, 'chip_free': 2000500, 'fast_free': 3000500}"
+    },
+    {
+      "criterion": "actual_command_return_code_recorded",
+      "satisfied": true,
+      "detail": "recorded rc=0; workload=file_utility; oracle: file utility destination matches independent oracle"
+    },
+    {
+      "criterion": "assertions_satisfied_before_cleanup",
+      "satisfied": true,
+      "detail": "stage 6 assertions passed=True"
+    },
+    {
+      "criterion": "target_verified_healthy_after_cleanup",
+      "satisfied": true,
+      "detail": "post-cleanup target_health verified healthy=True entailment_issues=[]"
+    },
+    {
+      "criterion": "orderly_termination_observed",
+      "satisfied": true,
+      "detail": "post-cleanup termination=ORDERLY entailment_issues=[]"
+    },
+    {
+      "criterion": "filesystem_cleanup_confirmed",
+      "satisfied": true,
+      "detail": "presence=confirmed_absent still_present=[] entailment_issues=[]"
+    },
+    {
+      "criterion": "reclamation_measured_against_sealed_tolerance",
+      "satisfied": true,
+      "detail": "baseline=5000000 final=5000000 delta=0 tolerance=64 (sealed maximum 64) consistent=True"
+    },
+    {
+      "criterion": "functional_pass_clean_transition",
+      "satisfied": true,
+      "detail": "functional=PASS cleanup=CLEAN disposition_after=CLEAN (inner report)"
+    },
+    {
+      "criterion": "reclamation_within_sealed_tolerance",
+      "satisfied": true,
+      "detail": "reclaim_delta=0 tolerance=64 final_issues=[] stage8_verify=[] failed_stages=[]"
+    },
+    {
+      "criterion": "wrong_expected_followup_clean_fail",
+      "satisfied": true,
+      "detail": "mode=qualified_scope_no_followup result=None/None/None"
+    }
+  ],
+  "unsatisfied": []
+}

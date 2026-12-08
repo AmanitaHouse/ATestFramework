@@ -249,6 +249,7 @@ class PhysicalEchoShellAdapter:
             last_output=self.last_output,
             scratch_used_bytes=self.scratch_used_bytes,
             last_rc=self.last_rc,
+            last_file_bytes=dict(getattr(self, "last_file_bytes", {}) or {}),
         )
 
     def verify_cleanup(self, baseline: BaselineSnapshot) -> tuple[bool, list[str]]:
@@ -338,6 +339,20 @@ class PhysicalEchoShellAdapter:
             finally:
                 ch.close()
 
+        def get_bytes(path: str) -> bytes:
+            """Byte-preserving Amiga file retrieval (no text conversion)."""
+            ch = channel()
+            try:
+                data = ch.read_file(path)
+                if isinstance(data, (bytes, bytearray)):
+                    return bytes(data)
+                raise TypeError(
+                    f"Amiga read_file for {path!r} returned {type(data).__name__}; "
+                    "refusing text conversion"
+                )
+            finally:
+                ch.close()
+
         def screen_text() -> str:
             ch = channel()
             try:
@@ -359,6 +374,7 @@ class PhysicalEchoShellAdapter:
             "put_bytes": put_bytes,
             "delete": delete,
             "read_text": read_text,
+            "get_bytes": get_bytes,
             "screen_text": screen_text,
             "screen": screen,
         }
