@@ -529,29 +529,34 @@ complete but unsuccessful / demonstration incomplete):**
   `c8d3629` corrects the boundary offline. It does not retrospectively pass the
   live run, clear either `TAINTED` hold or qualify the environment.
 
-**Under `QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION` (complete 2026-12-08;
-ADR-0012; ADR-0015 bounded adoption unchanged):**
+**Under `QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION` (closed / accepted
+2026-12-08; ADR-0012; ADR-0015 bounded adoption unchanged):**
 
-- PR #48 squash-merged → `main` `4db4fe3` (tree == reviewed `69b1e17`). Prior
+- PR #49 squash-merged → `main` `201bb09` (tree == reviewed `9972e71`). Prior
   acceptance objective remains authentic **`REJECTED`**; runs `4398759e` /
   `d843fcbc` and both `TAINTED` holds are preserved without reclassification.
-- Offline gates: nested missing-`RAM:atest` absence via successful `RAM:`
-  listing; genuine missing-directory regressions; empty-prepare handoff;
-  installed-wheel preflight. Execution revision `f92cff2`.
-- Live target `amigaos31-a4000-qualified-3` :16814: equivalent-state init
-  retained exactly Chip `1,040` / Fast `320` / total `1,360`; five cycles
-  stable within 64 bytes; application-ready baseline established once;
-  `C:Avail` application **PASS** with Stage 8 reclaim delta 0; disposition
-  **CLEAN**; teardown verified. Qualified-environment acceptance
-  **`FUNCTIONAL_PASS`**. Record:
+- Live target `amigaos31-a4000-qualified-3` :16814 demonstrated
+  qualified-environment **`FUNCTIONAL_PASS`**: equivalent-state init Chip
+  `1,040` / Fast `320` / total `1,360`; five stable cycles; sealed
+  application-ready baseline; `C:Avail` reclaim delta 0; CLEAN; verified
+  teardown. Record:
   [`discovery/qualified-application-lifecycle-validation.md`](discovery/qualified-application-lifecycle-validation.md).
-- The unidentified first-use allocation remains unidentified and is not
-  legitimised by the qualified application pass.
+- Cold-start rejection and the unidentified first-use allocation remain
+  separately reported; the qualified result is not generalised beyond the
+  demonstrated profile. Preserve `qualified-3` as the successful control.
+
+**Under `APOLLOEXPLORER_QUALIFIED_LIFECYCLE_ACCEPTANCE` (authorised
+2026-12-08; ADR-0012):**
+
+- Substantive ApolloExplorer server lifecycle testing in a genuinely
+  qualified AmigaOS 3.1 disposable environment, using the existing
+  ApolloExplorer-owned `atest/` consumer updated to the merged PR #49
+  framework revision. One fresh target (not `qualified-3`); genuine
+  negatives retained.
 
 **Remaining in Phase 5:**
-- Merge the validation PR only after explicit operator authorisation.
-- Consider substantive ApolloExplorer application testing under a separate
-  authorised objective.
+- Complete the authorised ApolloExplorer qualified lifecycle objective and
+  return focused review PRs (do not merge without authorisation).
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.
