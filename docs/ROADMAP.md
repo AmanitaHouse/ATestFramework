@@ -78,7 +78,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
 | **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
-| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — admission delivered; qualified-environment demonstration rejected** | ADR-0014 host-registered disposable admission and bounded ADR-0015 profile delivered; offline re-analysis confirmed and corrected the live attempt's measurement-boundary defect, without changing its `REJECTED` verdict; no qualified environment or `FUNCTIONAL_PASS` |
+| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — qualified control demonstrated; AE reclaim defect open; FreeArgs runtime deferred** | ADR-0014 admission delivered; ADR-0015 `qualified-3` `FUNCTIONAL_PASS` control preserved; AE Target A Δ176 TAINTED preserved; source FreeArgs correction prepared upstream (unsubmitted); contained comparison `BLOCKED_BEFORE_PROVISIONING`; WFAS backend unavailable on this host |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
 
 ---
@@ -559,17 +559,44 @@ ADR-0012):**
   `6a06eab`). Three reassessment evidence deficiencies preserved.
 
 **Under `APOLLOEXPLORER_RESOURCE_RECLAMATION_CORRECTION` (authorised
-2026-12-08; ADR-0012; stopped after Target A):**
+2026-12-08; ADR-0012; closed for containment investigation):**
 
-- Target A (`amigaos31-a4000-rrc-a`, control `a0a164b7…`): qual PASS; app
-  reclaim **FAIL Δ176**; TAINTED; teardown verified; acceptance **REJECTED**
-  (workspace parent ownership evidence inconsistent). Target B not launched.
-  FreeArgs attribution unmeasured. Open PRs AE #4/#5 and ATF #52 held.
+- Successful genuine framework functional acceptance remains separately
+  preserved (`qualified-3` / ADR-0015 `FUNCTIONAL_PASS` control).
+- Demonstrated ApolloExplorer reclamation failure preserved: Target A
+  (`amigaos31-a4000-rrc-a`, control `a0a164b7…`) **REJECTED**, Δ**176**,
+  **TAINTED**; offline reassessment **DEFECT_DETECTION_DEMONSTRATED**;
+  FreeArgs runtime attribution **explicitly unmeasured**.
+- Source-level FreeArgs correction completed on the consumer fork
+  (`9427c666…` product rebuild) and prepared for upstream as
+  `fix/freeargs-unreachable` (host regression: defective fails / corrected
+  passes). **Upstream PR not submitted** pending operator authorisation.
+- Contained FreeArgs comparison attempt
+  `contained-freeargs-comparison-2026-12-08` closed
+  **`BLOCKED_BEFORE_PROVISIONING`** (0 targets consumed). WFAS
+  process-scoped backend **unavailable** on this host; firewall experiment
+  must not be repeated. AE PR #6 squash-merged → `main` `13b3880` (tree ==
+  reviewed `dfde2a2`).
+- Controlled live FreeArgs runtime validation **deferred** until a suitable
+  isolated execution environment is available. No Hyper-V install, Windows
+  guest acquisition or new host-authority onboarding under this closeout.
+- Binary identities retained: original `a0a164b7…`, corrected `9427c666…`;
+  64-byte reclaim tolerance **unchanged**.
+
+**Recommended next ATestFramework application-testing objective (not
+authorised; do not commence):** a bounded **loopback-only** multi-application
+lifecycle campaign on the existing validated disposable AmigaOS 3.1 A4000
+qualified-environment path (`qualified-3` / ADR-0015), exercising one or more
+independent Amiga applications that do **not** require external network
+containment (for example local filesystem / Workbench / DOS workloads using
+AmiGent on registered loopback endpoints only). Hold consumer, framework pin,
+qualification profile and 64-byte reclaim tolerance constant. Exclude
+ApolloExplorer FreeArgs runtime re-entry until isolation is available.
 
 **Remaining in Phase 5:**
-- Operator decision on successor work (ownership-evidence fix and/or a new
-  controlled FreeArgs comparison); merge review of open focused PRs only after
-  explicit authorisation.
+- Operator decision on the recommended loopback-only multi-application
+  objective above; upstream FreeArgs PR submission only after explicit
+  authorisation; isolated-guest onboarding only after separate authorisation.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.
