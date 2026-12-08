@@ -1,0 +1,84 @@
+{
+  "observation_kind": "offline_controlled_transport",
+  "readiness_classification": {
+    "proposed_permitted_operation": "confined_echo_oracle",
+    "current_permitted_operations": [
+      "amiga_baseline",
+      "amiga_list",
+      "amiga_screen_text"
+    ],
+    "classification": "BLOCKED"
+  },
+  "readiness_reason": "BLOCKED readiness prerequisite: existing physical_authorisation PERMITTED_OPERATIONS admits only ['amiga_baseline', 'amiga_list', 'amiga_screen_text']; formal_observation currently authorises amiga_list, not confined Echo. A separately ratified confined Echo execution contract is required before genuine physical contact authority",
+  "note": "Offline observations via controlled helper transports; not equivalent to live AmigaOS 3.1 disposable or ApolloOS physical behaviour. Genuine physical contact remains BLOCKED pending ratified Echo contract.",
+  "routes": {
+    "disposable_offline": {
+      "run_id": "00336017-fd0c-442a-bd24-ec7c93eb4b73",
+      "functional_verdict": "PASS",
+      "infrastructure": "COMPLETED",
+      "cleanup": "CLEANUP_NOT_REQUIRED",
+      "evidence_completeness": "COMPLETE",
+      "functional_oracle": true,
+      "lifecycle_accepted": true,
+      "independent_accepted": true,
+      "observed_stdout": "ATEST_ORACLE_OK",
+      "observed_rc": 0,
+      "cleanup_observations": {
+        "run_id": "00336017-fd0c-442a-bd24-ec7c93eb4b73",
+        "baseline_free_bytes": 8000000,
+        "final_free_bytes": 8000000,
+        "staging_absent": true
+      },
+      "transport_transmissions": 4
+    },
+    "physical_offline_simulated": {
+      "run_id": "b0a810fa-a15b-476b-a921-9e8b9e1d70f9",
+      "physical_contact_allowed": false,
+      "functional_verdict": "PASS",
+      "infrastructure": "COMPLETED",
+      "cleanup": "CLEANUP_NOT_REQUIRED",
+      "evidence_completeness": "COMPLETE",
+      "functional_oracle": true,
+      "lifecycle_accepted": true,
+      "independent_accepted": true,
+      "observed_stdout": "ATEST_ORACLE_OK",
+      "observed_rc": 0,
+      "cleanup_observations": {
+        "run_id": "b0a810fa-a15b-476b-a921-9e8b9e1d70f9",
+        "baseline_free_bytes": 7500000,
+        "final_free_bytes": 7500000,
+        "staging_absent": true,
+        "shell_quiescent": true
+      },
+      "transport_transmissions": 3
+    },
+    "incorrect_output_rejected": {
+      "run_id": "eb2c08d2-43d0-4d85-875b-370815c2545f",
+      "functional": false,
+      "observed_stdout": "WRONG"
+    },
+    "retained_staging_rejected": {
+      "run_id": "bd81e941-91de-472a-8492-67e38e2c8bf9",
+      "functional": "PASS",
+      "route_outcome": "PASS"
+    },
+    "excess_reclaim_rejected": {
+      "run_id": "ff838635-e758-4f8a-952d-8deb73b73ac4",
+      "lifecycle_accepted": false,
+      "reason": "lifecycle refused: cleanup observations bound to unrelated run",
+      "baseline": 7500000,
+      "final": 7500000
+    },
+    "missing_cleanup_evidence_rejected": {
+      "lifecycle_accepted": false,
+      "reason": "lifecycle refused: cleanup observations missing"
+    },
+    "foreign_identity_rejected": {
+      "cleanup_ok": false
+    },
+    "invalid_authority_zero_tx": {
+      "transport_transmissions": 0,
+      "physical_contact_allowed": false
+    }
+  }
+}

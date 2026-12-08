@@ -116,6 +116,38 @@ def _find_shell(tree: Any) -> dict | None:
     return None
 
 
+def _find_dedicated_framework_shell(tree: Any) -> dict | None:
+    """Locate the dedicated ATEST-FW Shell; refuse ambiguous unrelated Shells."""
+    from atestframework.adapt.amigent.native_coverage_shell_route import (
+        FRAMEWORK_SHELL_TITLE,
+        _find_framework_shell,
+    )
+
+    fw = _find_framework_shell(tree)
+    if fw is None:
+        return None
+    # Ambiguous if other interactive Shell/CLI windows exist alongside ATEST-FW.
+    if not isinstance(tree, list):
+        return fw
+    others = []
+    needle = FRAMEWORK_SHELL_TITLE.lower()
+    for w in tree:
+        if not isinstance(w, dict) or w.get("kind") != "window":
+            continue
+        title = str(w.get("title", "")).lower()
+        if needle in title:
+            continue
+        if "shell" in title or "cli" in title:
+            others.append(title)
+    if others:
+        raise EchoShellRouteHalt(
+            "ADMISSION_REFUSED",
+            f"dedicated {FRAMEWORK_SHELL_TITLE} present but unrelated Shell/CLI "
+            f"windows make ownership ambiguous: {others}",
+        )
+    return fw
+
+
 def _centre(entry: dict) -> tuple[int, int]:
     return (
         int(entry["x"]) + max(1, int(entry["w"]) // 2),
@@ -148,6 +180,7 @@ def run_echo_shell_route(
     checkpoint: Callable[[str], Any] | None = None,
     shell_open_command: str | None = None,
     diagnostic_command: bool = False,
+    dedicated_framework_shell_only: bool = False,
 ) -> EchoShellRouteEvidence:
     """Run sealed Echo behavioural Shell-route. Requires AMIGENT_TESTING=1.
 
@@ -174,9 +207,18 @@ def run_echo_shell_route(
     Shell-opening command instead of ``NewShell``. ``diagnostic_command`` runs
     an admitted qualification command that may fail: its return code is
     recorded rather than enforced, and a missing stdout file is not awaited.
+
+    ``dedicated_framework_shell_only`` (portable Echo live contract) requires an
+    existing dedicated ATEST-FW Shell, refuses create/terminate, and accounts for
+    residency inside the measured baseline. Absent or ambiguous Shells halt.
     """
     if os.environ.get("AMIGENT_TESTING") != "1":
         raise EchoShellRouteHalt("ENV", "AMIGENT_TESTING=1 required")
+    if dedicated_framework_shell_only and shell_open_command is not None:
+        raise EchoShellRouteHalt(
+            "ADMISSION_REFUSED",
+            "dedicated_framework_shell_only refuses shell_open_command overrides",
+        )
     if shell_open_command is not None and shell_open_command not in set(
         SHELL_OPEN_COMMANDS.values()
     ):
@@ -242,10 +284,33 @@ def run_echo_shell_route(
         mark("S2_script")
 
         _require("U0_open_or_verify_shell", "amiga_ui_tree", {})
-        shell = _find_shell(ui_tree())
-        note("U0_ui_tree", "amiga_ui_tree", f"shell={shell}")
+        if dedicated_framework_shell_only:
+            from atestframework.adapt.amigent.native_coverage_shell_route import (
+                FRAMEWORK_SHELL_TITLE,
+            )
 
-        if shell is None:
+            try:
+                shell = _find_dedicated_framework_shell(ui_tree())
+            except EchoShellRouteHalt:
+                raise
+            note("U0_ui_tree", "amiga_ui_tree", f"dedicated_shell={shell}")
+            if shell is None:
+                raise EchoShellRouteHalt(
+                    "ADMISSION_REFUSED",
+                    f"dedicated {FRAMEWORK_SHELL_TITLE} Shell absent; "
+                    "refusing to create a replacement Shell",
+                )
+            note(
+                "U0_shell_ready",
+                "amiga_ui_tree",
+                f"reusing dedicated {FRAMEWORK_SHELL_TITLE}; create/terminate refused",
+            )
+            mark("U0_shell_ready")
+        else:
+            shell = _find_shell(ui_tree())
+            note("U0_ui_tree", "amiga_ui_tree", f"shell={shell}")
+
+        if shell is None and not dedicated_framework_shell_only:
             opened = False
             if menu_select is not None:
                 _require(
@@ -555,11 +620,12 @@ def run_echo_shell_route(
                 return []
             return list(tasks())
 
-        # Wait briefly for Execute's ENDIF / prompt redraw before typing EndShell
-        # so an unredrawn previous prompt line is not mistaken for pending input.
+        # Wait briefly for Execute's ENDIF / prompt redraw before EndShell (or
+        # dedicated-shell quiescence) so an unredrawn previous prompt line is not
+        # mistaken for pending input.
         settle_deadline = time.monotonic() + 5.0
         while time.monotonic() < settle_deadline:
-            if _find_shell(ui_tree()) is None:
+            if not dedicated_framework_shell_only and _find_shell(ui_tree()) is None:
                 break
             if is_command_line_empty(screen_text()) and (
                 tasks is None or not interactive_shell_active_commands(_tasks_rows())
@@ -567,76 +633,96 @@ def run_echo_shell_route(
                 break
             time.sleep(0.25)
 
-        terminated = False
-        for attempt in (1, 2):
-            shell = _find_shell(ui_tree())
-            if shell is None:
-                if not require_shell_task_termination:
+        if dedicated_framework_shell_only:
+            from atestframework.adapt.amigent.native_coverage_shell_route import (
+                FRAMEWORK_SHELL_TITLE,
+            )
+
+            # Portable Echo live contract: do not terminate the dedicated Shell.
+            # Command/window quiescence is observed; process termination is not claimed.
+            if not is_command_line_empty(screen_text()):
+                raise EchoShellRouteHalt(
+                    "CLEANUP-FAIL",
+                    f"dedicated {FRAMEWORK_SHELL_TITLE} command line not quiescent",
+                )
+            note(
+                "R1_shell_residency",
+                "amiga_ui_tree",
+                f"{FRAMEWORK_SHELL_TITLE} left resident; EndShell refused; "
+                "process termination not claimed",
+            )
+            mark("R1_shell_left_resident")
+        else:
+            terminated = False
+            for attempt in (1, 2):
+                shell = _find_shell(ui_tree())
+                if shell is None:
+                    if not require_shell_task_termination:
+                        terminated = True
+                        note(
+                            "R1_endshell",
+                            "amiga_ui_tree",
+                            "shell window absent; task termination not required",
+                        )
+                        break
+                    term = confirm_shell_terminated(
+                        ui_tree=ui_tree,
+                        find_shell=_find_shell,
+                        tasks=_tasks_rows,
+                    )
+                    if term.get("shell_task_present"):
+                        raise EchoShellRouteHalt(
+                            "CLEANUP-FAIL",
+                            "Shell window absent but Shell/CLI task still present",
+                        )
                     terminated = True
                     note(
                         "R1_endshell",
                         "amiga_ui_tree",
-                        "shell window absent; task termination not required",
+                        f"window+task terminated attempt={attempt}",
                     )
                     break
-                term = confirm_shell_terminated(
-                    ui_tree=ui_tree,
-                    find_shell=_find_shell,
-                    tasks=_tasks_rows,
-                )
-                if term.get("shell_task_present"):
+
+                _require("R1_endshell", "amiga_type", {"text": "EndShell"})
+                try:
+                    # Clears any unsubmitted line first; never appends EndShellEndShell.
+                    deliver_shell_command(
+                        command="EndShell",
+                        type_text=type_text,
+                        key=key,
+                        screen_text=screen_text,
+                        shell=shell,
+                        click=click,
+                        settle_after_return=1.0,
+                        tasks=tasks,
+                        allow_window_close=True,
+                    )
+                except ShellCommandDeliveryError as exc:
                     raise EchoShellRouteHalt(
                         "CLEANUP-FAIL",
-                        "Shell window absent but Shell/CLI task still present",
+                        f"EndShell delivery failed (no append retry): {exc}",
+                    ) from exc
+                note("R1_type_EndShell", "amiga_type", f"attempt={attempt}")
+                note("R1_return_EndShell", "amiga_key", "return")
+                time.sleep(0.5)
+
+            if not terminated:
+                if require_shell_task_termination:
+                    term = confirm_shell_terminated(
+                        ui_tree=ui_tree,
+                        find_shell=_find_shell,
+                        tasks=_tasks_rows,
                     )
-                terminated = True
-                note(
-                    "R1_endshell",
-                    "amiga_ui_tree",
-                    f"window+task terminated attempt={attempt}",
-                )
-                break
-
-            _require("R1_endshell", "amiga_type", {"text": "EndShell"})
-            try:
-                # Clears any unsubmitted line first; never appends EndShellEndShell.
-                deliver_shell_command(
-                    command="EndShell",
-                    type_text=type_text,
-                    key=key,
-                    screen_text=screen_text,
-                    shell=shell,
-                    click=click,
-                    settle_after_return=1.0,
-                    tasks=tasks,
-                    allow_window_close=True,
-                )
-            except ShellCommandDeliveryError as exc:
+                    raise EchoShellRouteHalt(
+                        "CLEANUP-FAIL",
+                        "Shell not terminated after EndShell; refusing staging delete; "
+                        f"issues={term.get('issues')}",
+                    )
                 raise EchoShellRouteHalt(
                     "CLEANUP-FAIL",
-                    f"EndShell delivery failed (no append retry): {exc}",
-                ) from exc
-            note("R1_type_EndShell", "amiga_type", f"attempt={attempt}")
-            note("R1_return_EndShell", "amiga_key", "return")
-            time.sleep(0.5)
-
-        if not terminated:
-            if require_shell_task_termination:
-                term = confirm_shell_terminated(
-                    ui_tree=ui_tree,
-                    find_shell=_find_shell,
-                    tasks=_tasks_rows,
+                    "Shell window still present after EndShell; refusing staging delete",
                 )
-                raise EchoShellRouteHalt(
-                    "CLEANUP-FAIL",
-                    "Shell not terminated after EndShell; refusing staging delete; "
-                    f"issues={term.get('issues')}",
-                )
-            raise EchoShellRouteHalt(
-                "CLEANUP-FAIL",
-                "Shell window still present after EndShell; refusing staging delete",
-            )
-        mark("R1_shell_terminated")
+            mark("R1_shell_terminated")
 
         to_delete: tuple[str, ...] = (STDOUT_PATH, RC_PATH, SCRIPT_PATH, STAGING_DIR)
         if diagnostic_command:

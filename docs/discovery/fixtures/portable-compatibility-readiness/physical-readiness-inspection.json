@@ -1,0 +1,43 @@
+{
+  "schema": "atestframework.physical_portable_echo_readiness_inspection.v1",
+  "objective_id": "PORTABLE_COMPATIBILITY_READINESS",
+  "verification_kind": "offline_host_side_inspection_only",
+  "target_id": "apollo-v4-sa-phys-1",
+  "registration": {
+    "path": ".atestframework\\host-state\\physical-enablement\\disposition\\registration\\apollo-v4-sa-phys-1.json",
+    "sha256": "6217a81a33a2b53c06f85988e25b92582bbdd8c29c7725ce6b1a9621cc170992",
+    "physical_admission_enabled": false,
+    "status": "operator_confirmed",
+    "network_endpoint": "10.20.20.199:6801",
+    "notes": [
+      "Registered after binding consistency; no verified operational baseline claimed.",
+      "base_port 6801 from AmiGent default + operator acceptance; no network probe.",
+      "O4/O5 unavailable under baseline-only policy."
+    ]
+  },
+  "disposition": {
+    "path": ".atestframework\\host-state\\physical-enablement\\disposition\\targets\\apollo-v4-sa-phys-1.json",
+    "sha256": "cad0659dd533f41703851839a1f45b9975ebc63172b31ceb054818af476d833d",
+    "disposition": "CLEAN",
+    "recovery_verified": false,
+    "operator_confirmed": true,
+    "reason": "host-processing reconciliation of run 44d9f78a-9d54-4207-80fe-9aabf564eee6: sole cause was baseline_map Observed-provenance restriction (correction host-mapping-fix-1); historical SETUP_FAILED result retained; not verified operational baseline; prior incomplete runs: ['44d9f78a-9d54-4207-80fe-9aabf564eee6']"
+  },
+  "assessment": {
+    "contact_disabled_only": true,
+    "requires_recovery_now": false,
+    "clean_does_not_authorise_contact": true,
+    "verdict": "Contact is disabled (physical_admission_enabled=false). Disposition is CLEAN with recovery_verified=false from a historical host-mapping reconciliation; this is not a live hold requiring recovery clearance, but CLEAN alone does not authorise physical Echo contact. Enabling admission and issuing a real session approval remain separate operator authorisations."
+  },
+  "genuine_operator_prerequisites_for_future_live_echo": [
+    "Separate ADR-0012 authorisation for a live common-Echo validation objective (not this offline readiness objective).",
+    "Explicit decision to enable physical admission for apollo-v4-sa-phys-1 (or a successor registration) \u2014 currently false; do not treat CLEAN as enablement.",
+    "Issued real physical session approval under ADR-0011 for ordinary Echo execution (restricted discovery is not Echo authorisation).",
+    "Confirm no concurrent AmiGent clients and site readiness; no production AmiGent upgrade or firewall changes requested here.",
+    "Declare an explicitly measured physical baseline that accounts for any pre-existing dedicated Shell residency without creating another Shell; do not apply ADR-0015."
+  ],
+  "not_required_from_operator_here": [
+    "Repeat Avail/RAM telemetry already obtainable via authorised ADR-0011 bounded discovery.",
+    "Hold clearance or historical recovery (no TAINTED/RECOVERY_REQUIRED disposition on this target)."
+  ]
+}
