@@ -1,0 +1,12 @@
+build==1.6.1
+colorama==0.4.6
+packaging==26.4
+pip==26.1.2
+pyproject_hooks==1.3.3
+isolated_build_setuptools==84.2.1
+source_commit=a086a9b5a4977c431459bdfdd3afa933ca00aafd
+source_tree=922f96bb1a171d532d4a384b2a55cd306a2979c2
+platform=Windows-11-10.0.22631-SP0
+python=3.13.14
+linux_verify_python=3.13.5
+linux_verify_platform=Linux 6.18.33.2-microsoft-standard-WSL2 x86_64

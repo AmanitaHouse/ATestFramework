@@ -1,0 +1,168 @@
+{
+  "framework_commit": "",
+  "ae_commit": "13b38800fb7aeed67776c8e830d244ecccd88b28",
+  "ae_status_before": [
+    "?? artifacts/"
+  ],
+  "platform": "Windows 11",
+  "python": "3.13.14",
+  "wheel_source": "given (--wheel); not rebuilt",
+  "wheel": {
+    "name": "atestframework-0.1.0rc3-py3-none-any.whl",
+    "sha256": "50fe1d97e2ff6f14339bfd54af6de3828a37ddc03932af99b4472fbb49f34ce0"
+  },
+  "framework_import": {
+    "inside_fresh_venv": true,
+    "version": "0.1.0rc3"
+  },
+  "unit_tests": {
+    "returncode": 1,
+    "passed": [
+      "tests/unit/test_consumer_adoption_contracts.py::test_acceptance_requires_verified_emulator_teardown",
+      "tests/unit/test_consumer_adoption_contracts.py::test_ambiguous_parent_ownership_is_refused_before_mutation",
+      "tests/unit/test_consumer_adoption_contracts.py::test_consumer_tools_write_evidence_only_through_write_once_helpers",
+      "tests/unit/test_consumer_adoption_contracts.py::test_durable_retention_failure_keeps_ownership_for_cleanup",
+      "tests/unit/test_consumer_adoption_contracts.py::test_evidence_output_is_write_once_and_refuses_protected_locations",
+      "tests/unit/test_consumer_adoption_contracts.py::test_failed_parent_removal_fails_closed",
+      "tests/unit/test_consumer_adoption_contracts.py::test_legacy_adapter_and_configs_disabled_while_evidence_preserved",
+      "tests/unit/test_consumer_adoption_contracts.py::test_observe_termination_requires_all_ae_tasks_and_shell_absent_and_pmt_closing",
+      "tests/unit/test_consumer_adoption_contracts.py::test_offline_diagnostic_writes_only_a_fresh_diagnostics_directory",
+      "tests/unit/test_consumer_adoption_contracts.py::test_parent_only_acquisition_is_cleaned",
+      "tests/unit/test_consumer_adoption_contracts.py::test_partial_prepare_is_tracked_and_cleaned",
+      "tests/unit/test_consumer_adoption_contracts.py::test_recursive_cleanup_preserves_unowned_unexpected_child",
+      "tests/unit/test_consumer_adoption_contracts.py::test_refused_deletion_of_unowned_path",
+      "tests/unit/test_consumer_adoption_contracts.py::test_session_parent_removed_only_when_created_and_empty",
+      "tests/unit/test_consumer_adoption_contracts.py::test_shutdown_server_refuses_missing_pmt_closing",
+      "tests/unit/test_consumer_adoption_contracts.py::test_shutdown_server_verifies_pmt_closing_and_eof",
+      "tests/unit/test_network_containment.py::test_conflict_detection_rejects_old_any_address_block",
+      "tests/unit/test_network_containment.py::test_evidence_refuses_stale_and_mismatched_bindings",
+      "tests/unit/test_network_containment.py::test_installer_uses_nonloopback_scopes_and_transactional_rollback",
+      "tests/unit/test_network_containment.py::test_otherwise_valid_preflight_cannot_launch_without_contained_ready",
+      "tests/unit/test_network_containment.py::test_primary_status_inactive_accepted_only_for_outbound_allow",
+      "tests/unit/test_network_containment.py::test_probe_plan_uses_only_loopback_and_host_local_address",
+      "tests/unit/test_network_containment.py::test_rule_design_has_no_any_block_over_loopback",
+      "tests/unit/test_network_containment.py::test_run_refuses_binding_changed_since_preflight",
+      "tests/unit/test_network_containment.py::test_run_revalidates_effective_policy_before_managed_session"
+    ],
+    "failed": [
+      "tests/unit/test_consumer_adoption_contracts.py::test_harness_refuses_tainted_target_before_launching_emulator",
+      "tests/unit/test_consumer_adoption_contracts.py::test_installed_framework_verification_checks_pinned_commit"
+    ],
+    "errors": []
+  },
+  "unit_tests_pin_gate_stubbed": {
+    "returncode": 1,
+    "passed": [
+      "tests/unit/test_consumer_adoption_contracts.py::test_acceptance_requires_verified_emulator_teardown",
+      "tests/unit/test_consumer_adoption_contracts.py::test_ambiguous_parent_ownership_is_refused_before_mutation",
+      "tests/unit/test_consumer_adoption_contracts.py::test_consumer_tools_write_evidence_only_through_write_once_helpers",
+      "tests/unit/test_consumer_adoption_contracts.py::test_durable_retention_failure_keeps_ownership_for_cleanup",
+      "tests/unit/test_consumer_adoption_contracts.py::test_evidence_output_is_write_once_and_refuses_protected_locations",
+      "tests/unit/test_consumer_adoption_contracts.py::test_failed_parent_removal_fails_closed",
+      "tests/unit/test_consumer_adoption_contracts.py::test_harness_refuses_tainted_target_before_launching_emulator",
+      "tests/unit/test_consumer_adoption_contracts.py::test_legacy_adapter_and_configs_disabled_while_evidence_preserved",
+      "tests/unit/test_consumer_adoption_contracts.py::test_observe_termination_requires_all_ae_tasks_and_shell_absent_and_pmt_closing",
+      "tests/unit/test_consumer_adoption_contracts.py::test_offline_diagnostic_writes_only_a_fresh_diagnostics_directory",
+      "tests/unit/test_consumer_adoption_contracts.py::test_parent_only_acquisition_is_cleaned",
+      "tests/unit/test_consumer_adoption_contracts.py::test_partial_prepare_is_tracked_and_cleaned",
+      "tests/unit/test_consumer_adoption_contracts.py::test_recursive_cleanup_preserves_unowned_unexpected_child",
+      "tests/unit/test_consumer_adoption_contracts.py::test_refused_deletion_of_unowned_path",
+      "tests/unit/test_consumer_adoption_contracts.py::test_session_parent_removed_only_when_created_and_empty",
+      "tests/unit/test_consumer_adoption_contracts.py::test_shutdown_server_refuses_missing_pmt_closing",
+      "tests/unit/test_consumer_adoption_contracts.py::test_shutdown_server_verifies_pmt_closing_and_eof",
+      "tests/unit/test_network_containment.py::test_conflict_detection_rejects_old_any_address_block",
+      "tests/unit/test_network_containment.py::test_evidence_refuses_stale_and_mismatched_bindings",
+      "tests/unit/test_network_containment.py::test_installer_uses_nonloopback_scopes_and_transactional_rollback",
+      "tests/unit/test_network_containment.py::test_otherwise_valid_preflight_cannot_launch_without_contained_ready",
+      "tests/unit/test_network_containment.py::test_primary_status_inactive_accepted_only_for_outbound_allow",
+      "tests/unit/test_network_containment.py::test_probe_plan_uses_only_loopback_and_host_local_address",
+      "tests/unit/test_network_containment.py::test_rule_design_has_no_any_block_over_loopback",
+      "tests/unit/test_network_containment.py::test_run_refuses_binding_changed_since_preflight",
+      "tests/unit/test_network_containment.py::test_run_revalidates_effective_policy_before_managed_session"
+    ],
+    "failed": [
+      "tests/unit/test_consumer_adoption_contracts.py::test_installed_framework_verification_checks_pinned_commit"
+    ],
+    "errors": [],
+    "note": "only run_ae_lifecycle_adoption._verify_installed_framework stubbed; amigent installed non-editably"
+  },
+  "simulated_suite": {
+    "returncode": 0,
+    "label": "SUITE_PASS",
+    "accounting": {
+      "total": 2,
+      "functional_pass": 2,
+      "functional_fail": 0,
+      "functional_other": 0,
+      "infrastructure_completed": 2,
+      "cleanup_clean": 2,
+      "tainted": 0,
+      "contract_mismatches": 0,
+      "not_executed": 0,
+      "label": "SUITE_PASS",
+      "exit_code": 0
+    },
+    "stderr_tail": [
+      "SUITE_PASS"
+    ]
+  },
+  "protected_evidence": {
+    "roots": [
+      "evidence/adoption",
+      "evidence/review",
+      "evidence/raw",
+      "artifacts"
+    ],
+    "files": 224,
+    "unchanged": true,
+    "manifest_sha256_before": "75ae10f670a1c513d7d0d4b1c038775fe9e729d89f4c8759e80763b97165b866",
+    "manifest_sha256_after": "75ae10f670a1c513d7d0d4b1c038775fe9e729d89f4c8759e80763b97165b866",
+    "changed": []
+  },
+  "dependency_pin": {
+    "before": {
+      "pyproject.toml": {
+        "sha256": "e4eeeefa664f3612456d7b1182ecdee971ae9f7dc6c196dac6d350264e074fab",
+        "commit": "8e54de252c8d9b790f66914f718671d52637111b"
+      },
+      "tools/run_ae_lifecycle_adoption.py": {
+        "sha256": "2f02a54aee828210c9b606a4096371e197bcc1d95f1d96e70b57c86d6b83fece",
+        "commit": "8e54de252c8d9b790f66914f718671d52637111b"
+      },
+      ".venv/lib/python3.13/site-packages/atestframework-0.1.0rc1.dist-info/direct_url.json": {
+        "sha256": "5dbb7a36e9b19209fcdf978d0b11bdda25e49873d3d0e421f5fb2f4f6712139f",
+        "commit": "43efdd771319486e8be4b70942690a7b6ae0a4ec"
+      },
+      ".venv-win/Lib/site-packages/atestframework-0.1.0rc3.dev0.dist-info/direct_url.json": {
+        "sha256": "56cd87e7552e8f442d9b657771058506d5562799b4218c0d909514bce2915560",
+        "commit": "8e54de252c8d9b790f66914f718671d52637111b"
+      }
+    },
+    "after": {
+      "pyproject.toml": {
+        "sha256": "e4eeeefa664f3612456d7b1182ecdee971ae9f7dc6c196dac6d350264e074fab",
+        "commit": "8e54de252c8d9b790f66914f718671d52637111b"
+      },
+      "tools/run_ae_lifecycle_adoption.py": {
+        "sha256": "2f02a54aee828210c9b606a4096371e197bcc1d95f1d96e70b57c86d6b83fece",
+        "commit": "8e54de252c8d9b790f66914f718671d52637111b"
+      },
+      ".venv/lib/python3.13/site-packages/atestframework-0.1.0rc1.dist-info/direct_url.json": {
+        "sha256": "5dbb7a36e9b19209fcdf978d0b11bdda25e49873d3d0e421f5fb2f4f6712139f",
+        "commit": "43efdd771319486e8be4b70942690a7b6ae0a4ec"
+      },
+      ".venv-win/Lib/site-packages/atestframework-0.1.0rc3.dev0.dist-info/direct_url.json": {
+        "sha256": "56cd87e7552e8f442d9b657771058506d5562799b4218c0d909514bce2915560",
+        "commit": "8e54de252c8d9b790f66914f718671d52637111b"
+      }
+    },
+    "unchanged": true
+  },
+  "ae_status_after": [
+    "?? artifacts/"
+  ],
+  "ae_worktree_unchanged": true,
+  "result": "COMPATIBLE_WITH_VERSION_GATE_STUBBED",
+  "disclosure": "ApolloExplorer's adoption harness accepts only its pinned framework commit installed non-editably from version control. This check stubs that version gate (run_ae_lifecycle_adoption._verify_installed_framework), so a compatible result shows only that ApolloExplorer's offline tests and simulated suite work with this wheel. It does not show that ApolloExplorer accepts this build as its pinned dependency, and it is not a claim of unconditional compatibility.",
+  "problems": []
+}
