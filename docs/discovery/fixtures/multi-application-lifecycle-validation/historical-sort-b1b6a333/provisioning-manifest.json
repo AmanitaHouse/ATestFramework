@@ -1,0 +1,31 @@
+{
+  "machine_id": "amigaos31-a4000-multi-sort",
+  "provisioned_at": "2026-12-08T06:39:17Z",
+  "target_root": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-multi-sort",
+  "registry_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\target-registry",
+  "endpoint": "127.0.0.1:16820",
+  "winuae_exe": "D:\\Program Files\\WinUAE\\winuae64.exe",
+  "winuae_sha256": "f3e55700fd811cd543fdfebf6c3221cfaa3d385828f110c6d3eb534c64503123",
+  "uae_config": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-multi-sort\\amigaos31-a4000-multi-sort.uae",
+  "uae_config_sha256": "e0fa383c922dadb0ef3be2177f4f6ebf9eb7d0887a934aba62ebfecc5cab59ff",
+  "rom_path": "D:\\Development\\per\\amiga\\amiga-os-310-a4000.rom",
+  "rom_sha256": "71236ed62c85394a3ad7d0d8d65405bac7a10083e06ba6b82120dacc7a00fe9a",
+  "amigentd_sha256": "6d5f6d0e9e91b37eeb75c1d5fd379781826e587d82bd93fbf414656bd5d8466a",
+  "base_os_digests": {
+    "S/Startup-Sequence": "53cd63067aa9afe1624972280d4644fc29a8c3f7d5c8f75730f60617097a863d",
+    "C/Avail": "8989be3d11118c5a028bdd9179dac4f2e7ebf3ef692a4632b1c9b37fff5c1ccd",
+    "C/Version": "3d9492e2bc4241ecfb3009fa362442766a96c624ff8be27c437558e6290f00c7",
+    "C/Execute": "27c2f578b63857ab5fbe03cdf621d553408cc670b9f07d9988ce224d22b57ecd",
+    "C/LoadWB": "01eebbf8e22d0a7aac94ec1803e0ef0a3f00b6408ccf49cee29a713680c0276d",
+    "C/SetPatch": "c7d3a2371ecd18e2339f09c0579215726e3d89bbeefcd5b8a6fe27bcabf7b862"
+  },
+  "copied_file_count": 363,
+  "excluded_dev_files": [
+    "S/UserStartup",
+    "S/sasc",
+    "WBStartup/StormScreenManager",
+    "WBStartup/StormScreenManager.info"
+  ],
+  "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-multi-sort\\disposition",
+  "prelaunch_verified": true
+}

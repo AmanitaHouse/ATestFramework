@@ -1363,6 +1363,8 @@ class LifecycleRunner:
         for key in (
             "output",
             "rc",
+            "command",
+            "destination_file",
             "paths",
             "owned_paths",
             "allocations",

@@ -738,7 +738,14 @@ def inspect_run_evidence(
     objective_id: str | None = None,
 ) -> tuple[dict, list[str]]:
     """Read-only inspection of one retained run's durable evidence."""
-    from atestframework.amiga_dos_oracle import evaluate_avail_oracle
+    from atestframework.amiga_dos_oracle import (
+        AVAIL_COMMAND_ABSOLUTE,
+        FILE_UTILITY_COMMANDS,
+        FILE_UTILITY_DESTINATION_BY_COMMAND,
+        FILE_UTILITY_EXPECTED_BYTES_BY_COMMAND,
+        evaluate_avail_oracle,
+        evaluate_file_utility_destination,
+    )
     from atestframework.lifecycle import durable_artefacts
     from atestframework.lifecycle.durable_artefacts import (
         DurableRetainedArtefactStore,
@@ -789,6 +796,11 @@ def inspect_run_evidence(
     facts["recorded_command_rc"] = rc if isinstance(rc, int) and not isinstance(rc, bool) else None
     output = exec_payload.get("output")
     facts["recorded_command_output"] = output if isinstance(output, str) else None
+    command = exec_payload.get("command")
+    if not isinstance(command, str) or not command:
+        # Historical Avail evidence omitted explicit command; treat as C:Avail.
+        command = AVAIL_COMMAND_ABSOLUTE
+    facts["recorded_command"] = command
     if facts["recorded_command_rc"] is None:
         problems.append("actual command return code not recorded in 05_execute evidence")
     resources = (exec_payload.get("application_lifecycle") or {}).get("resources") or {}
@@ -798,9 +810,64 @@ def inspect_run_evidence(
     assertions = _load_json(run_dir / "evidence" / "06_assertions.json") or {}
     facts["assertions_passed"] = (assertions.get("payload") or {}).get("passed") is True
 
+    destination = exec_payload.get("destination_file")
+    facts["destination_file"] = destination if isinstance(destination, dict) else None
+
     oracle_ok = False
     oracle_detail = "not evaluated"
-    if facts["recorded_command_rc"] is not None and facts["recorded_command_output"] is not None:
+    workload_oracle = "avail"
+    if command in FILE_UTILITY_COMMANDS:
+        workload_oracle = "file_utility"
+        dest = facts["destination_file"] or {}
+        expected = FILE_UTILITY_EXPECTED_BYTES_BY_COMMAND.get(command)
+        # Prefer durable artefact bytes when present; never invent from destination alone.
+        actual_hex = dest.get("content_digest") if isinstance(dest, dict) else None
+        path = dest.get("path") if isinstance(dest, dict) else None
+        # Reconstruct expected comparison: digest must match sealed expected bytes.
+        import hashlib
+
+        expected_digest = (
+            hashlib.sha256(expected).hexdigest() if expected is not None else None
+        )
+        if not isinstance(dest, dict):
+            oracle_ok = False
+            oracle_detail = "destination_file evidence missing"
+            problems.append("file utility destination evidence missing")
+        elif dest.get("command") not in (None, command):
+            oracle_ok = False
+            oracle_detail = "destination_file command disagrees with execute command"
+            problems.append(oracle_detail)
+        elif path != FILE_UTILITY_DESTINATION_BY_COMMAND.get(command):
+            oracle_ok = False
+            oracle_detail = f"destination path mismatch: {path!r}"
+            problems.append(oracle_detail)
+        elif actual_hex != expected_digest:
+            # Independent oracle: digest of sealed expected vs retained digest.
+            # Do not load observed body as the expected value.
+            oracle_ok = False
+            oracle_detail = (
+                "destination content_digest does not match sealed independent oracle"
+            )
+            problems.append(oracle_detail)
+        else:
+            oracle_ok, oracle_detail = evaluate_file_utility_destination(
+                command,
+                path=path,
+                actual=expected,  # length/path checks; digest already sealed-matched
+                expected=expected,
+                content_digest=actual_hex,
+            )
+            # Digests matched sealed expected; treat body equality as satisfied via digest.
+            if actual_hex == expected_digest and path == FILE_UTILITY_DESTINATION_BY_COMMAND.get(
+                command
+            ):
+                oracle_ok = True
+                oracle_detail = "file utility destination matches independent oracle"
+        facts["file_utility_oracle_ok"] = oracle_ok
+        facts["file_utility_oracle_detail"] = oracle_detail
+        facts["avail_oracle_ok"] = False
+        facts["avail_oracle_detail"] = "not applicable for file utility workload"
+    elif facts["recorded_command_rc"] is not None and facts["recorded_command_output"] is not None:
         oracle_ok, oracle_detail, parsed = evaluate_avail_oracle(
             facts["recorded_command_output"], facts["recorded_command_rc"]
         )
@@ -811,8 +878,18 @@ def inspect_run_evidence(
             if not (7_500_000 <= parsed.fast.maximum <= 8_600_000):
                 oracle_ok = False
                 oracle_detail = f"unexpected Fast Maximum {parsed.fast.maximum}"
-    facts["avail_oracle_ok"] = oracle_ok
-    facts["avail_oracle_detail"] = oracle_detail
+        facts["avail_oracle_ok"] = oracle_ok
+        facts["avail_oracle_detail"] = oracle_detail
+        facts["file_utility_oracle_ok"] = False
+        facts["file_utility_oracle_detail"] = "not applicable for Avail workload"
+    else:
+        facts["avail_oracle_ok"] = False
+        facts["avail_oracle_detail"] = oracle_detail
+        facts["file_utility_oracle_ok"] = False
+        facts["file_utility_oracle_detail"] = "not evaluated"
+    facts["workload_oracle"] = workload_oracle
+    facts["workload_oracle_ok"] = oracle_ok
+    facts["workload_oracle_detail"] = oracle_detail
 
     artefact_dir = disposition_dir / "artefacts" / run_id
     records = []
@@ -1308,10 +1385,17 @@ def assess(summary: dict, *, disposition_dir: Path | None = None) -> dict:
         ),
     )
     rc = facts.get("recorded_command_rc")
+    workload_ok = facts.get("workload_oracle_ok")
+    if workload_ok is None:
+        # Historical Avail-only evidence path.
+        workload_ok = facts.get("avail_oracle_ok") is True
     c.check(
         "actual_command_return_code_recorded",
-        rc == 0 and facts.get("avail_oracle_ok") is True,
-        f"recorded rc={rc}; oracle: {facts.get('avail_oracle_detail', 'not evaluated')}",
+        rc == 0 and workload_ok is True,
+        (
+            f"recorded rc={rc}; workload={facts.get('workload_oracle')}; "
+            f"oracle: {facts.get('workload_oracle_detail') or facts.get('avail_oracle_detail', 'not evaluated')}"
+        ),
     )
 
     record_after = genuine.get("disposition_record_after_primary")

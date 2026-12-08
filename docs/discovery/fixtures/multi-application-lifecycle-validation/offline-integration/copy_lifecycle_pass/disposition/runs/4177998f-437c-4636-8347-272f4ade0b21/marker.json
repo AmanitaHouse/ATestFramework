@@ -1,0 +1,10 @@
+{
+  "run_id": "4177998f-437c-4636-8347-272f4ade0b21",
+  "target_id": "offline-sim-target",
+  "test_id": "amigaos31.multi.copy_lifecycle",
+  "started_at": "2026-12-08T07:03:09.680189+00:00",
+  "status": "completed",
+  "pid": 1836,
+  "holder": "active",
+  "completed_at": "2026-12-08T07:03:09.773245+00:00"
+}

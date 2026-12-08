@@ -1,0 +1,9 @@
+{
+  "name": "assertions",
+  "stage": 6,
+  "payload": {
+    "passed": false,
+    "detail": "file_bytes_equals: RAM:atest/lifecycle-disposable/sorted.txt content mismatch (length 26)"
+  },
+  "note": ""
+}

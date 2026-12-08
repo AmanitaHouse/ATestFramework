@@ -1,0 +1,113 @@
+{
+  "name": "application_lifecycle",
+  "stage": 5,
+  "payload": {
+    "startup": {
+      "completed": true,
+      "observer": "disposable.lifecycle.winuae",
+      "detail": "",
+      "adapter_claimed_ok": true
+    },
+    "readiness": {
+      "completed": true,
+      "observer": "disposable.lifecycle.winuae",
+      "detail": "",
+      "adapter_claimed_ok": true
+    },
+    "execution": {
+      "completed": true,
+      "observer": "disposable.lifecycle.winuae",
+      "detail": "",
+      "adapter_claimed_ok": true
+    },
+    "shutdown": {
+      "completed": true,
+      "observer": "disposable.lifecycle.winuae",
+      "detail": "",
+      "adapter_claimed_ok": true
+    },
+    "reclamation": {
+      "completed": false,
+      "observer": "disposable.lifecycle.winuae",
+      "detail": "pending",
+      "adapter_claimed_ok": false
+    },
+    "target_health": {
+      "observed": true,
+      "healthy": true,
+      "software_failure_detected": false,
+      "software_failure_code": null,
+      "alert_text": "verified_healthy",
+      "observer": "disposable.lifecycle.winuae"
+    },
+    "termination": {
+      "observed": true,
+      "classification": "ORDERLY",
+      "listen_port_open": false,
+      "orderly_shutdown_acknowledged": true,
+      "observer": "disposable.lifecycle.winuae",
+      "detail": "echo_shell_route_mechanism_demo"
+    },
+    "filesystem": {
+      "observed": true,
+      "owned_paths": [
+        "RAM:atest/lifecycle-disposable/",
+        "RAM:atest/lifecycle-disposable/owned-marker",
+        "RAM:atest/lifecycle-disposable/sorted.txt",
+        "RAM:atest/lifecycle-disposable/unsorted.txt"
+      ],
+      "still_present": [
+        "RAM:atest/lifecycle-disposable/"
+      ],
+      "observer": "disposable.lifecycle.winuae"
+    },
+    "resources": {
+      "observed": true,
+      "baseline_free_bytes": 5000000,
+      "final_free_bytes": 5000000,
+      "tolerance_bytes": 64,
+      "observer": "disposable.lifecycle.winuae"
+    },
+    "provenance": "observed",
+    "verification_stage": "execute",
+    "run_id": "ea63de67-3893-45bb-8b3c-f3f563c375b0",
+    "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION",
+    "target_id": "offline-sim-target",
+    "session_id": "offline-sim-session",
+    "session_owned_paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker",
+      "RAM:atest/lifecycle-disposable/sorted.txt",
+      "RAM:atest/lifecycle-disposable/unsorted.txt"
+    ],
+    "observation_artefacts": [
+      {
+        "domain": "target_health",
+        "artefact_id": "art-target_health-3972c1301c1cae83",
+        "content_digest": "9206f57dcb0c2cf4ae74b774fb30fed1b5f7a55d215c0888b9e70cb9b89990a4",
+        "captured_seq": 4
+      },
+      {
+        "domain": "process_termination",
+        "artefact_id": "art-process_termination-19b1d340e1aace42",
+        "content_digest": "34a96362ee93771cd47938e967ff966c43128a6a674454a608e1a24152201d6b",
+        "captured_seq": 5
+      },
+      {
+        "domain": "filesystem",
+        "artefact_id": "art-filesystem-79d61f05bee32a61",
+        "content_digest": "a4b6bad2d8ddd18f82fb5685c1cd2149b97a7ea6e4f57fdf96a8aa4ddac8fdc7",
+        "captured_seq": 6
+      },
+      {
+        "domain": "resources",
+        "artefact_id": "art-resources-70bf562a81996deb",
+        "content_digest": "83c00f583e82e80aeb53ffd03b1e618cdca214aa0e824e5987762cba5dfeff7a",
+        "captured_seq": 7
+      }
+    ],
+    "adapter_declared_success": true,
+    "notes": "Echo Shell-route is an observation-mechanism demonstration; not long-running application lifecycle proof"
+  },
+  "note": ""
+}

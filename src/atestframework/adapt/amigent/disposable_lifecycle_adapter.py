@@ -11,6 +11,7 @@ disposable contact (``fictional=False``).
 
 from __future__ import annotations
 
+import hashlib
 import os
 import time
 from dataclasses import dataclass, field
@@ -57,15 +58,13 @@ from atestframework.adapt.application_ready_baseline import (
 )
 from atestframework.amiga_dos_oracle import (
     AVAIL_COMMAND_ABSOLUTE,
-    COPY_COMMAND_ABSOLUTE,
-    COPY_DEST_PATH,
     DISPOSABLE_LIFECYCLE_SESSION_PATH,
     FILE_UTILITY_COMMANDS,
+    FILE_UTILITY_DESTINATION_BY_COMMAND,
     ORACLE_COMMAND_ABSOLUTE,
-    SORT_COMMAND_ABSOLUTE,
-    SORT_SORTED_PATH,
     evaluate_avail_oracle,
     require_admitted_disposable_lifecycle_command,
+    require_admitted_prepare_write_path,
 )
 from atestframework.lifecycle.application_lifecycle import (
     ApplicationLifecycleEvidence,
@@ -239,6 +238,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     last_avail_report: dict[str, Any] | None = None
     # Destination bytes retrieved after sealed Sort/Copy (for assertions).
     last_file_bytes: dict[str, bytes] = field(default_factory=dict)
+    last_destination_evidence: dict[str, Any] | None = None
     # Measured free_bytes variation vs stage-3 baseline (investigation only).
     last_reclaim_delta_bytes: int | None = None
     # Workspace parent created by this adapter after it was observed absent.
@@ -793,14 +793,19 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                         raise AdapterError(
                             "prepare write requires prior mkdir of the session path"
                         )
-                    path = _norm_file(str(op.args["path"]))
-                    if not (
-                        path.startswith(DISPOSABLE_LIFECYCLE_SESSION_PATH)
-                        and path != DISPOSABLE_LIFECYCLE_SESSION_PATH.rstrip("/")
+                    raw_path = str(op.args.get("path", ""))
+                    try:
+                        path = require_admitted_prepare_write_path(raw_path)
+                    except ValueError as exc:
+                        raise AdapterError(str(exc)) from exc
+                    if path.endswith(_MARKER_NAME) or path == (
+                        DISPOSABLE_LIFECYCLE_SESSION_PATH + _MARKER_NAME
                     ):
                         raise AdapterError(
-                            f"refusing prepare write outside session path: {path}"
+                            f"refusing prepare write that collides with ownership marker: {path}"
                         )
+                    if path in self.owned_paths or path in self.paths:
+                        raise AdapterError(f"refusing duplicate prepare write of {path}")
                     if "data_hex" in op.args:
                         try:
                             data = bytes.fromhex(str(op.args["data_hex"]))
@@ -817,6 +822,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                     try:
                         helpers["put_bytes"](data, path)
                     except Exception as exc:  # noqa: BLE001
+                        # Do not claim ownership or scratch for a failed write.
                         raise AdapterError(
                             f"prepare write failed for {path}: {exc}"
                         ) from exc
@@ -824,6 +830,40 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                     self.owned_paths.add(path)
                     self.allocations[path] = len(data)
                     self.scratch_used_bytes += len(data)
+                    try:
+                        record = self.artefact_store.retain(
+                            domain="filesystem",
+                            payload={
+                                "binding": self._binding_dict(
+                                    VerificationStage.EXECUTE.value
+                                ),
+                                "raw": {
+                                    "event": "fixture_write",
+                                    "path": path,
+                                    "bytes": len(data),
+                                    "content_digest": hashlib.sha256(data).hexdigest(),
+                                    "authorised_op": "write",
+                                    "observed_at": _utc_now(),
+                                    "presence_status": "present",
+                                },
+                                "semantic": {
+                                    "owned_paths": [path],
+                                    "still_present": [path],
+                                },
+                            },
+                        )
+                        self.pending_acquisitions.append(
+                            VerifiedAcquisition(
+                                path=path,
+                                artefact_id=record.artefact_id,
+                                content_digest=record.content_digest,
+                                authorised_op="write",
+                            )
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        raise AdapterError(
+                            f"prepare write evidence retention failed for {path}: {exc}"
+                        ) from exc
                     if diag is not None:
                         diag.light("P4b_after_fixture_write")
                     continue
@@ -1506,37 +1546,29 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         self.last_executed_command = command
         self.last_avail_report = None
         self.last_file_bytes = {}
+        self.last_destination_evidence: dict[str, Any] | None = None
+        dest = FILE_UTILITY_DESTINATION_BY_COMMAND.get(command)
+        if dest is not None:
+            with self._with_helpers() as helpers:
+                self._require_destination_absent(helpers, dest)
         route = self._run_route(command)
         self.last_route = route
         self.last_output = route.normalised_stdout or ""
         self.last_rc = route.rc
-        if route.outcome != "PASS" or not route.oracle_ok or route.rc != 0:
+        route_failed = (
+            route.outcome != "PASS" or not route.oracle_ok or route.rc != 0
+        )
+        if command in FILE_UTILITY_COMMANDS and dest is not None:
+            with self._with_helpers() as helpers:
+                if route_failed:
+                    self._claim_destination_if_present(helpers, dest)
+                else:
+                    self._retrieve_and_own_destination(helpers, dest, command=command)
+        if route_failed:
             raise AdapterError(
                 f"lifecycle workload ({command}) failed: outcome={route.outcome} "
                 f"rc={route.rc} detail={route.oracle_detail}"
             )
-        if command in FILE_UTILITY_COMMANDS:
-            dest = (
-                SORT_SORTED_PATH
-                if command == SORT_COMMAND_ABSOLUTE
-                else COPY_DEST_PATH
-            )
-            with self._with_helpers() as helpers:
-                try:
-                    raw = helpers["read_text"](dest)
-                except Exception as exc:  # noqa: BLE001
-                    raise AdapterError(
-                        f"failed to read utility destination {dest}: {exc}"
-                    ) from exc
-            if isinstance(raw, str):
-                data = raw.encode("iso-8859-1", errors="replace")
-            else:
-                data = bytes(raw)
-            self.last_file_bytes[dest] = data
-            self.paths.add(dest)
-            self.owned_paths.add(dest)
-            self.allocations[dest] = len(data)
-            self.scratch_used_bytes += len(data)
         if command == AVAIL_COMMAND_ABSOLUTE:
             sysinfo_totals: dict[str, int] | None = None
             if self.last_runtime_verification:
@@ -1568,6 +1600,20 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         )
         self.last_reclaim_delta_bytes = abs(res_snap.free_bytes - baseline_free)
 
+        # Include session directory and independently acquired children so runner
+        # ledger reconciliation covers Sort/Copy fixtures and destinations.
+        evidence_owned = tuple(
+            sorted(
+                {
+                    path,
+                    *[
+                        p
+                        for p in self.owned_paths
+                        if p == path or p.startswith(path)
+                    ],
+                }
+            )
+        )
         artefacts = self._retain_observation_set(
             stage=VerificationStage.EXECUTE,
             health_raw=health_raw,
@@ -1580,6 +1626,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             still_present=still,
             baseline_free=baseline_free,
             final_free=res_snap.free_bytes,
+            owned_paths=evidence_owned,
         )
         evidence = self._build_evidence(
             stage=VerificationStage.EXECUTE,
@@ -1594,10 +1641,12 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             shutdown_completed=orderly,
             reclamation_completed=False,
             observer="disposable.lifecycle.winuae",
+            owned_paths_override=evidence_owned,
         )
         self.last_lifecycle_evidence = evidence.to_public_dict()
-        return {
+        out_exec: dict[str, Any] = {
             "phase": "execute",
+            "command": command,
             "output": self.last_output,
             "rc": self.last_rc,
             "application_lifecycle": dict(self.last_lifecycle_evidence),
@@ -1607,6 +1656,137 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "free_bytes": self.free_bytes,
             "durable_artefact_root": str(self.artefact_store.root or ""),
         }
+        if self.last_destination_evidence is not None:
+            out_exec["destination_file"] = dict(self.last_destination_evidence)
+        return out_exec
+
+    def _owned_children_under(self, session_path: str) -> list[str]:
+        """Owned file/marker paths strictly under the session directory."""
+        root = session_path if session_path.endswith("/") else session_path + "/"
+        children = [
+            p
+            for p in sorted(self.owned_paths)
+            if p.startswith(root) and p != session_path
+        ]
+        return children
+
+    def _require_destination_absent(
+        self, helpers: dict[str, Any], dest: str
+    ) -> None:
+        parent = DISPOSABLE_LIFECYCLE_SESSION_PATH.rstrip("/")
+        name = dest.rsplit("/", 1)[-1]
+        try:
+            entries = list(helpers["list_dir"](parent))
+        except Exception as exc:  # noqa: BLE001
+            raise AdapterError(
+                f"cannot verify destination absence for {dest}: {exc}"
+            ) from exc
+        for entry in entries:
+            if isinstance(entry, dict) and str(entry.get("name") or "") == name:
+                raise AdapterError(
+                    f"refusing file utility execution: destination already present {dest}"
+                )
+
+    def _claim_destination_if_present(
+        self, helpers: dict[str, Any], dest: str
+    ) -> None:
+        parent = DISPOSABLE_LIFECYCLE_SESSION_PATH.rstrip("/")
+        name = dest.rsplit("/", 1)[-1]
+        try:
+            entries = list(helpers["list_dir"](parent))
+        except Exception as exc:  # noqa: BLE001
+            raise AdapterError(
+                f"cannot establish destination ownership for {dest}: {exc}"
+            ) from exc
+        present = any(
+            isinstance(entry, dict) and str(entry.get("name") or "") == name
+            for entry in entries
+        )
+        if not present:
+            return
+        size = 0
+        getter = helpers.get("get_bytes")
+        if callable(getter):
+            try:
+                data = getter(dest)
+                size = len(data)
+                self.last_file_bytes[dest] = data
+            except Exception:  # noqa: BLE001
+                size = 0
+        self.paths.add(dest)
+        self.owned_paths.add(dest)
+        self.allocations[dest] = size
+        self.scratch_used_bytes += size
+
+    def _retrieve_and_own_destination(
+        self,
+        helpers: dict[str, Any],
+        dest: str,
+        *,
+        command: str,
+    ) -> None:
+        getter = helpers.get("get_bytes")
+        if not callable(getter):
+            raise AdapterError(
+                f"byte-preserving get_bytes helper required to retrieve {dest}"
+            )
+        try:
+            data = getter(dest)
+        except Exception as exc:  # noqa: BLE001
+            raise AdapterError(
+                f"failed to read utility destination {dest}: {exc}"
+            ) from exc
+        if not isinstance(data, (bytes, bytearray)):
+            raise AdapterError(
+                f"get_bytes for {dest} did not return bytes (refusing text conversion)"
+            )
+        payload = bytes(data)
+        digest = hashlib.sha256(payload).hexdigest()
+        self.last_file_bytes[dest] = payload
+        self.paths.add(dest)
+        self.owned_paths.add(dest)
+        self.allocations[dest] = len(payload)
+        self.scratch_used_bytes += len(payload)
+        binding = self._binding_dict(VerificationStage.EXECUTE.value)
+        record = self.artefact_store.retain(
+            domain="filesystem",
+            payload={
+                "binding": binding,
+                "raw": {
+                    "event": "destination_retrieve",
+                    "path": dest,
+                    "command": command,
+                    "bytes": len(payload),
+                    "content_digest": digest,
+                    "observed_at": _utc_now(),
+                    "presence_status": "present",
+                },
+                "semantic": {
+                    "owned_paths": [dest],
+                    "still_present": [dest],
+                },
+            },
+        )
+        self.last_destination_evidence = {
+            "path": dest,
+            "command": command,
+            "bytes": len(payload),
+            "content_digest": digest,
+            "artefact_id": record.artefact_id,
+            "content_digest_record": record.content_digest,
+            "run_id": binding.get("run_id"),
+            "session_id": binding.get("session_id"),
+            "target_id": binding.get("target_id") or binding.get("machine_id"),
+            "verification_stage": VerificationStage.EXECUTE.value,
+        }
+        self.pending_acquisitions.append(
+            VerifiedAcquisition(
+                path=dest,
+                artefact_id=record.artefact_id,
+                content_digest=record.content_digest,
+                authorised_op="observe_application_lifecycle",
+            )
+        )
 
     def cleanup(self, ops: tuple[Operation, ...]) -> dict[str, Any]:
         diag = self.diagnostic if self.reclamation_diagnostic_active else None
@@ -1649,12 +1829,38 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                             )
                             continue
                         raise CleanupError(f"refusing cleanup of unowned path {path}")
-                    # Delete owned children then directory.
+                    # Delete only independently established run-owned children,
+                    # then the marker, then the directory. Never recurse unknowns.
+                    for child in self._owned_children_under(path):
+                        try:
+                            helpers["delete"](child.rstrip("/"))
+                        except Exception as exc:  # noqa: BLE001
+                            raise CleanupError(
+                                f"owned child {child} retained: {exc}"
+                            ) from exc
+                        self.owned_paths.discard(child)
+                        self.paths.discard(child)
+                        self.scratch_used_bytes = max(
+                            0,
+                            self.scratch_used_bytes
+                            - self.allocations.pop(child, 0),
+                        )
+                        self.last_file_bytes.pop(child, None)
                     marker = path + _MARKER_NAME
-                    try:
-                        helpers["delete"](marker)
-                    except Exception:  # noqa: BLE001
-                        pass
+                    if marker in self.owned_paths:
+                        try:
+                            helpers["delete"](marker)
+                        except Exception as exc:  # noqa: BLE001
+                            raise CleanupError(
+                                f"owned marker {marker} retained: {exc}"
+                            ) from exc
+                        self.owned_paths.discard(marker)
+                        self.paths.discard(marker)
+                        self.scratch_used_bytes = max(
+                            0,
+                            self.scratch_used_bytes
+                            - self.allocations.pop(marker, 0),
+                        )
                     if diag is not None:
                         diag.light("K1_after_marker_delete")
                     try:
@@ -1669,13 +1875,9 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                         ) from exc
                     if diag is not None:
                         diag.light("K2_after_leaf_delete")
-                    self.owned_paths.discard(marker)
                     self.owned_paths.discard(path)
-                    self.paths.discard(marker)
                     self.paths.discard(path)
-                    self.scratch_used_bytes = max(
-                        0, self.scratch_used_bytes - self.allocations.pop(marker, 0)
-                    )
+                    self.allocations.pop(path, None)
             finally:
                 # An owned parent goes only once empty, on every cleanup path.
                 if not self.owned_paths:
@@ -2102,6 +2304,9 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             )
         )
         self.last_reclaim_delta_bytes = abs(res_snap.free_bytes - baseline)
+        # Prefer the runner ledger snapshot. Empty tuple means fully released —
+        # do not fall back to the session path (that falsely claims ownership).
+        evidence_owned = tuple(owned_paths)
         artefacts = self._retain_observation_set(
             stage=VerificationStage.POST_CLEANUP,
             health_raw=health_raw,
@@ -2114,6 +2319,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             still_present=still,
             baseline_free=baseline,
             final_free=res_snap.free_bytes,
+            owned_paths=evidence_owned,
         )
         # Filesystem clean only when absence is confirmed — not on list errors.
         reclaimed_fs = (
@@ -2132,7 +2338,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             shutdown_completed=orderly,
             reclamation_completed=reclaimed_fs,
             observer="disposable.lifecycle.winuae.final",
-            owned_paths_override=owned_paths or (path,),
+            owned_paths_override=evidence_owned,
         )
         return evidence.to_public_dict()
 
@@ -2240,10 +2446,12 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         still_present: tuple[str, ...],
         baseline_free: int,
         final_free: int,
+        owned_paths: tuple[str, ...] | None = None,
     ) -> tuple[ObservationArtefact, ...]:
         stage_v = stage.value
         bind = self._binding_dict(stage_v)
         arts: list[ObservationArtefact] = []
+        fs_owned = list(owned_paths) if owned_paths is not None else [path]
 
         def retain(domain: str, raw: dict[str, Any], semantic: dict[str, Any]) -> None:
             record = self.artefact_store.retain(
@@ -2282,7 +2490,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "filesystem",
             fs_raw,
             {
-                "owned_paths": [path],
+                "owned_paths": fs_owned,
                 "still_present": list(still_present),
             },
         )

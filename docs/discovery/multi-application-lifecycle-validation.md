@@ -2,6 +2,9 @@
 
 Status: **closed unsuccessful for this attempt** (infrastructure
 `SETUP_FAILED` on first workload; second workload not provisioned).
+Independent review: historical Sort preserved; offline prepare/cleanup/oracle
+and DisposableLifecycleAdapter e2e corrections on PR #54; no new live target
+authorised.
 
 ## Identity
 
@@ -43,8 +46,22 @@ targets were unchanged across the Sort attempt. `qualified-3` CLEAN control,
 AE/RRC holds, release tags and the 64-byte tolerance are preserved. No
 firewall, Hyper-V, physical ApolloOS or FreeArgs runtime contact.
 
+## Historical package
+
+Retained Sort evidence and preservation verification:
+[`fixtures/multi-application-lifecycle-validation/historical-sort-b1b6a333/`](fixtures/multi-application-lifecycle-validation/historical-sort-b1b6a333/).
+CLEAN is legitimate: owned workspace acquired; trailing-slash write failed
+before fixture ownership; authorised cleanup emptied owned paths
+(`cleanup_free_bytes=9555040`). Tolerance remains 64. Do not retrospectively
+promote this run to application acceptance.
+
+Simulated offline integration evidence (not live contact):
+[`fixtures/multi-application-lifecycle-validation/offline-integration/`](fixtures/multi-application-lifecycle-validation/offline-integration/).
+
 ## Recommendation
 
-Authorise a successor objective that reuses this offline foundation (with the
-`_norm_file` correction) for two fresh disposable targets, Sort then Copy,
-without retrying the failed `multi-sort` registration as a replacement.
+See
+[`multi-application-lifecycle-validation-successor-proposal.md`](multi-application-lifecycle-validation-successor-proposal.md).
+Authorise a successor objective only after the PR #54 offline/CI gate is
+accepted, for two fresh disposable targets (Sort then Copy), without reusing
+`multi-sort`.

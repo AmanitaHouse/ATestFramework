@@ -54,6 +54,25 @@ FILE_UTILITY_COMMANDS = frozenset(
         COPY_COMMAND_ABSOLUTE,
     }
 )
+# Exact prepare-write paths admitted for MULTI_APPLICATION_LIFECYCLE_VALIDATION.
+ADMITTED_PREPARE_WRITE_PATHS = frozenset(
+    {
+        SORT_UNSORTED_PATH,
+        COPY_SOURCE_PATH,
+    }
+)
+FILE_UTILITY_DESTINATION_BY_COMMAND = {
+    SORT_COMMAND_ABSOLUTE: SORT_SORTED_PATH,
+    COPY_COMMAND_ABSOLUTE: COPY_DEST_PATH,
+}
+FILE_UTILITY_EXPECTED_BYTES_BY_COMMAND = {
+    SORT_COMMAND_ABSOLUTE: SORT_EXPECTED_BYTES,
+    COPY_COMMAND_ABSOLUTE: COPY_FIXTURE_BYTES,
+}
+FILE_UTILITY_SOURCE_BY_COMMAND = {
+    SORT_COMMAND_ABSOLUTE: SORT_UNSORTED_PATH,
+    COPY_COMMAND_ABSOLUTE: COPY_SOURCE_PATH,
+}
 
 ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS = frozenset(
     {
@@ -330,3 +349,55 @@ def evaluate_file_utility_capture(
     ):
         return False, f"capture exceeds ceiling {FILE_UTILITY_CAPTURE_CEILING_BYTES}"
     return True, "file utility rc==0"
+
+
+def require_admitted_prepare_write_path(path: str) -> str:
+    """Admit only exact sealed fixture paths; refuse directory-form or foreign paths."""
+    if not isinstance(path, str) or not path:
+        raise ValueError("prepare write path must be a non-empty string")
+    if path.endswith("/") or "\\" in path or ".." in path or "//" in path:
+        raise ValueError(f"prepare write path form refused: {path!r}")
+    cleaned = path.rstrip("/")
+    if cleaned != path:
+        raise ValueError(f"prepare write path form refused: {path!r}")
+    if cleaned not in ADMITTED_PREPARE_WRITE_PATHS:
+        raise ValueError(
+            f"prepare write path {cleaned!r} is not in admitted allowlist "
+            f"{sorted(ADMITTED_PREPARE_WRITE_PATHS)}"
+        )
+    return cleaned
+
+
+def evaluate_file_utility_destination(
+    command: str,
+    *,
+    path: str | None,
+    actual: bytes | None,
+    expected: bytes | None = None,
+    content_digest: str | None = None,
+) -> tuple[bool, str]:
+    """Independent Sort/Copy destination oracle — never derives expected from actual."""
+    if command not in FILE_UTILITY_COMMANDS:
+        return False, f"command {command!r} is not a sealed file utility"
+    expected_path = FILE_UTILITY_DESTINATION_BY_COMMAND[command]
+    if path != expected_path:
+        return False, f"destination path {path!r} != sealed {expected_path!r}"
+    if actual is None:
+        return False, "destination bytes missing"
+    sealed_expected = FILE_UTILITY_EXPECTED_BYTES_BY_COMMAND[command]
+    if expected is None:
+        expected = sealed_expected
+    elif expected != sealed_expected:
+        return False, "supplied expected bytes disagree with sealed independent oracle"
+    if actual != expected:
+        return False, (
+            f"destination content mismatch at {path}: "
+            f"actual_len={len(actual)} expected_len={len(expected)}"
+        )
+    if content_digest is not None:
+        import hashlib
+
+        digest = hashlib.sha256(actual).hexdigest()
+        if digest != content_digest:
+            return False, "destination content_digest disagrees with retained bytes"
+    return True, "file utility destination matches independent oracle"

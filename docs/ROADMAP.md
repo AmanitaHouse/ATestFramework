@@ -78,7 +78,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
 | **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
-| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — MULTI_APPLICATION_LIFECYCLE_VALIDATION authorised** | ADR-0014 admission delivered; ADR-0015 `qualified-3` `FUNCTIONAL_PASS` control preserved; AE Target A Δ176 TAINTED preserved; upstream FreeArgs PR #15 open; multi-app Sort/Copy offline preparation under way |
+| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress — multi-app Sort held; offline corrections on PR #54** | ADR-0014 admission delivered; ADR-0015 `qualified-3` preserved; AE Target A Δ176 TAINTED preserved; upstream FreeArgs PR #15 open; Sort run `b1b6a333` SETUP_FAILED/CLEAN preserved; offline prepare/cleanup/oracle/e2e gate in progress |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
 
 ---
@@ -594,14 +594,20 @@ ADR-0012; closed unsuccessful for this attempt):**
   path). Teardown verified; disposition CLEAN; evaluator **`REJECTED`**.
   Copy not provisioned (infrastructure stop rule). Record:
   [`discovery/multi-application-lifecycle-validation.md`](discovery/multi-application-lifecycle-validation.md).
-- Follow-up `_norm_file` correction prepared on the review branch; live retry
-  requires a new authorised objective / fresh targets.
-- Upstream FreeArgs PR: WDrijver/ApolloExplorer #15 (`3e59edd`) OPEN.
+- Independent review: preserve Sort `b1b6a333`; correct prepare binding,
+  owned-file cleanup, Sort/Copy acceptance oracles, and mandatory offline
+  DisposableLifecycleAdapter e2e before any successor live attempt. Historical
+  package under
+  `discovery/fixtures/multi-application-lifecycle-validation/historical-sort-b1b6a333/`.
+  Tolerance remains **64**. No new live target authorised by the review.
+- Upstream FreeArgs PR: WDrijver/ApolloExplorer #15 (`3e59edd`) OPEN — leave
+  acceptance to upstream maintainers.
 
 **Remaining in Phase 5:**
-- Authorise successor multi-application live attempt with the prepare-write
-  path fix; isolated-guest onboarding only after separate authorisation;
-  FreeArgs live validation remains deferred.
+- Complete offline/CI gate on PR #54; authorise a **successor** multi-application
+  live objective (fresh targets; do not reuse `multi-sort`) only after explicit
+  operator authorisation; isolated-guest onboarding and FreeArgs live validation
+  remain deferred.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.

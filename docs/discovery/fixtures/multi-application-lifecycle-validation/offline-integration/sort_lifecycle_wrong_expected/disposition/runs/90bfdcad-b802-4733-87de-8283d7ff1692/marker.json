@@ -1,0 +1,10 @@
+{
+  "run_id": "90bfdcad-b802-4733-87de-8283d7ff1692",
+  "target_id": "offline-sim-target",
+  "test_id": "amigaos31.multi.sort_lifecycle_wrong_expected",
+  "started_at": "2026-12-08T07:03:09.810663+00:00",
+  "status": "completed",
+  "pid": 1836,
+  "holder": "active",
+  "completed_at": "2026-12-08T07:03:09.895903+00:00"
+}

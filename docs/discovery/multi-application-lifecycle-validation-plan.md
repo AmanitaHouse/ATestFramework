@@ -1,7 +1,7 @@
 # Multi-application lifecycle validation plan
 
-Status: **authorised bounded execution attempt; offline implementation ready
-for commit/push before provisioning**.
+Status: **live Sort attempt closed (`SETUP_FAILED` / CLEAN); independent review
+corrections under offline-only gate on PR #54; no new live target authorised**.
 
 ## 1. Identity
 

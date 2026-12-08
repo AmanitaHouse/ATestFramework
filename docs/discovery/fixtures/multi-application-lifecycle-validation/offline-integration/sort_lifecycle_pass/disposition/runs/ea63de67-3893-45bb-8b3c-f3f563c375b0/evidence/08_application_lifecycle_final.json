@@ -1,0 +1,118 @@
+{
+  "name": "application_lifecycle_final",
+  "stage": 8,
+  "payload": {
+    "evidence": {
+      "startup": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "readiness": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "execution": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "shutdown": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "reclamation": {
+        "completed": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "",
+        "adapter_claimed_ok": true
+      },
+      "target_health": {
+        "observed": true,
+        "healthy": true,
+        "software_failure_detected": false,
+        "software_failure_code": null,
+        "alert_text": "verified_healthy",
+        "observer": "disposable.lifecycle.winuae.final"
+      },
+      "termination": {
+        "observed": true,
+        "classification": "ORDERLY",
+        "listen_port_open": false,
+        "orderly_shutdown_acknowledged": true,
+        "observer": "disposable.lifecycle.winuae.final",
+        "detail": "echo_shell_route_mechanism_demo"
+      },
+      "filesystem": {
+        "observed": true,
+        "owned_paths": [
+          "RAM:atest/lifecycle-disposable/",
+          "RAM:atest/lifecycle-disposable/sorted.txt",
+          "RAM:atest/lifecycle-disposable/unsorted.txt"
+        ],
+        "still_present": [],
+        "observer": "disposable.lifecycle.winuae.final"
+      },
+      "resources": {
+        "observed": true,
+        "baseline_free_bytes": 5000000,
+        "final_free_bytes": 5000000,
+        "tolerance_bytes": 64,
+        "observer": "disposable.lifecycle.winuae.final"
+      },
+      "provenance": "observed",
+      "verification_stage": "post_cleanup",
+      "run_id": "ea63de67-3893-45bb-8b3c-f3f563c375b0",
+      "objective_id": "MULTI_APPLICATION_LIFECYCLE_VALIDATION",
+      "target_id": "offline-sim-target",
+      "session_id": "offline-sim-session",
+      "session_owned_paths": [
+        "RAM:atest/lifecycle-disposable/",
+        "RAM:atest/lifecycle-disposable/sorted.txt",
+        "RAM:atest/lifecycle-disposable/unsorted.txt"
+      ],
+      "observation_artefacts": [
+        {
+          "domain": "target_health",
+          "artefact_id": "art-target_health-8a5647dcdff401b3",
+          "content_digest": "9ade45025a947d1d31a7eb6db4f85f87bddf803584fdd56026e1d154e0206dae",
+          "captured_seq": 8
+        },
+        {
+          "domain": "process_termination",
+          "artefact_id": "art-process_termination-36c905347df8c467",
+          "content_digest": "d83a4bb12ca5f457c635be4f3b8c47a15d96ca02e1c3c27f4238faa8a11e0a86",
+          "captured_seq": 9
+        },
+        {
+          "domain": "filesystem",
+          "artefact_id": "art-filesystem-0bd058d7d3006c7e",
+          "content_digest": "617125acfae55f73cc58ae66eda6fa0f5cfee317454f3c79a63147aabbcbaf52",
+          "captured_seq": 10
+        },
+        {
+          "domain": "resources",
+          "artefact_id": "art-resources-628d680fdc866880",
+          "content_digest": "8df5d62d94bb2259c3968060d1e750271fb392e826b5e5694c162b660a58d6dc",
+          "captured_seq": 11
+        }
+      ],
+      "adapter_declared_success": true,
+      "notes": "Echo Shell-route is an observation-mechanism demonstration; not long-running application lifecycle proof"
+    },
+    "issues": [],
+    "cleanup_disposition": "CLEAN",
+    "runner_session_owned_paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/sorted.txt",
+      "RAM:atest/lifecycle-disposable/unsorted.txt"
+    ]
+  },
+  "note": ""
+}
