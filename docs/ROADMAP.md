@@ -545,22 +545,29 @@ complete but unsuccessful / demonstration incomplete):**
   separately reported; the qualified result is not generalised beyond the
   demonstrated profile. Preserve `qualified-3` as the successful control.
 
-**Under `APOLLOEXPLORER_QUALIFIED_LIFECYCLE_ACCEPTANCE` (executed 2026-12-08;
-ADR-0012; review PRs open):**
+**Under `APOLLOEXPLORER_QUALIFIED_LIFECYCLE_ACCEPTANCE` (closed 2026-12-08;
+ADR-0012):**
 
-- Fresh target `amigaos31-a4000-ae-1` :16815; framework pin `e05575f`
-  (PR #51); product `d6b8583`; server SHA-256 `a0a164b7…`.
+- Fresh target `amigaos31-a4000-ae-1` :16815; framework at execution `e05575f`;
+  product `d6b8583`; server SHA-256 `a0a164b7…`.
 - Qualification `053ba244` ACCEPT; application `235c6bf4` assertions passed;
   Stage 8 reclaim **FAIL Δ176**; disposition **TAINTED**; teardown verified.
-  Verdict **`DEFECT_DETECTION_DEMONSTRATED`** (not FUNCTIONAL_PASS).
-  Historical `289d6efd` Δ 209728 unreclassified. `qualified-3` preserved.
-- ApolloExplorer PR #3; ATestFramework PR #51 (admission allowlist). Do not
-  merge without authorisation. Recommend a separately bounded product
-  correction objective.
+  Write-once verdict **`DEFECT_DETECTION_DEMONSTRATED`**. Stricter offline
+  reassessment **`REJECTED`**. Product attribution unresolved. Historical
+  `289d6efd` Δ 209728 unreclassified. `qualified-3` preserved.
+- ApolloExplorer PR #3 squash-merged → `main` `8984903` (reviewed head
+  `6a06eab`). Three reassessment evidence deficiencies preserved.
+
+**Under `APOLLOEXPLORER_RESOURCE_RECLAMATION_CORRECTION` (authorised
+2026-12-08; ADR-0012; in progress):**
+
+- Isolated FreeArgs correction vs verified control binary; two fresh
+  disposable targets (A control / B correction); network isolation and
+  offline gates required before launch. Upstream contribution gated.
 
 **Remaining in Phase 5:**
-- Merge review of the ApolloExplorer / admission PRs only after explicit
-  operator authorisation; product correction is a separate objective.
+- Complete the authorised FreeArgs controlled comparison; merge review of
+  resulting focused PRs only after explicit operator authorisation.
 - Cross-target portable compatibility suites exercised across both AmigaOS 3.1
   and ApolloOS, and published release packaging of the `ADR-0014` admission
   capabilities.

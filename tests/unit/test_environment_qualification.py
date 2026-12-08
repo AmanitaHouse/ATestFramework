@@ -123,6 +123,7 @@ def test_grant_never_includes_exec_or_arbitrary_commands():
         "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
         "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
         "APOLLOEXPLORER_QUALIFIED_LIFECYCLE_ACCEPTANCE",
+        "APOLLOEXPLORER_RESOURCE_RECLAMATION_CORRECTION",
     ],
 )
 def test_qualified_objective_grants_qualification_and_application_only_to_that_scope(
@@ -153,13 +154,15 @@ def test_qualified_objective_grants_qualification_and_application_only_to_that_s
 
 def test_apolloexplorer_objective_permits_ae_application_lifecycle_adapter():
     tool = _provisioning_tool()
-    assert tool.permitted_adapters_for_objective(
-        "APOLLOEXPLORER_QUALIFIED_LIFECYCLE_ACCEPTANCE"
-    ) == (
-        "disposable_lifecycle",
-        "confined_echo_shell",
-        "ae_application_lifecycle",
-    )
+    for objective_id in (
+        "APOLLOEXPLORER_QUALIFIED_LIFECYCLE_ACCEPTANCE",
+        "APOLLOEXPLORER_RESOURCE_RECLAMATION_CORRECTION",
+    ):
+        assert tool.permitted_adapters_for_objective(objective_id) == (
+            "disposable_lifecycle",
+            "confined_echo_shell",
+            "ae_application_lifecycle",
+        )
     assert tool.permitted_adapters_for_objective(
         "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION"
     ) == ("disposable_lifecycle", "confined_echo_shell")
