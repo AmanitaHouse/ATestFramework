@@ -391,7 +391,7 @@ def default_rehearsal_identity(
     """Convenient identity for fictional tests; never a live admission."""
     return RehearsalIdentity(
         run_id=run_id,
-        objective_id="QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE",
+        objective_id="QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
         target_id=target_id,
         operating_system=PROFILE_OPERATING_SYSTEM,
         route_id=PROFILE_ROUTE_ID,

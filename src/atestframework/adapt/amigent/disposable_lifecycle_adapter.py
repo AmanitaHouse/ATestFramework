@@ -168,6 +168,32 @@ def _directory_present(list_dir: Any, parent: str, name: str) -> bool:
     return present
 
 
+def _nested_directory_present(list_dir: Any, path: str) -> bool:
+    """Whether directory ``path`` exists, without listing a missing parent.
+
+    Parent absence is established only through a successful listing of the
+    next outer directory (for ``RAM:atest/...``, that begins with ``RAM:``).
+    When a parent is confirmed absent, deeper components are treated as absent
+    without attempting to list the nonexistent parent. Ambiguous or failed
+    listings refuse.
+    """
+    leaf = path.rstrip("/")
+    if ":" not in leaf:
+        raise _OwnershipUnavailable(f"path is not Amiga absolute: {path}")
+    volume, rest = leaf.split(":", 1)
+    parts = [part for part in rest.split("/") if part]
+    if not parts:
+        raise _OwnershipUnavailable(f"cannot assess volume root as nested path: {path}")
+    current = f"{volume}:"
+    for index, part in enumerate(parts):
+        present = _directory_present(list_dir, current, part)
+        if not present:
+            return False
+        if index < len(parts) - 1:
+            current = f"{current}{part}" if current.endswith(":") else f"{current}/{part}"
+    return True
+
+
 @dataclass
 class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     """Live disposable WinUAE adapter for genuine lifecycle acceptance."""
@@ -1518,11 +1544,9 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                             and not self._leaf_created_by_run(path)
                         ):
                             if self.qualification_plan is not None:
-                                leaf = path.rstrip("/")
-                                parent, name = leaf.rsplit("/", 1)
                                 try:
-                                    present = _directory_present(
-                                        helpers["list_dir"], parent, name
+                                    present = _nested_directory_present(
+                                        helpers["list_dir"], path
                                     )
                                 except _OwnershipUnavailable as exc:
                                     raise CleanupError(

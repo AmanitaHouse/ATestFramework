@@ -1,0 +1,293 @@
+{
+  "application_run_id": "cc42b040-cbb5-4e95-b6c4-61999e6acafe",
+  "artefact": {
+    "artefact_id": "art-application_ready_baseline-adbc800d91554131",
+    "content_digest": "4ff6cfbd4df1f929b59823164583ca1c7ddae51334c0c22bbfb9e9340576213e"
+  },
+  "live_baseline_admission": {
+    "free_bytes": 9555040,
+    "markers": {
+      "live_baseline_artefact_id": "art-baseline_observation-db1fd0669bf01575",
+      "live_baseline_content_digest": "e4956b15ee307a0fdf81eb04cf27c5e0544d8bcdba45736b3ca3c1e2dde07394",
+      "live_baseline_observed_at_utc": "2026-12-08T00:21:55Z",
+      "live_baseline_observer": "sysinfo.total_free",
+      "live_baseline_provenance_source": "registered_disposable_current_run",
+      "live_baseline_provenance_tier": "observed",
+      "live_baseline_run_id": "cc42b040-cbb5-4e95-b6c4-61999e6acafe",
+      "live_baseline_session_id": "disposable-amigaos31-a4000-qualified-3-f9e85b978429",
+      "live_baseline_target_id": "amigaos31-a4000-qualified-3",
+      "live_current_run_observation": true
+    },
+    "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
+    "run_id": "cc42b040-cbb5-4e95-b6c4-61999e6acafe",
+    "schema": "atestframework.live_baseline_admission.v1",
+    "session_id": "disposable-amigaos31-a4000-qualified-3-f9e85b978429",
+    "target_id": "amigaos31-a4000-qualified-3"
+  },
+  "qualified_environment_admission": {
+    "cold_baseline": {
+      "chip_free": 2027528,
+      "fast_free": 7528872,
+      "total_free": 9556400
+    },
+    "cold_baseline_provenance": {
+      "free_bytes": 9556400,
+      "markers": {
+        "live_baseline_artefact_id": "art-baseline_observation-ce01fae2de207a03",
+        "live_baseline_content_digest": "78e4cca3deadb17cdeb37825aaa696bd713b650dea24aeee8680fa12e819913b",
+        "live_baseline_observed_at_utc": "2026-12-08T00:18:17Z",
+        "live_baseline_observer": "sysinfo.total_free",
+        "live_baseline_provenance_source": "registered_disposable_current_run",
+        "live_baseline_provenance_tier": "observed",
+        "live_baseline_run_id": "29ae734d-a8ea-43a3-9828-5e3de3425c91",
+        "live_baseline_session_id": "disposable-amigaos31-a4000-qualified-3-f9e85b978429",
+        "live_baseline_target_id": "amigaos31-a4000-qualified-3",
+        "live_current_run_observation": true
+      },
+      "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
+      "run_id": "29ae734d-a8ea-43a3-9828-5e3de3425c91",
+      "schema": "atestframework.live_baseline_admission.v1",
+      "session_id": "disposable-amigaos31-a4000-qualified-3-f9e85b978429",
+      "target_id": "amigaos31-a4000-qualified-3"
+    },
+    "content_digest": "5cf8a8f1b9df272b76ee4b0e9bb211789ad2e983ee7b709b901f63899b76b852",
+    "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+    "qualification_evidence": {
+      "boot_id": "disposable-amigaos31-a4000-qualified-3-f9e85b978429",
+      "content_digest": "34d7e9bdae5397bc6566a5028f1a851386d4b786bf818820bdbc13cef8614f5d",
+      "evidence_id": "29ae734d-a8ea-43a3-9828-5e3de3425c91:qualification",
+      "framework_resources": {
+        "cycles": [
+          {
+            "cycle": 1,
+            "retained_counts": {
+              "framework_cli_slots": 0,
+              "framework_directories": 0,
+              "framework_files": 0,
+              "framework_ports": 0,
+              "framework_tasks": 0,
+              "framework_windows": 0
+            }
+          },
+          {
+            "cycle": 2,
+            "retained_counts": {
+              "framework_cli_slots": 0,
+              "framework_directories": 0,
+              "framework_files": 0,
+              "framework_ports": 0,
+              "framework_tasks": 0,
+              "framework_windows": 0
+            }
+          },
+          {
+            "cycle": 3,
+            "retained_counts": {
+              "framework_cli_slots": 0,
+              "framework_directories": 0,
+              "framework_files": 0,
+              "framework_ports": 0,
+              "framework_tasks": 0,
+              "framework_windows": 0
+            }
+          },
+          {
+            "cycle": 4,
+            "retained_counts": {
+              "framework_cli_slots": 0,
+              "framework_directories": 0,
+              "framework_files": 0,
+              "framework_ports": 0,
+              "framework_tasks": 0,
+              "framework_windows": 0
+            }
+          },
+          {
+            "cycle": 5,
+            "retained_counts": {
+              "framework_cli_slots": 0,
+              "framework_directories": 0,
+              "framework_files": 0,
+              "framework_ports": 0,
+              "framework_tasks": 0,
+              "framework_windows": 0
+            }
+          },
+          {
+            "cycle": 6,
+            "retained_counts": {
+              "framework_cli_slots": 0,
+              "framework_directories": 0,
+              "framework_files": 0,
+              "framework_ports": 0,
+              "framework_tasks": 0,
+              "framework_windows": 0
+            }
+          }
+        ],
+        "failures": [],
+        "independent_of_memory": true,
+        "required_observations": [
+          "framework_files",
+          "framework_directories",
+          "framework_tasks",
+          "framework_ports",
+          "framework_cli_slots",
+          "framework_windows"
+        ],
+        "verdict": "ACCEPT"
+      },
+      "initialisation": {
+        "after_initialisation": {
+          "chip_free": 2026488,
+          "fast_free": 7528552,
+          "total_free": 9555040
+        },
+        "branch": "reference_signature",
+        "classification": "Owner unidentified; stability demonstrated where supported; legitimacy not established.",
+        "cold": {
+          "chip_free": 2027528,
+          "fast_free": 7528872,
+          "total_free": 9556400
+        },
+        "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+        "reference_signature": {
+          "chip_free": 1040,
+          "fast_free": 320,
+          "total_free": 1360
+        },
+        "reference_signature_is_reclaim_allowance": false,
+        "retained": {
+          "chip_free": 1040,
+          "fast_free": 320,
+          "total_free": 1360
+        },
+        "signature_reproducible": true,
+        "tolerance_bytes": 64,
+        "verdict": "ACCEPT",
+        "zero_retention": false
+      },
+      "invalidated": false,
+      "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
+      "operating_system": "AmigaOS 3.1",
+      "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+      "qualification": {
+        "classification": "Owner unidentified; stability demonstrated where supported; legitimacy not established.",
+        "cycles_supplied": 5,
+        "minimum_cycles": 5,
+        "reason": "",
+        "stability": {
+          "cycles": [
+            {
+              "cumulative": {
+                "chip_free": 0,
+                "fast_free": 0,
+                "total_free": 0
+              },
+              "cycle": 1,
+              "per_cycle": {
+                "chip_free": 0,
+                "fast_free": 0,
+                "total_free": 0
+              }
+            },
+            {
+              "cumulative": {
+                "chip_free": 0,
+                "fast_free": 24,
+                "total_free": 24
+              },
+              "cycle": 2,
+              "per_cycle": {
+                "chip_free": 0,
+                "fast_free": 24,
+                "total_free": 24
+              }
+            },
+            {
+              "cumulative": {
+                "chip_free": 0,
+                "fast_free": 0,
+                "total_free": 0
+              },
+              "cycle": 3,
+              "per_cycle": {
+                "chip_free": 0,
+                "fast_free": -24,
+                "total_free": -24
+              }
+            },
+            {
+              "cumulative": {
+                "chip_free": 0,
+                "fast_free": 0,
+                "total_free": 0
+              },
+              "cycle": 4,
+              "per_cycle": {
+                "chip_free": 0,
+                "fast_free": 0,
+                "total_free": 0
+              }
+            },
+            {
+              "cumulative": {
+                "chip_free": 0,
+                "fast_free": 24,
+                "total_free": 24
+              },
+              "cycle": 5,
+              "per_cycle": {
+                "chip_free": 0,
+                "fast_free": 24,
+                "total_free": 24
+              }
+            }
+          ],
+          "cycles_supplied": 5,
+          "failures": [],
+          "minimum_cycles": 5,
+          "statement": "Stability shows repeatability only; it does not show legitimacy.",
+          "tolerance_bytes": 64,
+          "verdict": "STABLE"
+        },
+        "verdict": "ACCEPT"
+      },
+      "route_id": "workbench-execute-command-newshell-avail-endshell",
+      "run_id": "29ae734d-a8ea-43a3-9828-5e3de3425c91",
+      "schema": "atestframework.qualification_evidence.v1",
+      "session_id": "disposable-amigaos31-a4000-qualified-3-f9e85b978429",
+      "target_id": "amigaos31-a4000-qualified-3"
+    },
+    "schema": "atestframework.qualified_environment_admission.v1"
+  },
+  "record": {
+    "boot_id": "disposable-amigaos31-a4000-qualified-3-f9e85b978429",
+    "cold_baseline": {
+      "chip_free": 2027528,
+      "fast_free": 7528872,
+      "total_free": 9556400
+    },
+    "content_digest": "2e5f21575d1f41c57c561d6ff247942618f958d84794ba5bfbbf3a3ac3633696",
+    "established_once": true,
+    "invalidated": false,
+    "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
+    "observation_source": "fresh_live_reading",
+    "observed_at": "2026-12-08T00:21:55Z",
+    "operating_system": "AmigaOS 3.1",
+    "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
+    "qualification_evidence_digest": "34d7e9bdae5397bc6566a5028f1a851386d4b786bf818820bdbc13cef8614f5d",
+    "qualification_evidence_id": "29ae734d-a8ea-43a3-9828-5e3de3425c91:qualification",
+    "reading": {
+      "chip_free": 2026488,
+      "fast_free": 7528552,
+      "total_free": 9555040
+    },
+    "route_id": "workbench-execute-command-newshell-avail-endshell",
+    "run_id": "29ae734d-a8ea-43a3-9828-5e3de3425c91",
+    "schema": "atestframework.application_ready_baseline.v1",
+    "session_id": "disposable-amigaos31-a4000-qualified-3-f9e85b978429",
+    "target_id": "amigaos31-a4000-qualified-3"
+  },
+  "schema": "atestframework.application_ready_baseline_admission.v1"
+}

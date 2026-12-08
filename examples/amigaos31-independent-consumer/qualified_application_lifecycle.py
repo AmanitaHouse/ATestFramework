@@ -47,7 +47,7 @@ from workflow import (  # noqa: E402
     verify_non_editable_dev_wheel_install,
 )
 
-OBJECTIVE = "QUALIFIED_APPLICATION_LIFECYCLE_ACCEPTANCE"
+OBJECTIVE = "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION"
 PLAN = "Q-amigaos31-a4000-workbench-newshell"
 SCHEMA = "atestframework.qualified_application_lifecycle_invocation.v1"
 PREFLIGHT_SCHEMA = "atestframework.qualified_application_lifecycle_preflight.v1"

@@ -1,0 +1,122 @@
+{
+  "name": "execute",
+  "note": "",
+  "payload": {
+    "adapter_declared_success": true,
+    "application_lifecycle": {
+      "adapter_declared_success": true,
+      "execution": {
+        "adapter_claimed_ok": true,
+        "completed": true,
+        "detail": "",
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "filesystem": {
+        "observed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "owned_paths": [
+          "RAM:atest/lifecycle-disposable/"
+        ],
+        "still_present": [
+          "RAM:atest/lifecycle-disposable/"
+        ]
+      },
+      "notes": "Echo Shell-route is an observation-mechanism demonstration; not long-running application lifecycle proof",
+      "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
+      "observation_artefacts": [
+        {
+          "artefact_id": "art-target_health-1f592e26ebb61506",
+          "captured_seq": 4,
+          "content_digest": "0dba7ae53b6d8216f49ac971124dc80b7a5527fc894f6ede7e75b240f26e951a",
+          "domain": "target_health"
+        },
+        {
+          "artefact_id": "art-process_termination-962169686ea9bfcc",
+          "captured_seq": 5,
+          "content_digest": "515806e50897c801556d69f9f1c5dfdb251c7fe777e50383b74d97992223ac4b",
+          "domain": "process_termination"
+        },
+        {
+          "artefact_id": "art-filesystem-f419e55f3a4db8e6",
+          "captured_seq": 6,
+          "content_digest": "66b66e1407863f9eb8ba2c710473003b0e98eb4680712acd2b806ff58801138c",
+          "domain": "filesystem"
+        },
+        {
+          "artefact_id": "art-resources-bb3a3a468f408ece",
+          "captured_seq": 7,
+          "content_digest": "72dd08335938d9de83960855926fd4858a85caa1f533c65dff7b2f14b5c8bf68",
+          "domain": "resources"
+        }
+      ],
+      "provenance": "observed",
+      "readiness": {
+        "adapter_claimed_ok": true,
+        "completed": true,
+        "detail": "",
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "reclamation": {
+        "adapter_claimed_ok": false,
+        "completed": false,
+        "detail": "pending",
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "resources": {
+        "baseline_free_bytes": 9555040,
+        "final_free_bytes": 9554672,
+        "observed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "tolerance_bytes": 64
+      },
+      "run_id": "cc42b040-cbb5-4e95-b6c4-61999e6acafe",
+      "session_id": "disposable-amigaos31-a4000-qualified-3-f9e85b978429",
+      "session_owned_paths": [
+        "RAM:atest/lifecycle-disposable/"
+      ],
+      "shutdown": {
+        "adapter_claimed_ok": true,
+        "completed": true,
+        "detail": "",
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "startup": {
+        "adapter_claimed_ok": true,
+        "completed": true,
+        "detail": "",
+        "observer": "disposable.lifecycle.winuae"
+      },
+      "target_health": {
+        "alert_text": "verified_healthy",
+        "healthy": true,
+        "observed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "software_failure_code": null,
+        "software_failure_detected": false
+      },
+      "target_id": "consumer-amigaos31-qualified-avail-workload",
+      "termination": {
+        "classification": "ORDERLY",
+        "detail": "echo_shell_route_mechanism_demo",
+        "listen_port_open": false,
+        "observed": true,
+        "observer": "disposable.lifecycle.winuae",
+        "orderly_shutdown_acknowledged": true
+      },
+      "verification_stage": "execute"
+    },
+    "free_bytes": 9554672,
+    "output": "Type  Available    In-Use   Maximum   Largest\nchip    2022384     70672   2093056   2021888\nfast    7429536    959072   8388608   7412592\ntotal   9451920   1029744  10481664   7412592",
+    "owned_paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "phase": "execute",
+    "rc": 0
+  },
+  "stage": 5
+}

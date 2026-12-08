@@ -1,0 +1,39 @@
+{
+  "name": "prepare",
+  "note": "",
+  "payload": {
+    "free_bytes": 9555040,
+    "owned_paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "phase": "prepare",
+    "workspace_parent": {
+      "events": [
+        {
+          "event": "acquire",
+          "observed_at": "2026-12-08T00:21:58Z",
+          "outcome": "created_owned",
+          "path": "RAM:atest"
+        }
+      ],
+      "leaf_events": [
+        {
+          "absence_basis": "parent_created_by_run",
+          "event": "acquire",
+          "observed_at": "2026-12-08T00:21:58Z",
+          "outcome": "created_owned",
+          "path": "RAM:atest/lifecycle-disposable"
+        }
+      ],
+      "owned": true,
+      "ownership_unestablished": [],
+      "path": "RAM:atest"
+    }
+  },
+  "stage": 4
+}
