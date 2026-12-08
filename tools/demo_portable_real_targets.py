@@ -149,18 +149,16 @@ def main() -> int:
         print("PORTABLE_REAL_TARGETS_FAIL", flush=True)
         return 1
 
-    # 4) Physical ApolloOS confined Echo (same formal Echo JSON; no EXEC).
+    # 4) Legacy physical/disposable confined Echo self-authorisation is refused.
     physical = _try_physical_echo(report)
     report["physical_apolloos_echo"] = physical
-    if physical.get("attempted") and not physical.get("passed"):
-        report["outcome"] = "PHYSICAL_ECHO_FAIL"
+    disposable_live = _try_disposable_echo(report)
+    report["disposable_amigaos_echo"] = disposable_live
+    if not physical.get("refused_legacy_self_authorisation"):
+        report["outcome"] = "PHYSICAL_ECHO_GATE_MISSING"
         (OUT / "REPORT.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print("PORTABLE_REAL_TARGETS_FAIL", flush=True)
         return 1
-
-    # 5) Disposable live Echo when env provides disposable MCP materials.
-    disposable_live = _try_disposable_echo(report)
-    report["disposable_amigaos_echo"] = disposable_live
 
     report["outcome"] = "PASS"
     report["demonstrated"] = [
@@ -168,11 +166,9 @@ def main() -> int:
         "portable_observe:simulated",
         "portable_observe:disposable_amigaos_observation",
         "echo:simulated",
+        "echo:legacy_physical_self_authorisation_refused",
+        "echo:legacy_disposable_self_authorisation_refused",
     ]
-    if physical.get("passed"):
-        report["demonstrated"].append("echo:physical_apolloos_confined_shell")
-    if disposable_live.get("passed"):
-        report["demonstrated"].append("echo:disposable_amigaos_confined_shell")
     (OUT / "REPORT.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print("PORTABLE_REAL_TARGETS_PASS", flush=True)
     print(f"report={OUT / 'REPORT.json'}", flush=True)
@@ -180,187 +176,65 @@ def main() -> int:
 
 
 def _try_physical_echo(report: dict) -> dict:
-    """Run the same formal Echo JSON against physical ApolloOS if configured."""
-    # On Windows, physical AmiGent session materials live under WSL.
-    if os.name == "nt" and not os.environ.get("ATEST_PHYSICAL_KEY"):
-        import time
-
-        cmd = [
-            "wsl.exe",
-            "-e",
-            "bash",
-            "-lc",
-            "cd /mnt/d/Development/per/ATestFramework && "
-            "export XDG_CONFIG_HOME=/home/ami/.config/atestframework-physical-session && "
-            "python3 tools/_run_physical_echo_cli_demo.py",
-        ]
-        last: dict = {}
-        for attempt in range(1, 3):
-            print("+", " ".join(cmd), f"(attempt {attempt})", flush=True)
-            proc = subprocess.run(cmd, capture_output=True, text=True)
-            print(proc.stdout, end="", flush=True)
-            print(proc.stderr, end="", flush=True)
-            last = {
-                "attempted": True,
-                "via": "wsl",
-                "attempt": attempt,
-                "returncode": proc.returncode,
-                "passed": proc.returncode == 0 and "PHYSICAL_ECHO_PASS" in proc.stdout,
-                "stdout_tail": proc.stdout[-500:],
-            }
-            report["steps"].append(
-                {
-                    "name": f"echo_physical_apolloos_wsl_{attempt}",
-                    "returncode": proc.returncode,
-                    "stdout_tail": proc.stdout[-500:],
-                }
-            )
-            if last["passed"]:
-                return last
-            time.sleep(3)
-        return last
-
-    key_path = os.environ.get("ATEST_PHYSICAL_KEY")
-    amigent_src = os.environ.get("ATEST_PHYSICAL_AMIGENT_SRC")
-    host = os.environ.get("ATEST_PHYSICAL_HOST", "10.20.20.199")
-    port = os.environ.get("ATEST_PHYSICAL_PORT", "6801")
-    roster = os.environ.get("ATEST_PHYSICAL_ROSTER")
-    xdg = os.environ.get("ATEST_PHYSICAL_XDG_CONFIG_HOME")
-    if not key_path or not amigent_src or not roster:
-        # WSL defaults used by prior ADR-0012 Echo close-out.
-        wsl_key = Path("/home/ami/.config/atestframework-physical-session/amigent/key")
-        wsl_ami = Path("/tmp/amigent-areac-c-req3/src")
-        wsl_xdg = Path("/home/ami/.config/atestframework-physical-session")
-        if sys.platform.startswith("linux") and wsl_key.is_file() and wsl_ami.is_dir():
-            key_path = str(wsl_key)
-            amigent_src = str(wsl_ami)
-            roster = os.environ.get(
-                "ATEST_PHYSICAL_ROSTER",
-                "amiga-38581fb312185f6b85f1ab249458af36",
-            )
-            if xdg is None and wsl_xdg.is_dir():
-                xdg = str(wsl_xdg)
-        else:
-            return {
-                "attempted": False,
-                "reason": "physical Echo materials not configured "
-                "(set ATEST_PHYSICAL_KEY/AMIGENT_SRC/ROSTER); "
-                "on WSL run tools/_run_physical_echo_cli_demo.py",
-            }
-
-    key = Path(key_path).read_text(encoding="utf-8").strip()
-    cfg = OUT / "target-physical-apolloos-echo.json"
-    _write_target(
-        cfg,
-        {
-            "adapter": "confined_echo_shell",
-            "target_id": "apollo-v4-sa-phys-1",
-            "adapter_options": {
-                "host": host,
-                "port": int(port),
-                "roster": roster,
-                "key": key,
-                "amigent_src": amigent_src,
-                "environment": "workbench",
-                "objective_authorised": True,
-            },
-        },
+    """Physical Echo via legacy self-authorisation is refused (not attempted)."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from atestframework.portable_echo_compatibility import (
+        refuse_legacy_demo_self_authorisation,
     )
-    env = os.environ.copy()
-    env["AMIGENT_TESTING"] = "1"
-    env["AMIGENT_REQUIRE_TLS"] = "1"
-    env["AMIGENT_TLS"] = "on"
-    env.pop("AMIGENT_READ_ONLY", None)
-    env["AMIGENT_HOST"] = roster
-    env["AMIGENT_KEY"] = key
-    if xdg:
-        env["XDG_CONFIG_HOME"] = xdg
-    step = _run(
-        [
-            *_atest(),
-            "run",
-            str(ECHO_FORMAL),
-            "--target-config",
-            str(cfg),
-            "--state-dir",
-            str(OUT / "echo-physical-apolloos"),
-        ],
-        cwd=ROOT,
-        env=env,
-    )
+
+    decision = refuse_legacy_demo_self_authorisation()
+    refused = {
+        "attempted": False,
+        "refused_legacy_self_authorisation": True,
+        "passed": False,
+        "allowed": decision.allowed,
+        "reason": decision.reason,
+        "note": (
+            "Historical objective_authorised + temporary disposition path is not "
+            "authoritative admission under PORTABLE_COMPATIBILITY_READINESS"
+        ),
+    }
     report["steps"].append(
         {
-            "name": "echo_physical_apolloos",
-            "returncode": step["returncode"],
-            "stderr": step["stderr"][-500:],
+            "name": "echo_physical_apolloos_legacy_refused",
+            "returncode": 2,
+            "reason": decision.reason,
         }
     )
     return {
-        "attempted": True,
-        "returncode": step["returncode"],
-        "passed": step["returncode"] == 0,
+        **refused,
+        "stdout_tail": decision.reason,
+        "returncode": 2,
     }
 
 
 def _try_disposable_echo(report: dict) -> dict:
-    key_path = os.environ.get("ATEST_DISPOSABLE_KEY")
-    amigent_src = os.environ.get("ATEST_DISPOSABLE_AMIGENT_SRC")
-    host = os.environ.get("ATEST_DISPOSABLE_HOST", "127.0.0.1")
-    port = os.environ.get("ATEST_DISPOSABLE_PORT", "16801")
-    roster = os.environ.get("ATEST_DISPOSABLE_ROSTER")
-    if not key_path or not amigent_src or not roster:
-        return {
-            "attempted": False,
-            "reason": "disposable Echo materials not configured / WinUAE MCP not up",
-            "observation_adapter_demonstrated": True,
-        }
-    key = Path(key_path).read_text(encoding="utf-8").strip()
-    cfg = OUT / "target-disposable-amigaos-echo.json"
-    _write_target(
-        cfg,
-        {
-            "adapter": "confined_echo_shell",
-            "target_id": "disposable-amigaos-echo",
-            "adapter_options": {
-                "host": host,
-                "port": int(port),
-                "roster": roster,
-                "key": key,
-                "amigent_src": amigent_src,
-                "environment": "workbench",
-                "objective_authorised": True,
-            },
-        },
+    """Disposable confined Echo without registered_target is refused."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from atestframework.portable_echo_compatibility import (
+        refuse_legacy_demo_self_authorisation,
     )
-    env = os.environ.copy()
-    env["AMIGENT_TESTING"] = "1"
-    env["AMIGENT_HOST"] = roster
-    env["AMIGENT_KEY"] = key
-    step = _run(
-        [
-            *_atest(),
-            "run",
-            str(ECHO_FORMAL),
-            "--target-config",
-            str(cfg),
-            "--state-dir",
-            str(OUT / "echo-disposable-amigaos"),
-        ],
-        cwd=ROOT,
-        env=env,
-    )
+
+    decision = refuse_legacy_demo_self_authorisation()
+    out = {
+        "attempted": False,
+        "refused_legacy_self_authorisation": True,
+        "passed": False,
+        "reason": decision.reason,
+        "observation_adapter_demonstrated": True,
+        "note": (
+            "confined_echo_shell requires registered_target; legacy "
+            "objective_authorised demo path is refused"
+        ),
+    }
     report["steps"].append(
         {
-            "name": "echo_disposable_amigaos",
-            "returncode": step["returncode"],
-            "stderr": step["stderr"][-500:],
+            "name": "echo_disposable_amigaos_legacy_refused",
+            "returncode": 2,
+            "reason": decision.reason,
         }
     )
-    return {
-        "attempted": True,
-        "returncode": step["returncode"],
-        "passed": step["returncode"] == 0,
-    }
+    return out
 
 
 if __name__ == "__main__":

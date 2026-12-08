@@ -73,6 +73,14 @@ class PhysicalEchoShellAdapter:
     scratch_used_bytes: int = 0
     expected_machine_id: str | None = None
     authorised_objective_id: str | None = None
+    # Sealed portable Echo physical binding (PORTABLE_COMPATIBILITY_READINESS).
+    # Non-loopback contact requires a binding that assesses as allowed; offline
+    # helper bindings never authorise live contact.
+    portable_echo_binding: object | None = None
+    # Independent cleanup evidence (bytes / observations). Unconditional True
+    # is refused — see verify_cleanup.
+    independent_cleanup_verified: bool = False
+    independent_cleanup_notes: tuple[str, ...] = ()
 
     # LifecycleRunner binds loopback runs of real-target transports to the
     # registered target's authoritative disposition (ADR-0014).
@@ -97,7 +105,33 @@ class PhysicalEchoShellAdapter:
         self._enforce_loopback_admission(pre_run=True)
 
     def physical_contact_allowed(self) -> bool:
-        return bool(self.objective_authorised and self.confined_echo_shell_route)
+        if not (self.objective_authorised and self.confined_echo_shell_route):
+            return False
+        # DisposableLifecycleAdapter overrides this method entirely.
+        peb = getattr(self, "portable_echo_binding", None)
+        if peb is not None:
+            from atestframework.amiga_dos_oracle import ORACLE_COMMAND_ABSOLUTE
+            from atestframework.portable_echo_compatibility import (
+                assess_portable_echo_physical_admission,
+            )
+
+            expected = self.expected_machine_id or getattr(peb, "target_id", "")
+            decision = assess_portable_echo_physical_admission(
+                binding=peb,  # type: ignore[arg-type]
+                expected_target_id=str(expected),
+                authoritative_disposition_root=getattr(peb, "disposition_root", None),
+                command=ORACLE_COMMAND_ABSOLUTE,
+            )
+            return decision.allowed
+        # Loopback disposable-style use remains gated at contact by
+        # require_registered_disposable_for_loopback.
+        from atestframework.admit.disposable_registry import is_loopback_host
+
+        if is_loopback_host(self.host):
+            return True
+        # Non-loopback physical Echo without sealed portable binding: refuse.
+        # Legacy demo self-authorisation is not authoritative admission.
+        return False
 
     def probe_capabilities(self) -> CapabilitySet:
         caps = {"obs.amiga_dos_command", "sim.baseline"}
@@ -253,7 +287,16 @@ class PhysicalEchoShellAdapter:
         )
 
     def verify_cleanup(self, baseline: BaselineSnapshot) -> tuple[bool, list[str]]:
-        return True, []
+        # Unconditional success is not independent cleanup evidence
+        # (PORTABLE_COMPATIBILITY_READINESS). DisposableLifecycleAdapter
+        # overrides with real reclaim verification.
+        _ = baseline
+        if self.independent_cleanup_verified:
+            return True, list(self.independent_cleanup_notes)
+        return False, [
+            "independent cleanup evidence required; unconditional adapter "
+            "verify_cleanup success is not sufficient"
+        ]
 
     def transfer_ok(self) -> bool:
         return True
