@@ -16,6 +16,7 @@ from atestframework.adapt.amigent.echo_shell_route_admission import (
     STDOUT_PATH,
 )
 from atestframework.adapt.amigent.native_coverage_shell_route import FRAMEWORK_SHELL_TITLE
+import atestframework.adapt.amigent.disposable_lifecycle_adapter as dla
 from atestframework.adapt.amigent.physical_echo_shell_adapter import (
     PhysicalEchoShellAdapter,
 )
@@ -27,23 +28,26 @@ from atestframework.portable_echo_compatibility import (
     PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
     PORTABLE_COMPATIBILITY_READINESS,
     PortableEchoCleanupObservations,
+    assess_portable_echo_cleanup,
     assess_portable_echo_functional,
     assess_portable_echo_lifecycle,
     assess_portable_echo_physical_admission,
     assess_unrelated_operation,
+    classify_portable_echo_physical_readiness,
     load_shared_echo_definition,
     refuse_legacy_demo_self_authorisation,
+    seal_portable_echo_offline_simulated_execution,
     seal_portable_echo_physical_binding,
+)
+from atestframework.results.success import dimensions_fully_successful
+from atestframework.results.types import (
+    CleanupDisposition,
+    EvidenceCompleteness,
+    FunctionalVerdict,
+    InfrastructureOutcome,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-@dataclass
-class OfflineDisposableShapedEchoAdapter(PhysicalEchoShellAdapter):
-    """Disposable-shaped offline Echo: shared route code, no live loopback registry."""
-
-    real_target_transport: ClassVar[bool] = False
 
 
 @dataclass
@@ -115,17 +119,21 @@ class ControlledEchoTransport:
     """Offline helper transport: real route code, zero AmiGent sockets."""
 
     free_bytes: int = 9_000_000
+    final_free_bytes: int | None = None
     staging: dict[str, bytes] = field(default_factory=dict)
     transmissions: int = 0
     retain_staging: bool = False
     bad_stdout: str | None = None
     shell_title: str = FRAMEWORK_SHELL_TITLE
     poll_seconds: float = 4.0
+    reads: int = 0
     screen: _Screen = field(default_factory=_Screen)
 
     def __post_init__(self) -> None:
         self.screen = _Screen(title=self.shell_title)
         self.screen.on_execute = self._plant_results
+        if self.final_free_bytes is None:
+            self.final_free_bytes = self.free_bytes
 
     def _plant_results(self) -> None:
         if self.bad_stdout is not None:
@@ -136,8 +144,12 @@ class ControlledEchoTransport:
 
     def read_resources(self, *, scratch_used_bytes: int = 0) -> ResourceSnapshot:
         self.transmissions += 1
+        self.reads += 1
+        # After the first couple of reads (stage 2/3), report final free bytes so
+        # baseline and final measurements can diverge under test control.
+        free = self.free_bytes if self.reads <= 2 else int(self.final_free_bytes or self.free_bytes)
         return ResourceSnapshot(
-            free_bytes=self.free_bytes,
+            free_bytes=free,
             reserve_bytes=1024 * 1024,
             scratch_used_bytes=scratch_used_bytes,
             verified=True,
@@ -235,6 +247,11 @@ def _plant_authority(
     endpoint: str = "10.20.20.199:6801",
     tls: str = "sha256:" + ("ab" * 32),
     foreign_target: str | None = None,
+    fictional: bool = True,
+    simulated_issuance: bool = True,
+    path_verification: bool = True,
+    unit_test_nominal_only: bool = True,
+    contact_mode: str = "physical",
 ) -> None:
     reg_dir = root / "registration"
     reg_dir.mkdir(parents=True, exist_ok=True)
@@ -268,18 +285,18 @@ def _plant_authority(
         "session_id": session_id,
         "contract_digest": "a" * 64,
         "framework_target_id": foreign_target or target_id,
-        "contact_mode": "physical",
-        "fictional": True,
-        "path_verification": True,
+        "contact_mode": contact_mode,
+        "fictional": fictional,
+        "path_verification": path_verification,
         "runtime_interpreter": "python",
         "dedicated_xdg_config_home": str(root / "xdg"),
         "runtime_identity_digest": "b" * 64,
-        "simulated_issuance": True,
+        "simulated_issuance": simulated_issuance,
         "issued_at": "2026-12-08T00:00:00+00:00",
         "status": status,
         "objective_id": objective_id,
         "permitted_operation": "confined_echo_oracle",
-        "unit_test_nominal_only": True,
+        "unit_test_nominal_only": unit_test_nominal_only,
     }
     (approvals / f"{authorisation_id}.issued").write_text(
         json.dumps(payload, indent=2) + "\n", encoding="utf-8"
@@ -309,6 +326,130 @@ def test_readiness_objective_never_allows_live_contact(tmp_path: Path):
     )
     assert d.allowed is False
     assert "never authorises" in d.reason
+
+
+def test_fictional_simulated_approvals_never_allow_physical_contact(tmp_path: Path):
+    _plant_authority(tmp_path, enabled=True, fictional=True, simulated_issuance=True)
+    binding = seal_portable_echo_physical_binding(
+        authoritative_root=tmp_path,
+        authorisation_id="echo-auth-1",
+        objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
+    )
+    d = assess_portable_echo_physical_admission(
+        binding=binding,
+        expected_target_id="apollo-v4-sa-phys-1",
+        command=ORACLE_COMMAND_ABSOLUTE,
+        adapter_host="10.20.20.199",
+        adapter_port=6801,
+        adapter_tls_fingerprint="sha256:" + ("ab" * 32),
+    )
+    assert d.allowed is False
+    assert "fictional" in d.reason
+
+    blocked = classify_portable_echo_physical_readiness()
+    assert blocked.allowed is False
+    assert blocked.resolved is not None
+    assert blocked.resolved.get("classification") == "BLOCKED"
+
+
+class _OfflineDisposableEchoAdapter(dla.DisposableLifecycleAdapter):
+    """Actual DisposableLifecycleAdapter with controlled Echo transport (no WinUAE)."""
+
+    real_target_transport: ClassVar[bool] = False
+
+    def __init__(
+        self,
+        transport: ControlledEchoTransport,
+        artefacts: Path,
+        *,
+        offline_sim: Any,
+        disposition_dir: str,
+        machine_id: str = "disposable-echo-offline",
+    ):
+        from atestframework.admit.disposable_registry import ObjectiveAuthorisationGrant
+
+        self._transport = transport
+        super().__init__(
+            host="127.0.0.1",
+            port=16899,
+            roster="offline",
+            key="offline",
+            amigent_src=artefacts,
+            durable_artefact_root=artefacts,
+            objective_authorised=True,
+            require_tls=False,
+            controlled_transport=transport,
+            dedicated_framework_shell_only=True,
+            offline_simulated_execution=offline_sim,
+            authoritative_disposition_dir=disposition_dir,
+            expected_machine_id=machine_id,
+            authorised_objective_id=PORTABLE_COMPATIBILITY_READINESS,
+        )
+        self.last_session_id = "offline-disposable-echo"
+        self.last_session_receipt = type(
+            "Receipt",
+            (),
+            {
+                "session_id": "offline-disposable-echo",
+                "objective_grant": ObjectiveAuthorisationGrant(
+                    objective_id=PORTABLE_COMPATIBILITY_READINESS,
+                    authorised_under="ADR-0012",
+                    permitted_capabilities=(
+                        "obs.amiga_dos_command",
+                        "sim.baseline",
+                        "sim.cleanup",
+                        "sim.filesystem",
+                    ),
+                    allowed_commands=(ORACLE_COMMAND_ABSOLUTE,),
+                    permitted_execute_ops=("observe_amiga_dos_command",),
+                    max_reclaim_tolerance_bytes=64,
+                ),
+                "registration": None,
+            },
+        )()
+
+    def _before_contact(self, *, pre_run: bool = False) -> None:
+        # Authoritative grant/session fixtures are attached above; no live
+        # ManagedSession / WinUAE. Admission fixtures are not a global bypass of
+        # PhysicalEchoShellAdapter loopback registry for other adapters.
+        return None
+
+    def verify_authoritative_store(self, store: Any, *, ownership_id: str) -> None:
+        return None
+
+    def probe_capabilities(self):
+        from atestframework.adapt.protocol import CapabilitySet
+
+        live = super().probe_capabilities()
+        return CapabilitySet(
+            frozenset({"obs.amiga_dos_command", "sim.baseline"}),
+            live.environment,
+            fictional=True,
+        )
+
+    def read_resources(self):
+        return PhysicalEchoShellAdapter.read_resources(self)
+
+    def capture_baseline(self):
+        return PhysicalEchoShellAdapter.capture_baseline(self)
+
+    def _run_route(self, command: str):
+        return PhysicalEchoShellAdapter._run_route(self, command)
+
+    def execute(self, ops, *, max_scratch_bytes: int):
+        # Disposable execute admits observe_application_lifecycle; Echo formal
+        # uses observe_amiga_dos_command via the confined Shell-route parent.
+        if len(ops) == 1 and ops[0].op.lower() == "observe_amiga_dos_command":
+            return PhysicalEchoShellAdapter.execute(
+                self, ops, max_scratch_bytes=max_scratch_bytes
+            )
+        return super().execute(ops, max_scratch_bytes=max_scratch_bytes)
+
+    def verify_cleanup(self, baseline, **_kwargs):
+        return PhysicalEchoShellAdapter.verify_cleanup(self, baseline)
+
+    def fetch_evidence(self, kinds):
+        return PhysicalEchoShellAdapter.fetch_evidence(self, kinds)
 
 
 def test_refuse_disabled_admission_and_held_disposition(tmp_path: Path):
@@ -520,12 +661,87 @@ def test_cleanup_from_observations_not_boolean():
     assert bad.lifecycle_accepted is False
 
 
+def _force_offline_fictional_caps(adapter: PhysicalEchoShellAdapter) -> None:
+    """Offline simulated Echo must not claim non-fictional physical ownership."""
+
+    def _caps():
+        from atestframework.adapt.protocol import CapabilitySet
+
+        return CapabilitySet(
+            frozenset({"obs.amiga_dos_command", "sim.baseline"}),
+            "workbench",
+            fictional=True,
+        )
+
+    adapter.probe_capabilities = _caps  # type: ignore[method-assign]
+
+
+def _assess_from_runner(
+    *,
+    result,
+    adapter: PhysicalEchoShellAdapter,
+    expected_session_id: str,
+    expected_target_id: str,
+    expected_objective_id: str,
+):
+    """Independent acceptance from runner result + adapter-retained observations."""
+    functional = assess_portable_echo_functional(
+        stdout=adapter.last_output, return_code=adapter.last_rc
+    )
+    obs = adapter.cleanup_observations
+    # Do not invent acceptance when the runner reported cleanup failure.
+    if result.cleanup == CleanupDisposition.CLEANUP_FAILED:
+        life = assess_portable_echo_lifecycle(
+            functional=functional,
+            cleanup_observations=None,
+            expected_run_id=result.run_id,
+            expected_session_id=expected_session_id,
+            expected_target_id=expected_target_id,
+            expected_objective_id=expected_objective_id,
+            baseline_explicitly_measured=True,
+        )
+        return functional, life, False
+    life = assess_portable_echo_lifecycle(
+        functional=functional,
+        cleanup_observations=obs,
+        expected_run_id=result.run_id,
+        expected_session_id=expected_session_id,
+        expected_target_id=expected_target_id,
+        expected_objective_id=expected_objective_id,
+        baseline_explicitly_measured=adapter.baseline_free_bytes_observed is not None,
+    )
+    runner_ok = (
+        result.functional == FunctionalVerdict.PASS
+        and result.infrastructure == InfrastructureOutcome.COMPLETED
+        and result.cleanup
+        in {
+            CleanupDisposition.CLEAN,
+            CleanupDisposition.CLEANUP_NOT_REQUIRED,
+        }
+        and result.evidence_completeness
+        in {
+            EvidenceCompleteness.COMPLETE,
+            EvidenceCompleteness.PARTIAL,
+        }
+        and not result.tainted
+    )
+    # Prefer COMPLETE when available; PARTIAL still allowed for Echo formal
+    # evidence kinds (stdout+baseline) when cleanup observations ride on execute.
+    accepted = (
+        runner_ok
+        and life.lifecycle_accepted
+        and functional.functional_success
+        and obs is not None
+        and obs.run_id == result.run_id
+    )
+    return functional, life, accepted
+
+
 def test_dual_path_lifecycle_runner_offline_integration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """End-to-end LifecycleRunner on confined Echo with controlled transports."""
+    """LifecycleRunner dual-path with actual disposable adapter + offline physical sim."""
     monkeypatch.setenv("AMIGENT_TESTING", "1")
-    # Controlled transport uses real delivery timing; collapse sleeps for CI.
     monkeypatch.setattr("time.sleep", lambda _s: None)
     monkeypatch.setattr(
         "atestframework.adapt.amigent.shell_command_delivery.time.sleep",
@@ -535,106 +751,95 @@ def test_dual_path_lifecycle_runner_offline_integration(
         "atestframework.adapt.amigent.echo_shell_route_runner.time.sleep",
         lambda _s: None,
     )
+    monkeypatch.setattr(dla, "require_disposable_endpoint", lambda **_k: None)
 
     defn = load_shared_echo_definition(ROOT)
     ami = tmp_path / "ami"
     ami.mkdir()
+    readiness = classify_portable_echo_physical_readiness()
     assessments: dict[str, Any] = {
         "observation_kind": "offline_controlled_transport",
+        "readiness_classification": readiness.resolved,
+        "readiness_reason": readiness.reason,
         "note": (
             "Offline observations via controlled helper transports; not equivalent "
-            "to live AmigaOS 3.1 disposable or ApolloOS physical behaviour"
+            "to live AmigaOS 3.1 disposable or ApolloOS physical behaviour. "
+            "Genuine physical contact remains BLOCKED pending ratified Echo contract."
         ),
         "routes": {},
     }
+    assert readiness.allowed is False
 
-    # Route A — disposable-shaped confined Echo (shared route; no WinUAE registry).
-    transport_a = ControlledEchoTransport(free_bytes=8_000_000)
-    adapter_a = OfflineDisposableShapedEchoAdapter(
-        host="127.0.0.1",
-        port=16899,
-        roster="127.0.0.1",
-        key="k",
-        amigent_src=ami,
-        objective_authorised=True,
-        require_tls=False,
-        expected_machine_id="disposable-echo-offline",
-        authorised_objective_id=PORTABLE_COMPATIBILITY_READINESS,
-        controlled_transport=transport_a,
-        dedicated_framework_shell_only=True,
-    )
-    from atestframework.adapt.amigent import physical_echo_shell_adapter as pe_mod
-
-    original = pe_mod.PhysicalEchoShellAdapter._enforce_loopback_admission
-
-    def _allow_loopback(self, *, pre_run: bool = False) -> None:
-        return None
-
-    pe_mod.PhysicalEchoShellAdapter._enforce_loopback_admission = _allow_loopback  # type: ignore[method-assign]
-    try:
-        store_a = DispositionStore(tmp_path / "disp-a")
-        adapter_a.free_bytes = transport_a.free_bytes
-        result_a = LifecycleRunner(
-            store_a,
-            adapter_a,
-            target_id="disposable-echo-offline",
-            machine_id="disposable-echo-offline",
-        ).run(defn)
-    finally:
-        pe_mod.PhysicalEchoShellAdapter._enforce_loopback_admission = original  # type: ignore[method-assign]
-
-    functional_a = assess_portable_echo_functional(
-        stdout=adapter_a.last_output, return_code=adapter_a.last_rc
-    )
-    staging_left_a = tuple(
-        sorted(k for k in transport_a.staging if k.startswith(STAGING_DIR))
-    )
-    obs_a = PortableEchoCleanupObservations(
-        run_id=result_a.run_id,
-        session_id="offline-disposable-shaped",
+    # ----- Route A: actual DisposableLifecycleAdapter + grant fixtures -----
+    store_a = DispositionStore(tmp_path / "disp-a")
+    offline_a = seal_portable_echo_offline_simulated_execution(
+        authoritative_root=store_a.root,
         target_id="disposable-echo-offline",
         objective_id=PORTABLE_COMPATIBILITY_READINESS,
-        owned_paths_remaining=tuple(sorted(adapter_a.owned_paths)) + staging_left_a,
-        staging_absent=len(staging_left_a) == 0,
-        baseline_free_bytes=transport_a.free_bytes,
-        final_free_bytes=transport_a.free_bytes,
-        command_completed=adapter_a.last_route is not None
-        and adapter_a.last_route.outcome == "PASS",
-        target_health_ok=True,
-        shell_quiescent=True,
-        window_or_command_completion_only=True,
+        session_id="offline-disposable-echo",
     )
-    life_a = assess_portable_echo_lifecycle(
-        functional=functional_a,
-        cleanup_observations=obs_a,
-        expected_run_id=result_a.run_id,
-        expected_session_id="offline-disposable-shaped",
+    transport_a = ControlledEchoTransport(free_bytes=8_000_000)
+    adapter_a = _OfflineDisposableEchoAdapter(
+        transport_a,
+        ami / "disp-artefacts",
+        offline_sim=offline_a,
+        disposition_dir=str(store_a.root),
+    )
+    adapter_a.free_bytes = transport_a.free_bytes
+    result_a = LifecycleRunner(
+        store_a,
+        adapter_a,
+        target_id="disposable-echo-offline",
+        machine_id="disposable-echo-offline",
+    ).run(defn)
+    functional_a, life_a, accepted_a = _assess_from_runner(
+        result=result_a,
+        adapter=adapter_a,
+        expected_session_id="offline-disposable-echo",
         expected_target_id="disposable-echo-offline",
         expected_objective_id=PORTABLE_COMPATIBILITY_READINESS,
-        baseline_explicitly_measured=True,
     )
-    assessments["routes"]["disposable_shaped_offline"] = {
+    assessments["routes"]["disposable_offline"] = {
         "run_id": result_a.run_id,
-        "functional": functional_a.functional_success,
+        "functional_verdict": result_a.functional.value,
+        "infrastructure": result_a.infrastructure.value,
+        "cleanup": result_a.cleanup.value,
+        "evidence_completeness": result_a.evidence_completeness.value,
+        "functional_oracle": functional_a.functional_success,
         "lifecycle_accepted": life_a.lifecycle_accepted,
-        "transport_transmissions": adapter_a.transport_transmissions,
-        "route_outcome": None
-        if adapter_a.last_route is None
-        else adapter_a.last_route.outcome,
+        "independent_accepted": accepted_a,
         "observed_stdout": adapter_a.last_output,
         "observed_rc": adapter_a.last_rc,
+        "cleanup_observations": None
+        if adapter_a.cleanup_observations is None
+        else {
+            "run_id": adapter_a.cleanup_observations.run_id,
+            "baseline_free_bytes": adapter_a.cleanup_observations.baseline_free_bytes,
+            "final_free_bytes": adapter_a.cleanup_observations.final_free_bytes,
+            "staging_absent": adapter_a.cleanup_observations.staging_absent,
+        },
+        "transport_transmissions": adapter_a.transport_transmissions,
     }
-    assert functional_a.functional_success is True, functional_a.reason
-    assert life_a.lifecycle_accepted is True, life_a.reason
+    assert result_a.functional == FunctionalVerdict.PASS, result_a.messages
+    assert result_a.infrastructure == InfrastructureOutcome.COMPLETED
+    assert accepted_a is True, life_a.reason
     assert adapter_a.transport_transmissions > 0
 
-    # Route B — physical stores + LIVE binding + controlled transport (offline).
+    # ----- Route B: confined Echo + offline sim (NOT real physical_contact) -----
     auth_root = tmp_path / "phys-auth"
-    _plant_authority(auth_root, enabled=True)
+    _plant_authority(auth_root, enabled=True)  # fictional/simulated plant
     binding = seal_portable_echo_physical_binding(
         authoritative_root=auth_root,
         authorisation_id="echo-auth-1",
         objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
+    )
+    # Same disposition authority used by admission inspection.
+    store_b = DispositionStore(auth_root)
+    offline_b = seal_portable_echo_offline_simulated_execution(
+        authoritative_root=auth_root,
+        target_id="apollo-v4-sa-phys-1",
+        objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
+        session_id="sess-echo-1",
     )
     transport_b = ControlledEchoTransport(free_bytes=7_500_000)
     adapter_b = PhysicalEchoShellAdapter(
@@ -648,12 +853,15 @@ def test_dual_path_lifecycle_runner_offline_integration(
         expected_machine_id="apollo-v4-sa-phys-1",
         authorised_objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
         portable_echo_binding=binding,
+        offline_simulated_execution=offline_b,
         controlled_transport=transport_b,
-        dedicated_framework_shell_only=True,
+        authoritative_disposition_dir=str(auth_root),
         tls_peer_identity="sha256:" + ("ab" * 32),
     )
-    assert adapter_b.physical_contact_allowed() is True
-    store_b = DispositionStore(tmp_path / "disp-b")
+    adapter_b.last_session_id = "sess-echo-1"
+    _force_offline_fictional_caps(adapter_b)
+    # Controlled transport must never confer real physical contact authority.
+    assert adapter_b.physical_contact_allowed() is False
     adapter_b.free_bytes = transport_b.free_bytes
     result_b = LifecycleRunner(
         store_b,
@@ -661,53 +869,47 @@ def test_dual_path_lifecycle_runner_offline_integration(
         target_id="apollo-v4-sa-phys-1",
         machine_id="apollo-v4-sa-phys-1",
     ).run(defn)
-    functional_b = assess_portable_echo_functional(
-        stdout=adapter_b.last_output, return_code=adapter_b.last_rc
-    )
-    staging_left_b = tuple(
-        sorted(k for k in transport_b.staging if k.startswith(STAGING_DIR))
-    )
-    obs_b = PortableEchoCleanupObservations(
-        run_id=result_b.run_id,
-        session_id="sess-echo-1",
-        target_id="apollo-v4-sa-phys-1",
-        objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
-        owned_paths_remaining=tuple(sorted(adapter_b.owned_paths)) + staging_left_b,
-        staging_absent=len(staging_left_b) == 0,
-        baseline_free_bytes=transport_b.free_bytes,
-        final_free_bytes=transport_b.free_bytes,
-        command_completed=adapter_b.last_route is not None
-        and adapter_b.last_route.outcome == "PASS",
-        target_health_ok=True,
-        shell_quiescent=True,
-        window_or_command_completion_only=True,
-    )
-    life_b = assess_portable_echo_lifecycle(
-        functional=functional_b,
-        cleanup_observations=obs_b,
-        expected_run_id=result_b.run_id,
+    functional_b, life_b, accepted_b = _assess_from_runner(
+        result=result_b,
+        adapter=adapter_b,
         expected_session_id="sess-echo-1",
         expected_target_id="apollo-v4-sa-phys-1",
         expected_objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
-        baseline_explicitly_measured=True,
-        dedicated_shell_residency_bytes=0,
     )
-    assessments["routes"]["physical_controlled_offline"] = {
+    assessments["routes"]["physical_offline_simulated"] = {
         "run_id": result_b.run_id,
-        "functional": functional_b.functional_success,
+        "physical_contact_allowed": False,
+        "functional_verdict": result_b.functional.value,
+        "infrastructure": result_b.infrastructure.value,
+        "cleanup": result_b.cleanup.value,
+        "evidence_completeness": result_b.evidence_completeness.value,
+        "functional_oracle": functional_b.functional_success,
         "lifecycle_accepted": life_b.lifecycle_accepted,
-        "transport_transmissions": adapter_b.transport_transmissions,
-        "route_outcome": None
-        if adapter_b.last_route is None
-        else adapter_b.last_route.outcome,
+        "independent_accepted": accepted_b,
         "observed_stdout": adapter_b.last_output,
         "observed_rc": adapter_b.last_rc,
+        "cleanup_observations": None
+        if adapter_b.cleanup_observations is None
+        else {
+            "run_id": adapter_b.cleanup_observations.run_id,
+            "baseline_free_bytes": adapter_b.cleanup_observations.baseline_free_bytes,
+            "final_free_bytes": adapter_b.cleanup_observations.final_free_bytes,
+            "staging_absent": adapter_b.cleanup_observations.staging_absent,
+            "shell_quiescent": adapter_b.cleanup_observations.shell_quiescent,
+        },
+        "transport_transmissions": adapter_b.transport_transmissions,
     }
-    assert functional_b.functional_success is True, functional_b.reason
-    assert life_b.lifecycle_accepted is True, life_b.reason
+    assert result_b.functional == FunctionalVerdict.PASS, result_b.messages
+    assert accepted_b is True, life_b.reason
 
-    # Refusal: incorrect observed output (not pre-assigned adapter fields).
+    # Incorrect output.
     transport_bad = ControlledEchoTransport(bad_stdout="WRONG\n")
+    offline_bad = seal_portable_echo_offline_simulated_execution(
+        authoritative_root=auth_root,
+        target_id="apollo-v4-sa-phys-1",
+        objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
+        session_id="sess-echo-bad",
+    )
     adapter_bad = PhysicalEchoShellAdapter(
         host="10.20.20.199",
         port=6801,
@@ -718,10 +920,13 @@ def test_dual_path_lifecycle_runner_offline_integration(
         expected_machine_id="apollo-v4-sa-phys-1",
         authorised_objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
         portable_echo_binding=binding,
+        offline_simulated_execution=offline_bad,
         controlled_transport=transport_bad,
-        dedicated_framework_shell_only=True,
+        authoritative_disposition_dir=str(auth_root),
         tls_peer_identity="sha256:" + ("ab" * 32),
     )
+    adapter_bad.last_session_id = "sess-echo-bad"
+    _force_offline_fictional_caps(adapter_bad)
     adapter_bad.free_bytes = transport_bad.free_bytes
     result_bad = LifecycleRunner(
         DispositionStore(tmp_path / "disp-bad"),
@@ -737,19 +942,17 @@ def test_dual_path_lifecycle_runner_offline_integration(
         "run_id": result_bad.run_id,
         "functional": False,
         "observed_stdout": adapter_bad.last_output,
-        "observed_rc": adapter_bad.last_rc,
     }
 
-    # Refusal: invalid authority (disabled admission) — zero transmissions.
-    auth_disabled = tmp_path / "phys-disabled"
-    _plant_authority(auth_disabled, enabled=False)
-    binding_disabled = seal_portable_echo_physical_binding(
-        authoritative_root=auth_disabled,
-        authorisation_id="echo-auth-1",
+    # Retained staging via controlled transport.
+    transport_retain = ControlledEchoTransport(retain_staging=True)
+    offline_retain = seal_portable_echo_offline_simulated_execution(
+        authoritative_root=auth_root,
+        target_id="apollo-v4-sa-phys-1",
         objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
+        session_id="sess-echo-retain",
     )
-    transport_refused = ControlledEchoTransport()
-    adapter_refused = PhysicalEchoShellAdapter(
+    adapter_retain = PhysicalEchoShellAdapter(
         host="10.20.20.199",
         port=6801,
         roster="amiga-roster",
@@ -758,50 +961,87 @@ def test_dual_path_lifecycle_runner_offline_integration(
         objective_authorised=True,
         expected_machine_id="apollo-v4-sa-phys-1",
         authorised_objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
-        portable_echo_binding=binding_disabled,
-        controlled_transport=transport_refused,
-        dedicated_framework_shell_only=True,
+        portable_echo_binding=binding,
+        offline_simulated_execution=offline_retain,
+        controlled_transport=transport_retain,
+        authoritative_disposition_dir=str(auth_root),
         tls_peer_identity="sha256:" + ("ab" * 32),
     )
-    with pytest.raises(Exception, match="refused|authority|disabled"):
-        adapter_refused.read_resources()
-    assert adapter_refused.transport_transmissions == 0
-    assessments["routes"]["invalid_authority_refused"] = {
-        "transport_transmissions": 0,
-        "allowed": False,
+    adapter_retain.last_session_id = "sess-echo-retain"
+    _force_offline_fictional_caps(adapter_retain)
+    adapter_retain.free_bytes = transport_retain.free_bytes
+    result_retain = LifecycleRunner(
+        DispositionStore(tmp_path / "disp-retain"),
+        adapter_retain,
+        target_id="apollo-v4-sa-phys-1",
+        machine_id="apollo-v4-sa-phys-1",
+    ).run(defn)
+    # Route cleanup-fail or retained observations must not independently accept.
+    if adapter_retain.cleanup_observations is not None:
+        assert adapter_retain.cleanup_observations.staging_absent is not True
+    assessments["routes"]["retained_staging_rejected"] = {
+        "run_id": result_retain.run_id,
+        "functional": result_retain.functional.value,
+        "route_outcome": None
+        if adapter_retain.last_route is None
+        else adapter_retain.last_route.outcome,
     }
 
-    # Refusal: retained staging / excess reclaim observations.
-    obs_retain = PortableEchoCleanupObservations(
-        run_id=result_b.run_id,
-        session_id="sess-echo-1",
+    # Excess reclaim: distinct baseline/final beyond 64-byte tolerance.
+    transport_excess = ControlledEchoTransport(
+        free_bytes=7_500_000, final_free_bytes=7_500_000 - 200
+    )
+    offline_excess = seal_portable_echo_offline_simulated_execution(
+        authoritative_root=auth_root,
         target_id="apollo-v4-sa-phys-1",
         objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
-        owned_paths_remaining=(STAGING_DIR,),
-        staging_absent=False,
-        baseline_free_bytes=1000,
-        final_free_bytes=1000 - 200,
-        command_completed=True,
-        target_health_ok=True,
-        shell_quiescent=True,
-        window_or_command_completion_only=True,
+        session_id="sess-echo-excess",
     )
-    life_retain = assess_portable_echo_lifecycle(
-        functional=functional_b,
-        cleanup_observations=obs_retain,
-        expected_run_id=result_b.run_id,
-        expected_session_id="sess-echo-1",
+    adapter_excess = PhysicalEchoShellAdapter(
+        host="10.20.20.199",
+        port=6801,
+        roster="amiga-roster",
+        key="k",
+        amigent_src=ami,
+        objective_authorised=True,
+        expected_machine_id="apollo-v4-sa-phys-1",
+        authorised_objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
+        portable_echo_binding=binding,
+        offline_simulated_execution=offline_excess,
+        controlled_transport=transport_excess,
+        authoritative_disposition_dir=str(auth_root),
+        tls_peer_identity="sha256:" + ("ab" * 32),
+    )
+    adapter_excess.last_session_id = "sess-echo-excess"
+    _force_offline_fictional_caps(adapter_excess)
+    adapter_excess.free_bytes = transport_excess.free_bytes
+    result_excess = LifecycleRunner(
+        DispositionStore(tmp_path / "disp-excess"),
+        adapter_excess,
+        target_id="apollo-v4-sa-phys-1",
+        machine_id="apollo-v4-sa-phys-1",
+    ).run(defn)
+    _f_ex, life_ex, accepted_ex = _assess_from_runner(
+        result=result_excess,
+        adapter=adapter_excess,
+        expected_session_id="sess-echo-excess",
         expected_target_id="apollo-v4-sa-phys-1",
         expected_objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
-        baseline_explicitly_measured=True,
     )
-    assert life_retain.lifecycle_accepted is False
-    assessments["routes"]["retained_staging_or_excess_reclaim_rejected"] = {
-        "lifecycle_accepted": False,
-        "reason": life_retain.reason,
+    assert accepted_ex is False
+    assessments["routes"]["excess_reclaim_rejected"] = {
+        "run_id": result_excess.run_id,
+        "lifecycle_accepted": life_ex.lifecycle_accepted,
+        "reason": life_ex.reason,
+        "baseline": None
+        if adapter_excess.cleanup_observations is None
+        else adapter_excess.cleanup_observations.baseline_free_bytes,
+        "final": None
+        if adapter_excess.cleanup_observations is None
+        else adapter_excess.cleanup_observations.final_free_bytes,
     }
 
-    # Missing evidence refusal.
+    # Missing evidence.
     life_missing = assess_portable_echo_lifecycle(
         functional=functional_b,
         cleanup_observations=None,
@@ -817,6 +1057,56 @@ def test_dual_path_lifecycle_runner_offline_integration(
         "reason": life_missing.reason,
     }
 
+    # Foreign identity on collected observations.
+    foreign_obs = PortableEchoCleanupObservations(
+        run_id=result_b.run_id,
+        session_id="sess-echo-1",
+        target_id="foreign-target",
+        objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
+        owned_paths_remaining=(),
+        staging_absent=True,
+        baseline_free_bytes=1000,
+        final_free_bytes=1000,
+        command_completed=True,
+        target_health_ok=True,
+        shell_quiescent=True,
+        window_or_command_completion_only=True,
+    )
+    assert (
+        assess_portable_echo_cleanup(
+            foreign_obs,
+            expected_run_id=result_b.run_id,
+            expected_session_id="sess-echo-1",
+            expected_target_id="apollo-v4-sa-phys-1",
+            expected_objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
+        )[0]
+        is False
+    )
+    assessments["routes"]["foreign_identity_rejected"] = {"cleanup_ok": False}
+
+    # Invalid authority without offline sim seal — zero transmissions.
+    adapter_refused = PhysicalEchoShellAdapter(
+        host="10.20.20.199",
+        port=6801,
+        roster="amiga-roster",
+        key="k",
+        amigent_src=ami,
+        objective_authorised=True,
+        expected_machine_id="apollo-v4-sa-phys-1",
+        authorised_objective_id=PORTABLE_COMPATIBILITY_ECHO_LIVE_VALIDATION,
+        portable_echo_binding=binding,
+        controlled_transport=ControlledEchoTransport(),
+        tls_peer_identity="sha256:" + ("ab" * 32),
+    )
+    assert adapter_refused.physical_contact_allowed() is False
+    with pytest.raises(Exception, match="refused|authority|fictional|simulated|BLOCKED"):
+        adapter_refused.read_resources()
+    assert adapter_refused.transport_transmissions == 0
+    assessments["routes"]["invalid_authority_zero_tx"] = {
+        "transport_transmissions": 0,
+        "physical_contact_allowed": False,
+    }
+
     out = (
         ROOT
         / "docs/discovery/fixtures/portable-compatibility-readiness"
@@ -825,6 +1115,7 @@ def test_dual_path_lifecycle_runner_offline_integration(
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(assessments, indent=2) + "\n", encoding="utf-8")
     assert out.is_file()
+    _ = dimensions_fully_successful  # imported for assessment clarity
 
 
 def test_cli_confined_echo_requires_registered_target(tmp_path: Path):

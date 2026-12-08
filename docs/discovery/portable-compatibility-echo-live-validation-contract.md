@@ -85,9 +85,17 @@ No parallel execution, historical target reuse, automatic retry, Copy, or Sort.
   binding that resolves independently from existing physical registration,
   disposition and issued-session-approval stores (no parallel authority
   system; no caller-sealed enablement/disposition).
+- Requires the separately ratified confined Echo execution contract
+  ([proposal](portable-compatibility-echo-execution-contract-proposal.md));
+  existing `formal_observation`/`amiga_list` authority is insufficient.
+- Fictional, simulated, path-verification and unit-test-nominal approvals are
+  refused for real contact. Controlled offline transports do not confer
+  `physical_contact_allowed`.
 - Contact boundaries (`read_resources`, channel helper bind, execute route and
   supporting ops) require genuine physical authority for every non-loopback
   target; registered-disposable loopback protections retained.
+- Dedicated ATEST-FW-only execution is **mandatory** under this contract (not
+  an optional caller flag).
 - `physical_admission_enabled` must be true under separate enablement
   authorisation before contact.
 - ADR-0011 restricted discovery is **not** Echo authorisation.

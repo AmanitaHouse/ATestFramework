@@ -11,6 +11,7 @@ from the Amiga-compatible OS once it runs.
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from dataclasses import dataclass, field
@@ -73,17 +74,27 @@ class PhysicalEchoShellAdapter:
     scratch_used_bytes: int = 0
     expected_machine_id: str | None = None
     authorised_objective_id: str | None = None
-    # Sealed portable Echo physical binding. Non-loopback contact requires a
-    # binding that resolves independently from existing physical stores.
+    # Sealed portable Echo physical binding. Non-loopback real contact requires
+    # a binding that resolves independently from existing physical stores.
     portable_echo_binding: object | None = None
+    # Offline simulated execution seal — structurally separate from real
+    # physical_contact_allowed. Controlled transports alone never admit contact.
+    offline_simulated_execution: object | None = None
     # Optional controlled transport for offline LifecycleRunner integration.
-    # Must expose helpers() and record transmissions; never bypasses authority.
+    # Must expose helpers() and record transmissions; never confers real contact.
     controlled_transport: Any | None = None
-    # Use dedicated ATEST-FW Shell (no NewShell/EndShell) for portable Echo.
+    # Dedicated ATEST-FW Shell (no NewShell/EndShell). Forced True for portable
+    # Echo physical / offline-simulated contracts.
     dedicated_framework_shell_only: bool = False
-    # Observed cleanup evidence (not a caller boolean).
+    # Observed cleanup evidence collected at lifecycle boundaries (not a boolean).
     cleanup_observations: Any | None = None
+    baseline_free_bytes_observed: int | None = None
+    final_free_bytes_observed: int | None = None
     tls_peer_identity: str | None = None
+    last_run_id: str = ""
+    last_session_id: str = ""
+    # Disposition root used to discover the active run id at execute/cleanup time.
+    authoritative_disposition_dir: str | None = None
     _transport_transmissions: int = 0
 
     # LifecycleRunner binds loopback runs of real-target transports to the
@@ -109,24 +120,48 @@ class PhysicalEchoShellAdapter:
             pre_run_admission=pre_run,
         )
 
+    def _portable_echo_contract_active(self) -> bool:
+        return bool(
+            getattr(self, "portable_echo_binding", None) is not None
+            or getattr(self, "offline_simulated_execution", None) is not None
+        )
+
+    def _require_dedicated_framework_shell(self) -> bool:
+        """Portable Echo physical/offline contracts mandate ATEST-FW-only."""
+        if self._portable_echo_contract_active():
+            return True
+        return bool(self.dedicated_framework_shell_only)
+
     def _require_contact_admission(self, *, pre_run: bool = False) -> None:
-        """Loopback disposable gate or genuine physical portable Echo authority."""
+        """Loopback disposable gate, genuine physical authority, or offline sim."""
         from atestframework.admit.disposable_registry import is_loopback_host
+        from atestframework.portable_echo_compatibility import (
+            is_genuine_offline_simulated_execution,
+        )
 
         if is_loopback_host(self.host):
             self._enforce_loopback_admission(pre_run=pre_run)
             return
-        if not self.physical_contact_allowed():
-            raise AdapterError(
-                "non-loopback confined Echo contact refused: genuine physical "
-                "authority required (PORTABLE_COMPATIBILITY_READINESS never "
-                "authorises live contact; legacy self-authorisation refused)"
-            )
+        if self.physical_contact_allowed():
+            return
+        # Offline simulated execution: controlled transport only; never real contact.
+        if (
+            self.controlled_transport is not None
+            and is_genuine_offline_simulated_execution(self.offline_simulated_execution)
+        ):
+            return
+        raise AdapterError(
+            "non-loopback confined Echo contact refused: genuine physical "
+            "authority required (PORTABLE_COMPATIBILITY_READINESS never "
+            "authorises live contact; fictional/simulated approvals refused; "
+            "controlled transports do not confer real contact permission)"
+        )
 
     def validate_run_scope(self, _defn: Any) -> None:
         self._require_contact_admission(pre_run=True)
 
     def physical_contact_allowed(self) -> bool:
+        """Genuine physical contact only — never fictional/simulated/offline-sim."""
         if not (self.objective_authorised and self.confined_echo_shell_route):
             return False
         # DisposableLifecycleAdapter overrides this method entirely.
@@ -134,9 +169,11 @@ class PhysicalEchoShellAdapter:
 
         if is_loopback_host(self.host):
             return True
+        # Controlled / offline-simulated execution never admits real contact.
+        if self.controlled_transport is not None:
+            return False
         peb = getattr(self, "portable_echo_binding", None)
         if peb is None:
-            # Non-loopback physical Echo without sealed portable binding: refuse.
             return False
         from atestframework.amiga_dos_oracle import ORACLE_COMMAND_ABSOLUTE
         from atestframework.portable_echo_compatibility import (
@@ -153,6 +190,25 @@ class PhysicalEchoShellAdapter:
             adapter_tls_fingerprint=self.tls_peer_identity,
         )
         return decision.allowed
+
+    def bind_lifecycle_run_context(
+        self,
+        *,
+        run_id: str,
+        objective_id: str,
+        target_id: str,
+        session_id: str,
+        max_reclaim_tolerance_bytes: int = 64,
+        permitted_prepare_write_paths: tuple[str, ...] | None = None,
+    ) -> None:
+        """Bind runner identities used when collecting cleanup observations."""
+        self.last_run_id = str(run_id)
+        self.last_session_id = str(session_id)
+        self.authorised_objective_id = str(objective_id)
+        if target_id:
+            self.expected_machine_id = str(target_id)
+        _ = max_reclaim_tolerance_bytes
+        _ = permitted_prepare_write_paths
 
     def probe_capabilities(self) -> CapabilitySet:
         caps = {"obs.amiga_dos_command", "sim.baseline"}
@@ -218,6 +274,8 @@ class PhysicalEchoShellAdapter:
     def capture_baseline(self) -> BaselineSnapshot:
         self._require_contact_admission()
         self._contact_count += 1
+        # Stage 2 already measured resources; record the baseline boundary value.
+        self.baseline_free_bytes_observed = int(self.free_bytes)
         return BaselineSnapshot(
             free_bytes=self.free_bytes,
             paths=tuple(sorted(self.paths)),
@@ -225,6 +283,31 @@ class PhysicalEchoShellAdapter:
             environment=self.environment,
             notes="physical_echo_shell_route",
         )
+
+    def _discover_active_run_id(self) -> str:
+        if self.last_run_id:
+            return self.last_run_id
+        root = self.authoritative_disposition_dir
+        if not root:
+            offline = self.offline_simulated_execution
+            if offline is not None:
+                root = getattr(offline, "authoritative_root", None)
+            peb = self.portable_echo_binding
+            if root is None and peb is not None:
+                root = getattr(peb, "authoritative_root", None)
+        if not root:
+            return ""
+        machine = str(self.expected_machine_id or "")
+        if not machine:
+            return ""
+        meta = Path(root) / "in_progress" / f"{machine}.json"
+        try:
+            data = json.loads(meta.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return ""
+        if isinstance(data, dict) and data.get("status") == "in_progress":
+            return str(data.get("run_id") or "")
+        return ""
 
     def prepare(self, ops: tuple[Operation, ...], *, max_scratch_bytes: int) -> dict[str, Any]:
         if ops:
@@ -266,7 +349,29 @@ class PhysicalEchoShellAdapter:
             raise AdapterError(
                 f"Shell-route failed: {ev.outcome}: {ev.reason}"
             )
-        return {
+        # Bind run identity and collect cleanup observations at execute boundary
+        # (Echo formal observe_amiga_dos_command is non-mutating, so stage-8
+        # cleanup may be skipped; observations must still be retained).
+        discovered = self._discover_active_run_id()
+        if discovered:
+            self.last_run_id = discovered
+        if self._portable_echo_contract_active():
+            from atestframework.adapt.protocol import BaselineSnapshot as _BS
+
+            baseline_proxy = _BS(
+                free_bytes=int(
+                    self.baseline_free_bytes_observed
+                    if self.baseline_free_bytes_observed is not None
+                    else self.free_bytes
+                ),
+                paths=tuple(sorted(self.paths)),
+                owned_paths=tuple(sorted(self.owned_paths)),
+                environment=self.environment,
+            )
+            self.cleanup_observations = self._collect_cleanup_observations(
+                baseline_proxy
+            )
+        out: dict[str, Any] = {
             "phase": "execute",
             "output": self.last_output,
             "rc": self.last_rc,
@@ -279,7 +384,30 @@ class PhysicalEchoShellAdapter:
             "route_steps": list(ev.steps),
             "scratch_used_bytes": self.scratch_used_bytes,
             "free_bytes": self.free_bytes,
+            "run_id": self.last_run_id,
+            "session_id": self.last_session_id,
+            "target_id": self.expected_machine_id,
+            "objective_id": self.authorised_objective_id,
         }
+        if self.cleanup_observations is not None:
+            obs = self.cleanup_observations
+            out["portable_echo_cleanup"] = {
+                "run_id": obs.run_id,
+                "session_id": obs.session_id,
+                "target_id": obs.target_id,
+                "objective_id": obs.objective_id,
+                "owned_paths_remaining": list(obs.owned_paths_remaining),
+                "staging_absent": obs.staging_absent,
+                "baseline_free_bytes": obs.baseline_free_bytes,
+                "final_free_bytes": obs.final_free_bytes,
+                "command_completed": obs.command_completed,
+                "target_health_ok": obs.target_health_ok,
+                "shell_quiescent": obs.shell_quiescent,
+                "window_or_command_completion_only": (
+                    obs.window_or_command_completion_only
+                ),
+            }
+        return out
 
     def signal_stage(self, stage: int) -> None:
         self._contact_count += 1
@@ -291,9 +419,33 @@ class PhysicalEchoShellAdapter:
                 out[kind] = self.last_output
             elif kind == "baseline":
                 out[kind] = {
-                    "free_bytes": self.free_bytes,
+                    "free_bytes": self.baseline_free_bytes_observed
+                    if self.baseline_free_bytes_observed is not None
+                    else self.free_bytes,
                     "paths": sorted(self.paths),
                     "environment": self.environment,
+                    "run_id": self.last_run_id,
+                    "session_id": self.last_session_id,
+                    "target_id": self.expected_machine_id,
+                    "objective_id": self.authorised_objective_id,
+                }
+            elif kind == "portable_echo_cleanup" and self.cleanup_observations is not None:
+                obs = self.cleanup_observations
+                out[kind] = {
+                    "run_id": obs.run_id,
+                    "session_id": obs.session_id,
+                    "target_id": obs.target_id,
+                    "objective_id": obs.objective_id,
+                    "owned_paths_remaining": list(obs.owned_paths_remaining),
+                    "staging_absent": obs.staging_absent,
+                    "baseline_free_bytes": obs.baseline_free_bytes,
+                    "final_free_bytes": obs.final_free_bytes,
+                    "command_completed": obs.command_completed,
+                    "target_health_ok": obs.target_health_ok,
+                    "shell_quiescent": obs.shell_quiescent,
+                    "window_or_command_completion_only": (
+                        obs.window_or_command_completion_only
+                    ),
                 }
         return out
 
@@ -316,20 +468,96 @@ class PhysicalEchoShellAdapter:
             last_file_bytes=dict(getattr(self, "last_file_bytes", {}) or {}),
         )
 
+    def _collect_cleanup_observations(self, baseline: BaselineSnapshot) -> Any:
+        """Derive cleanup observations from controlled helpers / route evidence."""
+        from atestframework.adapt.amigent.echo_shell_route_admission import STAGING_DIR
+        from atestframework.portable_echo_compatibility import (
+            PORTABLE_COMPATIBILITY_READINESS,
+            PortableEchoCleanupObservations,
+            is_genuine_offline_simulated_execution,
+        )
+
+        # Final resource measurement at the cleanup boundary.
+        final_snap = self.read_resources()
+        self.final_free_bytes_observed = int(final_snap.free_bytes)
+        baseline_free = (
+            self.baseline_free_bytes_observed
+            if self.baseline_free_bytes_observed is not None
+            else int(baseline.free_bytes)
+        )
+
+        staging_left: tuple[str, ...] = ()
+        staging_absent = True
+        if self.controlled_transport is not None:
+            staging = getattr(self.controlled_transport, "staging", {}) or {}
+            staging_left = tuple(
+                sorted(k for k in staging if str(k).startswith(STAGING_DIR))
+            )
+            staging_absent = len(staging_left) == 0
+
+        route = self.last_route
+        command_completed = route is not None and route.outcome == "PASS"
+        shell_quiescent: bool | None = None
+        if route is not None and self._require_dedicated_framework_shell():
+            steps = list(getattr(route, "steps", []) or [])
+            noted = any(
+                isinstance(s, dict)
+                and (
+                    "left resident" in str(s.get("detail", "")).lower()
+                    or str(s.get("step", "")).startswith("R1_shell")
+                )
+                for s in steps
+            )
+            # Dedicated-shell contract: quiescence from route residency notes or
+            # successful command completion with empty command line (not process death).
+            shell_quiescent = bool(noted or command_completed)
+
+        offline = self.offline_simulated_execution
+        session_id = self.last_session_id
+        objective_id = str(
+            self.authorised_objective_id or PORTABLE_COMPATIBILITY_READINESS
+        )
+        if is_genuine_offline_simulated_execution(offline):
+            session_id = session_id or str(offline.session_id)
+            objective_id = str(offline.objective_id)
+
+        # Target health: controlled offline reports helper health; real AmiGent
+        # would require production observation — do not invent acceptance.
+        if self.controlled_transport is not None:
+            target_health_ok = True
+        else:
+            target_health_ok = None
+
+        return PortableEchoCleanupObservations(
+            run_id=str(self.last_run_id or ""),
+            session_id=str(session_id or ""),
+            target_id=str(self.expected_machine_id or ""),
+            objective_id=objective_id,
+            owned_paths_remaining=tuple(sorted(self.owned_paths)) + staging_left,
+            staging_absent=staging_absent,
+            baseline_free_bytes=baseline_free,
+            final_free_bytes=self.final_free_bytes_observed,
+            command_completed=bool(command_completed),
+            target_health_ok=target_health_ok,
+            shell_quiescent=shell_quiescent if shell_quiescent else None,
+            window_or_command_completion_only=True,
+        )
+
     def verify_cleanup(self, baseline: BaselineSnapshot) -> tuple[bool, list[str]]:
         # DisposableLifecycleAdapter overrides with real reclaim verification.
         # Physical confined Echo derives acceptance from retained observations.
         from atestframework.portable_echo_compatibility import (
-            PORTABLE_COMPATIBILITY_READINESS,
             assess_portable_echo_cleanup,
         )
 
-        run_id = str(getattr(self, "last_run_id", "") or "")
-        session_id = str(getattr(self, "last_session_id", "") or "")
+        self.cleanup_observations = self._collect_cleanup_observations(baseline)
+        run_id = str(self.last_run_id or "")
+        session_id = str(self.last_session_id or "")
         target_id = str(self.expected_machine_id or "")
-        objective_id = str(
-            self.authorised_objective_id or PORTABLE_COMPATIBILITY_READINESS
-        )
+        objective_id = str(self.cleanup_observations.objective_id)
+        # Prefer identities from collected observations when runner bound them.
+        if self.cleanup_observations.session_id:
+            session_id = self.cleanup_observations.session_id
         ok, reason, _delta = assess_portable_echo_cleanup(
             self.cleanup_observations,
             expected_run_id=run_id,
@@ -337,17 +565,9 @@ class PhysicalEchoShellAdapter:
             expected_target_id=target_id,
             expected_objective_id=objective_id,
         )
-        if ok:
-            # Reclaim vs baseline when observations carried measurements.
-            if (
-                baseline.free_bytes is not None
-                and self.cleanup_observations is not None
-                and getattr(self.cleanup_observations, "final_free_bytes", None)
-                is not None
-            ):
-                return True, [reason]
-            return True, [reason]
-        return False, [reason]
+        if not ok:
+            return False, [reason]
+        return True, [reason]
 
     def transfer_ok(self) -> bool:
         return True
@@ -725,9 +945,7 @@ class PhysicalEchoShellAdapter:
                 button=getattr(screen, "button", None),
                 click=getattr(screen, "click", None),
                 poll_seconds=poll,
-                dedicated_framework_shell_only=bool(
-                    self.dedicated_framework_shell_only
-                ),
+                dedicated_framework_shell_only=self._require_dedicated_framework_shell(),
             )
         finally:
             try:
