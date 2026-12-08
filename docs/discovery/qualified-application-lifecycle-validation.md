@@ -55,10 +55,23 @@ application pass does **not** resolve or legitimise it.
 
 ## 4. Preservation
 
-Protected `indep-8` / `indep-9` / `indep-10` records unchanged. Historical
-`qualified-1` / `qualified-2` **TAINTED** holds unchanged. Release tags and the
-64-byte tolerance unchanged. Sanitised fixtures:
-[`fixtures/qualified-application-lifecycle-validation/`](fixtures/qualified-application-lifecycle-validation/).
+Complete offline preservation comparison against
+`.atestframework/qala-preservation-before.json`:
+
+- installed authority anchor unchanged (`d4fa3f88…3577`);
+- all 12 historical registry records unchanged; `qualified-3` added as the
+  authorised new registration;
+- all 14 historical disposition records unchanged (including protected
+  `indep-8` / `indep-9` / `indep-10` and both prior qualified `TAINTED` holds);
+  `qualified-3` **CLEAN** added;
+- historical acceptance closeout fixtures unchanged by git blob identity;
+- release tags `v0.1.0rc1` / `v0.1.0rc2` unchanged locally and on `origin`;
+- 64-byte reclaim tolerance source unchanged; WinUAE process count 0.
+
+Sanitised fixtures:
+[`fixtures/qualified-application-lifecycle-validation/`](fixtures/qualified-application-lifecycle-validation/),
+including
+`preservation/protected-state-comparison.json`.
 
 ## 5. Recommendation
 

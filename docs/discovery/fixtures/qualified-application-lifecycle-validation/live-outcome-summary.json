@@ -88,6 +88,19 @@
   "machine_id": "amigaos31-a4000-qualified-3",
   "note": "Qualified-environment FUNCTIONAL_PASS does not legitimise the unidentified first-use allocation.",
   "objective_id": "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
+  "preservation": {
+    "authority_anchor_unchanged": true,
+    "historical_closeout_fixtures_unchanged": true,
+    "historical_disposition_count": 14,
+    "historical_dispositions_unchanged": true,
+    "historical_registry_count": 12,
+    "historical_registry_unchanged": true,
+    "overall_preserved": true,
+    "qualified_1_tainted_preserved": true,
+    "qualified_2_tainted_preserved": true,
+    "reclaim_tolerance_unchanged_at_64": true,
+    "release_tags_unchanged": true
+  },
   "profile_id": "amigaos31-a4000-disposable-workbench-newshell-avail",
   "protected_records_unchanged": true,
   "qualification": {

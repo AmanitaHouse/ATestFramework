@@ -172,8 +172,8 @@
     },
     {
       "path": "live-outcome-summary.json",
-      "sha256": "275d3cdbad99df692cb83cf001b1e492b8d748650c3fe5a6d17527b4034cedc8",
-      "size": 5248,
+      "sha256": "13a6776de7fad1077418606e74deff9f280c9c8783293a9d18d550a581eeeff9",
+      "size": 5731,
       "sources": [
         {
           "kind": "derived",
@@ -211,14 +211,18 @@
     },
     {
       "path": "preservation/protected-state-comparison.json",
-      "sha256": "336010dd3068b20fe9c31ed75894c19fee5302dc39ab51e8fa056b856852968d",
-      "size": 417,
+      "sha256": "557d053e450096bc048e9c0c4a432de40f5f7983960cd6c09709c6b559b32aa6",
+      "size": 18357,
       "sources": [
         {
           "kind": "derived",
-          "path": ".atestframework/host-state/independent-disposable/qualified-application-lifecycle-validation/summary-amigaos31-a4000-qualified-3.json",
-          "sha256": "2d207ea38f942fb0c6a56d657e6b4bc60fc73c378c4c614f599204d5aaba21ff",
-          "size": 1931764
+          "path": ".atestframework/qala-preservation-before.json",
+          "note": "before snapshot"
+        },
+        {
+          "kind": "derived",
+          "path": "authoritative host-state registry and disposition roots",
+          "note": "after digests"
         }
       ]
     },
