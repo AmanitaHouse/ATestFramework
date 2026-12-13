@@ -1,8 +1,8 @@
 # `QUALIFICATION_MEASUREMENT_BOUNDARY_REVIEW`
 
-> **Status:** Offline review returned for independent assessment. No ADR-0015
-> profile amendment is ratified. The 64-byte tolerance is unchanged. The
-> five-cycle stability requirement is unchanged. The unidentified-allocation
+> **Status:** **Completed.** Recommendation: **`PROFILE_UNCHANGED`**. No
+> ADR-0015 profile amendment is ratified. The 64-byte tolerance is unchanged.
+> The five-cycle stability requirement is unchanged. The unidentified-allocation
 > classification is retained:
 > `Owner unidentified; stability demonstrated where supported; legitimacy not established.`
 >
@@ -25,14 +25,39 @@ These runs record the same labels and the profile assessed E1 to `Q1I_after`.
 | --- | --- | --- | --- | --- |
 | Qualified Avail `29ae734d` on `qualified-3` | 0, 0, 0 | 1,040 / 320 / 1,360, profile `ACCEPT` | Yes. Fast is 24 bytes above `Q1I_after`; K4 returns to `Q1I_after` | 1,040 / 320 / 1,360 |
 | R2 Sort qualification `c435eeb4` | 0, 0, 0 | 1,040 / 320 / 1,360, sealed `ACCEPT`, branch `reference_signature` | Yes. Same 24-byte Fast rise, returned by K4 | 1,040 / 320 / 1,360 |
-| R3 Copy qualification `63ddfc2b` | 0, 0, 0 | 1,040 / 320 / 1,360, sealed `ACCEPT`, branch `reference_signature` | Yes. Fast equals `Q1I_after` and K4 | 1,040 / 320 / 1,360 |
+| R3 Copy qualification `63ddfc2b` | 0, 0, 0 | 1,040 / 320 / 1,360, sealed `ACCEPT`, branch `reference_signature` | Yes. `Q2C3_after` Fast is 24 bytes above `Q1I_after`; `Q2C4_after`, `Q2C5_after` and K4 return to `Q1I_after` | 1,040 / 320 / 1,360 |
+| ApolloExplorer qualification `053ba244` on `amigaos31-a4000-ae-1` | 0, 0, 0 | 1,040 / 296 / 1,336, profile `ACCEPT`, branch `reference_signature` | Yes. Five cycles, stability `STABLE`. `Q2C1_after` and `Q2C3_after` stay 24 bytes Fast above the signature; `Q2C2_after`, `Q2C4_after`, `Q2C5_after` and K4 equal it | 1,040 / 320 / 1,360. Qualified cleanup `ACCEPT` |
 | Echo qualification `0277f5b2` | 0, 64, 64 | 1,040 / 232 / 1,272, profile `REJECT` | No | 1,040 / 320 / 1,360 |
 
-On the three accepted records, E1 equals P0. `P1_settling#2` does not move
-Fast. The sealed or assessed initialisation cold reading is Chip `2,027,528`,
-Fast `7,528,872`, total `9,556,400`, and the post-initialisation reading is
-Chip `2,026,488`, Fast `7,528,552`, total `9,555,040`. Each sealed assessment
-keeps the unidentified-allocation classification.
+The ApolloExplorer row is the cleanup qualification artefact
+`art-reclamation_diagnostic-5f160692423234e1` from
+`AmanitaHouse/ApolloExplorer` at
+`atest/docs/evidence/ae-qualified-lifecycle-acceptance/artefacts/053ba244-fbf4-4d33-8442-f1af7444f3f2/`,
+content SHA-256 `2dbfd9cad078ac480966da43974732334000a37f66b6f02db1974520ecf47b34`,
+introduced by ApolloExplorer `8984903e7606c023b1e126ed63f9ed20372d15ab`.
+Its plan is `Q-amigaos31-a4000-workbench-newshell`. The initialisation cold
+reading is Chip `2,027,528`, Fast `7,528,872`, total `9,556,400`. After
+initialisation the reading is Chip `2,026,488`, Fast `7,528,576`, total
+`9,555,064`. Retained Chip `1,040`, Fast `296`, total `1,336` is 24 bytes Fast
+and 24 bytes total away from the reference signature, inside the existing
+64-byte tolerance, with `signature_reproducible` true. The final reading is
+Chip `2,026,488`, Fast `7,528,552`, total `9,555,040`, so cold-to-cleanup
+retention is Chip `1,040`, Fast `320`, total `1,360`. The independent
+cold-start comparison remains `REJECT` because final memory did not return to
+the cold reading. That is the same separation already recorded for the accepted
+Avail qualification: cleanup `ACCEPT` does not mean the cold comparison passed.
+
+This ApolloExplorer qualification is not application run `289d6efd`. That run
+is the `ApolloExplorerSrv` reclamation failure, baseline `9,468,088`, final
+`9,258,360`, delta `209,728`, and it is not an ADR-0015 NewShell initialisation
+interval.
+
+On the Avail, Sort and Copy records, E1 equals P0 and `P1_settling#2` does not
+move Fast. Their exact post-initialisation reading is Chip `2,026,488`, Fast
+`7,528,552`, total `9,555,040`. Each sealed assessment keeps the
+unidentified-allocation classification. The ApolloExplorer qualification uses
+the same cold reading and the same final retention, with the 24-byte Fast
+difference at the initialisation boundary rather than an exact `320`.
 
 The Echo run is the same label set with a different E1 reading. Its profile
 cold for initialisation is the E1 reading, Chip `2,027,528`, Fast `7,528,808`,
@@ -49,7 +74,7 @@ retention.
 | Reclamation diagnosis `c16114d2` | P0 to E1 is 392 bytes Fast. P0 to K4 is 1,040 / 320 / 1,360. `Q1I_after` is absent | Diagnostic route, not a completed `Q1I` measurement |
 | Execution-environment qualification `048cb735` | Same P0 to E1 and P0 to K4 figures. `Q1I_after` is absent | Same limitation |
 | Qualified Avail acceptance `d843fcbc` | The raw `Q1I_after` label retains Chip `1,040`, Fast `296`, total `1,336` from E1. The earlier offline reanalysis in [`qualified-application-lifecycle-acceptance.md`](qualified-application-lifecycle-acceptance.md) separated a workspace boundary and reported an equivalent-state E1 to `Q1I_after` of exactly 1,040 / 320 / 1,360 | That reanalysis is already recorded. This review does not replace the raw label with P0 or K4 |
-| ApolloExplorer `289d6efd` | Baseline `9,468,088`, final `9,258,360`, delta `209,728`, target tainted | Different workload and baseline. Not an ADR-0015 NewShell initialisation interval |
+| ApolloExplorer application `289d6efd` | Baseline `9,468,088`, final `9,258,360`, delta `209,728`, target tainted | Application reclamation failure. Distinct from qualification `053ba244` |
 
 ## 4. The Echo intervals, as arithmetic only
 
@@ -83,9 +108,18 @@ therefore does not explain either retention figure.
 
 The 24-byte Fast difference between `Q1I_after` and `Q2C5_after` on the
 accepted Avail and Sort records is inside a passing five-cycle stability
-window and is gone at K4. Copy does not show that 24-byte cycle difference.
+window and is gone at K4. Copy's `Q2C5_after` and K4 equal `Q1I_after`. Copy
+does show a transient 24-byte Fast rise at `Q2C3_after` (`7,528,576` against
+the initialised `7,528,552`); `Q2C4_after` returns to the initialised reading.
 The Echo 24-byte difference is between `Q1I_after` and K4, with no cycle
 readings. The equal magnitude is not evidence that the allocations are the same.
+
+The ApolloExplorer 24-byte difference is the initialisation retention itself:
+Fast `296` rather than `320`, total `1,336` rather than `1,360`. The existing
+tolerance accepts it. The Echo discrepancy from the same signature is 88 bytes
+Fast and 88 bytes total (`232` and `1,272`). These observations support
+retaining the current profile. They do not identify allocation ownership and
+they do not justify accepting the Echo discrepancy.
 
 ## 5. Profile behaviour that this review leaves in place
 
@@ -94,16 +128,18 @@ reference signature and with zero retention. The recorded flag
 `reference_signature_is_reclaim_allowance` is false. The comparator also treats
 a field as reproducible when it is within the existing 64-byte tolerance.
 The Echo Fast difference from the signature is 88 bytes, so the rejection
-stands under an exact comparison and under that tolerance. This review does
-not widen the tolerance, does not remove it, and does not add `1,272` as
-another accepted signature.
+stands under an exact comparison and under that tolerance. The ApolloExplorer
+24-byte difference is inside that same tolerance and was accepted as
+`reference_signature`. This review does not widen the tolerance, does not
+remove it, does not add `1,272` as another accepted signature, and does not
+treat the ApolloExplorer 24-byte variation as a new signature.
 
-The cold-start comparison on both the accepted Avail qualification and the
-Echo run is `REJECT` when P0 to K4 is 1,040 / 320 / 1,360, because that
-comparison asks whether final memory returned to the cold reading. It is
-independent of the initialisation verdict. On Avail the profile verdict is
-still `ACCEPT`. On Echo the profile verdict is `REJECT` because the
-initialisation boundary did not match.
+The cold-start comparison on the accepted Avail qualification, the
+ApolloExplorer qualification and the Echo run is `REJECT` when P0 to K4 is
+1,040 / 320 / 1,360, because that comparison asks whether final memory returned
+to the cold reading. It is independent of the initialisation verdict. On Avail
+and ApolloExplorer the profile verdict is still `ACCEPT`. On Echo the profile
+verdict is `REJECT` because the initialisation boundary did not match.
 
 ## 6. Diagnostic correction
 
@@ -125,9 +161,12 @@ bytes. The original Echo runner result, profile verdict, artefacts and
 
 ## 7. Recommended next decision
 
-Keep the current qualification profile. The E1 to `Q1I_after` rule rejected
-the Echo reading for the boundary it is defined to judge, and the same rule
-accepted the Avail, Sort and Copy qualifications whose E1 reading equalled P0.
+Keep the current qualification profile. The recommendation is
+`PROFILE_UNCHANGED`. The E1 to `Q1I_after` rule rejected the Echo reading for
+the boundary it is defined to judge. The same rule accepted the Avail, Sort
+and Copy qualifications whose E1 reading equalled P0, and the ApolloExplorer
+qualification `053ba244`, whose 24-byte Fast variation remained inside the
+existing tolerance.
 
 Do not amend measurement sequencing in this objective. The 64-byte
 pre-initialisation change and the 24-byte K4 residual are described, and their
