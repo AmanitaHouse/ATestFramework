@@ -147,6 +147,18 @@ def _verified_environment_qualification_ownership(
     )
 
 
+def _verified_shell_rc_diagnostic_ownership(
+    defn: TestDefinition,
+    adapter: object | None,
+) -> bool:
+    """Disposable Shell ``$RC`` diagnostic. Contact remains disabled."""
+    from atestframework.adapt.amigent.shell_rc_diagnostic import (
+        shell_rc_nonfictional_ownership,
+    )
+
+    return shell_rc_nonfictional_ownership(defn, adapter)
+
+
 def verify_lifecycle_objective_authorisation(
     defn: TestDefinition,
     *,
@@ -305,6 +317,7 @@ def admit_capabilities(
         or _verified_echo_shell_route_ownership(defn, adapter)
         or _verified_reclamation_diagnostic_ownership(defn, adapter)
         or _verified_environment_qualification_ownership(defn, adapter)
+        or _verified_shell_rc_diagnostic_ownership(defn, adapter)
         or _verified_application_lifecycle_ownership(
             defn,
             adapter,

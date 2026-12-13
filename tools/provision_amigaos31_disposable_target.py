@@ -135,6 +135,24 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def grant_active_for_objective(
+    objective_id: str, machine_id: str | None = None
+) -> bool:
+    """Active authority is the diagnostic objective on the one proposed machine.
+
+    Every other objective keeps its existing active grant. This objective stays
+    inactive for any other machine, and when the machine is omitted.
+    """
+    from atestframework.adapt.amigent.shell_rc_diagnostic import (
+        OBJECTIVE_ID,
+        PROPOSED_TARGET_ID,
+    )
+
+    if objective_id == OBJECTIVE_ID:
+        return machine_id == PROPOSED_TARGET_ID
+    return True
+
+
 def objective_grant_scope(
     objective_id: str,
     *,
@@ -142,6 +160,16 @@ def objective_grant_scope(
     permit_environment_qualification: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     """Return capabilities, execute operations and commands for one objective."""
+    from atestframework.adapt.amigent.shell_rc_diagnostic import (
+        ADMITTED_CAPABILITIES,
+        ADMITTED_COMMANDS,
+        DIAGNOSTIC_OP,
+        OBJECTIVE_ID,
+    )
+
+    if objective_id == OBJECTIVE_ID:
+        # Exact diagnostic scope. Not added to any other objective.
+        return (ADMITTED_CAPABILITIES, (DIAGNOSTIC_OP,), ADMITTED_COMMANDS)
     if objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE:
         from atestframework.amiga_dos_oracle import DISPOSABLE_ECHO_ROUTE_COMMAND
 
@@ -527,7 +555,7 @@ def provision_target(
         permitted_cleanup_ops=("rmdir",),
         permitted_execute_ops=execute_ops,
         max_reclaim_tolerance_bytes=max_reclaim_tolerance_bytes,
-        active=True,
+        active=grant_active_for_objective(objective_id, machine_id),
         qualification_commands=qualification_commands,
         admitted_qualification_plan=admitted_plan,
     )

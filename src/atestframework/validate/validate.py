@@ -312,6 +312,25 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                 raise ValidationError(
                     f"{field}: qualify_execution_environment is only admitted in execute"
                 )
+        elif name == "diagnose_shell_return_code":
+            from atestframework.adapt.amigent.shell_rc_diagnostic import SEQUENCE_ID
+
+            unknown = set(op.args) - {"sequence"}
+            if unknown:
+                raise ValidationError(
+                    f"{field}: diagnose_shell_return_code unknown args "
+                    f"refused: {sorted(unknown)}"
+                )
+            _require_arg(op, field, "sequence")
+            if op.args["sequence"] != SEQUENCE_ID:
+                raise ValidationError(
+                    f"{field}: diagnose_shell_return_code admits only "
+                    f"sequence {SEQUENCE_ID!r}"
+                )
+            if field in {"prepare", "cleanup"}:
+                raise ValidationError(
+                    f"{field}: diagnose_shell_return_code is only admitted in execute"
+                )
         elif name == "observe_amiga_dos_regression":
             unknown = set(op.args) - OBSERVE_AMIGA_DOS_REGRESSION_ARGS
             if unknown:

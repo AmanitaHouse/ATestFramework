@@ -1400,6 +1400,7 @@ class LifecycleRunner:
             "session_ownership",
             "reclamation_diagnostic",
             "environment_qualification",
+            "shell_rc_diagnostic",
         ):
             if key in exe:
                 out[key] = exe[key]
