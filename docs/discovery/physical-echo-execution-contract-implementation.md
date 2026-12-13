@@ -1,71 +1,72 @@
 # `PHYSICAL_ECHO_EXECUTION_CONTRACT_IMPLEMENTATION`
 
-> **Status:** Offline implementation returned for review. Not merged. Not live.
-> Exact command return-code capture is **BLOCKED**. Genuine non-loopback
-> contact remains refused.
+> **Status:** Partial offline implementation, returned for review. Not merged.
+> Not live. Resident-Shell return-code capture is **BLOCKED**. Genuine
+> non-loopback contact remains refused.
 
-## What the offline path does
+The capture investigation is
+[`physical-echo-shell-rc-capture.md`](physical-echo-shell-rc-capture.md).
 
-`confined_echo_oracle` and `confined_echo_execution` are now a session
-contract. `objective_id`, the functional digest and the production lifecycle
-digest are inside `SessionAuthorisation.contract_digest` and are copied into
-the durable claim and `AdmittedExecutionOwnership`. A caller-supplied
-objective label that is not that field is refused.
+## Implemented
 
-The functional digest remains
-`2e4f2f48c37cdf401f8f85446edfb71109fca499c8ac531c2fc1a435ac136669`.
-The production lifecycle definition is
-`examples/tests/confined_echo_physical_lifecycle.json`. It requires
-`lifecycle.application`. A controlled `LifecycleRunner` execution does not
-finish as `CLEANUP_NOT_REQUIRED`.
+`confined_echo_oracle` is admitted only under `confined_echo_execution`.
+`objective_id`, the functional digest, the lifecycle digest and the approved
+script bytes are inside `SessionAuthorisation.contract_digest`, and the
+objective and lifecycle digest are copied into the durable claim and
+`AdmittedExecutionOwnership`. A caller-supplied objective label is not that
+field.
+
+The approved script is the two-line `$RC` candidate. The disposable `IF WARN`
+script is unchanged. The rc parser rejects empty text, a literal `$RC` and a
+malformed decimal. A well-formed integer, including 0, stays **BLOCKED** and
+is not stored as `last_rc`.
 
 `CONFINED_ECHO_REAL_CONTACT_ENABLED` stays false.
-`physical_contact_allowed` stays false for non-loopback Echo. Simulated
-issuance cannot mint a non-fictional approval. Revoked, expired or completed
-authority, and an elapsed operation deadline, raise before the controlled
-transport is called.
+`physical_contact_allowed` stays false for non-loopback Echo, including when
+a controlled-test status field says `claimed`. Simulated issuance cannot mint
+a non-fictional approval. The production adapter advertises `fictional=False`
+and does not opt into `application_lifecycle_contract`. `LifecycleRunner`
+therefore stops at stage 1 with prerequisite blocked, before `read_resources`.
+Stage 8 is not reached. That is not acceptance of a staging workload.
 
-The admitted transport must present the authorised endpoint and TLS
-fingerprint before a read. A missing peer identity is a refusal. The approved
-staging script is stdout redirection of `C:Echo ATEST_ORACLE_OK` and must be
-presented exactly. The disposable `IF WARN` script is not that script.
+Contract predicates for Shell identity, enumeration and health exist as pure
+checks. They are not transport captures.
 
-## Return code
+## Controlled-test inputs, not production authority
 
-The shared disposable script and the historical confined route use `IF WARN`
-to write `0` or `10`. That is a severity band. AmigaDOS script conditionals
-and the Shell and file interfaces used by this repository do not provide the
-command's numeric return code. The implementation therefore records
-`return_code_capture.status = BLOCKED` and leaves `last_rc` unset. A
-WARN-class `0` is not stored as return code zero. The controlled run captures
-stdout `ATEST_ORACLE_OK` and still fails the exact return-code assertion.
+`controlled_test_approval_status` and `controlled_test_elapsed_s` are caller
+inputs used to check that a revoked, expired, completed or overdue test value
+refuses `read_resources` before the transport is called. They are not the
+approval record, the claim, or a framework clock.
 
-Historical disposable, Avail, Sort, Copy and ApolloExplorer results are
-unchanged. Their WARN-class files are not rewritten.
+These production authority requirements are outstanding:
 
-## Observations the controlled fixture can supply
+- revalidation of the authoritative approval record at the contact boundary;
+- admitted execution ownership bound to the active runner and session;
+- the durable claim and provider-launch consume state consulted by that same
+  boundary;
+- a framework-controlled monotonic operation deadline;
+- endpoint and TLS identity taken from the transport rather than from an
+  adapter field supplied beside it;
+- execution of the exact command, the bound script and the supporting
+  operations.
 
-The offline fixture can supply a consistent `ATEST-FW` identity, input focus,
-an idle prompt, current directory `RAM:`, a successful `RAM:` name list, and
-an explicit failure-requester observation. The production adapter refuses a
-title-only Shell record, a failed enumeration, and sysinfo-only health.
-Those checks are not evidence that the physical AmiGent interface returns the
-same observations.
+The endpoint and TLS checks in this change compare adapter fields with the
+session contract. They are necessary refusals in tests. They are not yet a
+transport-derived observation.
 
-## Live readiness
+## Not established
 
-Live readiness is **BLOCKED**.
+The historical Shell route still stages the `IF WARN` script. This change
+does not send the approved `$RC` script through that route, and it does not
+substitute an observation dictionary for stdout, Shell readiness, staging or
+memory.
 
-Still required before any physical session:
-
-- a separate authorisation of `PHYSICAL_CONFINED_ECHO_ORACLE`, including
-  contact and a specific residual host-egress acknowledgement;
-- admission enablement, which this implementation does not set;
-- a real issued approval, which this implementation does not create;
-- a resident `ATEST-FW` Shell, which this contract will not create;
-- a supported native numeric return code, which is not available;
-- production-interface confirmation of focus, idle prompt, current directory,
-  successful enumeration, failure-requester absence and, separately, task
-  identity.
+Live readiness remains **BLOCKED**. A later session still needs a separate
+authorisation of `PHYSICAL_CONFINED_ECHO_ORACLE`, admission enablement, a real
+issued approval, the resident `ATEST-FW` Shell, the discriminating `$RC`
+plan, and production confirmation of focus, idle prompt, current directory,
+successful enumeration, failure-requester absence and the residency-inclusive
+memory comparison within 64 bytes. The resident Shell is not terminated.
 
 No emulator was launched. `amigaos31-a4000-echo-1` remains `TAINTED`.

@@ -28,16 +28,21 @@ APPLICATION_COMMAND = "C:Echo ATEST_ORACLE_OK"
 SHELL_TITLE = "ATEST-FW"
 SHELL_CWD = "RAM:"
 STAGING_DIR = "RAM:atest-apollo-behav"
-# Stdout redirection only. No IF WARN classification.
-APPROVED_STAGING_SCRIPT = f"{APPLICATION_COMMAND} >{STAGING_DIR}/stdout\n"
+# Candidate resident-Shell capture. Each line is newline-terminated.
+# The second line is expanded by the Shell before Echo runs, if $RC expansion
+# works. This binding does not establish that expansion on ATEST-FW.
+APPROVED_STAGING_SCRIPT = (
+    f"{APPLICATION_COMMAND} >{STAGING_DIR}/stdout\n"
+    f"Echo >{STAGING_DIR}/rc $RC\n"
+)
 RETURN_CODE_CAPTURE_BLOCKED = "BLOCKED"
 RETURN_CODE_BLOCK_REASON = (
-    "AmigaDOS IF WARN/IF ERROR/IF FAIL classify the previous command into a "
-    "severity band and write 0, 5, 10 or 20. That integer is not the command's "
-    "numeric return code. The confined route's IF WARN script and the shared "
-    "disposable Echo script use this classification. Existing Shell, file and "
-    "AmiGent interfaces in this repository do not expose the numeric code. "
-    "Exact return-code capture is BLOCKED."
+    "The approved script is C:Echo with stdout redirection, then "
+    "`Echo >RAM:atest-apollo-behav/rc $RC`. AmigaDOS IF WARN writes a severity "
+    "band and is not this capture. A decimal reading of an rc file is not an "
+    "established resident-Shell observation. Empty text, a literal $RC and "
+    "malformed text are not zero. Exact return-code capture on the resident "
+    "ATEST-FW Shell is BLOCKED."
 )
 
 
@@ -92,35 +97,76 @@ class ReturnCodeCapture:
         return self.status == "OBSERVED" and self.value == 0
 
 
-def assess_return_code_capture(observation: Mapping[str, Any] | None) -> ReturnCodeCapture:
-    """Accept only a numeric command return code.
+def interpret_shell_rc_file(text: str | None) -> tuple[str, int | None, str]:
+    """Interpret an rc file without treating a missing expansion as zero.
 
-    A WARN-class file, a missing file, or a boolean success flag is BLOCKED
-    or refused. It is never rewritten to zero.
+    Returns ``("integer", value, reason)`` or ``("rejected", None, reason)``.
+    An integer result is only a reading of the text. It does not establish
+    that a Shell expanded ``$RC``.
+    """
+    if text is None:
+        return "rejected", None, "rc capture is missing"
+    if "$" in text:
+        return "rejected", None, "literal $RC was not expanded and is not zero"
+    body = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if body == "":
+        return "rejected", None, "empty rc capture is not zero"
+    if "\n" in body or not body.isascii() or not body.isdigit():
+        return "rejected", None, "rc capture is not a single decimal integer"
+    if body != str(int(body)):
+        return "rejected", None, "rc capture has a malformed decimal integer"
+    return "integer", int(body), f"rc file text interprets as {int(body)}"
+
+
+def production_shell_rc_capture(text: str | None) -> ReturnCodeCapture:
+    """Parse rc text and keep the production observation BLOCKED.
+
+    Resident ATEST-FW expansion, and retention of a code outside the standard
+    condition flags, are not established. A well-formed integer is reported in
+    the reason and is not stored as ``last_rc``.
+    """
+    kind, value, reason = interpret_shell_rc_file(text)
+    if kind != "integer":
+        return ReturnCodeCapture(RETURN_CODE_CAPTURE_BLOCKED, None, reason)
+    return ReturnCodeCapture(
+        RETURN_CODE_CAPTURE_BLOCKED,
+        None,
+        (
+            f"{reason}; resident ATEST-FW Shell expansion is not established, "
+            f"so {value} is not a command return code"
+        ),
+    )
+
+
+def assess_return_code_capture(observation: Mapping[str, Any] | None) -> ReturnCodeCapture:
+    """Classify a return-code claim. None of these paths sets an exact zero.
+
+    A WARN-class value, a caller-supplied integer, and an rc file text are
+    not an established resident-Shell ``$RC`` observation.
     """
     if not isinstance(observation, Mapping):
         return ReturnCodeCapture(
             RETURN_CODE_CAPTURE_BLOCKED, None, RETURN_CODE_BLOCK_REASON
         )
     mechanism = str(observation.get("mechanism") or "")
+    if mechanism == "shell_rc_file":
+        text = observation.get("text")
+        return production_shell_rc_capture(text if isinstance(text, str) else None)
     if mechanism in {"", "warn_class", "if_warn", "unavailable"}:
         return ReturnCodeCapture(
             RETURN_CODE_CAPTURE_BLOCKED, None, RETURN_CODE_BLOCK_REASON
         )
-    if mechanism != "numeric_command_return_code":
+    if mechanism == "numeric_command_return_code":
         return ReturnCodeCapture(
             RETURN_CODE_CAPTURE_BLOCKED,
             None,
-            f"return-code mechanism {mechanism!r} is not a numeric command code",
+            "a caller-supplied integer is not a Shell $RC capture",
         )
-    value = observation.get("value")
-    if type(value) is not int:
-        return ReturnCodeCapture(
-            RETURN_CODE_CAPTURE_BLOCKED,
-            None,
-            "numeric return-code observation is missing an integer value",
-        )
-    return ReturnCodeCapture("OBSERVED", value, "numeric command return code observed")
+    return ReturnCodeCapture(
+        RETURN_CODE_CAPTURE_BLOCKED,
+        None,
+        f"return-code mechanism {mechanism!r} is not an established Shell capture",
+    )
 
 
 def shell_readiness_issues(observation: Mapping[str, Any] | None) -> list[str]:

@@ -79,9 +79,10 @@ class PhysicalEchoShellAdapter:
     portable_echo_binding: object | None = None
     # ADR-0016 session contract. Presence does not enable real contact.
     confined_echo_authorisation: object | None = None
-    confined_approval_status: str = "claimed"
-    confined_elapsed_s: float = 0.0
-    controlled_observations: dict[str, Any] | None = None
+    # Controlled-test inputs. They are not read from the approval store,
+    # the claim, or a framework clock, and they do not admit contact.
+    controlled_test_approval_status: str = "claimed"
+    controlled_test_elapsed_s: float = 0.0
     return_code_capture: Any | None = None
     # Opt-in for the production lifecycle definition. The formal oracle path
     # leaves this false.
@@ -214,7 +215,7 @@ class PhysicalEchoShellAdapter:
         )
 
     def _refuse_inadmissible_authority(self) -> None:
-        """Stop further transmissions when the bound contract is not live."""
+        """Apply controlled-test status and elapsed inputs. Not store authority."""
         auth = self.confined_echo_authorisation
         if auth is None:
             return
@@ -223,13 +224,13 @@ class PhysicalEchoShellAdapter:
         )
 
         allowed, reason = transmission_allowed(
-            self.confined_approval_status,
+            self.controlled_test_approval_status,
             phase="during_execution",
-            elapsed_s=float(self.confined_elapsed_s),
+            elapsed_s=float(self.controlled_test_elapsed_s),
             operation_limit_s=float(auth.baseline_operation_s),
         )
         if not allowed:
-            raise AdapterError(reason)
+            raise AdapterError(f"controlled-test input: {reason}")
 
     def _enforce_confined_admitted_transport(self) -> None:
         """Check target, endpoint and TLS on the transport about to be used.
@@ -391,13 +392,8 @@ class PhysicalEchoShellAdapter:
     def _execute_confined_lifecycle(self, op: Operation) -> dict[str, Any]:
         from atestframework.adapt.amigent.confined_echo_contract import (
             APPLICATION_COMMAND,
-            APPROVED_STAGING_SCRIPT,
-            assess_return_code_capture,
-            health_issues,
-            shell_readiness_issues,
-            staging_absence_issues,
+            RETURN_CODE_BLOCK_REASON,
         )
-        from atestframework.amiga_dos_oracle import normalise_amiga_dos_stdout
 
         auth = self.confined_echo_authorisation
         if auth is None:
@@ -410,51 +406,16 @@ class PhysicalEchoShellAdapter:
         self._refuse_inadmissible_authority()
         self._require_contact_admission()
         self._enforce_confined_admitted_transport()
-        observations = self.controlled_observations
-        if not isinstance(observations, dict):
-            raise AdapterError("BLOCKED: production observations are unavailable")
-        if observations.get("script_text") != APPROVED_STAGING_SCRIPT:
-            raise AdapterError(
-                "approved staging script content was not presented"
-            )
-        shell_problems = shell_readiness_issues(observations.get("shell"))
-        if shell_problems:
-            raise AdapterError("; ".join(shell_problems))
-        before = staging_absence_issues(
-            observations.get("ram_before"), name="before-staging"
+        # The historical Shell route still stages the IF WARN script. The
+        # approved $RC script is bound, and it has not been executed here.
+        # A supplied observation dictionary is not a capture.
+        self.last_rc = None
+        self.last_output = ""
+        self.return_code_capture = None
+        raise AdapterError(
+            "BLOCKED: resident ATEST-FW Shell has not executed the approved "
+            f"$RC script. {RETURN_CODE_BLOCK_REASON}"
         )
-        if before:
-            raise AdapterError("; ".join(before))
-        problems = health_issues(observations.get("health"))
-        if problems:
-            raise AdapterError("; ".join(problems))
-        stdout_raw = observations.get("stdout")
-        if not isinstance(stdout_raw, str):
-            raise AdapterError("BLOCKED: command stdout was not captured")
-        capture = assess_return_code_capture(observations.get("return_code"))
-        self.return_code_capture = capture
-        self.last_output = normalise_amiga_dos_stdout(stdout_raw)
-        # A WARN-class or missing capture stays unset. An observed integer,
-        # including a non-zero code, is recorded as that integer.
-        self.last_rc = capture.value if capture.status == "OBSERVED" else None
-        self.last_route = None
-        return {
-            "phase": "execute",
-            "output": self.last_output,
-            "rc": self.last_rc,
-            "return_code_capture": {
-                "status": capture.status,
-                "value": capture.value,
-                "reason": capture.reason,
-            },
-            "shell_observation": dict(observations.get("shell") or {}),
-            "application_lifecycle": {
-                "return_code_capture": capture.status,
-                "notes": capture.reason,
-            },
-            "paths": sorted(self.paths),
-            "owned_paths": sorted(self.owned_paths),
-        }
 
     def prepare(self, ops: tuple[Operation, ...], *, max_scratch_bytes: int) -> dict[str, Any]:
         if ops:
@@ -694,34 +655,11 @@ class PhysicalEchoShellAdapter:
 
     def verify_cleanup(self, baseline: BaselineSnapshot, **_extra: Any) -> tuple[bool, list[str]]:
         if self.confined_echo_authorisation is not None:
-            from atestframework.adapt.amigent.confined_echo_contract import (
-                staging_absence_issues,
-            )
-            from atestframework.lifecycle.application_lifecycle import (
-                ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
-            )
-
-            observations = self.controlled_observations
-            listing = (
-                observations.get("ram_after")
-                if isinstance(observations, dict)
-                else None
-            )
-            absent = staging_absence_issues(listing, name="after-cleanup")
-            if absent:
-                return False, absent
-            final = None
-            if isinstance(observations, dict):
-                final = observations.get("final_free_bytes")
-            if type(final) is not int:
-                return False, ["BLOCKED: final resource measurement missing"]
-            delta = abs(int(final) - int(baseline.free_bytes))
-            if delta > ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES:
-                return False, [
-                    f"reclaim delta {delta} exceeds "
-                    f"{ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES}"
-                ]
-            return True, ["confined Echo staging enumeration and reclaim verified"]
+            return False, [
+                "BLOCKED: staging absence and the residency-inclusive "
+                "resource comparison were not captured from the admitted "
+                "transport"
+            ]
         # DisposableLifecycleAdapter overrides with real reclaim verification.
         # Physical confined Echo derives acceptance from retained observations.
         from atestframework.portable_echo_compatibility import (

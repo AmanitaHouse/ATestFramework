@@ -39,10 +39,7 @@ from atestframework.portable_echo_compatibility import (
     CONFINED_ECHO_REAL_CONTACT_ENABLED,
     seal_portable_echo_offline_simulated_execution,
 )
-from atestframework.results.types import (
-    CleanupDisposition,
-    FunctionalVerdict,
-)
+from atestframework.results.types import FunctionalVerdict
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -218,9 +215,18 @@ def test_non_loopback_contact_stays_refused(tmp_path: Path) -> None:
     assert adapter.physical_contact_allowed() is False
 
 
-def test_controlled_lifecycle_blocks_exact_return_code(
+def test_runner_stops_before_a_synthetic_lifecycle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Real capability advertisement blocks the physical lifecycle offline.
+
+    The adapter is non-fictional and has not opted into the lifecycle
+    contract. The runner must stop at stage 1. No observation dictionary is
+    supplied, and the controlled transport is not called. Stage 8 is not
+    reached. That is a blocker, not acceptance and not CLEANUP of a workload.
+    """
+    from atestframework.results.types import InfrastructureOutcome
+
     monkeypatch.setenv("AMIGENT_TESTING", "1")
     auth = _auth(tmp_path)
     issue_simulated_session_approval(
@@ -231,10 +237,12 @@ def test_controlled_lifecycle_blocks_exact_return_code(
     )
     claim_authorisation_durably(authoritative_root=tmp_path, authorisation=auth)
     store = DispositionStore(tmp_path / "runs")
+    offline_root = tmp_path / "offline-root"
+    offline_root.mkdir()
     offline = seal_portable_echo_offline_simulated_execution(
-        authoritative_root=store.root,
-        target_id="apollo-v4-sa-phys-1",
-        objective_id=PHYSICAL_CONFINED_ECHO_OBJECTIVE,
+        authoritative_root=offline_root,
+        target_id=auth.framework_target_id,
+        objective_id=auth.objective_id,
         session_id=auth.session_id,
     )
 
@@ -242,15 +250,8 @@ def test_controlled_lifecycle_blocks_exact_return_code(
         transmissions = 0
 
         def read_resources(self, *, scratch_used_bytes: int = 0):
-            from atestframework.adapt.protocol import ResourceSnapshot
-
             self.transmissions += 1
-            return ResourceSnapshot(
-                free_bytes=7_000_000,
-                reserve_bytes=1024,
-                scratch_used_bytes=scratch_used_bytes,
-                verified=True,
-            )
+            raise AssertionError("lifecycle transport was called")
 
     transport = _Transport()
     adapter = PhysicalEchoShellAdapter(
@@ -262,50 +263,11 @@ def test_controlled_lifecycle_blocks_exact_return_code(
         confined_echo_authorisation=auth,
         offline_simulated_execution=offline,
         controlled_transport=transport,
-        controlled_observations={
-            "shell": _ready_shell(),
-            "ram_before": {
-                "succeeded": True,
-                "ambiguous": False,
-                "names": ["Env", "T"],
-            },
-            "ram_after": {
-                "succeeded": True,
-                "ambiguous": False,
-                "names": ["Env", "T"],
-            },
-            "health": {
-                "responsive": True,
-                "failure_requester": False,
-                "sysinfo_only": False,
-            },
-            "stdout": "ATEST_ORACLE_OK\n",
-            "return_code": {"mechanism": "warn_class", "value": 0},
-            "script_text": APPROVED_STAGING_SCRIPT,
-            "final_free_bytes": 7_000_000,
-        },
-        authorised_objective_id=PHYSICAL_CONFINED_ECHO_OBJECTIVE,
-        application_lifecycle_contract=True,
+        controlled_test_approval_status="claimed",
         tls_peer_identity=auth.tls_certificate_fingerprint,
     )
-
-    def _caps():
-        from atestframework.adapt.protocol import CapabilitySet
-
-        return CapabilitySet(
-            frozenset(
-                {
-                    "lifecycle.application",
-                    "obs.amiga_dos_command",
-                    "sim.baseline",
-                    "sim.cleanup",
-                }
-            ),
-            "workbench",
-            fictional=True,
-        )
-
-    adapter.probe_capabilities = _caps  # type: ignore[method-assign]
+    assert adapter.application_lifecycle_contract is False
+    assert adapter.probe_capabilities().fictional is False
     defn = load_test_file(ROOT / "examples/tests/confined_echo_physical_lifecycle.json")
     result = LifecycleRunner(
         store,
@@ -313,20 +275,16 @@ def test_controlled_lifecycle_blocks_exact_return_code(
         target_id="apollo-v4-sa-phys-1",
         machine_id="apollo-v4-sa-phys-1",
     ).run(defn)
-    assert result.functional == FunctionalVerdict.FAIL, result.messages
-    assert result.cleanup != CleanupDisposition.CLEANUP_NOT_REQUIRED
-    assert adapter.last_output == "ATEST_ORACLE_OK"
-    assert adapter.last_rc is None
-    assert adapter.return_code_capture is not None
-    assert adapter.return_code_capture.status == "BLOCKED"
+    assert result.functional == FunctionalVerdict.NOT_EXECUTED
+    assert result.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert any("disposable WinUAE" in message for message in result.messages), result.messages
     assert adapter.physical_contact_allowed() is False
+    assert transport.transmissions == 0
+    assert adapter.transport_transmissions == 0
+    stage1 = [stage for stage in result.stages if stage.stage == 1]
     stage8 = [stage for stage in result.stages if stage.stage == 8]
-    assert stage8
-    assert stage8[0].status != "skipped"
-    execute = json_execute(store, result.run_id)
-    assert execute["return_code_capture"]["status"] == "BLOCKED"
-    assert "IF WARN" in execute["return_code_capture"]["reason"]
-    assert execute["rc"] is None
+    assert stage1 and stage1[0].status == "failed"
+    assert stage8 and stage8[0].status == "skipped"
 
 
 def test_revocation_during_execution_sends_nothing(tmp_path: Path) -> None:
@@ -346,22 +304,12 @@ def test_revocation_during_execution_sends_nothing(tmp_path: Path) -> None:
         key="k",
         amigent_src=tmp_path,
         confined_echo_authorisation=auth,
-        confined_approval_status="revoked",
+        controlled_test_approval_status="revoked",
         controlled_transport=_Transport(),
     )
     with pytest.raises(AdapterError, match="revoked"):
         adapter.read_resources()
     assert adapter.controlled_transport.transmissions == 0
-
-
-def json_execute(store: DispositionStore, run_id: str) -> dict:
-    import json
-
-    found = list((store.runs / run_id).rglob("*execute.json"))
-    assert found, f"execute evidence missing under {store.runs / run_id}"
-    payload = json.loads(found[0].read_text(encoding="utf-8"))
-    inner = payload.get("payload")
-    return inner if isinstance(inner, dict) else payload
 
 
 def test_wrong_command_is_refused(tmp_path: Path) -> None:
@@ -373,7 +321,6 @@ def test_wrong_command_is_refused(tmp_path: Path) -> None:
         key="k",
         amigent_src=tmp_path,
         confined_echo_authorisation=auth,
-        controlled_observations={"shell": _ready_shell()},
     )
     from atestframework.model.types import Operation
 
@@ -383,33 +330,6 @@ def test_wrong_command_is_refused(tmp_path: Path) -> None:
         )
     assert APPLICATION_COMMAND == "C:Echo ATEST_ORACLE_OK"
     assert adapter.transport_transmissions == 0
-
-
-def _full_observations(**overrides: object) -> dict:
-    observations: dict = {
-        "shell": _ready_shell(),
-        "ram_before": {
-            "succeeded": True,
-            "ambiguous": False,
-            "names": ["Env", "T"],
-        },
-        "ram_after": {
-            "succeeded": True,
-            "ambiguous": False,
-            "names": ["Env", "T"],
-        },
-        "health": {
-            "responsive": True,
-            "failure_requester": False,
-            "sysinfo_only": False,
-        },
-        "stdout": "ATEST_ORACLE_OK\n",
-        "return_code": {"mechanism": "warn_class", "value": 0},
-        "script_text": APPROVED_STAGING_SCRIPT,
-        "final_free_bytes": 7_000_000,
-    }
-    observations.update(overrides)
-    return observations
 
 
 class _CountingTransport:
@@ -446,7 +366,6 @@ def _admitted_adapter(
         "offline_simulated_execution": offline,
         "tls_peer_identity": auth.tls_certificate_fingerprint,
         "controlled_transport": _CountingTransport(),
-        "controlled_observations": _full_observations(),
     }
     fields.update(overrides)
     return PhysicalEchoShellAdapter(**fields)
@@ -472,7 +391,6 @@ def test_direct_execute_outside_admission_transmits_nothing(tmp_path: Path) -> N
         amigent_src=tmp_path,
         confined_echo_authorisation=auth,
         controlled_transport=transport,
-        controlled_observations=_full_observations(),
         tls_peer_identity=auth.tls_certificate_fingerprint,
     )
     with pytest.raises(AdapterError, match="genuine physical"):
@@ -512,131 +430,92 @@ def test_script_digest_and_presented_script_must_match(
         _auth(tmp_path, permitted_arguments=args)
     with pytest.raises(PermissionError, match="functional digest"):
         _auth(tmp_path, test_specification_digest="cd" * 32)
-    adapter = _admitted_adapter(tmp_path, monkeypatch)
-    adapter.controlled_observations = _full_observations(
-        script_text="C:Echo ATEST_ORACLE_OK >RAM:somewhere/else\n"
+    assert APPROVED_STAGING_SCRIPT == (
+        "C:Echo ATEST_ORACLE_OK >RAM:atest-apollo-behav/stdout\n"
+        "Echo >RAM:atest-apollo-behav/rc $RC\n"
     )
-    with pytest.raises(AdapterError, match="staging script"):
+    adapter = _admitted_adapter(tmp_path, monkeypatch)
+    with pytest.raises(AdapterError, match="resident ATEST-FW Shell has not executed"):
         _execute(adapter)
     assert adapter.transport_transmissions == 0
+    assert adapter.last_rc is None
 
 
-def test_shell_staging_and_health_refusals_are_specific(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pending = _admitted_adapter(tmp_path, monkeypatch)
-    shell = _ready_shell()
-    shell["pending_input"] = True
-    pending.controlled_observations = _full_observations(shell=shell)
-    with pytest.raises(AdapterError, match="pending input"):
-        _execute(pending)
-
-    ambiguous = _admitted_adapter(tmp_path, monkeypatch)
-    shell = _ready_shell()
-    shell["ambiguous"] = True
-    ambiguous.controlled_observations = _full_observations(shell=shell)
-    with pytest.raises(AdapterError, match="ambiguous"):
-        _execute(ambiguous)
-
-    unfocused = _admitted_adapter(tmp_path, monkeypatch)
-    shell = _ready_shell()
-    shell["input_focus"] = False
-    unfocused.controlled_observations = _full_observations(shell=shell)
-    with pytest.raises(AdapterError, match="focus"):
-        _execute(unfocused)
-
-    staging = _admitted_adapter(tmp_path, monkeypatch)
-    staging.controlled_observations = _full_observations(
-        ram_before={
+def test_shell_predicates_are_not_transport_captures() -> None:
+    pending = _ready_shell()
+    pending["pending_input"] = True
+    assert any("pending input" in item for item in shell_readiness_issues(pending))
+    ambiguous = _ready_shell()
+    ambiguous["ambiguous"] = True
+    assert any("ambiguous" in item for item in shell_readiness_issues(ambiguous))
+    inside = _ready_shell()
+    inside["current_directory"] = "RAM:atest-apollo-behav"
+    assert any("staging" in item for item in shell_readiness_issues(inside))
+    assert staging_absence_issues(
+        {
             "succeeded": True,
             "ambiguous": False,
-            "names": ["Env", "atest-apollo-behav"],
-        }
+            "names": ["atest-apollo-behav"],
+        },
+        name="before-staging",
     )
-    with pytest.raises(AdapterError, match="staging drawer is present"):
-        _execute(staging)
-
-    malformed = _admitted_adapter(tmp_path, monkeypatch)
-    malformed.controlled_observations = _full_observations(
-        ram_before={"succeeded": True, "ambiguous": False, "names": "Env"}
+    assert health_issues(
+        {"responsive": True, "failure_requester": True, "sysinfo_only": False}
     )
-    with pytest.raises(AdapterError, match="no name list"):
-        _execute(malformed)
 
-    requester = _admitted_adapter(tmp_path, monkeypatch)
-    requester.controlled_observations = _full_observations(
-        health={
-            "responsive": True,
-            "failure_requester": True,
-            "sysinfo_only": False,
-        }
+
+def test_rc_file_text_is_not_an_established_return_code() -> None:
+    from atestframework.adapt.amigent.confined_echo_contract import (
+        interpret_shell_rc_file,
+        production_shell_rc_capture,
     )
-    with pytest.raises(AdapterError, match="failure requester"):
-        _execute(requester)
 
-    inside = _admitted_adapter(tmp_path, monkeypatch)
-    shell = _ready_shell()
-    shell["current_directory"] = "RAM:atest-apollo-behav"
-    inside.controlled_observations = _full_observations(shell=shell)
-    with pytest.raises(AdapterError, match="staging drawer"):
-        _execute(inside)
-
-
-def test_warn_and_malformed_return_codes_are_not_exact_zero(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    warn = _admitted_adapter(tmp_path, monkeypatch)
-    payload = _execute(warn)
-    assert warn.last_output == "ATEST_ORACLE_OK"
-    assert warn.last_rc is None
-    assert payload["return_code_capture"]["status"] == "BLOCKED"
-
-    numeric = _admitted_adapter(tmp_path, monkeypatch)
-    numeric.controlled_observations = _full_observations(
-        stdout="NOT_THE_ORACLE\n",
-        return_code={"mechanism": "numeric_command_return_code", "value": 7},
+    kind, value, _reason = interpret_shell_rc_file("7\n")
+    assert kind == "integer" and value == 7
+    kind, value, _reason = interpret_shell_rc_file("0\n")
+    assert kind == "integer" and value == 0
+    assert interpret_shell_rc_file("")[0] == "rejected"
+    assert interpret_shell_rc_file("$RC\n")[0] == "rejected"
+    assert interpret_shell_rc_file("00\n")[0] == "rejected"
+    assert interpret_shell_rc_file(None)[0] == "rejected"
+    captured = production_shell_rc_capture("0\n")
+    assert captured.status == "BLOCKED"
+    assert captured.value is None
+    assert captured.exact_zero is False
+    warn = assess_return_code_capture({"mechanism": "warn_class", "value": 0})
+    assert warn.value is None and warn.exact_zero is False
+    supplied = assess_return_code_capture(
+        {"mechanism": "numeric_command_return_code", "value": 7}
     )
-    _execute(numeric)
-    assert numeric.last_output == "NOT_THE_ORACLE"
-    assert numeric.last_rc == 7
-
-    malformed = _admitted_adapter(tmp_path, monkeypatch)
-    malformed.controlled_observations = _full_observations(
-        return_code={"mechanism": "numeric_command_return_code", "value": "0"}
-    )
-    _execute(malformed)
-    assert malformed.last_rc is None
-    assert malformed.return_code_capture.status == "BLOCKED"
+    assert supplied.value is None
+    assert "caller-supplied" in supplied.reason
 
 
-def test_reclamation_shortfall_and_retained_staging_fail(
+def test_cleanup_does_not_treat_a_missing_capture_as_verified(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from atestframework.adapt.protocol import BaselineSnapshot
 
     adapter = _admitted_adapter(tmp_path, monkeypatch)
-    baseline = BaselineSnapshot(
-        free_bytes=7_000_000,
-        paths=(),
-        owned_paths=(),
-        environment="workbench",
+    ok, issues = adapter.verify_cleanup(
+        BaselineSnapshot(
+            free_bytes=7_000_000,
+            paths=(),
+            owned_paths=(),
+            environment="workbench",
+        )
     )
-    adapter.controlled_observations = _full_observations(final_free_bytes=7_000_000 - 65)
-    ok, issues = adapter.verify_cleanup(baseline)
     assert ok is False
-    assert any("exceeds" in item for item in issues)
+    assert any("not captured" in item for item in issues)
 
-    retained = _admitted_adapter(tmp_path, monkeypatch)
-    retained.controlled_observations = _full_observations(
-        ram_after={
-            "succeeded": True,
-            "ambiguous": False,
-            "names": ["atest-apollo-behav"],
-        }
-    )
-    ok, issues = retained.verify_cleanup(baseline)
-    assert ok is False
-    assert any("staging drawer is present" in item for item in issues)
+
+def test_echo_operation_is_refused_under_another_class(tmp_path: Path) -> None:
+    with pytest.raises(PermissionError, match="amiga_list"):
+        _auth(
+            tmp_path,
+            operation_class="formal_observation",
+            permitted_operation="confined_echo_oracle",
+        )
 
 
 def test_deadline_and_expired_status_transmit_nothing(tmp_path: Path) -> None:
@@ -649,7 +528,7 @@ def test_deadline_and_expired_status_transmit_nothing(tmp_path: Path) -> None:
         key="k",
         amigent_src=tmp_path,
         confined_echo_authorisation=auth,
-        confined_approval_status="expired",
+        controlled_test_approval_status="expired",
         controlled_transport=transport,
     )
     with pytest.raises(AdapterError, match="expired"):
@@ -661,7 +540,7 @@ def test_deadline_and_expired_status_transmit_nothing(tmp_path: Path) -> None:
         key="k",
         amigent_src=tmp_path,
         confined_echo_authorisation=auth,
-        confined_elapsed_s=61,
+        controlled_test_elapsed_s=61,
         controlled_transport=transport,
     )
     with pytest.raises(AdapterError, match="deadline"):
@@ -673,7 +552,7 @@ def test_deadline_and_expired_status_transmit_nothing(tmp_path: Path) -> None:
         key="k",
         amigent_src=tmp_path,
         confined_echo_authorisation=auth,
-        confined_approval_status="completed",
+        controlled_test_approval_status="completed",
         controlled_transport=transport,
     )
     with pytest.raises(AdapterError, match="completed"):
