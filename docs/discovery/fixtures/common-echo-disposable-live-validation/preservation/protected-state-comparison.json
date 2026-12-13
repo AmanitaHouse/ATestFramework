@@ -1,0 +1,26 @@
+{
+  "execution_revision": "dcf6de771418beca8c9560f9d675210cafc9ea04",
+  "execution_tree": "6f8ad3e4a70b53174b170ef3be9ef9a8c2117bcd",
+  "package_version": "0.1.0rc4.dev0",
+  "wheel_sha256": "e67c8286ce2913ea347cd2ba9db181d6389dccf23387176e23102a7b0d0e18cf",
+  "anchor_sha256_before": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+  "anchor_sha256_after": "d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577",
+  "anchor_unchanged": true,
+  "historical_registry_records_changed": [],
+  "registry_records_added": [
+    "targets/amigaos31-a4000-echo-1.json"
+  ],
+  "historical_disposition_records_changed": [],
+  "disposition_record_absent_before_and_after": [
+    "amigaos31-a4000-indep-1"
+  ],
+  "disk_resident_c_echo_exists_after_session": false,
+  "published_tags": {
+    "v0.1.0rc1": "a2c483e91179c1c5607aca70dd207100da0602d1",
+    "v0.1.0rc1_peeled": "43efdd771319486e8be4b70942690a7b6ae0a4ec",
+    "v0.1.0rc2": "6c5259a9dea78f79c8f8662897d945ea7f602ea8",
+    "v0.1.0rc2_peeled": "468cf49deda5b11bc592c0d3a2207b1332f1b11c",
+    "v0.1.0rc3": "3efce44653f2c8232129702e21260f0060c41639",
+    "v0.1.0rc3_peeled": "be115b8ba0e683fe85d3ab8d9b22726b1b2d1324"
+  }
+}

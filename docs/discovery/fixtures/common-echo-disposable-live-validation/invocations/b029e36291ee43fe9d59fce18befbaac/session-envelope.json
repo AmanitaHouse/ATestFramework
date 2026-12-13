@@ -1,0 +1,60 @@
+{
+  "machine_id": "amigaos31-a4000-echo-1",
+  "objective_id": "COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION",
+  "session_id": "disposable-amigaos31-a4000-echo-1-21301af35027",
+  "endpoint": {
+    "host": "127.0.0.1",
+    "port": 16823
+  },
+  "command": [
+    "<CONSUMER_VENV>\\Scripts\\python.exe",
+    "<WORKSPACE>\\examples\\amigaos31-independent-consumer\\qualified_application_lifecycle.py",
+    "_inner",
+    "--target",
+    "amigaos31-a4000-echo-1",
+    "--objective",
+    "COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION",
+    "--amigent",
+    "<AMIGENT>\\src",
+    "--invocation-dir",
+    "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\echo-live\\invocations\\b029e36291ee43fe9d59fce18befbaac",
+    "--qualification-spec",
+    "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\echo-live\\invocations\\b029e36291ee43fe9d59fce18befbaac\\environment_qualification-Q-amigaos31-a4000-workbench-newshell.json",
+    "--application-spec",
+    "<WORKSPACE>\\examples\\amigaos31-independent-consumer\\specs\\echo_lifecycle_pass.json"
+  ],
+  "session_record": "<WORKSPACE>\\.atestframework\\host-state\\sessions\\disposable-amigaos31-a4000-echo-1-21301af35027.json",
+  "reaped_orphans": [],
+  "process_verification": {
+    "ok": true,
+    "pid": 53468,
+    "creation_token": "win:134416058232281290",
+    "detail": "verified pid=53468 config=<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-echo-1\\amigaos31-a4000-echo-1.uae"
+  },
+  "teardown": {
+    "session_id": "disposable-amigaos31-a4000-echo-1-21301af35027",
+    "reason": "completed",
+    "verified": true,
+    "pid": 53468,
+    "graceful_method": "window_close",
+    "graceful_result": "wm_close_posted",
+    "forced": false,
+    "force_result": "",
+    "exit_code": 0,
+    "process_gone": true,
+    "descendants_gone": true,
+    "endpoint": {
+      "host": "127.0.0.1",
+      "port": 16823
+    },
+    "endpoint_released": true,
+    "endpoint_listeners_after": [],
+    "errors": [],
+    "record_persisted": true,
+    "record_errors": [],
+    "started_at": "2026-12-13T03:24:57.288235+00:00",
+    "finished_at": "2026-12-13T03:24:58.098586+00:00"
+  },
+  "command_rc": 0,
+  "status": "COMPLETED_TEARDOWN_VERIFIED"
+}

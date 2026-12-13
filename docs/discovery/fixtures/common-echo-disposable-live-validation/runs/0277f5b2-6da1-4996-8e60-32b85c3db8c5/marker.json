@@ -1,0 +1,10 @@
+{
+  "run_id": "0277f5b2-6da1-4996-8e60-32b85c3db8c5",
+  "target_id": "amigaos31-a4000-echo-1",
+  "test_id": "amigaos31.indep.environment_qualification",
+  "started_at": "2026-12-13T03:23:58.550182+00:00",
+  "status": "completed",
+  "pid": 8972,
+  "holder": "active",
+  "completed_at": "2026-12-13T03:24:57.215068+00:00"
+}

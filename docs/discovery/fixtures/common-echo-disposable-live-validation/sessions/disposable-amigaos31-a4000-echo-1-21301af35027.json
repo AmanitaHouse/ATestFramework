@@ -1,0 +1,67 @@
+{
+  "session_id": "disposable-amigaos31-a4000-echo-1-21301af35027",
+  "name": "disposable-amigaos31-a4000-echo-1",
+  "state": "terminated_verified",
+  "argv": [
+    "<WINUAE_EXE>",
+    "-f",
+    "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-echo-1\\amigaos31-a4000-echo-1.uae"
+  ],
+  "endpoint": {
+    "host": "127.0.0.1",
+    "port": 16823
+  },
+  "harness": {
+    "pid": 35512,
+    "creation_token": "win:134416058217072559",
+    "image": "C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\\python3.13.exe"
+  },
+  "identity_image_needle": "winuae",
+  "process_group": false,
+  "metadata": {
+    "machine_id": "amigaos31-a4000-echo-1",
+    "emulator_kind": "winuae",
+    "emulator_exe": "<WINUAE_EXE>",
+    "emulator_sha256": "f3e55700fd811cd543fdfebf6c3221cfaa3d385828f110c6d3eb534c64503123",
+    "config_path": "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-echo-1\\amigaos31-a4000-echo-1.uae",
+    "config_sha256": "f1e45afb5e2defaec7a2f717f4ce9dbbe6736d720fca523c92ae4c79b1c139d7",
+    "objective_id": "COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION",
+    "registry_dir": "<WORKSPACE>\\.atestframework\\host-state\\target-registry",
+    "authoritative_disposition_dir": "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-echo-1\\disposition"
+  },
+  "started_at": "2026-12-13T03:23:43.145034+00:00",
+  "updated_at": "2026-12-13T03:24:58.098661+00:00",
+  "process": {
+    "pid": 53468,
+    "creation_token": "win:134416058232281290",
+    "image": "<WINUAE_EXE>"
+  },
+  "kill_on_harness_exit": "windows_job_kill_on_close",
+  "ready_at": "2026-12-13T03:23:55.244464+00:00",
+  "teardown_reason": "completed",
+  "teardown": {
+    "session_id": "disposable-amigaos31-a4000-echo-1-21301af35027",
+    "reason": "completed",
+    "verified": true,
+    "pid": 53468,
+    "graceful_method": "window_close",
+    "graceful_result": "wm_close_posted",
+    "forced": false,
+    "force_result": "",
+    "exit_code": 0,
+    "process_gone": true,
+    "descendants_gone": true,
+    "endpoint": {
+      "host": "127.0.0.1",
+      "port": 16823
+    },
+    "endpoint_released": true,
+    "endpoint_listeners_after": [],
+    "errors": [],
+    "record_persisted": true,
+    "record_errors": [],
+    "started_at": "2026-12-13T03:24:57.288235+00:00",
+    "finished_at": "2026-12-13T03:24:58.098586+00:00"
+  },
+  "ended_at": "2026-12-13T03:24:58.098652+00:00"
+}

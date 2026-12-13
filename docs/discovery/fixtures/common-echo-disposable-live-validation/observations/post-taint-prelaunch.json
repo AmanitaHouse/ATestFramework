@@ -1,0 +1,6 @@
+{
+  "status": "refused",
+  "target": "amigaos31-a4000-echo-1",
+  "reason": "pre-launch admission refused for 'amigaos31-a4000-echo-1': target amigaos31-a4000-echo-1 blocked by authoritative disposition TAINTED: cleanup verification failed",
+  "emulator_launched": false
+}

@@ -68,6 +68,14 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > ([`releases/0.1.0rc3-developer-preview.md`](releases/0.1.0rc3-developer-preview.md)).
 > PyPI remains deferred. Phase 5 remains in progress. Genuine non-loopback
 > confined Echo contact stays refused.
+>
+> **Status note (2026-12-13):** Offline common Echo disposable lifecycle
+> integration merged in Pull Request #62 (squash `dcf6de7`, tree `6f8ad3e4`).
+> One authorised disposable live validation on `amigaos31-a4000-echo-1` returned
+> `REJECTED` at qualification `Q1I`, with no Echo contact and the target left
+> `TAINTED`
+> ([`discovery/common-echo-disposable-live-validation.md`](discovery/common-echo-disposable-live-validation.md)).
+> No retry, replacement target, physical contact or release publication.
 
 ---
 
@@ -88,7 +96,7 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
 | **Preview 3** | Developer preview `0.1.0rc3` | **Published** | GitHub pre-release `v0.1.0rc3` → `be115b8`, six verified assets; PyPI deferred. Phase 5 not complete |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
-| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress** | ADR-0014 admission delivered; ADR-0015 `qualified-3` preserved; AE Target A Δ176 TAINTED preserved; upstream FreeArgs PR #15 open (left to maintainers); Sort `b1b6a333`/`0f2dd259` preserved (formal Sort acceptance outstanding); R3_COPY `5da95ea3` FUNCTIONAL_PASS (PR #56); `PORTABLE_COMPATIBILITY_READINESS` closed as investigation with genuine physical Echo **BLOCKED**; common Echo disposable lifecycle integration is the current offline objective under development identity `0.1.0rc4.dev0`, including independent Echo acceptance and the ungranted `COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION` entry (live execution not authorised); live cross-platform compatibility not demonstrated; Phase 5 not complete |
+| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress** | ADR-0014 admission delivered; ADR-0015 `qualified-3` preserved; AE Target A Δ176 TAINTED preserved; upstream FreeArgs PR #15 open (left to maintainers); Sort `b1b6a333`/`0f2dd259` preserved (formal Sort acceptance outstanding); R3_COPY `5da95ea3` FUNCTIONAL_PASS (PR #56); `PORTABLE_COMPATIBILITY_READINESS` closed as investigation with genuine physical Echo **BLOCKED**; offline common Echo disposable lifecycle integration merged (Pull Request #62, squash `dcf6de7`); one authorised disposable live validation on `amigaos31-a4000-echo-1` returned `REJECTED` at qualification `Q1I` with no Echo contact ([`discovery/common-echo-disposable-live-validation.md`](discovery/common-echo-disposable-live-validation.md)); development identity `0.1.0rc4.dev0`; live cross-platform compatibility not demonstrated; Phase 5 not complete |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
 
 ---
@@ -670,10 +678,12 @@ investigation; genuine physical Echo BLOCKED):**
 - Tolerance remains **64**. Do not assume ADR-0015 applies to ApolloOS.
 
 **Remaining in Phase 5:**
-- Live common-Echo validation only after a separately reviewed Echo execution
-  contract and further ADR-0012 authorisation. Isolated-guest onboarding and
-  FreeArgs live validation remain deferred (upstream ApolloExplorer PR #15
-  stays with its maintainers).
+- The one authorised `COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION` attempt returned
+  `REJECTED` (qualification halted at `Q1I`; Echo not executed; target
+  `TAINTED`; no retry) and is awaiting independent review. Physical Echo
+  execution, formal Sort acceptance and FreeArgs validation remain
+  outstanding. Isolated-guest onboarding stays
+  deferred (upstream ApolloExplorer PR #15 stays with its maintainers).
 - Cross-target portable compatibility across AmigaOS 3.1 and ApolloOS is not
   demonstrated. Phase 5 is **not** complete.
 - Offline release-readiness assessment accepted and merged (Pull Request #59,
