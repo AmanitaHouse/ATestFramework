@@ -657,6 +657,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 managed_session=True,
                 binding_genuine=True,
             )
+            if self.controlled_transport is None:
+                raise TargetAdmissionError(
+                    "NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC is exhausted "
+                    "and is not available for another live attempt"
+                )
         else:
             require_shell_rc_grant(receipt.objective_grant)
             require_shell_rc_binding(
@@ -3178,36 +3183,89 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             details.extend(self._echo_staging_absence_issues())
         return (not details), details
 
-    def _retain_echo_capture(self, route: Any, command: str) -> None:
-        """Retain transport-supplied stdout and return-code bytes for resident Echo.
+    def _echo_capture_binding(self, stage: str) -> dict[str, str]:
+        """Bind resident Echo capture to the active registered run, or refuse.
 
-        Normalised text is not stored as captured bytes. When the transport
-        does not provide ``get_bytes``, the artefact records that absence.
+        Identity is taken from the genuine binding and ``bound_run_id``. A
+        populated but foreign, stale or missing field is refused before any
+        artefact is stored. Retention uses that run's artefact store.
+        """
+        binding = getattr(self, "registered_loopback_binding", None)
+        run_id = bound_run_id(binding)
+        if not is_genuine_binding(binding) or not run_id:
+            raise AdapterError("echo capture requires the active bound run")
+        expected = {
+            "run_id": run_id,
+            "objective_id": binding.objective_id,
+            "target_id": binding.machine_id,
+            "session_id": binding.session_id,
+            "verification_stage": stage,
+        }
+        actual = {
+            "run_id": self.lifecycle_run_id,
+            "objective_id": self.lifecycle_objective_id,
+            "target_id": self.lifecycle_target_id,
+            "session_id": self.lifecycle_session_id,
+            "verification_stage": stage,
+        }
+        if actual != expected:
+            raise AdapterError(
+                "echo capture identity does not match the active binding"
+            )
+        if self.durable_artefact_root is None:
+            raise AdapterError("echo capture requires the run artefact store")
+        self._use_run_artefact_store(run_id)
+        root = getattr(self.artefact_store, "root", None)
+        expected_root = Path(self.durable_artefact_root) / run_id
+        if root is None or os.path.normcase(os.path.abspath(root)) != os.path.normcase(
+            os.path.abspath(expected_root)
+        ):
+            raise AdapterError("echo capture requires the run artefact store")
+        return expected
+
+    def _retain_echo_capture(self, route: Any, command: str) -> None:
+        """Retain the same stdout and return-code bytes the route parsed.
+
+        Text retrieved by ``read_text`` is not encoded and stored as original
+        bytes. A partial retrieval is retained without inventing the missing
+        side. Identity is checked before retention.
         """
         if command != DISPOSABLE_ECHO_ROUTE_COMMAND:
             return
         stdout_bytes = getattr(route, "stdout_bytes", None)
         rc_bytes = getattr(route, "rc_bytes", None)
-        supplied = isinstance(stdout_bytes, (bytes, bytearray)) and isinstance(
-            rc_bytes, (bytes, bytearray)
-        )
-        binding = self._binding_dict(VerificationStage.EXECUTE.value)
+        have_stdout = isinstance(stdout_bytes, (bytes, bytearray))
+        have_rc = isinstance(rc_bytes, (bytes, bytearray))
+        supplied = have_stdout and have_rc
+        binding = self._echo_capture_binding(VerificationStage.EXECUTE.value)
         raw: dict[str, Any] = {
             "event": "echo_capture",
             "command": command,
             "captured_bytes_present": supplied,
+            "capture_mechanism": getattr(route, "capture_mechanism", "") or "",
+            "rc_parse_reason": getattr(route, "rc_parse_reason", "") or "",
+            "script_staged_hex": getattr(route, "script_staged_hex", "") or "",
+            "script_read_back_hex": getattr(route, "script_read_back_hex", "") or "",
+            "script_read_back_matches": bool(
+                getattr(route, "script_read_back_matches", False)
+            ),
             "observed_at": _utc_now(),
         }
-        if supplied:
+        if have_stdout:
             stdout_payload = bytes(stdout_bytes)
-            rc_payload = bytes(rc_bytes)
             raw.update(
                 {
                     "stdout_data_hex": stdout_payload.hex(),
-                    "rc_data_hex": rc_payload.hex(),
                     "stdout_byte_count": len(stdout_payload),
-                    "rc_byte_count": len(rc_payload),
                     "stdout_content_digest": hashlib.sha256(stdout_payload).hexdigest(),
+                }
+            )
+        if have_rc:
+            rc_payload = bytes(rc_bytes)
+            raw.update(
+                {
+                    "rc_data_hex": rc_payload.hex(),
+                    "rc_byte_count": len(rc_payload),
                     "rc_content_digest": hashlib.sha256(rc_payload).hexdigest(),
                 }
             )
@@ -3235,6 +3293,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "target_id": binding.get("target_id"),
             "objective_id": binding.get("objective_id"),
             "verification_stage": VerificationStage.EXECUTE.value,
+            "capture_mechanism": raw.get("capture_mechanism"),
+            "rc_parse_reason": raw.get("rc_parse_reason"),
+            "script_staged_hex": raw.get("script_staged_hex"),
+            "script_read_back_hex": raw.get("script_read_back_hex"),
+            "script_read_back_matches": raw.get("script_read_back_matches"),
         }
 
     def _echo_route_disclosure(self, command: str) -> dict[str, Any] | None:

@@ -778,12 +778,37 @@ def _verify_echo_capture(
         return False, "echo capture rc digest disagrees with retained rc bytes"
     if capture.get("stdout_content_digest") != raw.get("stdout_content_digest"):
         return False, "execute summary stdout digest disagrees with retained echo bytes"
-    try:
-        rc_text = rc_bytes.decode("iso-8859-1")
-        rc = int(rc_text.strip())
-        captured_stdout = normalise_amiga_dos_stdout(stdout_bytes)
-    except (UnicodeError, ValueError):
-        return False, "echo capture return-code bytes are not a recorded integer"
+    if capture.get("rc_content_digest") != raw.get("rc_content_digest"):
+        return False, "execute summary rc digest disagrees with retained echo bytes"
+    from atestframework.adapt.amigent.echo_shell_route_admission import (
+        build_resident_echo_numeric_script,
+    )
+    from atestframework.amiga_dos_oracle import parse_resident_echo_return_code
+
+    captured_stdout = normalise_amiga_dos_stdout(stdout_bytes)
+    if pending.get("numeric_capture_required") is True:
+        expected_script = build_resident_echo_numeric_script().encode("iso-8859-1").hex()
+        if raw.get("capture_mechanism") != "resident_echo_dollar_rc":
+            return False, "capture mechanism missing or altered"
+        if raw.get("script_staged_hex") != expected_script:
+            return False, "staged script bytes do not match the admitted numeric capture"
+        if raw.get("script_read_back_hex") != expected_script or raw.get(
+            "script_read_back_matches"
+        ) is not True:
+            return False, "script read-back missing or mismatched"
+        if capture.get("capture_mechanism") != "resident_echo_dollar_rc":
+            return False, "capture mechanism missing or altered"
+        if capture.get("script_read_back_matches") is not True:
+            return False, "script read-back missing or mismatched"
+        rc, parse_reason = parse_resident_echo_return_code(rc_bytes)
+        if rc is None:
+            return False, parse_reason
+    else:
+        try:
+            rc_text = rc_bytes.decode("iso-8859-1")
+            rc = int(rc_text.strip())
+        except (UnicodeError, ValueError):
+            return False, "echo capture return-code bytes are not a recorded integer"
     if captured_stdout != persisted_output:
         return False, (
             "captured stdout disagrees with the persisted execution result"
@@ -1240,9 +1265,12 @@ def inspect_run_evidence(
         if admitted_echo_ok and admitted_echo is not None:
             echo_cmd = admitted_echo
             capture = exec_payload.get("echo_capture")
+            from atestframework.amiga_dos_oracle import DISPOSABLE_ECHO_ROUTE_COMMAND
+
             facts["_pending_echo_oracle"] = {
                 "command": echo_cmd,
                 "capture": capture if isinstance(capture, dict) else None,
+                "numeric_capture_required": echo_cmd == DISPOSABLE_ECHO_ROUTE_COMMAND,
             }
             oracle_detail = "pending durable artefact verification"
         else:

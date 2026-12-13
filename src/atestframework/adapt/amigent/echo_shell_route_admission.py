@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from atestframework.amiga_dos_oracle import (
+    DISPOSABLE_ECHO_ROUTE_COMMAND,
     ORACLE_COMMAND_ABSOLUTE,
     require_admitted_disposable_lifecycle_command,
     require_admitted_oracle_command,
@@ -42,6 +43,19 @@ ORACLE_SCRIPT = (
     f"Echo >{RC_PATH} 0\n"
     "ENDIF\n"
 )
+
+
+def build_resident_echo_numeric_script() -> str:
+    """Exact in-script capture for the common disposable resident Echo workload.
+
+    The shared ``IF WARN`` script is unchanged and is not used here. The
+    return-code line records ``$RC`` of the preceding Echo, not the status of
+    ``C:Execute``.
+    """
+    return (
+        f"{DISPOSABLE_ECHO_ROUTE_COMMAND} >{STDOUT_PATH}\n"
+        f"Echo >{RC_PATH} $RC\n"
+    )
 
 
 def build_confined_shell_script(
@@ -107,6 +121,7 @@ ALLOWED_OPS = frozenset(
         "amiga_key",
         "amiga_screen_text",
         "amiga_read_text",
+        "amiga_get_bytes",
         "amiga_menus",
         "amiga_menu_select",
         "amiga_click",
@@ -165,9 +180,14 @@ def assess_echo_shell_route_op(
                 False, step, op, "S1 requires mkdir RAM:atest-apollo-behav"
             )
     elif step == "S2_put_script":
-        if op != "amiga_put" or args.get("amiga_path") != SCRIPT_PATH:
+        put_ok = op == "amiga_put" and args.get("amiga_path") == SCRIPT_PATH
+        read_ok = op == "amiga_get_bytes" and args.get("path") == SCRIPT_PATH
+        if not put_ok and not read_ok:
             return EchoShellRouteDecision(
-                False, step, op, "S2 requires put to script path"
+                False,
+                step,
+                op,
+                "S2 requires put to the script path or get_bytes read-back of that path",
             )
     elif step == "U0_open_or_verify_shell":
         if op not in {
@@ -213,13 +233,25 @@ def assess_echo_shell_route_op(
                 False, step, op, "O1 poll list/read of staging only"
             )
     elif step == "O2_read_stdout":
-        if op != "amiga_read_text" or args.get("path") != STDOUT_PATH:
+        text_ok = op == "amiga_read_text" and args.get("path") == STDOUT_PATH
+        bytes_ok = op == "amiga_get_bytes" and args.get("path") == STDOUT_PATH
+        if not text_ok and not bytes_ok:
             return EchoShellRouteDecision(
-                False, step, op, "O2 requires read of stdout path"
+                False,
+                step,
+                op,
+                "O2 requires read_text or get_bytes of the stdout path",
             )
     elif step == "O3_read_rc":
-        if op != "amiga_read_text" or args.get("path") != RC_PATH:
-            return EchoShellRouteDecision(False, step, op, "O3 requires read of rc path")
+        text_ok = op == "amiga_read_text" and args.get("path") == RC_PATH
+        bytes_ok = op == "amiga_get_bytes" and args.get("path") == RC_PATH
+        if not text_ok and not bytes_ok:
+            return EchoShellRouteDecision(
+                False,
+                step,
+                op,
+                "O3 requires read_text or get_bytes of the rc path",
+            )
     elif step == "R1_endshell":
         if op not in {"amiga_type", "amiga_key", "amiga_ui_tree", "amiga_screen_text"}:
             return EchoShellRouteDecision(
