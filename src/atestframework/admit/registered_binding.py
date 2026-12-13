@@ -236,19 +236,27 @@ def enforce_objective_grant_scope(
         if op_name == "diagnose_shell_return_code":
             from atestframework.adapt.amigent.shell_rc_diagnostic import (
                 ADMITTED_COMMANDS,
+                INTERACTIVE_COMMANDS,
+                INTERACTIVE_OBJECTIVE_ID,
+                INTERACTIVE_SEQUENCE_ID,
                 OBJECTIVE_ID,
                 SEQUENCE_ID,
             )
 
-            if oid != OBJECTIVE_ID or op.args.get("sequence") != SEQUENCE_ID:
+            sequence = op.args.get("sequence")
+            if oid == OBJECTIVE_ID and sequence == SEQUENCE_ID:
+                expected_commands = ADMITTED_COMMANDS
+            elif oid == INTERACTIVE_OBJECTIVE_ID and sequence == INTERACTIVE_SEQUENCE_ID:
+                expected_commands = INTERACTIVE_COMMANDS
+            else:
                 raise TargetAdmissionError(
                     "diagnose_shell_return_code is not permitted under objective "
                     f"{oid!r}"
                 )
-            if tuple(grant.allowed_commands) != ADMITTED_COMMANDS:
+            if tuple(grant.allowed_commands) != expected_commands:
                 raise TargetAdmissionError(
-                    "diagnose_shell_return_code commands are not the three "
-                    f"admitted Execute lines under objective {oid!r}"
+                    "diagnose_shell_return_code commands are not the admitted "
+                    f"lines under objective {oid!r}"
                 )
 
 

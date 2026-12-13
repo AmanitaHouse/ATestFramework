@@ -313,7 +313,10 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                     f"{field}: qualify_execution_environment is only admitted in execute"
                 )
         elif name == "diagnose_shell_return_code":
-            from atestframework.adapt.amigent.shell_rc_diagnostic import SEQUENCE_ID
+            from atestframework.adapt.amigent.shell_rc_diagnostic import (
+                INTERACTIVE_SEQUENCE_ID,
+                SEQUENCE_ID,
+            )
 
             unknown = set(op.args) - {"sequence"}
             if unknown:
@@ -322,10 +325,10 @@ def _check_ops(ops: tuple[Operation, ...], field: str, write_scope: str) -> None
                     f"refused: {sorted(unknown)}"
                 )
             _require_arg(op, field, "sequence")
-            if op.args["sequence"] != SEQUENCE_ID:
+            if op.args["sequence"] not in {SEQUENCE_ID, INTERACTIVE_SEQUENCE_ID}:
                 raise ValidationError(
                     f"{field}: diagnose_shell_return_code admits only "
-                    f"sequence {SEQUENCE_ID!r}"
+                    f"sequence {SEQUENCE_ID!r} or {INTERACTIVE_SEQUENCE_ID!r}"
                 )
             if field in {"prepare", "cleanup"}:
                 raise ValidationError(

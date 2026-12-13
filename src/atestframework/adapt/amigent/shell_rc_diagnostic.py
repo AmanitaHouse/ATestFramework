@@ -50,6 +50,13 @@ SEQUENCE_ID = "native_shell_rc_three_cases"
 PROPOSED_TARGET_ID = "amigaos31-a4000-shell-rc-diag-1"
 TAINTED_ECHO_TARGET_ID = "amigaos31-a4000-echo-1"
 
+# The three-case objective is exhausted. This is the only remaining live question.
+INTERACTIVE_OBJECTIVE_ID = "NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC"
+INTERACTIVE_AUTHORITY = "NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC_PREPARATION"
+INTERACTIVE_SEQUENCE_ID = "native_shell_interactive_quit7"
+INTERACTIVE_TARGET_ID = "amigaos31-a4000-shell-rc-interactive-1"
+INTERACTIVE_SCRIPT = "Quit 7\n"
+
 STAGING_DIR = "RAM:atest-shell-rc"
 STAGING_NAME = "atest-shell-rc"
 # Historical AmigaOS 3.1 initialisation signature. Recorded so accounting can
@@ -115,6 +122,13 @@ ADMITTED_CAPABILITIES = (
     "sim.baseline",
     "sim.cleanup",
     "sim.filesystem",
+)
+
+INTERACTIVE_SCRIPT_PATH = f"{STAGING_DIR}/quit7.script"
+INTERACTIVE_CAPTURE_PATH = f"{STAGING_DIR}/case7.rc"
+INTERACTIVE_COMMANDS = (
+    f"C:Execute {STAGING_DIR}/quit7.script",
+    f"Echo >{STAGING_DIR}/case7.rc $RC",
 )
 
 CAPTURE_PATHS = (
@@ -238,6 +252,90 @@ def require_shell_rc_binding(
     if binding_genuine is not True:
         raise TargetAdmissionError(
             "shell return-code diagnostic requires a genuine registered-target binding"
+        )
+
+
+def interactive_shell_rc_grant(*, active: bool = True) -> ObjectiveAuthorisationGrant:
+    """Active grant for the one interactive Quit 7 capture."""
+    return ObjectiveAuthorisationGrant(
+        objective_id=INTERACTIVE_OBJECTIVE_ID,
+        authorised_under=INTERACTIVE_AUTHORITY,
+        permitted_capabilities=ADMITTED_CAPABILITIES,
+        allowed_commands=INTERACTIVE_COMMANDS,
+        permitted_prepare_ops=("mkdir",),
+        permitted_cleanup_ops=("rmdir",),
+        permitted_execute_ops=(DIAGNOSTIC_OP,),
+        max_reclaim_tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+        active=active,
+    )
+
+
+def require_interactive_shell_rc_grant(grant: ObjectiveAuthorisationGrant) -> None:
+    """Admit only the two-command interactive grant."""
+    if not isinstance(grant, ObjectiveAuthorisationGrant):
+        raise TargetAdmissionError(
+            "interactive shell return-code diagnostic requires an ObjectiveAuthorisationGrant"
+        )
+    if grant.objective_id != INTERACTIVE_OBJECTIVE_ID:
+        raise TargetAdmissionError(
+            "interactive shell return-code diagnostic is not permitted under objective "
+            f"{grant.objective_id!r}"
+        )
+    if grant.authorised_under != INTERACTIVE_AUTHORITY:
+        raise TargetAdmissionError(
+            "interactive shell return-code diagnostic grant is not its preparation authority"
+        )
+    if grant.active is not True:
+        raise TargetAdmissionError(
+            "inactive interactive grant is not executable admission"
+        )
+    if grant.max_reclaim_tolerance_bytes != ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES:
+        raise TargetAdmissionError(
+            "interactive shell return-code diagnostic refuses reclaim tolerance "
+            f"{grant.max_reclaim_tolerance_bytes}"
+        )
+    if tuple(grant.permitted_execute_ops) != (DIAGNOSTIC_OP,):
+        raise TargetAdmissionError(
+            "interactive shell return-code diagnostic admits only diagnose_shell_return_code"
+        )
+    if tuple(grant.allowed_commands) != INTERACTIVE_COMMANDS:
+        raise TargetAdmissionError(
+            "interactive shell return-code diagnostic commands are not the admitted pair"
+        )
+    if tuple(grant.permitted_capabilities) != ADMITTED_CAPABILITIES:
+        raise TargetAdmissionError(
+            "interactive shell return-code diagnostic capabilities are not the admitted set"
+        )
+    if grant.qualification_commands or grant.admitted_qualification_plan:
+        raise TargetAdmissionError(
+            "interactive shell return-code diagnostic does not admit a qualification plan"
+        )
+
+
+def require_interactive_shell_rc_binding(
+    *,
+    machine_id: str,
+    session_id: str,
+    managed_session: bool,
+    binding_genuine: bool,
+) -> None:
+    """One fresh machine. Both exhausted diagnostic targets are refused."""
+    if machine_id in {TAINTED_ECHO_TARGET_ID, PROPOSED_TARGET_ID}:
+        raise TargetAdmissionError(
+            f"{machine_id} remains TAINTED or exhausted and cannot be reused"
+        )
+    if machine_id != INTERACTIVE_TARGET_ID:
+        raise TargetAdmissionError(
+            "interactive shell return-code diagnostic admits only "
+            f"{INTERACTIVE_TARGET_ID!r}"
+        )
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise TargetAdmissionError(
+            "interactive shell return-code diagnostic requires one managed session id"
+        )
+    if managed_session is not True or binding_genuine is not True:
+        raise TargetAdmissionError(
+            "interactive shell return-code diagnostic requires a genuine managed-session binding"
         )
 
 
@@ -1141,7 +1239,7 @@ def shell_rc_ownership_shape(defn: Any, adapter: Any) -> bool:
     op = execute[0]
     return (
         str(op.op).lower() == DIAGNOSTIC_OP
-        and op.args.get("sequence") == SEQUENCE_ID
+        and op.args.get("sequence") in {SEQUENCE_ID, INTERACTIVE_SEQUENCE_ID}
         and set(op.args) == {"sequence"}
     )
 
@@ -1153,6 +1251,529 @@ def shell_rc_nonfictional_ownership(defn: Any, adapter: Any) -> bool:
     not replace this ownership check.
     """
     return shell_rc_ownership_shape(defn, adapter)
+
+
+def _window_identity(window: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: window.get(key) for key in ("title", "x", "y", "w", "h")}
+
+
+def _delivery_record(result: Any) -> dict[str, Any]:
+    state = getattr(result, "submission_state", "")
+    return {
+        "command": getattr(result, "command", ""),
+        "submission_state": getattr(state, "value", str(state)),
+        "notes": list(getattr(result, "notes", ()) or ()),
+        "screen_after_return": getattr(result, "screen_after_return", ""),
+    }
+
+
+def run_interactive_shell_rc_route(
+    *,
+    list_dir: Callable[[str], Any],
+    mkdir: Callable[[str], Any],
+    put_bytes: Callable[[bytes, str], Any],
+    get_bytes: Callable[[str], Any],
+    delete: Callable[[str], Any],
+    ui_tree: Callable[[], Any],
+    screen_text: Callable[[], str],
+    type_text: Callable[[str], Any],
+    key: Callable[[str], Any],
+    menu_select: Callable[[str], Any] | None,
+    click: Callable[..., Any] | None,
+    tasks: Callable[[], list[str]] | None,
+    observe_screen_health: Callable[[Callable[[], str]], tuple[dict[str, Any], dict[str, Any]]],
+    poll_seconds: float = 5.0,
+    settle_after_return: float = 0.5,
+    observation_kind: str = "simulated_controlled_transport",
+    operation_timeout_seconds: float = OPERATION_TIMEOUT_SECONDS,
+    on_case: Callable[[dict[str, Any], dict[str, Any]], str | None] | None = None,
+) -> dict[str, Any]:
+    """Run the admitted Execute-then-Echo pair and retain what was actually seen.
+
+    The capture command is typed only after the Execute command has returned
+    to the same quiescent Shell. Host listings and screen reads between the
+    two commands are not guest Shell commands.
+    """
+    if os.environ.get("AMIGENT_TESTING") != "1":
+        raise ShellRcRouteHalt("ENV", "AMIGENT_TESTING=1 required")
+
+    steps: list[str] = []
+    commands_typed: list[str] = []
+    deliveries: list[dict[str, Any]] = []
+    created_established = False
+    shell_created = False
+    command_delivery_certain = True
+    owned_files: list[str] = []
+    captures: dict[str, dict[str, Any]] = {}
+    cases: list[dict[str, Any]] = []
+    case_artefact_ids: list[str] = []
+    acquisition_uncertain: list[dict[str, str]] = []
+    directory_observations: list[dict[str, Any]] = []
+    numeric = "INCOMPLETE"
+    sequence_fault: str | None = None
+    evidence_failure: str | None = None
+    enumeration: dict[str, Any] = {
+        "status": "not_attempted",
+        "names": None,
+        "error": None,
+        "path": "RAM:",
+    }
+    shell_termination: dict[str, Any] = {
+        "ok": False,
+        "attempted": False,
+        "reason": "not_attempted",
+        "issues": [],
+    }
+    health: dict[str, Any] = {"observed": False, "healthy": False, "quality": "not_taken"}
+    shell_identity: dict[str, Any] | None = None
+    ready_screen = ""
+    screen_after_execute = ""
+    screen_after_capture = ""
+    staged_script: dict[str, Any] = {}
+    capture_absence_before: dict[str, Any] = {}
+    operation_deadline = time.monotonic() + max(float(operation_timeout_seconds), 0.0)
+    finalized = False
+    execute_command, capture_command = INTERACTIVE_COMMANDS
+
+    def _task_rows() -> list[str]:
+        if tasks is None:
+            return []
+        rows = tasks()
+        if not isinstance(rows, list):
+            raise ShellRcRouteHalt("LIST", "task listing was not a list")
+        return [str(row) for row in rows]
+
+    def _quiescent() -> bool:
+        if len(_shell_windows(ui_tree())) != 1:
+            return False
+        if not is_command_line_empty(screen_text()):
+            return False
+        return not interactive_shell_active_commands(_task_rows())
+
+    def _same_ready_shell() -> bool:
+        windows = _shell_windows(ui_tree())
+        if len(windows) != 1 or shell_identity is None:
+            return False
+        if _window_identity(windows[0]) != shell_identity:
+            return False
+        return _quiescent()
+
+    def _await_same_ready_shell() -> bool:
+        deadline = min(time.monotonic() + max(float(poll_seconds), 0.05), operation_deadline)
+        while True:
+            if _same_ready_shell():
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
+
+    def _terminate_owned_shell() -> dict[str, Any]:
+        settle_deadline = min(time.monotonic() + 5.0, operation_deadline)
+        while True:
+            if _quiescent() or len(_shell_windows(ui_tree())) == 0:
+                break
+            if time.monotonic() >= settle_deadline:
+                return {
+                    "ok": False,
+                    "attempted": False,
+                    "reason": "shell command line was not quiescent",
+                    "issues": ["not_quiescent"],
+                }
+            time.sleep(0.05)
+        for _attempt in (1, 2):
+            windows = _shell_windows(ui_tree())
+            if len(windows) == 0:
+                term = confirm_shell_terminated(
+                    ui_tree=ui_tree, find_shell=_find_shell, tasks=_task_rows
+                )
+                ok = not term.get("shell_task_present")
+                return {
+                    "ok": ok,
+                    "attempted": True,
+                    "reason": "shell window and task are absent" if ok else "Shell task remains",
+                    "issues": [] if ok else list(term.get("issues") or []),
+                    "confirm": term,
+                }
+            if len(windows) != 1:
+                return {
+                    "ok": False,
+                    "attempted": False,
+                    "reason": "Shell identity was ambiguous",
+                    "issues": ["ambiguous_shell"],
+                }
+            try:
+                deliver_shell_command(
+                    command="EndShell",
+                    type_text=type_text,
+                    key=key,
+                    screen_text=screen_text,
+                    shell=windows[0],
+                    click=click,
+                    tasks=tasks,
+                    settle_after_return=settle_after_return,
+                    allow_window_close=True,
+                )
+            except ShellCommandDeliveryError as exc:
+                return {
+                    "ok": False,
+                    "attempted": True,
+                    "reason": f"EndShell delivery failed: {exc}",
+                    "issues": ["endshell_delivery_failed"],
+                }
+            commands_typed.append("EndShell")
+            steps.append("endshell")
+        term = confirm_shell_terminated(
+            ui_tree=ui_tree, find_shell=_find_shell, tasks=_task_rows
+        )
+        return {
+            "ok": bool(term.get("ok")),
+            "attempted": True,
+            "reason": "shell window and task are absent" if term.get("ok") else "Shell termination was not verified",
+            "issues": [] if term.get("ok") else list(term.get("issues") or []),
+            "confirm": term,
+        }
+
+    def _finalize() -> None:
+        nonlocal enumeration, shell_termination, finalized
+        if finalized:
+            return
+        finalized = True
+        if not created_established and not shell_created and not acquisition_uncertain:
+            return
+        delete_staging = created_established and command_delivery_certain and not acquisition_uncertain
+        if shell_created and command_delivery_certain:
+            shell_termination = _terminate_owned_shell()
+            steps.append("shell_terminated" if shell_termination.get("ok") else "shell_termination_failed")
+            if shell_termination.get("ok") is not True:
+                delete_staging = False
+        elif shell_created:
+            shell_termination = {
+                "ok": False,
+                "attempted": False,
+                "reason": "command delivery or execution was uncertain",
+                "issues": ["uncertain_delivery"],
+            }
+            steps.append("shell_left_after_uncertain_command")
+            delete_staging = False
+        if not delete_staging:
+            enumeration = {
+                "status": "not_attempted",
+                "names": None,
+                "error": "staging retained; safe cleanup was not established",
+                "path": "RAM:",
+            }
+            steps.append("cleanup_retained")
+            return
+        delete_errors: list[str] = []
+        for path in reversed(owned_files):
+            try:
+                delete(path)
+            except Exception as exc:  # noqa: BLE001
+                delete_errors.append(f"{path}: {exc}")
+                break
+        if not delete_errors:
+            try:
+                delete(STAGING_DIR)
+            except Exception as exc:  # noqa: BLE001
+                delete_errors.append(f"{STAGING_DIR}: {exc}")
+        enumeration = _enumerate_directory(list_dir, "RAM:")
+        if delete_errors:
+            enumeration = dict(enumeration)
+            enumeration["delete_errors"] = delete_errors
+            if enumeration.get("status") == "confirmed_absent":
+                enumeration["status"] = "delete_failed"
+        steps.append(
+            "cleanup_owned" if enumeration.get("status") == "confirmed_absent" else "cleanup_enumeration_failed"
+        )
+
+    def _submit(command: str) -> Any:
+        windows = _shell_windows(ui_tree())
+        if len(windows) != 1:
+            raise ShellRcRouteHalt("DELIVERY", f"{command}: Shell identity was not one window")
+        if shell_identity is not None and _window_identity(windows[0]) != shell_identity:
+            raise ShellRcRouteHalt("DELIVERY", f"{command}: Shell identity changed")
+        try:
+            return deliver_shell_command(
+                command=command,
+                type_text=type_text,
+                key=key,
+                screen_text=screen_text,
+                shell=windows[0],
+                click=click,
+                tasks=tasks,
+                settle_after_return=settle_after_return,
+            )
+        except ShellCommandDeliveryError as exc:
+            raise ShellRcRouteHalt("DELIVERY", f"{command}: {exc}") from exc
+
+    def _poll_capture() -> tuple[str, dict[str, Any]]:
+        """Return a classification and the last successful or failed listing."""
+        leaf = INTERACTIVE_CAPTURE_PATH.rsplit("/", 1)[-1].lower()
+        deadline = min(time.monotonic() + max(float(poll_seconds), 0.0), operation_deadline)
+        last: dict[str, Any] = {"status": "not_attempted", "names": None, "error": None}
+        while True:
+            listed = _enumerate_directory(list_dir, STAGING_DIR)
+            observation = {
+                "status": listed.get("status"),
+                "names": listed.get("names"),
+                "error": listed.get("error"),
+            }
+            directory_observations.append(observation)
+            last = observation
+            if listed.get("status") in {"failed", "malformed"}:
+                return "enumeration_failed", observation
+            names = {str(name).lower() for name in (listed.get("names") or [])}
+            if leaf in names:
+                return "listed", observation
+            now = time.monotonic()
+            if now >= deadline or now >= operation_deadline:
+                if not _quiescent():
+                    return "timeout_active", observation
+                return "verified_absence", observation
+            time.sleep(0.05)
+
+    try:
+        steps.append("list_c")
+        c_names = _entry_names(list_dir("C:"))
+        if "execute" not in c_names:
+            raise ShellRcRouteHalt("PREREQUISITE", "C:Execute is absent; resident Execute is not substituted")
+        if "echo" in c_names:
+            raise ShellRcRouteHalt("PREREQUISITE", "disk C:Echo is present; the diagnostic uses resident Echo only")
+        shell_open = "C:NewShell" if "newshell" in c_names else "NewShell"
+        if _shell_windows(ui_tree()):
+            raise ShellRcRouteHalt("PREEXISTING_SHELL", "a Shell window is already present; refusing to acquire it")
+        ram_before = _enumerate_directory(list_dir, "RAM:")
+        if ram_before["status"] in {"failed", "malformed"}:
+            raise ShellRcRouteHalt("LIST", f"RAM: could not be listed before staging: {ram_before['error']}")
+        if STAGING_NAME in set(ram_before["names"] or []):
+            raise ShellRcRouteHalt("COLLISION", f"pre-existing {STAGING_DIR}; refusing to acquire it")
+        try:
+            mkdir(STAGING_DIR)
+        except Exception as exc:  # noqa: BLE001
+            acquisition_uncertain.append({"path": STAGING_DIR, "error": f"mkdir result was not established: {exc}"})
+            raise ShellRcRouteHalt("ACQUISITION", str(exc)) from exc
+        created_listing = _enumerate_directory(list_dir, "RAM:")
+        if created_listing["status"] in {"failed", "malformed"} or STAGING_NAME not in set(created_listing["names"] or []):
+            acquisition_uncertain.append({"path": STAGING_DIR, "error": "mkdir returned without a confirmed directory"})
+            raise ShellRcRouteHalt("ACQUISITION", "staging directory was not confirmed")
+        created_established = True
+        payload = INTERACTIVE_SCRIPT.encode("iso-8859-1")
+        try:
+            put_bytes(payload, INTERACTIVE_SCRIPT_PATH)
+        except Exception as exc:  # noqa: BLE001
+            acquisition_uncertain.append({"path": INTERACTIVE_SCRIPT_PATH, "error": f"put_bytes result was not established: {exc}"})
+            raise ShellRcRouteHalt("ACQUISITION", INTERACTIVE_SCRIPT_PATH) from exc
+        read_back = _read_capture_bytes(get_bytes, INTERACTIVE_SCRIPT_PATH)
+        staged_script = {
+            "path": INTERACTIVE_SCRIPT_PATH,
+            "staged_hex": payload.hex(),
+            "staged_sha256": hashlib.sha256(payload).hexdigest(),
+            "read_back_hex": None if read_back is None else read_back.hex(),
+            "read_back_sha256": None if read_back is None else hashlib.sha256(read_back).hexdigest(),
+            "read_back_matches": read_back == payload,
+        }
+        if read_back != payload:
+            acquisition_uncertain.append({"path": INTERACTIVE_SCRIPT_PATH, "error": "staged bytes could not be confirmed"})
+            raise ShellRcRouteHalt("STAGING", "quit7.script result was not established")
+        owned_files.append(INTERACTIVE_SCRIPT_PATH)
+        steps.append("script_verified")
+        before = _enumerate_directory(list_dir, STAGING_DIR)
+        names_before = {str(name).lower() for name in (before.get("names") or [])}
+        capture_absence_before = {
+            "status": before.get("status"),
+            "names": before.get("names"),
+            "capture_listed": INTERACTIVE_CAPTURE_PATH.rsplit("/", 1)[-1].lower() in names_before,
+        }
+        if before.get("status") in {"failed", "malformed"}:
+            raise ShellRcRouteHalt("LIST", "staging could not be listed before the commands")
+        if capture_absence_before["capture_listed"]:
+            raise ShellRcRouteHalt("ACQUISITION", f"{INTERACTIVE_CAPTURE_PATH} was present before the sequence")
+        steps.append("capture_absent_before")
+        if menu_select is None:
+            raise ShellRcRouteHalt("UNCERTAIN-HALT", "no menu path available to open a session Shell")
+        steps.append("open_shell")
+        menu_select("Workbench/Execute command...")
+        for _ in range(8):
+            key("backspace")
+        type_text(shell_open)
+        if shell_open not in screen_text():
+            raise ShellRcRouteHalt("UNCERTAIN-HALT", f"{shell_open} was not observed in the Execute requester")
+        key("return")
+        open_deadline = min(time.monotonic() + 2.0, operation_deadline)
+        while time.monotonic() < open_deadline:
+            windows = _shell_windows(ui_tree())
+            if len(windows) > 1:
+                shell_created = True
+                raise ShellRcRouteHalt("UNCERTAIN-HALT", "more than one Shell window appeared")
+            if len(windows) == 1 and is_command_line_empty(screen_text()):
+                shell_created = True
+                break
+            time.sleep(0.05)
+        windows = _shell_windows(ui_tree())
+        if len(windows) != 1 or not is_command_line_empty(screen_text()):
+            if windows:
+                shell_created = True
+            raise ShellRcRouteHalt("UNCERTAIN-HALT", f"{shell_open} did not yield one quiescent session Shell")
+        shell_created = True
+        shell_identity = _window_identity(windows[0])
+        steps.append("shell_ready")
+        ready_screen = screen_text()
+
+        submitted = _submit(execute_command)
+        commands_typed.append(execute_command)
+        deliveries.append(_delivery_record(submitted))
+        steps.append("execute_quit7")
+        state = deliveries[-1]["submission_state"]
+        if state not in {"completed", "active_execution"} or not _await_same_ready_shell():
+            command_delivery_certain = False
+            sequence_fault = "first command did not return to the same ready Shell"
+            steps.append("stopped_before_capture")
+        else:
+            screen_after_execute = screen_text()
+            steps.append("execute_complete")
+            submitted = _submit(capture_command)
+            commands_typed.append(capture_command)
+            deliveries.append(_delivery_record(submitted))
+            steps.append("echo_rc")
+            if deliveries[-1]["submission_state"] not in {"completed", "active_execution"}:
+                command_delivery_certain = False
+                sequence_fault = "capture command delivery was not completed"
+            else:
+                classification, _last = _poll_capture()
+                if classification in {"enumeration_failed", "timeout_active"}:
+                    command_delivery_certain = False
+                    sequence_fault = (
+                        "directory enumeration failed during capture polling"
+                        if classification == "enumeration_failed"
+                        else "capture wait expired while the Shell command was still active"
+                    )
+                    steps.append(classification)
+                else:
+                    retrieved = classification == "listed"
+                    data = _read_capture_bytes(get_bytes, INTERACTIVE_CAPTURE_PATH) if retrieved else None
+                    if retrieved and data is None:
+                        classification = "failed_retrieval"
+                    captures[INTERACTIVE_CAPTURE_PATH] = _capture_record(data if classification != "failed_retrieval" else None)
+                    if classification == "verified_absence":
+                        rc_obs = {
+                            "status": "rejected",
+                            "value": None,
+                            "expected": 7,
+                            "reason": "capture file absent after a successful directory listing",
+                        }
+                        observer = "directory_listing"
+                    elif classification == "failed_retrieval":
+                        rc_obs = {
+                            "status": "rejected",
+                            "value": None,
+                            "expected": 7,
+                            "reason": "listed capture could not be read",
+                        }
+                        observer = "failed_retrieval"
+                    else:
+                        rc_obs = parse_shell_rc_capture(_decode_capture(data), expected=7)
+                        observer = "shell_route.get_bytes"
+                        classification = "retrieved"
+                        if data is not None:
+                            owned_files.append(INTERACTIVE_CAPTURE_PATH)
+                    screen_after_capture = screen_text()
+                    case = {
+                        "case_id": "7",
+                        "command": capture_command,
+                        "capture_path": INTERACTIVE_CAPTURE_PATH,
+                        "capture_classification": classification,
+                        "rc": rc_obs,
+                        "provenance": {
+                            "observer": observer,
+                            "observation_kind": observation_kind,
+                            "command": capture_command,
+                            "retrieval_occurred": observer == "shell_route.get_bytes",
+                        },
+                    }
+                    cases.append(case)
+                    steps.append("capture_observed")
+                    numeric = "OBSERVED" if rc_obs.get("status") == "observed" else "REJECTED"
+                    if on_case is not None:
+                        try:
+                            artefact_id = on_case(case, {INTERACTIVE_CAPTURE_PATH: captures.get(INTERACTIVE_CAPTURE_PATH, {})})
+                        except Exception as exc:  # noqa: BLE001
+                            evidence_failure = str(exc)
+                            steps.append("evidence_failed")
+                        else:
+                            if artefact_id:
+                                case_artefact_ids.append(str(artefact_id))
+        if command_delivery_certain and shell_created and not sequence_fault:
+            try:
+                _health_raw, health = observe_screen_health(screen_text)
+                steps.append("screen_health")
+            except Exception as exc:  # noqa: BLE001
+                health = {"observed": False, "healthy": False, "quality": "not_taken", "error": str(exc)}
+                steps.append("screen_health_failed")
+    except ShellRcRouteHalt as exc:
+        sequence_fault = sequence_fault or f"{exc.code}: {exc.detail}"
+        if exc.code in {"DELIVERY", "LIST"} or (exc.code == "UNCERTAIN-HALT" and (commands_typed or shell_created)):
+            command_delivery_certain = False
+        if exc.code in {"CAPTURE", "STAGING", "ACQUISITION"}:
+            acquisition_uncertain.append({"path": STAGING_DIR, "error": str(exc)})
+        if not cases and not created_established and not shell_created and not acquisition_uncertain:
+            raise
+    except Exception as exc:
+        sequence_fault = sequence_fault or str(exc)
+        command_delivery_certain = False
+        if not cases and not created_established and not shell_created:
+            raise
+    finally:
+        _finalize()
+
+    if not cases or sequence_fault:
+        numeric = "REJECTED" if cases and cases[0]["rc"]["status"] != "observed" else "INCOMPLETE"
+    elif cases[0]["rc"]["status"] == "observed":
+        numeric = "OBSERVED"
+    else:
+        numeric = "REJECTED"
+    names = enumeration.get("names")
+    return {
+        "sequence": INTERACTIVE_SEQUENCE_ID,
+        "objective_id": INTERACTIVE_OBJECTIVE_ID,
+        "diagnostic_only": True,
+        "acceptance_result": False,
+        "application_qualification": False,
+        "native_shell_semantics": observation_kind == "live_channel",
+        "native_shell_semantics_reason": (
+            "live interactive Shell observation"
+            if observation_kind == "live_channel"
+            else "controlled transport; not a native Shell result"
+        ),
+        "observation_kind": observation_kind,
+        "live_channel": observation_kind == "live_channel",
+        "admitted_commands": list(INTERACTIVE_COMMANDS),
+        "commands_typed": commands_typed,
+        "deliveries": deliveries,
+        "steps": steps,
+        "numeric": numeric,
+        "sequence_fault": sequence_fault,
+        "evidence_failure": evidence_failure,
+        "stopped_before": None if capture_command in commands_typed else "capture",
+        "cases": cases,
+        "case_artefact_ids": case_artefact_ids,
+        "captures": captures,
+        "staged_script": staged_script,
+        "capture_absence_before": capture_absence_before,
+        "shell_identity": shell_identity,
+        "shell_ready_screen": ready_screen if shell_created else "",
+        "screen_after_execute": screen_after_execute,
+        "screen_after_capture": screen_after_capture,
+        "directory_observations": directory_observations,
+        "shell_created_by_session": shell_created,
+        "shell_termination": shell_termination,
+        "acquisition_uncertain": acquisition_uncertain,
+        "enumeration_status": enumeration.get("status"),
+        "enumeration": enumeration,
+        "staging_listed_absent": enumeration.get("status") == "confirmed_absent",
+        "post_route_ram_names": list(names) if isinstance(names, list) else [],
+        "screen_health": health,
+        "owned_files": list(owned_files),
+    }
 
 
 def admitted_script_inventory() -> Mapping[str, str]:

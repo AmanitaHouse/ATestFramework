@@ -1,0 +1,57 @@
+{
+  "id": "amigaos31.indep.shell_interactive_rc",
+  "description": "NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC. One C:Execute of an owned Quit 7 script, then one Echo of $RC. diagnostic_only: a numeric observation is not application acceptance and not ADR-0015 qualification.",
+  "environment": "workbench",
+  "required_capabilities": [
+    "diag.shell_return_code",
+    "sim.baseline",
+    "sim.cleanup",
+    "sim.filesystem"
+  ],
+  "resources": {
+    "min_free_bytes": 1048576,
+    "max_scratch_bytes": 65536
+  },
+  "safety": {
+    "write_scope": "ram_volatile",
+    "allow_unclassified_writes": false
+  },
+  "prepare": [
+    {
+      "op": "mkdir",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ],
+  "execute": [
+    {
+      "op": "diagnose_shell_return_code",
+      "sequence": "native_shell_interactive_quit7"
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "output_contains",
+      "value": "SHELL_RC_NUMERIC_OBSERVED"
+    }
+  ],
+  "evidence": [
+    {
+      "kind": "stdout"
+    },
+    {
+      "kind": "baseline"
+    }
+  ],
+  "cleanup": [
+    {
+      "op": "rmdir",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ],
+  "cleanup_verify": [
+    {
+      "kind": "path_absent",
+      "path": "RAM:atest/lifecycle-disposable/"
+    }
+  ]
+}

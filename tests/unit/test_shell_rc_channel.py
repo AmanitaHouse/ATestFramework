@@ -109,6 +109,7 @@ class _Ram:
         self.files: dict[str, bytes] = {"C:Execute": b""}
         self.retain_staging = False
         self.fault_ram_after_staging_delete: str | None = None
+        self.fail_get: set[str] = set()
         self._staging_delete_seen = False
 
     def list_dir(self, path: str) -> list[dict[str, str]] | str:
@@ -150,6 +151,8 @@ class _Ram:
 
     def get_bytes(self, path: str) -> bytes:
         key = path.rstrip("/")
+        if key in self.fail_get:
+            raise OSError(f"read failed: {path}")
         if key not in self.files:
             raise FileNotFoundError(f"object not found: {path}")
         return bytes(self.files[key])
@@ -193,6 +196,9 @@ class _Guest:
             return
         if lower.startswith("c:execute "):
             self._script(text.split(None, 1)[1].strip())
+            return
+        if lower.startswith("echo"):
+            self._echo(text)
             return
         self.rc = 10
 
@@ -267,6 +273,8 @@ class _Screen:
     guest: _Guest | None = None
     refuse_endshell: bool = False
     fail_command: str | None = None
+    hold_active_command: bool = False
+    active_cli: str = ""
 
     def ui_tree(self) -> list[dict[str, Any]]:
         nodes: list[dict[str, Any]] = [
@@ -339,6 +347,9 @@ class _Screen:
             raise RuntimeError(f"uncertain delivery of {cmd}")
         if self.guest is not None and cmd:
             self.guest.command(cmd)
+        if self.hold_active_command and cmd and cmd.lower() != "endshell":
+            self.active_cli = cmd
+            self.hold_active_command = False
         if self.lines and self.lines[-1].startswith("1.RAM:>"):
             self.lines.append("1.RAM:> ")
 
@@ -364,7 +375,7 @@ class _Transport:
     def tasks(self) -> list[str]:
         rows = ["1\t1\tWorkbench\t\t5\t0"]
         if self.screen.title:
-            rows.append("1\t2\tShell\t\t5\t0")
+            rows.append(f"1\t2\tShell\t{self.screen.active_cli}\t5\t0")
         return rows
 
     def open_channel(self) -> _Channel:
@@ -404,8 +415,8 @@ class _Transport:
         }
 
 
-def _definition():
-    return load_and_validate(json.loads(SPEC.read_text(encoding="utf-8")))
+def _definition(spec: Path = SPEC):
+    return load_and_validate(json.loads(spec.read_text(encoding="utf-8")))
 
 
 def _run(
@@ -417,9 +428,13 @@ def _run(
     objective_id: str = OBJECTIVE_ID,
     grant_objective: str | None = None,
     grant_active: bool = True,
+    machine_id: str = PROPOSED_TARGET_ID,
+    spec_path: Path | None = None,
+    grant: Any | None = None,
 ):
     harness = _FixtureHarness(tmp_path)
-    grant = shell_rc_executable_grant() if grant_active else proposed_shell_rc_grant()
+    if grant is None:
+        grant = shell_rc_executable_grant() if grant_active else proposed_shell_rc_grant()
     if grant_objective is not None:
         data = grant.to_dict()
         data["objective_id"] = grant_objective
@@ -427,7 +442,7 @@ def _run(
 
         grant = ObjectiveAuthorisationGrant.from_dict(data)
     reg, _uae = harness.build_registration(
-        PROPOSED_TARGET_ID,
+        machine_id,
         emulator_kind="fake_winuae",
         emulator_exe=harness.fake_exe,
         port=_free_port(),
@@ -477,7 +492,7 @@ def _run(
         runner = LifecycleRunner(
             store, adapter, target_id=reg.machine_id, machine_id=reg.machine_id
         )
-        result = runner.run(_definition())
+        result = runner.run(_definition(spec_path or SPEC))
         held = session
     report = held.teardown_report
     assert report is not None and report.verified
@@ -495,12 +510,14 @@ def _transport(**overrides: Any) -> _Transport:
     initial_title = overrides.pop("initial_title", "")
     refuse_endshell = overrides.pop("refuse_endshell", False)
     fail_command = overrides.pop("fail_command", None)
+    hold_active_command = overrides.pop("hold_active_command", False)
     guest = _Guest(ram, overrides_map)
     screen = _Screen(
         guest=guest,
         title=initial_title,
         refuse_endshell=refuse_endshell,
         fail_command=fail_command,
+        hold_active_command=hold_active_command,
     )
     return _Transport(ram=ram, screen=screen, **overrides)
 
@@ -836,3 +853,192 @@ def test_later_execution_failure_preserves_earlier_captures(
     assert result.infrastructure == InfrastructureOutcome.COMPLETED
     assert result.cleanup == CleanupDisposition.CLEANUP_FAILED
     assert store.load_target(PROPOSED_TARGET_ID).disposition == TargetDisposition.TAINTED
+
+
+INTERACTIVE_SPEC = (
+    REPO / "examples" / "amigaos31-independent-consumer" / "specs" / "shell_interactive_rc.json"
+)
+
+
+def _interactive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **transport_kwargs: Any):
+    from atestframework.adapt.amigent.shell_rc_diagnostic import (
+        INTERACTIVE_OBJECTIVE_ID,
+        INTERACTIVE_TARGET_ID,
+        interactive_shell_rc_grant,
+    )
+
+    transport = _transport(**transport_kwargs)
+    result, persisted, store, adapter = _run(
+        tmp_path,
+        monkeypatch,
+        transport=transport,
+        objective_id=INTERACTIVE_OBJECTIVE_ID,
+        machine_id=INTERACTIVE_TARGET_ID,
+        spec_path=INTERACTIVE_SPEC,
+        grant=interactive_shell_rc_grant(),
+    )
+    return transport, result, persisted, store, adapter
+
+
+def _session_record(tmp_path: Path) -> dict[str, Any]:
+    records = list((tmp_path / "sessions-shell-rc").glob("*.json"))
+    assert len(records) == 1
+    return json.loads(records[0].read_text(encoding="utf-8"))
+
+
+def test_interactive_pair_observes_7_and_binds_the_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from atestframework.adapt.amigent.shell_rc_diagnostic import (
+        INTERACTIVE_COMMANDS,
+        INTERACTIVE_OBJECTIVE_ID,
+        INTERACTIVE_SCRIPT,
+        INTERACTIVE_TARGET_ID,
+    )
+
+    transport, result, _persisted, store, adapter = _interactive(tmp_path, monkeypatch)
+    route = _execute_payload(store, result.run_id)["shell_rc_diagnostic"]
+    workload = [cmd for cmd in route["commands_typed"] if cmd != "EndShell"]
+    assert workload == list(INTERACTIVE_COMMANDS)
+    assert "cd RAM:" not in transport.screen.typed
+    assert route["commands_typed"].count("C:Execute RAM:atest-shell-rc/quit7.script") == 1
+    assert route["steps"].index("execute_complete") < route["steps"].index("echo_rc")
+    assert route["numeric"] == "OBSERVED"
+    assert route["cases"][0]["rc"]["value"] == 7
+    assert route["cases"][0]["provenance"]["retrieval_occurred"] is True
+    assert route["cases"][0]["provenance"]["observer"] == "shell_route.get_bytes"
+    assert route["staged_script"]["read_back_matches"] is True
+    assert bytes.fromhex(route["staged_script"]["read_back_hex"]) == INTERACTIVE_SCRIPT.encode(
+        "iso-8859-1"
+    )
+    assert route["capture_absence_before"]["capture_listed"] is False
+    assert route["shell_identity"]["title"] == "AmigaShell"
+    assert route["screen_after_execute"]
+    assert route["screen_after_capture"]
+    assert route["directory_observations"]
+    assert route["deliveries"][0]["submission_state"] == "completed"
+    assert route["deliveries"][1]["command"] == INTERACTIVE_COMMANDS[1]
+    assert route["shell_termination"]["ok"] is True
+    assert route["staging_listed_absent"] is True
+    assert STAGING_DIR.rstrip("/") not in transport.ram.dirs
+    retained = _retained_capture(store, result.run_id, route["artefact_id"])
+    record = _session_record(tmp_path)
+    assert retained["binding"]["run_id"] == result.run_id
+    assert retained["binding"]["session_id"] == record["session_id"]
+    assert retained["binding"]["target_id"] == INTERACTIVE_TARGET_ID
+    assert retained["binding"]["objective_id"] == INTERACTIVE_OBJECTIVE_ID
+    assert record["metadata"]["machine_id"] == INTERACTIVE_TARGET_ID
+    assert bytes.fromhex(retained["raw"]["captures"][f"{STAGING_DIR}/case7.rc"]["hex"]) == b"7\n"
+    assert adapter.last_shell_rc_reclamation["initialisation_signature_bytes_subtracted"] == 0
+    assert adapter.last_shell_rc_reclamation["classification"] == "WITHIN_TOLERANCE"
+    assert result.functional == FunctionalVerdict.PASS
+    assert result.cleanup == CleanupDisposition.CLEAN
+    assert result.infrastructure == InfrastructureOutcome.COMPLETED
+
+
+def test_interactive_unexpected_integer_is_preserved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from atestframework.adapt.amigent.shell_rc_diagnostic import INTERACTIVE_CAPTURE_PATH
+
+    _transport_obj, result, _persisted, store, _adapter = _interactive(
+        tmp_path,
+        monkeypatch,
+        capture_overrides={INTERACTIVE_CAPTURE_PATH: b"10\n"},
+    )
+    route = _execute_payload(store, result.run_id)["shell_rc_diagnostic"]
+    assert route["numeric"] == "REJECTED"
+    assert route["cases"][0]["rc"]["value"] == 10
+    assert route["cases"][0]["rc"]["status"] == "rejected"
+    assert result.functional == FunctionalVerdict.FAIL
+    assert result.cleanup == CleanupDisposition.CLEAN
+
+
+def test_interactive_verified_absence_is_not_labelled_as_retrieval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from atestframework.adapt.amigent.shell_rc_diagnostic import INTERACTIVE_CAPTURE_PATH
+
+    _transport_obj, result, _persisted, store, _adapter = _interactive(
+        tmp_path,
+        monkeypatch,
+        capture_overrides={INTERACTIVE_CAPTURE_PATH: None},
+    )
+    route = _execute_payload(store, result.run_id)["shell_rc_diagnostic"]
+    assert route["numeric"] == "REJECTED"
+    assert route["cases"][0]["capture_classification"] == "verified_absence"
+    assert route["cases"][0]["provenance"]["observer"] == "directory_listing"
+    assert route["cases"][0]["provenance"]["retrieval_occurred"] is False
+    assert route["cases"][0]["rc"]["value"] is None
+    assert result.functional == FunctionalVerdict.FAIL
+
+
+def test_interactive_failed_retrieval_is_distinct_from_absence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from atestframework.adapt.amigent.shell_rc_diagnostic import INTERACTIVE_CAPTURE_PATH
+
+    ram = _Ram()
+    ram.fail_get.add(INTERACTIVE_CAPTURE_PATH)
+    _transport_obj, result, _persisted, store, _adapter = _interactive(
+        tmp_path, monkeypatch, ram=ram
+    )
+    route = _execute_payload(store, result.run_id)["shell_rc_diagnostic"]
+    assert route["cases"][0]["capture_classification"] == "failed_retrieval"
+    assert route["cases"][0]["provenance"]["observer"] == "failed_retrieval"
+    assert route["cases"][0]["provenance"]["retrieval_occurred"] is False
+    assert route["numeric"] == "REJECTED"
+
+
+def test_interactive_stops_when_the_first_command_stays_active(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from atestframework.adapt.amigent.shell_rc_diagnostic import INTERACTIVE_COMMANDS
+
+    transport, result, _persisted, store, _adapter = _interactive(
+        tmp_path, monkeypatch, hold_active_command=True, poll_seconds=0.2
+    )
+    route = _execute_payload(store, result.run_id)["shell_rc_diagnostic"]
+    assert route["commands_typed"] == [INTERACTIVE_COMMANDS[0]]
+    assert INTERACTIVE_COMMANDS[1] not in transport.screen.typed
+    assert "EndShell" not in transport.screen.typed
+    assert route["numeric"] == "INCOMPLETE"
+    assert route["stopped_before"] == "capture"
+    assert STAGING_DIR.rstrip("/") in transport.ram.dirs
+    assert result.functional == FunctionalVerdict.FAIL
+    assert result.cleanup == CleanupDisposition.CLEANUP_FAILED
+
+
+def test_exhausted_three_case_objective_refuses_without_a_transport(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    result, _persisted, _store, adapter = _run(
+        tmp_path, monkeypatch, transport=None, grant_active=True
+    )
+    assert result.infrastructure != InfrastructureOutcome.COMPLETED
+    assert "exhausted" in " ".join(result.messages)
+    assert adapter.transport_transmissions == 0
+
+
+def test_interactive_objective_refuses_an_exhausted_machine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from atestframework.adapt.amigent.shell_rc_diagnostic import (
+        INTERACTIVE_OBJECTIVE_ID,
+        interactive_shell_rc_grant,
+    )
+
+    transport = _transport()
+    result, _persisted, _store, _adapter = _run(
+        tmp_path,
+        monkeypatch,
+        transport=transport,
+        objective_id=INTERACTIVE_OBJECTIVE_ID,
+        machine_id=PROPOSED_TARGET_ID,
+        spec_path=INTERACTIVE_SPEC,
+        grant=interactive_shell_rc_grant(),
+    )
+    text = " ".join(result.messages)
+    assert result.infrastructure != InfrastructureOutcome.COMPLETED
+    assert "exhausted" in text.lower() or "TAINTED" in text or "cannot be reused" in text
+    assert not any(cmd.startswith("C:Execute ") for cmd in transport.screen.typed)

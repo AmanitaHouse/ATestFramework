@@ -143,3 +143,13 @@ Until that authorisation exists, parent-Shell `$RC` after `Quit` stays
 unresolved. The programme returns to the remaining Phase 5 priorities.
 Formal Sort and FreeArgs stay deferred. Physical Echo stays blocked at the
 preserved Pull Request #66 revision. Both tainted targets stay tainted.
+
+## Subsequent authorisation
+
+After this review, the operator authorised exactly one later objective,
+`NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC`, on one fresh machine,
+`amigaos31-a4000-shell-rc-interactive-1`. The admitted guest commands are
+only `C:Execute RAM:atest-shell-rc/quit7.script` and
+`Echo >RAM:atest-shell-rc/case7.rc $RC`. The exhausted three-case objective
+cannot be provisioned for another live attempt. This note does not record a
+live result.
