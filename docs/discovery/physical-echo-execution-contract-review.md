@@ -1,11 +1,12 @@
 # `PHYSICAL_ECHO_EXECUTION_CONTRACT_REVIEW`
 
-> **Status:** Proposal returned for independent review and operator
-> ratification. Not ratified. Not implemented. Physical contact remains
+> **Status:** **Ratified** as contract design on 2026-12-13 after the
+> clarifications below. Not implemented. Ratification does not establish that
+> the required production observations are available. Physical contact remains
 > refused, including if `confined_echo_oracle` is later added to
 > `PERMITTED_OPERATIONS`.
 >
-> Proposed decision: [`../adr/0016-confined-echo-physical-execution-contract.md`](../adr/0016-confined-echo-physical-execution-contract.md).
+> Decision: [`../adr/0016-confined-echo-physical-execution-contract.md`](../adr/0016-confined-echo-physical-execution-contract.md).
 
 ## 1. What this review is
 
@@ -23,14 +24,14 @@ evidence. This review does not propose repeating that qualification.
 | Requirement | Existing mechanism | Extension proposed |
 | --- | --- | --- |
 | Registered machine and endpoint | `SessionAuthorisation.assert_matches_binding` against `PhysicalTargetBinding` (`framework_target_id`, roster, machine selector, `network_endpoint`) | Bind `confined_echo_oracle` on that same binding. No new registration store |
-| TLS identity | `tls_certificate_fingerprint` matched to `tls_peer_identity` | Unchanged match |
+| TLS identity | `tls_certificate_fingerprint` matched to `tls_peer_identity` | The same match, checked on the admitted transport at each contact, not only at construction |
 | Genuine operator approval | `require_issued_approval_for_nonfictional` refuses fictional, `simulated_issuance`, `path_verification` and `unit_test_nominal_only` records | Same function. The approval's contract digest must include the new operation and class |
-| Objective and workload digest | `test_specification_digest` is already part of the contract digest, the issued-approval match, the durable claim and `AdmittedExecutionOwnership` | Bind the canonical digest of `examples/tests/amiga_dos_echo_oracle_formal.json`, currently `2e4f2f48c37cdf401f8f85446edfb71109fca499c8ac531c2fc1a435ac136669` |
+| Objective and both definition digests | `test_specification_digest` is already part of the contract digest. `objective_id` is not | Add `objective_id` to the digest and propagate it through issuance, claim and ownership. Bind the functional digest `2e4f2f48c37cdf401f8f85446edfb71109fca499c8ac531c2fc1a435ac136669` and a separate production-lifecycle digest. A caller-supplied objective label is not authority |
 | Exact command | `require_admitted_oracle_command` already admits only `C:Echo ATEST_ORACLE_OK` for the non-disposable oracle | Put that command in `permitted_arguments`. Do not admit resident `Echo`, `C:Avail`, Sort or Copy on this operation |
 | Managed-session lifetime | ADR-0011 provider wall 120 seconds, operation limit 60 seconds, enforced by `SessionAuthorisation` maxima | Reuse those maxima. Do not add a longer Echo budget |
 | Durable claim and exclusive ownership | `claim_authorisation_durably`, exclusion `in_progress` for one run, `seal_admitted_execution_ownership` | Unchanged. A forged or duck-typed ownership object stays refused |
 | Single-use admission | Claim file created with `O_EXCL`; `mark_provider_launch_consumed` refuses a second launch | Unchanged |
-| Revocation | `load_issued_approval` refuses a status other than `issued` or `claimed` | Revoke by writing another status on the existing approval file before it is claimed. No new store |
+| Revocation | `load_issued_approval` refuses a status other than `issued` or `claimed` | Same approval file. Before claim, only `issued` admits. During execution, revoked, expired, completed, foreign or otherwise inadmissible authority cannot start another transmission. No new store |
 | Contact gate | `physical_contact_allowed` is false for non-loopback Echo. `CONFINED_ECHO_REAL_CONTACT_ENABLED` is false. `physical_admission_enabled` on `apollo-v4-sa-phys-1` is false | All three stay false in the implementation that follows ratification. Contact needs a further explicit authorisation |
 
 `formal_observation` stays list-only. ADR-0012 still authorises objectives,
@@ -47,11 +48,12 @@ live objective.
 | `operation_class` | `confined_echo_execution` |
 | Application command | `C:Echo ATEST_ORACLE_OK` |
 | Workload | `formal.amiga_dos_echo_oracle` in `examples/tests/amiga_dos_echo_oracle_formal.json` |
-| Functional result | Normalised stdout exactly `ATEST_ORACLE_OK`, and the captured return code `0` |
-| Shell | Existing window titled `ATEST-FW` only |
-| Owned staging | `RAM:atest-apollo-behav`, `run`, `stdout`, `rc` |
-| Script | The existing oracle script: the application command redirected to the owned stdout file, then `IF WARN` / `Echo` writing `10` or `0` to the owned rc file |
-| Invoke | `C:Execute` of that owned script, Shell current directory `RAM:` |
+| Functional result | Normalised stdout exactly `ATEST_ORACLE_OK`, and the actual command return code `0` |
+| Shell | One unambiguously identified resident `ATEST-FW` Shell, same identity throughout, with focus, idle prompt and the bound current directory. The title alone is not sufficient |
+| Owned staging | `RAM:atest-apollo-behav`, `run`, `stdout` and `rc`, proved by a successful `RAM:` enumeration before acquisition and after cleanup |
+| Script | Exact approved script bytes and digest. The existing `IF WARN` script writes a class of `0` or `10` and is not the return-code oracle |
+| Invoke | `C:Execute` of that owned script. Current directory is the bound value, never the staging drawer |
+| Lifecycle | A separate production-lifecycle digest requiring `lifecycle.application` and Stage 8. `CLEANUP_NOT_REQUIRED` cannot accept this workload |
 
 `C:Echo` with an argument is the form ApolloKnowledgeBase
 `guides/testing-on-v4-hardware.md` already uses on a V4 (`C:Echo up` prints
@@ -67,13 +69,15 @@ Admission requires every row in the mapping table to match, plus:
 
 - one in-progress exclusive exclusion for that run and target;
 - the provider launch not yet consumed;
-- the dedicated `ATEST-FW` window present, and no other Shell or CLI window
-  making ownership ambiguous;
-- owned staging absent before the command.
+- one unambiguously identified `ATEST-FW` Shell, the same identity throughout,
+  with input focus, an idle prompt and the bound current directory;
+- a successful `RAM:` enumeration showing owned staging absent before the command.
 
 Revocation and refusal, all on the existing records:
 
-- approval status other than `issued` (before claim) or `claimed` (after);
+- approval status other than `issued` before claim;
+- during execution, revoked, expired, completed, foreign or otherwise
+  inadmissible authority, which cannot start another transmission;
 - claim file already present;
 - provider launch already consumed;
 - exclusion or run marker not `in_progress`, or held by another run;
@@ -86,13 +90,13 @@ observations. An assertion without the observation is not success.
 
 | Step | What must be established | Existing interface | If the interface does not provide it |
 | --- | --- | --- | --- |
-| Shell identity and readiness | One window titled `ATEST-FW`, no other Shell or CLI window, Shell current directory not the staging drawer | UI tree lookup already used by `_find_framework_shell` | Readiness is outstanding. Do not create a Shell |
+| Shell identity and readiness | The same dedicated Shell throughout: unambiguous identity, input focus, idle prompt, bound current directory, never the staging drawer. The title alone is not enough | UI tree, screen text and a bound directory observation | Readiness is **BLOCKED**. Do not create a Shell |
 | Resource baseline | Chip, Fast and total free memory, with the resident Shell included | The sysinfo measurement the physical adapter already calls | The baseline is outstanding. Do not subtract an assumed Shell cost and do not apply the AmigaOS 3.1 signature Chip 1040 / Fast 320 / total 1360 |
 | Command completion | Owned stdout file exists after `C:Execute` returns the Shell to a prompt | Owned-file read on the confined route | Completion is outstanding. Text of the typed command on screen is not completion |
-| Stdout and return code | Normalised stdout `ATEST_ORACLE_OK`. Return code is the owned rc file | Those two files. The rc file is the warn-class capture `0` or `10`, not a process exit status | A missing file is a failure. Do not invent `0` |
-| Shell quiescence | The same `ATEST-FW` window is still present and idle | UI tree after the command | Do not require the resident Shell to exit. Process-level proof needs `tasks()`, which the recorded NewShell investigation did not have on the physical path. Absence of that proof is named, not treated as quiescence failure of a Shell that is meant to stay |
-| Owned staging absence | `RAM:atest-apollo-behav` gone | Non-recursive `RAM:` list | Cleanup is outstanding |
-| Target health | The same sysinfo read still returns | That read | Health is outstanding. Do not substitute a host-side assumption |
+| Stdout and return code | Normalised stdout `ATEST_ORACLE_OK`. Return code is the actual command code and must be `0` | Stdout file. Return code only from a supported native capture established by the implementation | The `IF WARN` file is not that code. If no supported capture exists, the requirement is **BLOCKED**. Do not invent `0` |
+| Shell quiescence | Window-level: the same Shell is present, focused only as required, idle, with no pending input. Task-level or process-level identity is a separate observation | UI tree and screen text. `tasks()` where the production channel actually returns it | Do not require the resident Shell to exit. A missing task observation is **BLOCKED** for the process-level claim. It is not window-level failure of a Shell that is meant to stay |
+| Owned staging absence | `RAM:atest-apollo-behav` absent on a successful enumeration | Non-recursive `RAM:` list that completed | An empty or failed enumeration is not absence. Adapter defaults and controlled-transport state are not absence on the real path. Cleanup is **BLOCKED** |
+| Target health | Responsive, and no observable failure requester | Sysinfo plus screen text | Sysinfo success alone is not health. A missing requester observation is **BLOCKED** |
 | Final resources | The same memory fields after quiescence and staging absence | The same sysinfo read | Comparison is outstanding |
 | Session closure | Provider process ended, launch consumed, exclusion released, resident Shell still present | Managed provider teardown and the claim's consumed marker | A closed provider with the Shell left resident is the intended disposition |
 
@@ -123,23 +127,31 @@ These are specified now and not added as tests in this review.
   AmigaOS 3.1 initialisation signature.
 - A final reading more than 64 bytes from the residency-inclusive baseline
   fails the application reclamation check.
-- A missing stdout or rc file is not reported as the oracle result.
+- A WARN-class `0` or `10` is not reported as the command return code.
+- A missing stdout file, or a missing exact return-code capture, is not the oracle result.
+- `CLEANUP_NOT_REQUIRED` is not acceptance of this staging-mutating workload.
+- A caller-supplied objective label that is absent from the contract digest is refused.
+- An empty or failed `RAM:` enumeration is not staging absence.
+- Wrong input focus, pending input, or a current directory inside the staging drawer is refused.
 - Screen text that merely contains `ATEST_ORACLE_OK` inside the typed command
   is not stdout.
 
 ## 7. Subsequent offline implementation plan
 
-Not started. Requires ratification of ADR-0016 and a further implementation
-authorisation. Still no physical contact.
+Authorised as `PHYSICAL_ECHO_EXECUTION_CONTRACT_IMPLEMENTATION` after this
+ratification is merged. It is not part of this pull request. Still no
+physical contact.
 
 1. Add `confined_echo_oracle` and `confined_echo_execution` to
    `SessionAuthorisation`, with an exact argument canonicaliser for the
    command, shell title, staging paths and the prohibition on opening or
    closing a Shell.
-2. Require the Echo workload digest on that class only. Leave
-   `formal_observation` bound to `amiga_list`.
-3. Thread the same digest through the existing issued-approval, claim and
-   ownership checks. Add revocation coverage for a non-usable approval status.
+2. Require the functional Echo digest and a separate production-lifecycle
+   digest on that class only. Put `objective_id` in the contract digest.
+   Leave `formal_observation` bound to `amiga_list`.
+3. Thread both digests and the objective through issued approval, claim and
+   ownership. Revocation before claim and during execution uses the existing
+   approval record and must stop further transmissions.
 4. Keep `CONFINED_ECHO_REAL_CONTACT_ENABLED` false and keep
    `physical_contact_allowed` false for non-loopback Echo.
 5. Add the negative cases in section 6. Do not add a live or emulator test.
@@ -151,9 +163,9 @@ authorisation. Still no physical contact.
 
 All of the following remain unmet.
 
-- Operator ratification of ADR-0016.
-- The offline implementation above, reviewed and merged under its own
-  authorisation.
+- This ratification is contract design. It does not show that section 5
+  observations are available.
+- The offline implementation, reviewed and merged under its own authorisation.
 - A separate ADR-0012 authorisation of `PHYSICAL_CONFINED_ECHO_ORACLE`,
   including physical contact and a one-session budget.
 - Explicit admission enablement. `physical_admission_enabled: false` and a
@@ -166,17 +178,22 @@ All of the following remain unmet.
 
 ## 9. Decisions that need ratification, and decisions that do not
 
-**Requires operator ratification of ADR-0016:**
+**Ratified with this record:**
 
-- the new operation and the new class;
+- the new operation and the new autonomous class, without continuous supervision;
 - keeping `formal_observation` list-only;
-- the exact command, script, staging scope and workload digest;
-- treating the warn-class rc file as the observed return code;
+- the exact command, a separately digested lifecycle definition, and staging
+  that cannot pass as `CLEANUP_NOT_REQUIRED`;
+- exact return code zero, with the WARN-class file excluded from that oracle;
+- Shell identity beyond the window title, and a successful `RAM:` enumeration
+  for staging absence;
 - leaving the resident Shell in place and excluding `NewShell` / `EndShell`;
 - the 64-byte application limit and the refusal to apply the AmigaOS 3.1
   signature to ApolloOS;
-- revocation by the existing approval status, with no new store;
-- ratification itself not enabling contact.
+- `objective_id` inside the authoritative digest;
+- revocation on the existing approval record, including during execution;
+- ratification itself not enabling contact and not asserting that the
+  production observations already exist.
 
 **Ordinary implementation choices after that ratification:**
 

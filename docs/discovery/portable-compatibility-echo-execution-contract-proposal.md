@@ -1,11 +1,13 @@
 # Proposal — confined Echo physical execution contract
 
-Status: **completed as a proposal, not ratified**. The review is
-[`physical-echo-execution-contract-review.md`](physical-echo-execution-contract-review.md)
-and the proposed decision is
-[`../adr/0016-confined-echo-physical-execution-contract.md`](../adr/0016-confined-echo-physical-execution-contract.md).
-Neither authorises issuance, admission enablement or live contact. Adding
-`confined_echo_oracle` to `PERMITTED_OPERATIONS` still does not enable contact.
+Status: **ratified as contract design** in
+[`../adr/0016-confined-echo-physical-execution-contract.md`](../adr/0016-confined-echo-physical-execution-contract.md),
+with the clarifications in
+[`physical-echo-execution-contract-review.md`](physical-echo-execution-contract-review.md).
+Ratification does not authorise issuance, admission enablement or live contact,
+and it does not establish that the production observations are available.
+Adding `confined_echo_oracle` to `PERMITTED_OPERATIONS` still does not enable
+contact. The WARN-class capture is not the exact return code.
 
 ## Why this is required
 
