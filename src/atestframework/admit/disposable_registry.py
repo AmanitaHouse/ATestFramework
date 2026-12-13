@@ -451,6 +451,11 @@ class ObjectiveAuthorisationGrant:
     active: bool = True
     # Execute operations the objective authorises; none unless declared.
     permitted_execute_ops: tuple[str, ...] = ()
+    # Commands the qualification plan may type. Empty means historical grants
+    # still check plan commands against ``allowed_commands``.
+    qualification_commands: tuple[str, ...] = ()
+    # When set, ``qualify_execution_environment`` may run only this plan.
+    admitted_qualification_plan: str = ""
 
     def validate(self) -> None:
         if not self.objective_id or not self.objective_id.strip():
@@ -481,6 +486,8 @@ class ObjectiveAuthorisationGrant:
         d["permitted_prepare_ops"] = list(self.permitted_prepare_ops)
         d["permitted_cleanup_ops"] = list(self.permitted_cleanup_ops)
         d["permitted_execute_ops"] = list(self.permitted_execute_ops)
+        d["qualification_commands"] = list(self.qualification_commands)
+        d["admitted_qualification_plan"] = self.admitted_qualification_plan
         return d
 
     @classmethod
@@ -504,6 +511,12 @@ class ObjectiveAuthorisationGrant:
             active=bool(data.get("active", True)),
             permitted_execute_ops=tuple(
                 str(x) for x in (data.get("permitted_execute_ops") or ())
+            ),
+            qualification_commands=tuple(
+                str(x) for x in (data.get("qualification_commands") or ())
+            ),
+            admitted_qualification_plan=str(
+                data.get("admitted_qualification_plan") or ""
             ),
         )
 

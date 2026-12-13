@@ -1,0 +1,16 @@
+{
+  "observation_kind": "simulated_controlled_transport",
+  "live_target": false,
+  "verdict": "DEFECT_DETECTION_DEMONSTRATED",
+  "scope": "qualified_environment",
+  "durable_artefact_contract": "qualified_echo",
+  "functional": "FAIL",
+  "infrastructure": "COMPLETED",
+  "cleanup": "CLEANUP_FAILED",
+  "reclaim_delta_bytes": 200,
+  "reclaim_baseline_free_bytes": 8000000,
+  "reclaim_final_free_bytes": 7999800,
+  "prelaunch_status": "refused",
+  "qualification_profile_verdict": "ACCEPT",
+  "teardown_verified": true
+}

@@ -68,10 +68,14 @@ Objective identifier, prepared and not granted:
 `COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION`.
 
 The qualified consumer entry and provisioner admit that objective only. The
-grant permits resident `Echo ATEST_ORACLE_OK`, the ADR-0015 plan commands
-`NewShell` and `C:Avail`, and bounded `mkdir` / `rmdir`. It does not permit
-Sort, Copy, path-qualified `C:Echo`, unrelated application execution or
-unrestricted Execute. No grant is minted by this offline work.
+grant's application command is resident `Echo ATEST_ORACLE_OK`. `NewShell` and
+`C:Avail` are qualification commands for the exact ADR-0015 plan
+`Q-amigaos31-a4000-workbench-newshell`, and they are not application workloads.
+Prepare and cleanup stay bounded `mkdir` / `rmdir`. The grant does not permit
+Sort, Copy, path-qualified `C:Echo`, the Avail application specification,
+unrelated application execution or unrestricted Execute. The Echo application
+phase requires the genuine qualified admission from that plan. No grant is
+minted by this offline work.
 
 Budget: one fresh independently registered Commodore AmigaOS 3.1 disposable
 target. No replacement target, no retry, no historical target, no parallel
@@ -86,11 +90,13 @@ Do not execute this plan under the offline objective.
 - The package identity of that revision is recorded. It is not `v0.1.0rc3`.
 - The target is a new registration. Its disposition is `CLEAN`. Its endpoint,
   configuration digest and managed-session identity match the registration.
-- The objective is `COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION`. The grant allows
-  resident `Echo ATEST_ORACLE_OK`, the ADR-0015 commands `NewShell` and
-  `C:Avail`, `qualify_execution_environment`, `observe_application_lifecycle`,
+- The objective is `COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION`. The application
+  command is resident `Echo ATEST_ORACLE_OK`. `NewShell` and `C:Avail` are
+  admitted only for plan `Q-amigaos31-a4000-workbench-newshell`. The grant
+  allows `qualify_execution_environment`, `observe_application_lifecycle`,
   the session `mkdir` / `rmdir`, and a reclaim tolerance of 64 bytes. It does
-  not allow Sort, Copy or path-qualified `C:Echo`.
+  not allow Sort, Copy, path-qualified `C:Echo`, or `C:Avail` as the
+  application workload.
 - A listing of `C:` on that target shows no `Echo` file before the workload.
   Do not copy an Echo executable onto the disk.
 - Zero unrelated WinUAE processes are confirmed before launch. The emulator is

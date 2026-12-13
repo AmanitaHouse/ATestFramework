@@ -12,6 +12,7 @@ disposable contact (``fictional=False``).
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import time
 from dataclasses import dataclass, field
@@ -57,7 +58,9 @@ from atestframework.adapt.application_ready_baseline import (
     ApplicationReadyBaselineRegistry,
 )
 from atestframework.amiga_dos_oracle import (
+    ADMITTED_ECHO_APPLICATION_TEST_ID,
     AVAIL_COMMAND_ABSOLUTE,
+    COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE,
     DISPOSABLE_ECHO_ROUTE_COMMAND,
     DISPOSABLE_LIFECYCLE_SESSION_PATH,
     FILE_UTILITY_COMMANDS,
@@ -315,6 +318,128 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     def _enforce_loopback_admission(self, *, pre_run: bool = False) -> None:
         self._before_contact(pre_run=pre_run)
 
+    def _require_application_command(self, grant: Any, command: str, defn: Any) -> None:
+        """Application commands are not the qualification-plan command set."""
+        if grant.objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE:
+            if getattr(defn, "id", None) != ADMITTED_ECHO_APPLICATION_TEST_ID:
+                raise TargetAdmissionError(
+                    "application definition is not the admitted resident Echo "
+                    f"workload under objective {grant.objective_id!r}"
+                )
+            if command != DISPOSABLE_ECHO_ROUTE_COMMAND:
+                raise TargetAdmissionError(
+                    f"command {command!r} is not the admitted resident Echo "
+                    f"application under objective {grant.objective_id!r}"
+                )
+            if command in set(grant.qualification_commands):
+                raise TargetAdmissionError(
+                    f"qualification command {command!r} is not an application "
+                    f"workload under objective {grant.objective_id!r}"
+                )
+        if command not in set(grant.allowed_commands):
+            raise TargetAdmissionError(
+                f"command {command!r} is not permitted under objective "
+                f"{grant.objective_id!r} (allowed: {list(grant.allowed_commands)})"
+            )
+
+    def _require_qualified_echo_admission(self) -> None:
+        """The live Echo objective cannot run as an unqualified historical lifecycle."""
+        from atestframework.adapt.application_ready_baseline import (
+            ApplicationReadyBaselineError,
+            validate_qualified_environment_admission,
+        )
+        from atestframework.lifecycle.durable_artefacts import (
+            DurableRetainedArtefactStore,
+            decode_observation_payload,
+        )
+        from atestframework.qualification_plans import ADR0015_QUALIFICATION_PLAN
+        from atestframework.qualification_profile import PROFILE_ID
+
+        binding = getattr(self, "registered_loopback_binding", None)
+        if not is_genuine_binding(binding):
+            raise TargetAdmissionError(
+                "qualified Echo application requires a run-bound admission"
+            )
+        package = self.qualified_environment_admission
+        if not package:
+            raise TargetAdmissionError(
+                "qualified environment admission is missing before the Echo "
+                "application phase"
+            )
+        try:
+            checked = validate_qualified_environment_admission(
+                package, profile_id=PROFILE_ID
+            )
+        except ApplicationReadyBaselineError as exc:
+            raise TargetAdmissionError(
+                f"qualification admission is mismatched: {exc}"
+            ) from exc
+        evidence = checked["qualification_evidence"]
+        if evidence.get("target_id") != binding.machine_id:
+            raise TargetAdmissionError(
+                "qualification admission target is foreign to the registered machine"
+            )
+        if evidence.get("objective_id") != binding.objective_id:
+            raise TargetAdmissionError(
+                "qualification admission objective is mismatched"
+            )
+        if evidence.get("session_id") != binding.session_id:
+            raise TargetAdmissionError(
+                "qualification admission session is stale"
+            )
+        run_id = str(evidence.get("run_id") or "")
+        result_path = (
+            Path(binding.authoritative_disposition_dir) / "runs" / run_id / "result.json"
+        )
+        try:
+            result = json.loads(result_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: retained qualification "
+                "result is missing"
+            ) from exc
+        if (
+            result.get("functional") != "PASS"
+            or result.get("infrastructure") != "COMPLETED"
+            or result.get("cleanup") != "CLEAN"
+            or result.get("tainted") is not False
+        ):
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: retained qualification "
+                "is not a complete clean pass"
+            )
+        try:
+            store = DurableRetainedArtefactStore.load(
+                Path(binding.authoritative_disposition_dir) / "artefacts" / run_id
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: qualification artefacts "
+                f"could not be reloaded ({exc})"
+            ) from exc
+        accepted_plan = False
+        for item in store._records.values():
+            if item.domain != "reclamation_diagnostic":
+                continue
+            try:
+                decoded = decode_observation_payload(item.content)
+            except Exception:  # noqa: BLE001
+                continue
+            qualification = ((decoded.get("raw") or {}).get("qualification") or {})
+            profile = qualification.get("profile_assessment") or {}
+            if (
+                qualification.get("plan") == ADR0015_QUALIFICATION_PLAN
+                and profile.get("verdict") == "ACCEPT"
+                and profile.get("profile_id") == PROFILE_ID
+            ):
+                accepted_plan = True
+                break
+        if not accepted_plan:
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: retained observations "
+                "are not the admitted ADR-0015 qualification"
+            )
+
     def validate_run_scope(self, defn: Any) -> None:
         self._before_contact(pre_run=True)
         self.reclamation_diagnostic_active = False
@@ -330,11 +455,9 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 if op.op.lower() == "observe_application_lifecycle":
                     cmd = str(op.args.get("command") or ORACLE_COMMAND_ABSOLUTE)
                     require_admitted_disposable_lifecycle_command(cmd)
-                    if cmd not in set(grant.allowed_commands):
-                        raise TargetAdmissionError(
-                            f"command {cmd!r} is not permitted under objective "
-                            f"{grant.objective_id!r} (allowed: {list(grant.allowed_commands)})"
-                        )
+                    self._require_application_command(grant, cmd, defn)
+                    if grant.objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE:
+                        self._require_qualified_echo_admission()
 
     def _bind_diagnostic_scope(self, execute_ops: tuple[Operation, ...]) -> None:
         """Diagnostics run only under a live session whose grant names them.
@@ -383,8 +506,17 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 f"{QUALIFICATION_OP} is not permitted under objective {grant.objective_id!r}"
             )
         plan = execute_ops[0].args.get("plan")
+        if grant.objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE:
+            from atestframework.qualification_plans import ADR0015_QUALIFICATION_PLAN
+
+            if plan != ADR0015_QUALIFICATION_PLAN:
+                raise TargetAdmissionError(
+                    f"qualification plan {plan!r} is not the admitted ADR-0015 plan "
+                    f"{ADR0015_QUALIFICATION_PLAN!r}"
+                )
+        universe = grant.qualification_commands or grant.allowed_commands
         try:
-            require_admitted_plan(plan, grant.allowed_commands)
+            require_admitted_plan(plan, universe)
         except ValueError as exc:
             raise TargetAdmissionError(str(exc)) from exc
         self.qualification_plan = str(plan)
@@ -583,6 +715,16 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         self.live_baseline_markers = None
         self._last_sysinfo = None
         snap = self.read_resources()
+        # Historical integration runs keep their existing baseline contract.
+        # The live objective, including its qualification phase, records the
+        # controlled transport's sysinfo so a live Stage 3 reading can be sealed.
+        needs_live_reading = (
+            self.authorised_objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
+            or self.qualified_environment_admission is not None
+            or self.qualification_plan is not None
+        )
+        if self._last_sysinfo is None and needs_live_reading:
+            self._observe_controlled_sysinfo()
         reading = self._last_sysinfo
         self.baseline = BaselineSnapshot(
             free_bytes=snap.free_bytes,
@@ -687,6 +829,30 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
 
     def _observe_sysinfo(self, info: dict[str, Any]) -> None:
         self._last_sysinfo = {"observed_at": live_utc_timestamp(), "sysinfo": dict(info)}
+
+    def _observe_controlled_sysinfo(self) -> None:
+        """Read Stage 3 sysinfo from the controlled transport when it supplies a channel.
+
+        A live AmiGent measurement already records sysinfo inside ``read_resources``.
+        The controlled transport's resource snapshot does not, so the same channel
+        the diagnostic recorder uses supplies the reading.
+        """
+        transport = self.controlled_transport
+        opener = getattr(transport, "open_channel", None) if transport is not None else None
+        if not callable(opener):
+            return
+        channel = opener()
+        try:
+            info = channel.sysinfo()
+        finally:
+            closer = getattr(channel, "close", None)
+            if callable(closer):
+                try:
+                    closer()
+                except Exception:  # noqa: BLE001
+                    pass
+        if isinstance(info, dict):
+            self._observe_sysinfo(info)
 
     def _retain_live_baseline(self, reading: dict[str, Any], free_bytes: int) -> None:
         """Durably retain the Stage 3 reading and describe it as current-run live.
@@ -1033,6 +1199,15 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     def _open_diag_channel(self) -> Any:
         self._before_contact()
         self._contact_count += 1
+        transport = self.controlled_transport
+        opener = getattr(transport, "open_channel", None) if transport is not None else None
+        if callable(opener):
+            channel = opener()
+            if channel is None:
+                raise CommunicationsError(
+                    "controlled transport open_channel returned nothing"
+                )
+            return channel
         self._env()
         import sys as _sys
 
@@ -1651,23 +1826,42 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             raise AdapterError(
                 "disposable lifecycle execute admits observe_application_lifecycle only"
             )
-        path = DISPOSABLE_LIFECYCLE_SESSION_PATH
-        if path not in self.owned_paths:
-            raise AdapterError("session path not acquired under prepare")
-
         # Independently observe a short-lived AmigaDOS process terminate.
+        # The live objective refuses before prepare ownership or the route, so a
+        # direct adapter call cannot become an unqualified historical Echo run.
         command = str(ops[0].args.get("command") or ORACLE_COMMAND_ABSOLUTE)
         try:
             require_admitted_disposable_lifecycle_command(command)
         except ValueError as exc:
             raise AdapterError(str(exc)) from exc
-        if self.last_session_receipt is not None:
-            allowed_cmds = set(self.last_session_receipt.objective_grant.allowed_commands)
-            if command not in allowed_cmds:
+        receipt = self.last_session_receipt
+        grant = receipt.objective_grant if receipt is not None else None
+        live_objective = (
+            self.authorised_objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
+            or (grant is not None and grant.objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE)
+        )
+        if live_objective:
+            qualification_commands = set(grant.qualification_commands) if grant is not None else set()
+            if (
+                command != DISPOSABLE_ECHO_ROUTE_COMMAND
+                or command in qualification_commands
+            ):
                 raise AdapterError(
-                    f"command {command!r} is not authorised under objective "
-                    f"{self.last_session_receipt.objective_grant.objective_id!r}"
+                    f"command {command!r} is not the admitted resident Echo "
+                    f"application under objective {COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE!r}"
                 )
+            try:
+                self._require_qualified_echo_admission()
+            except TargetAdmissionError as exc:
+                raise AdapterError(str(exc)) from exc
+        path = DISPOSABLE_LIFECYCLE_SESSION_PATH
+        if path not in self.owned_paths:
+            raise AdapterError("session path not acquired under prepare")
+        if grant is not None and command not in set(grant.allowed_commands):
+            raise AdapterError(
+                f"command {command!r} is not authorised under objective "
+                f"{grant.objective_id!r}"
+            )
         self.last_executed_command = command
         self.last_avail_report = None
         self.last_file_bytes = {}

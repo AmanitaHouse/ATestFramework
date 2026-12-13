@@ -18,9 +18,12 @@
     "observe_application_lifecycle"
   ],
   "allowed_commands": [
-    "Echo ATEST_ORACLE_OK",
+    "Echo ATEST_ORACLE_OK"
+  ],
+  "qualification_commands": [
     "C:Avail",
     "NewShell"
   ],
+  "admitted_qualification_plan": "Q-amigaos31-a4000-workbench-newshell",
   "max_reclaim_tolerance_bytes": 64
 }

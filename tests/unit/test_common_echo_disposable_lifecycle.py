@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -48,6 +49,10 @@ from atestframework.lifecycle.application_lifecycle import (
     ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
     seal_lifecycle_objective_authorisation,
 )
+from atestframework.lifecycle.durable_artefacts import (
+    DurableRetainedArtefactStore,
+    decode_observation_payload,
+)
 from atestframework.lifecycle.runner import LifecycleRunner
 from atestframework.results.types import (
     CleanupDisposition,
@@ -64,6 +69,7 @@ from atestframework.session.managed import (
 )
 from atestframework.validate.validate import load_and_validate
 from test_independent_disposable_admission import (
+    DEFAULT_CAPS,
     FAKE_EMULATOR,
     _FixtureHarness,
     _free_port,
@@ -207,6 +213,8 @@ class _Screen:
     lines: list[str] = field(default_factory=lambda: ["1.RAM:> "])
     on_execute: Any = None
     blank_after_close: bool = False
+    requester: bool = False
+    req_text: str = ""
 
     def ui_tree(self) -> list[dict[str, Any]]:
         nodes: list[dict[str, Any]] = [
@@ -226,16 +234,36 @@ class _Screen:
             )
         return nodes
 
+    def menu_select(self, path: str) -> str:
+        if path != "Workbench/Execute command...":
+            raise ValueError(path)
+        self.requester = True
+        self.req_text = ""
+        return path
+
     def render(self) -> str:
+        if self.requester:
+            return f"window 'Execute a File'\n  {self.req_text}\n"
         return "\n".join(self.lines) + "\n"
 
     def type_text(self, text: str) -> None:
+        if self.requester:
+            self.req_text += text
+            return
         if self.lines and self.lines[-1].startswith("1.RAM:>"):
             self.lines[-1] = f"1.RAM:> {text}"
         else:
             self.lines.append(f"1.RAM:> {text}")
 
     def press(self, combo: str) -> None:
+        if self.requester:
+            if combo == "backspace" and self.req_text:
+                self.req_text = self.req_text[:-1]
+            elif combo == "return":
+                self.requester = False
+                self.title = "AmigaShell"
+                self.lines = ["1.RAM:> "]
+            return
         if combo == "backspace" and self.lines:
             line = self.lines[-1]
             if line.startswith("1.RAM:> ") and len(line) > len("1.RAM:> "):
@@ -263,20 +291,53 @@ class _Screen:
         return None
 
 
+def _diagnostic_memory() -> bytes:
+    """Stable exec and DOS image for qualification observations."""
+    memory = bytearray(0x6000)
+    memory[4:8] = (0x1000).to_bytes(4, "big")
+    memory[0x2000 + 34 : 0x2000 + 38] = (0x3000).to_bytes(4, "big")
+    memory[0x3000:0x3004] = (0x1000).to_bytes(4, "big")
+    memory[0x3000 + 24 : 0x3000 + 28] = (0x1400).to_bytes(4, "big")
+    return bytes(memory)
+
+
 class _Channel:
     def __init__(self, free_bytes: int) -> None:
         self.free_bytes = free_bytes
+        self._memory = _diagnostic_memory()
 
     def sysinfo(self) -> dict[str, Any]:
+        chip = 1_000_000
+        fast = self.free_bytes - chip
         return {
             "kickstart": "40.68",
             "os": "AmigaOS 3.1",
             "cpu": "68040",
             "total_free": self.free_bytes,
-            "chip_free": 1_000_000,
-            "fast_free": self.free_bytes - 1_000_000,
+            "chip_free": chip,
+            "fast_free": fast,
+            "chip_largest": chip,
+            "fast_largest": fast,
+            "chip_total": chip,
+            "fast_total": fast,
             "observation_kind": "simulated_controlled_transport",
         }
+
+    def tree(self, _path: str) -> list[dict[str, Any]]:
+        return []
+
+    def tasks(self) -> list[str]:
+        return ["T\t00000001\tWorkbench\t\tprocess\t0\twait"]
+
+    def loaded(self) -> list[str]:
+        return ["L\tdos.library\t0\t0\t0\t2000"]
+
+    def peek(self, address: int, length: int) -> bytes:
+        start = int(address)
+        end = start + int(length)
+        if start < 0 or end > len(self._memory):
+            return bytes(int(length))
+        return self._memory[start:end]
 
     def volumes(self) -> list[dict[str, Any]]:
         return [{"name": "RAM", "free": self.free_bytes}, {"name": "Workbench"}]
@@ -298,6 +359,9 @@ class _Transport:
     force_stdout: str | None = None
     force_rc: int | None = None
     poll_seconds: float = 4.0
+    shortfall_armed: bool = False
+    shortfall_after_reads: int = 1
+    _armed_reads: int = 0
 
     def tasks(self) -> list[str]:
         return ["Workbench"]
@@ -308,7 +372,11 @@ class _Transport:
     def read_resources(self, scratch_used_bytes: int = 0) -> ResourceSnapshot:
         self.reads += 1
         free = self.free_bytes
-        if (
+        if self.shortfall_armed and self.final_free_bytes is not None:
+            self._armed_reads += 1
+            if self._armed_reads > self.shortfall_after_reads:
+                free = self.final_free_bytes
+        elif (
             self.final_free_bytes is not None
             and self.reads > self.switch_after_reads
         ):
@@ -345,6 +413,16 @@ class _Transport:
             rc = self.force_rc
         elif workload == DISPOSABLE_ECHO_ROUTE_COMMAND:
             body = ORACLE_STDOUT + "\n"
+            rc = 0
+        elif workload == "C:Avail":
+            chip = 1_000_000
+            fast = self.free_bytes - chip
+            body = (
+                "Type Available In-Use Maximum Largest\n"
+                f"chip {chip} 0 {chip} {chip}\n"
+                f"fast {fast} 0 {fast} {fast}\n"
+                f"total {self.free_bytes} 0 {self.free_bytes} {fast}\n"
+            )
             rc = 0
         elif workload.upper().startswith("C:ECHO"):
             body = "C:Echo: Unknown command\n"
@@ -1245,14 +1323,19 @@ def test_echo_live_objective_grant_is_narrow_and_refuses_other_workloads(tmp_pat
     from tools.provision_amigaos31_disposable_target import (
         COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE,
         objective_grant_scope,
+        objective_qualification_binding,
     )
 
     caps, execute_ops, commands = objective_grant_scope(
         COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
     )
-    assert DISPOSABLE_ECHO_ROUTE_COMMAND in commands
-    assert "C:Avail" in commands
-    assert "NewShell" in commands
+    qualification_commands, admitted_plan = objective_qualification_binding(
+        COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
+    )
+    assert commands == (DISPOSABLE_ECHO_ROUTE_COMMAND,)
+    assert set(qualification_commands) == {"C:Avail", "NewShell"}
+    assert admitted_plan == "Q-amigaos31-a4000-workbench-newshell"
+    assert "C:Avail" not in commands
     assert ORACLE_COMMAND_ABSOLUTE not in commands
     assert SORT_COMMAND_ABSOLUTE not in commands
     assert COPY_COMMAND_ABSOLUTE not in commands
@@ -1290,6 +1373,8 @@ def test_echo_live_objective_grant_is_narrow_and_refuses_other_workloads(tmp_pat
         authorised_under="ADR-0012",
         permitted_capabilities=caps,
         allowed_commands=commands,
+        qualification_commands=qualification_commands,
+        admitted_qualification_plan=admitted_plan,
         permitted_execute_ops=execute_ops,
         permitted_prepare_ops=("mkdir",),
         permitted_cleanup_ops=("rmdir",),
@@ -1326,54 +1411,840 @@ def test_echo_live_objective_grant_is_narrow_and_refuses_other_workloads(tmp_pat
         enforce_objective_grant_scope(
             reg, grant, load_and_validate(sort_raw), adapter_name="disposable_lifecycle"
         )
-    with pytest.raises(TargetAdmissionError, match="C:Sort"):
+    with pytest.raises(TargetAdmissionError, match="admitted resident Echo"):
         enforce_objective_grant_scope(
             reg,
             grant,
             load_and_validate(sort_command),
             adapter_name="disposable_lifecycle",
         )
-    with pytest.raises(TargetAdmissionError, match="C:Copy"):
+    with pytest.raises(TargetAdmissionError, match="admitted resident Echo"):
         enforce_objective_grant_scope(
             reg,
             grant,
             load_and_validate(copy_command),
             adapter_name="disposable_lifecycle",
         )
+    echo_body = json.loads(
+        (cons / "specs" / "echo_lifecycle_pass.json").read_text(encoding="utf-8")
+    )
+    sort_on_echo = json.loads(json.dumps(echo_body))
+    sort_on_echo["execute"][0]["command"] = SORT_COMMAND_ABSOLUTE
+    copy_on_echo = json.loads(json.dumps(echo_body))
+    copy_on_echo["execute"][0]["command"] = COPY_COMMAND_ABSOLUTE
+    with pytest.raises(TargetAdmissionError, match="C:Sort"):
+        enforce_objective_grant_scope(
+            reg, grant, load_and_validate(sort_on_echo), adapter_name="disposable_lifecycle"
+        )
+    with pytest.raises(TargetAdmissionError, match="C:Copy"):
+        enforce_objective_grant_scope(
+            reg, grant, load_and_validate(copy_on_echo), adapter_name="disposable_lifecycle"
+        )
+    avail_raw = json.loads(
+        (cons / "specs" / "avail_lifecycle_pass.json").read_text(encoding="utf-8")
+    )
+    with pytest.raises(TargetAdmissionError, match="admitted resident Echo"):
+        enforce_objective_grant_scope(
+            reg, grant, load_and_validate(avail_raw), adapter_name="disposable_lifecycle"
+        )
+    foreign_plan = json.loads(
+        (cons / "specs" / "environment_qualification.json").read_text(encoding="utf-8")
+    )
+    foreign_plan["execute"][0]["plan"] = "P1"
+    with pytest.raises(TargetAdmissionError, match="ADR-0015"):
+        enforce_objective_grant_scope(
+            reg,
+            grant,
+            load_and_validate(foreign_plan),
+            adapter_name="disposable_lifecycle",
+        )
+    path_qualified = json.loads(json.dumps(
+        json.loads((cons / "specs" / "echo_lifecycle_pass.json").read_text(encoding="utf-8"))
+    ))
+    path_qualified["execute"][0]["command"] = ORACLE_COMMAND_ABSOLUTE
+    with pytest.raises(TargetAdmissionError, match="not the admitted resident Echo"):
+        enforce_objective_grant_scope(
+            reg,
+            grant,
+            load_and_validate(path_qualified),
+            adapter_name="disposable_lifecycle",
+        )
+    avail_as_application = json.loads(json.dumps(path_qualified))
+    avail_as_application["execute"][0]["command"] = "C:Avail"
+    with pytest.raises(TargetAdmissionError, match="not the admitted resident Echo"):
+        enforce_objective_grant_scope(
+            reg,
+            grant,
+            load_and_validate(avail_as_application),
+            adapter_name="disposable_lifecycle",
+        )
+    from atestframework.validate.validate import ValidationError
+
+    unrelated = json.loads(json.dumps(path_qualified))
+    unrelated["execute"][0]["op"] = "observe_amiga_dos_command"
+    with pytest.raises(ValidationError, match="cannot mix with confined micro-app"):
+        load_and_validate(unrelated)
+
+    unrestricted = json.loads(json.dumps(path_qualified))
+    unrestricted["execute"][0]["op"] = "amiga_exec"
+    with pytest.raises(ValidationError, match="physical EXEC"):
+        load_and_validate(unrestricted)
+    with pytest.raises(SystemExit, match="admitted resident Echo"):
+        qal._resolve_application_spec(
+            COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE,
+            str(cons / "specs" / "avail_lifecycle_pass.json"),
+        )
 
 
-def test_missing_qualification_is_not_stamped_onto_an_echo_run(
+def _instant_sleep(_seconds: float = 0, *_args: Any, **_kwargs: Any) -> None:
+    return None
+
+
+def _patch_route_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    for module in (
+        "atestframework.adapt.amigent.reclamation_diagnostic.time",
+        "atestframework.adapt.amigent.echo_shell_route_runner.time",
+        "atestframework.adapt.amigent.shell_command_delivery.time",
+    ):
+        monkeypatch.setattr(f"{module}.sleep", _instant_sleep)
+
+
+def _live_grant() -> ObjectiveAuthorisationGrant:
+    from tools.provision_amigaos31_disposable_target import (
+        COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE,
+        objective_grant_scope,
+        objective_qualification_binding,
+    )
+
+    caps, execute_ops, commands = objective_grant_scope(
+        COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
+    )
+    qualification_commands, admitted_plan = objective_qualification_binding(
+        COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
+    )
+    return ObjectiveAuthorisationGrant(
+        objective_id=COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE,
+        authorised_under="ADR-0012",
+        permitted_capabilities=caps,
+        allowed_commands=commands,
+        qualification_commands=qualification_commands,
+        admitted_qualification_plan=admitted_plan,
+        permitted_prepare_ops=("mkdir",),
+        permitted_cleanup_ops=("rmdir",),
+        permitted_execute_ops=execute_ops,
+        max_reclaim_tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+    )
+
+
+def _consumer():
+    import importlib
+
+    cons = Path(__file__).resolve().parents[2] / "examples" / "amigaos31-independent-consumer"
+    if str(cons) not in sys.path:
+        sys.path.insert(0, str(cons))
+    return importlib.import_module("qualified_application_lifecycle"), cons
+
+
+def _workspace_present(ram: _Ram) -> bool:
+    leaf = DISPOSABLE_LIFECYCLE_SESSION_PATH.rstrip("/")
+    return leaf in ram.dirs or DISPOSABLE_LIFECYCLE_SESSION_PATH in ram.dirs
+
+
+def _reseal_admission(admission: dict[str, Any], **changes: str) -> dict[str, Any]:
+    from atestframework.adapt.application_ready_baseline import _canonical_digest
+
+    package = json.loads(json.dumps(admission))
+    evidence = package["qualification_evidence"]
+    evidence.update(changes)
+    evidence["content_digest"] = _canonical_digest(evidence)
+    provenance = package["cold_baseline_provenance"]
+    markers = provenance.get("markers") or {}
+    marker_names = {
+        "target_id": "live_baseline_target_id",
+        "session_id": "live_baseline_session_id",
+        "run_id": "live_baseline_run_id",
+        "objective_id": "live_baseline_objective_id",
+    }
+    for key, value in changes.items():
+        if key in provenance:
+            provenance[key] = value
+        marker = marker_names.get(key)
+        if marker in markers:
+            markers[marker] = value
+    package["content_digest"] = _canonical_digest(package)
+    return package
+
+
+def _echo_application_definition() -> Any:
+    _qal, cons = _consumer()
+    return load_and_validate(
+        json.loads((cons / "specs" / "echo_lifecycle_pass.json").read_text(encoding="utf-8"))
+    )
+
+
+def _qualification_definition() -> Any:
+    _qal, cons = _consumer()
+    spec = json.loads(
+        (cons / "specs" / "environment_qualification.json").read_text(encoding="utf-8")
+    )
+    spec["execute"][0]["plan"] = "Q-amigaos31-a4000-workbench-newshell"
+    return load_and_validate(spec)
+
+
+@contextmanager
+def _qualified_session(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    machine: str,
+    transport: _Transport,
+):
+    """Qualification, then the production Echo spec, inside one managed session."""
+    from atestframework.adapt.application_ready_baseline import (
+        build_qualification_evidence_record,
+        build_qualified_environment_admission,
+    )
+    from atestframework.qualification_profile import (
+        PROFILE_ID,
+        PROFILE_OPERATING_SYSTEM,
+        PROFILE_ROUTE_ID,
+    )
+
+    qal, _cons = _consumer()
+    _patch_route_waits(monkeypatch)
+    harness = _FixtureHarness(tmp_path)
+    reg, _uae = harness.build_registration(
+        machine,
+        emulator_kind="fake_winuae",
+        emulator_exe=harness.fake_exe,
+        port=_free_port(),
+        grants=(_live_grant(),),
+        adapters=("disposable_lifecycle",),
+        caps=(*DEFAULT_CAPS, "diag.environment_qualification"),
+    )
+    harness.registry.register(reg)
+    store = DispositionStore(Path(reg.authoritative_disposition_dir))
+    monkeypatch.setenv(ACTIVE_OBJECTIVE_ENV, qal.ECHO_OBJECTIVE)
+    spec = SessionSpec(
+        name=f"echo-qualified-{reg.machine_id}",
+        argv=[sys.executable, str(FAKE_EMULATOR), "--port", str(reg.endpoint_port)],
+        record_dir=tmp_path / f"sessions-{machine}",
+        endpoint=Endpoint("127.0.0.1", reg.endpoint_port),
+        ready_timeout=15.0,
+        ready_poll=0.05,
+        graceful_timeout=5.0,
+        kill_timeout=5.0,
+        release_timeout=5.0,
+        metadata={
+            "machine_id": reg.machine_id,
+            "emulator_kind": reg.emulator_kind,
+            "emulator_exe": reg.emulator_exe,
+            "emulator_sha256": reg.emulator_sha256,
+            "config_path": reg.config_path,
+            "config_sha256": reg.config_sha256,
+            "objective_id": qal.ECHO_OBJECTIVE,
+        },
+    )
+    with ManagedSession(spec) as session:
+        monkeypatch.setenv(SESSION_RECORD_ENV, str(session.record_path))
+        adapter = DisposableLifecycleAdapter(
+            host="127.0.0.1",
+            port=reg.endpoint_port,
+            roster="127.0.0.1",
+            key="test-secret-key-indep",
+            amigent_src=harness.amigent_stub,
+            objective_authorised=True,
+            require_tls=False,
+            expected_machine_id=reg.machine_id,
+            authorised_objective_id=qal.ECHO_OBJECTIVE,
+            registration=reg,
+            controlled_transport=transport,
+        )
+        runner = LifecycleRunner(
+            store,
+            adapter,
+            target_id=qal.ECHO_WORKLOAD_ID,
+            machine_id=reg.machine_id,
+        )
+        qualification = runner.run(_qualification_definition())
+        assert qualification.functional == FunctionalVerdict.PASS, qualification.to_dict()
+        assert qualification.infrastructure == InfrastructureOutcome.COMPLETED
+        assert qualification.cleanup == CleanupDisposition.CLEAN
+        profile, _retained, problems = qal._verified_qualification_handoff(
+            disposition=Path(store.root),
+            run_id=qualification.run_id,
+            reported_result=qualification.to_dict(),
+            machine_id=reg.machine_id,
+            session_id=session.session_id,
+            objective_id=qal.ECHO_OBJECTIVE,
+        )
+        assert problems == [], problems
+        assert profile is not None and profile.get("verdict") == "ACCEPT"
+        cold_path = (
+            Path(store.root)
+            / "runs"
+            / qualification.run_id
+            / "evidence"
+            / "live_baseline_admission.json"
+        )
+        cold_provenance = json.loads(cold_path.read_text(encoding="utf-8"))
+        evidence = build_qualification_evidence_record(
+            evidence_id=f"{qualification.run_id}:qualification",
+            profile_id=PROFILE_ID,
+            initialisation=profile["initialisation"],
+            qualification=profile["qualification"],
+            framework_resources=profile["framework_resources"],
+            run_id=qualification.run_id,
+            objective_id=qal.ECHO_OBJECTIVE,
+            target_id=reg.machine_id,
+            operating_system=PROFILE_OPERATING_SYSTEM,
+            route_id=PROFILE_ROUTE_ID,
+            boot_id=session.session_id,
+            session_id=session.session_id,
+        )
+        admission = build_qualified_environment_admission(
+            qualification_evidence=evidence,
+            cold_baseline=profile["cold_start_comparison"]["cold"],
+            cold_baseline_provenance=cold_provenance,
+            profile_id=PROFILE_ID,
+        )
+        assert not _workspace_present(transport.ram)
+        context = {
+            "registration": reg,
+            "store": store,
+            "session_id": session.session_id,
+            "machine_id": reg.machine_id,
+            "workload_id": qal.ECHO_WORKLOAD_ID,
+            "qualification": qualification,
+            "profile": profile,
+            "admission": admission,
+            "harness": harness,
+        }
+        yield context
+    report = session.teardown_report
+    assert report is not None and report.verified
+    context["teardown_verified"] = True
+
+
+def _application_runner(context: dict[str, Any], transport: _Transport, admission: Any):
+    reg = context["registration"]
+    qal, _cons = _consumer()
+    adapter = DisposableLifecycleAdapter(
+        host="127.0.0.1",
+        port=reg.endpoint_port,
+        roster="127.0.0.1",
+        key="test-secret-key-indep",
+        amigent_src=context["harness"].amigent_stub,
+        objective_authorised=True,
+        require_tls=False,
+        expected_machine_id=reg.machine_id,
+        authorised_objective_id=qal.ECHO_OBJECTIVE,
+        registration=reg,
+        controlled_transport=transport,
+        qualified_environment_admission=admission,
+    )
+    runner = LifecycleRunner(
+        context["store"],
+        adapter,
+        target_id=context["workload_id"],
+        machine_id=reg.machine_id,
+    )
+    path = DISPOSABLE_LIFECYCLE_SESSION_PATH
+    authorisation = seal_lifecycle_objective_authorisation(
+        objective_id=qal.ECHO_OBJECTIVE,
+        target_id=reg.machine_id,
+        session_id=context["session_id"],
+        test_id="amigaos31.indep.echo_lifecycle",
+        fictional=False,
+        max_reclaim_tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+        permitted_prepare=[{"op": "mkdir", "args": {"path": path}}],
+        permitted_execute=[
+            {"op": "observe_application_lifecycle", "args": {"command": DISPOSABLE_ECHO_ROUTE_COMMAND}}
+        ],
+        permitted_cleanup=[{"op": "rmdir", "args": {"path": path}}],
+    )
+    return runner.run(_echo_application_definition(), lifecycle_authorisation=authorisation)
+
+
+def test_live_objective_refuses_unqualified_application_before_mutation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """An unqualified Echo run must not become qualified by a later admission file."""
-    sink: list[dict[str, Any]] = []
-    result, _persisted, store, _transport = _run(
-        tmp_path, monkeypatch, machine="amigaos31-echo-unqualified", sink=sink
+    """A direct adapter run cannot turn the live objective into historical Echo."""
+    qal, _cons = _consumer()
+    transport = _Transport(ram=_Ram(), screen=_Screen(title="", lines=["Workbench screen ready"]))
+    with _qualified_session(
+        tmp_path, monkeypatch, machine="amigaos31-echo-unqualified-live", transport=transport
+    ) as context:
+        before = set(transport.ram.dirs)
+        refused = _application_runner(context, transport, None)
+        assert refused.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+        assert refused.functional == FunctionalVerdict.NOT_EXECUTED
+        assert "qualified environment admission is missing" in _text(refused)
+        from atestframework.adapt.errors import AdapterError
+        from atestframework.model.types import Operation
+
+        direct = DisposableLifecycleAdapter(
+            host="127.0.0.1",
+            port=context["registration"].endpoint_port,
+            roster="127.0.0.1",
+            key="test-secret-key-indep",
+            amigent_src=context["harness"].amigent_stub,
+            objective_authorised=True,
+            require_tls=False,
+            expected_machine_id=context["machine_id"],
+            authorised_objective_id=qal.ECHO_OBJECTIVE,
+            registration=context["registration"],
+            controlled_transport=transport,
+        )
+        with pytest.raises(AdapterError, match="qualified Echo application|qualified environment admission"):
+            direct.execute(
+                (
+                    Operation(
+                        "observe_application_lifecycle",
+                        {"command": DISPOSABLE_ECHO_ROUTE_COMMAND},
+                    ),
+                ),
+                max_scratch_bytes=65536,
+            )
+        with pytest.raises(AdapterError, match="not the admitted resident Echo"):
+            direct.execute(
+                (
+                    Operation(
+                        "observe_application_lifecycle",
+                        {"command": ORACLE_COMMAND_ABSOLUTE},
+                    ),
+                ),
+                max_scratch_bytes=65536,
+            )
+        assert set(transport.ram.dirs) == before
+        assert not _workspace_present(transport.ram)
+
+
+def test_qualified_echo_acceptance_and_admission_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    acceptance = _acceptance()
+    qal, _cons = _consumer()
+    transport = _Transport(
+        ram=_Ram(),
+        screen=_Screen(title="", lines=["Workbench screen ready"]),
+        poll_seconds=1.0,
     )
-    ctx = sink[0]
-    facts, problems = _inspect(
-        store,
-        result.run_id,
-        session_id=ctx["session_id"],
-        machine_id=ctx["machine_id"],
+    with _qualified_session(
+        tmp_path,
+        monkeypatch,
+        machine="amigaos31-echo-qualified",
+        transport=transport,
+    ) as context:
+        held_file = next(
+            (tmp_path / "held-legacy" / "disposition" / "targets").glob("*.json")
+        )
+        held_before = hashlib.sha256(held_file.read_bytes()).hexdigest()
+        admission = context["admission"]
+        store = context["store"]
+        refusals = {
+            "missing": None,
+            "foreign": _reseal_admission(admission, target_id="foreign-machine"),
+            "stale": _reseal_admission(admission, session_id="stale-session"),
+            "mismatched": {**admission, "profile_id": "not-the-profile"},
+        }
+        expected = {
+            "missing": "qualified environment admission is missing",
+            "foreign": "qualification admission target is foreign",
+            "stale": "qualification admission session is stale",
+            "mismatched": "qualification admission is mismatched",
+        }
+        for name, package in refusals.items():
+            before = set(transport.ram.dirs)
+            refused = _application_runner(context, transport, package)
+            assert refused.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED, name
+            assert refused.functional == FunctionalVerdict.NOT_EXECUTED, name
+            assert expected[name] in _text(refused), _text(refused)
+            assert set(transport.ram.dirs) == before
+        result = _application_runner(context, transport, admission)
+        assert result.target_id == context["workload_id"]
+        assert result.target_id != context["machine_id"]
+        persisted = _persisted(store, result.run_id)
+        execute = _evidence(store, result.run_id, "execute")
+        capture = execute["payload"]["echo_capture"]
+        assert result.functional == FunctionalVerdict.PASS
+        assert result.infrastructure == InfrastructureOutcome.COMPLETED
+        assert result.cleanup == CleanupDisposition.CLEAN
+        assert result.evidence_completeness == EvidenceCompleteness.COMPLETE
+        assert persisted["functional"] == "PASS"
+        assert execute["payload"]["output"] == ORACLE_STDOUT
+        assert execute["payload"]["rc"] == 0
+        assert capture["captured_bytes_present"] is True
+        retained = DurableRetainedArtefactStore.load(
+            Path(store.root) / "artefacts" / result.run_id
+        )
+        record = retained.get(capture["artefact_id"])
+        assert record is not None
+        assert record.content_digest == capture["content_digest_record"]
+        raw = decode_observation_payload(record.content)["raw"]
+        stdout_bytes = bytes.fromhex(raw["stdout_data_hex"])
+        rc_bytes = bytes.fromhex(raw["rc_data_hex"])
+        assert stdout_bytes.decode("latin-1").strip() == execute["payload"]["output"]
+        assert int(rc_bytes.decode("latin-1").strip()) == execute["payload"]["rc"]
+        facts, problems = acceptance.inspect_run_evidence(
+            Path(store.root),
+            result.run_id,
+            machine_id=context["machine_id"],
+            session_id=context["session_id"],
+            objective_id=qal.ECHO_OBJECTIVE,
+        )
+        assert problems == [], problems
+        assert facts["durable_artefact_contract"] == "qualified_echo"
+        assert facts["qualification_run_id"] == context["qualification"].run_id
+        context["application"] = result
+        context["facts"] = facts
+        context["persisted"] = persisted
+        assert hashlib.sha256(held_file.read_bytes()).hexdigest() == held_before
+        context["held_sha"] = held_before
+    assert context["teardown_verified"] is True
+    from atestframework.admit.disposable_registry import (
+        DisposableTargetRegistry,
+        TargetAdmissionError,
+        verify_live_session_target_admission,
     )
-    assert facts.get("durable_artefact_contract") == "historical_echo"
-    assert "qualified" not in str(facts.get("durable_artefact_contract"))
-    assert problems == [], problems
-    stamped = store.runs / result.run_id / "evidence" / "application_ready_baseline_admission.json"
-    stamped.write_text(
-        json.dumps({"schema": "not-a-real-qualification", "run_id": result.run_id})
-        + "\n",
-        encoding="utf-8",
+
+    monkeypatch.delenv(SESSION_RECORD_ENV, raising=False)
+    try:
+        verify_live_session_target_admission(
+            DisposableTargetRegistry(),
+            machine_id=context["machine_id"],
+            objective_id=qal.ECHO_OBJECTIVE,
+            adapter_name="disposable_lifecycle",
+        )
+        nosess_message = ""
+    except TargetAdmissionError as exc:
+        nosess_message = str(exc)
+    assert "managed session verification failed" in nosess_message
+    profile = context["profile"]
+    facts = context["facts"]
+    result = context["application"]
+    summary = {
+        "schema": "atestframework.independent_consumer_workflow_summary.v1",
+        "objective_id": qal.ECHO_OBJECTIVE,
+        "qualified_environment_scope": True,
+        "profile_id": profile["profile_id"],
+        "held_target_preserved": True,
+        "protected_records_unchanged": True,
+        "protected_records_before": {"held_legacy_disposition": context["held_sha"]},
+        "protected_records_after": {"held_legacy_disposition": context["held_sha"]},
+        "cold_start_result_remains_independent": True,
+        "historical_cold_start_failure_overwritten": False,
+        "installation": {"editable": False, "distinct_from_rc2": True},
+        "qualified_execution": {
+            "qualification": {
+                "profile_assessment": profile,
+                "disposition_after": "CLEAN",
+            }
+        },
+        "result_sections": {
+            "cold_start_comparison": profile["cold_start_comparison"],
+            "initialisation_accounting": profile["initialisation"],
+            "qualification": profile["qualification"],
+            "application_ready_baseline": {
+                "free_bytes": facts["reclaim_baseline_free_bytes"],
+                "qualification_run_id": facts["qualification_run_id"],
+            },
+            "application": {
+                "run_id": result.run_id,
+                "functional": result.functional.value,
+                "infrastructure": result.infrastructure.value,
+                "cleanup": result.cleanup.value,
+            },
+            "disposition_and_teardown": {
+                "teardown_verified": True,
+                "machine_id": context["machine_id"],
+            },
+        },
+        "prelaunch_negatives": {
+            "outside_managed_session_attempt": {
+                "infrastructure": "PREREQUISITE_BLOCKED",
+                "functional": "NOT_EXECUTED",
+                "messages": [nosess_message],
+            }
+        },
+        "managed_session": {
+            "session_id": context["session_id"],
+            "status": "COMPLETED_TEARDOWN_VERIFIED",
+            "teardown_verified": True,
+            "post_check_endpoint_free": True,
+        },
+        "registered_target": {
+            "machine_id": context["machine_id"],
+            "authoritative_disposition_dir": str(context["store"].root),
+        },
+        "genuine_execution": {
+            "disposition_before_primary": "CLEAN",
+            "disposition_after_primary": "CLEAN",
+            "positive_run_result": {
+                "run_id": result.run_id,
+                "functional": result.functional.value,
+                "infrastructure": result.infrastructure.value,
+                "cleanup": result.cleanup.value,
+                "evidence_completeness": result.evidence_completeness.value,
+                "tainted": result.tainted,
+            },
+            "followup_check": {"mode": "qualified_scope_no_followup"},
+            "evidence_problems": [],
+        },
+    }
+    assessed = acceptance.assess(summary, disposition_dir=Path(context["store"].root))
+    assert assessed["verdict"] == acceptance.VERDICT_FUNCTIONAL_PASS, assessed["unsatisfied"]
+    _check_assessment(
+        "qualified-positive.assessment.json",
+        {
+            "observation_kind": "simulated_controlled_transport",
+            "live_target": False,
+            "verdict": assessed["verdict"],
+            "scope": assessed["scope"],
+            "durable_artefact_contract": facts["durable_artefact_contract"],
+            "functional": result.functional.value,
+            "infrastructure": result.infrastructure.value,
+            "cleanup": result.cleanup.value,
+            "evidence_completeness": result.evidence_completeness.value,
+            "qualification_profile_verdict": profile["verdict"],
+            "echo_capture_bytes_agree_with_persisted_result": True,
+            "teardown_verified": context["teardown_verified"],
+        },
     )
-    _facts, stamped_problems = _inspect(
-        store,
-        result.run_id,
-        session_id=ctx["session_id"],
-        machine_id=ctx["machine_id"],
+
+
+def test_qualified_echo_reclamation_shortfall_is_detected_and_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A 200-byte shortfall after a real qualification taints and then refuses."""
+    acceptance = _acceptance()
+    qal, _cons = _consumer()
+    transport = _Transport(
+        ram=_Ram(),
+        screen=_Screen(title="", lines=["Workbench screen ready"]),
+        poll_seconds=1.0,
     )
-    assert stamped_problems
-    assert any(
-        "application-ready" in item or "qualified" in item or "baseline" in item
-        for item in stamped_problems
-    ), stamped_problems
+    with _qualified_session(
+        tmp_path,
+        monkeypatch,
+        machine="amigaos31-echo-qualified-shortfall",
+        transport=transport,
+    ) as context:
+        held_file = next(
+            (tmp_path / "held-legacy" / "disposition" / "targets").glob("*.json")
+        )
+        held_before = hashlib.sha256(held_file.read_bytes()).hexdigest()
+        from atestframework.admit.disposable_registry import (
+            TargetAdmissionError,
+            verify_live_session_target_admission,
+        )
+
+        session_record = os.environ[SESSION_RECORD_ENV]
+        monkeypatch.delenv(SESSION_RECORD_ENV, raising=False)
+        try:
+            verify_live_session_target_admission(
+                context["harness"].registry,
+                machine_id=context["machine_id"],
+                objective_id=qal.ECHO_OBJECTIVE,
+                adapter_name="disposable_lifecycle",
+            )
+            nosess_message = ""
+        except TargetAdmissionError as exc:
+            nosess_message = str(exc)
+        finally:
+            monkeypatch.setenv(SESSION_RECORD_ENV, session_record)
+        assert "managed session verification failed" in nosess_message
+        context["nosess_message"] = nosess_message
+        transport.shortfall_armed = True
+        transport.final_free_bytes = SHORTFALL_FREE
+        # Stage 2 admission and the Stage 3 baseline stay at the sealed reading.
+        # The post-cleanup resource read is the 200-byte shortfall.
+        transport.shortfall_after_reads = 2
+        result = _application_runner(context, transport, context["admission"])
+        assert result.functional == FunctionalVerdict.FAIL, _text(result)
+        assert result.infrastructure == InfrastructureOutcome.COMPLETED
+        assert result.cleanup == CleanupDisposition.CLEANUP_FAILED
+        assert result.tainted
+        facts, problems = acceptance.inspect_run_evidence(
+            Path(context["store"].root),
+            result.run_id,
+            machine_id=context["machine_id"],
+            session_id=context["session_id"],
+            objective_id=qal.ECHO_OBJECTIVE,
+        )
+        assert problems == [], problems
+        assert facts["durable_artefact_contract"] == "qualified_echo"
+        assert facts["qualification_run_id"] == context["qualification"].run_id
+        assert facts["reclaim_baseline_free_bytes"] == BASELINE_FREE
+        assert facts["reclaim_final_free_bytes"] == SHORTFALL_FREE
+        assert facts["reclaim_delta_bytes"] == 200
+        execute = _evidence(context["store"], result.run_id, "execute")
+        assert execute["payload"]["output"] == ORACLE_STDOUT
+        assert execute["payload"]["rc"] == 0
+        follow = _application_runner(context, transport, context["admission"])
+        assert follow.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+        assert follow.functional == FunctionalVerdict.NOT_EXECUTED
+        follow_text = _text(follow)
+        assert "authoritative disposition TAINTED" in follow_text
+        assert result.taint_reason in follow_text
+        from atestframework.admit.disposable_registry import (
+            TargetAdmissionError,
+            inspect_registered_disposition,
+            verify_prelaunch_target_admission,
+        )
+
+        loaded = context["harness"].registry.load(context["machine_id"])
+        ok, disposition_reason, _disp = inspect_registered_disposition(
+            loaded,
+            registry_root=context["harness"].registry.root,
+        )
+        assert ok is False
+        assert "authoritative disposition TAINTED" in disposition_reason
+        assert result.taint_reason in disposition_reason
+        try:
+            verify_prelaunch_target_admission(
+                context["harness"].registry,
+                machine_id=context["machine_id"],
+                objective_id=qal.ECHO_OBJECTIVE,
+            )
+            raise AssertionError("prelaunch admitted a tainted target")
+        except TargetAdmissionError as exc:
+            prelaunch_reason = str(exc)
+        assert "authoritative disposition TAINTED" in prelaunch_reason
+        assert result.taint_reason in prelaunch_reason
+        record = json.loads(
+            (context["store"].targets / f"{context['machine_id']}.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert record["disposition"] == "TAINTED"
+        assert record["taint_run_id"] == result.run_id
+        assert record["reason"] == result.taint_reason
+        assert hashlib.sha256(held_file.read_bytes()).hexdigest() == held_before
+        context["held_sha"] = held_before
+        context["result"] = result
+        context["facts"] = facts
+        context["follow"] = follow
+        context["record"] = record
+        context["disposition_reason"] = disposition_reason
+        context["prelaunch_reason"] = prelaunch_reason
+    assert context["teardown_verified"] is True
+    nosess_message = context["nosess_message"]
+    result = context["result"]
+    facts = context["facts"]
+    profile = context["profile"]
+    follow = context["follow"]
+    summary = {
+        "schema": "atestframework.independent_consumer_workflow_summary.v1",
+        "objective_id": qal.ECHO_OBJECTIVE,
+        "qualified_environment_scope": True,
+        "profile_id": profile["profile_id"],
+        "held_target_preserved": True,
+        "protected_records_unchanged": True,
+        "protected_records_before": {"held_legacy_disposition": context["held_sha"]},
+        "protected_records_after": {"held_legacy_disposition": context["held_sha"]},
+        "cold_start_result_remains_independent": True,
+        "historical_cold_start_failure_overwritten": False,
+        "installation": {"editable": False, "distinct_from_rc2": True},
+        "qualified_execution": {
+            "qualification": {
+                "profile_assessment": profile,
+                "disposition_after": "CLEAN",
+            }
+        },
+        "result_sections": {
+            "cold_start_comparison": profile["cold_start_comparison"],
+            "initialisation_accounting": profile["initialisation"],
+            "qualification": profile["qualification"],
+            "application_ready_baseline": {
+                "free_bytes": facts["reclaim_baseline_free_bytes"],
+                "qualification_run_id": facts["qualification_run_id"],
+            },
+            "application": {
+                "run_id": result.run_id,
+                "functional": result.functional.value,
+                "infrastructure": result.infrastructure.value,
+                "cleanup": result.cleanup.value,
+            },
+            "disposition_and_teardown": {
+                "teardown_verified": True,
+                "machine_id": context["machine_id"],
+            },
+        },
+        "prelaunch_negatives": {
+            "outside_managed_session_attempt": {
+                "infrastructure": "PREREQUISITE_BLOCKED",
+                "functional": "NOT_EXECUTED",
+                "messages": [nosess_message],
+            }
+        },
+        "managed_session": {
+            "session_id": context["session_id"],
+            "status": "COMPLETED_TEARDOWN_VERIFIED",
+            "teardown_verified": True,
+            "post_check_endpoint_free": True,
+        },
+        "registered_target": {
+            "machine_id": context["machine_id"],
+            "authoritative_disposition_dir": str(context["store"].root),
+        },
+        "genuine_execution": {
+            "disposition_before_primary": "CLEAN",
+            "disposition_after_primary": "TAINTED",
+            "disposition_record_after_primary": context["record"],
+            "positive_run_result": {
+                "run_id": result.run_id,
+                "functional": result.functional.value,
+                "infrastructure": result.infrastructure.value,
+                "cleanup": result.cleanup.value,
+                "evidence_completeness": result.evidence_completeness.value,
+                "tainted": result.tainted,
+                "taint_reason": result.taint_reason,
+            },
+            "followup_check": {
+                "mode": "post_taint_prerequisite_blocked_check",
+                "exit_code": 1,
+                "result": {
+                    "infrastructure": follow.infrastructure.value,
+                    "functional": follow.functional.value,
+                    "messages": list(follow.messages),
+                },
+                "disposition_after": "TAINTED",
+                "disposition_admissible": False,
+                "disposition_reason": context["disposition_reason"],
+                "bound_target_id": context["machine_id"],
+                "bound_run_id": result.run_id,
+                "bound_taint_run_id": result.run_id,
+                "prelaunch": {
+                    "exit_code": 1,
+                    "payload": {
+                        "status": "refused",
+                        "target": context["machine_id"],
+                        "reason": context["prelaunch_reason"],
+                    },
+                },
+            },
+            "evidence_problems": [],
+        },
+    }
+    assessed = acceptance.assess(summary, disposition_dir=Path(context["store"].root))
+    assert assessed["verdict"] == acceptance.VERDICT_DEFECT_DETECTION, assessed["unsatisfied"]
+    _check_assessment(
+        "qualified-shortfall.assessment.json",
+        {
+            "observation_kind": "simulated_controlled_transport",
+            "live_target": False,
+            "verdict": assessed["verdict"],
+            "scope": assessed["scope"],
+            "durable_artefact_contract": facts["durable_artefact_contract"],
+            "functional": result.functional.value,
+            "infrastructure": result.infrastructure.value,
+            "cleanup": result.cleanup.value,
+            "reclaim_delta_bytes": facts["reclaim_delta_bytes"],
+            "reclaim_baseline_free_bytes": facts["reclaim_baseline_free_bytes"],
+            "reclaim_final_free_bytes": facts["reclaim_final_free_bytes"],
+            "prelaunch_status": "refused",
+            "qualification_profile_verdict": profile["verdict"],
+            "teardown_verified": context["teardown_verified"],
+        },
+    )
