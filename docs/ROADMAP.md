@@ -76,6 +76,14 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > remains `TAINTED`. The live budget is exhausted
 > ([`discovery/common-echo-disposable-live-validation.md`](discovery/common-echo-disposable-live-validation.md)).
 > No retry, replacement target, physical contact or release publication.
+>
+> **Status note (2026-12-13, measurement boundaries):** The offline ADR-0015
+> boundary review is completed with recommendation `PROFILE_UNCHANGED`
+> ([`discovery/qualification-measurement-boundary-review.md`](discovery/qualification-measurement-boundary-review.md)).
+> The profile, measurement boundaries, accepted signatures, 64-byte tolerance
+> and five-cycle requirement are unchanged. The unidentified-allocation
+> classification remains. Echo run `0277f5b2` remains `REJECTED`, and
+> `amigaos31-a4000-echo-1` remains `TAINTED`.
 
 ---
 

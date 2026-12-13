@@ -2474,11 +2474,17 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "cycle_end": cycle_ends[-1] if cycle_ends else None,
             "final": final,
         }
-        if final is None or not cycle_ends or cycle_ends[-1] is None:
+        final_missing = final is None
+        cycle_missing = not cycle_ends or cycle_ends[-1] is None
+        if final_missing:
             final_cleanup_failures.append(
                 "fresh post-cleanup memory observation is missing"
             )
-        else:
+        if cycle_missing:
+            final_cleanup_failures.append(
+                "final qualification-cycle comparison reading is absent"
+            )
+        if not final_missing and not cycle_missing:
             prepare_checkpoint = (
                 memory_of(observations.get("P5_after_prepare"))
                 or initialisation_start

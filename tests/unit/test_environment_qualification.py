@@ -1714,3 +1714,101 @@ def test_disposable_factory_refuses_amigent_root_without_package(tmp_path):
         _factory_disposable_lifecycle({**options, "amigent_src": str(checkout / "src")})
     except TargetConfigError as exc:
         assert "AmiGent source root" not in str(exc)
+
+
+def _profile_memory(chip: int, fast: int) -> dict[str, int]:
+    return {"chip_free": chip, "fast_free": fast, "total_free": chip + fast}
+
+
+def _observation(chip: int, fast: int) -> dict[str, Any]:
+    memory = {
+        **_profile_memory(chip, fast),
+        "chip_largest": 1,
+        "fast_largest": 1,
+    }
+    return {"memory_before": {"memory": memory}}
+
+
+def test_retained_echo_initialisation_boundary_remains_rejected():
+    """Offline reproduction of run 0277f5b2 at the prescribed E1 to Q1I boundary."""
+    from atestframework.qualification_profile import assess_initialisation
+
+    result = assess_initialisation(
+        _profile_memory(2_027_528, 7_528_808),
+        _profile_memory(2_026_488, 7_528_576),
+    )
+    assert result["verdict"] == "REJECT"
+    assert result["branch"] is None
+    assert result["retained"] == {
+        "chip_free": 1_040,
+        "fast_free": 232,
+        "total_free": 1_272,
+    }
+    assert result["zero_retention"] is False
+    assert "neither the reference signature" in result["reason"]
+    assert result["classification"].startswith("Owner unidentified")
+
+
+def test_cleanup_diagnostic_names_the_missing_reading(monkeypatch, tmp_path):
+    adapter = _qualifying_adapter(monkeypatch, tmp_path)
+    adapter.qualification_units = []
+    adapter.cold_stage3_memory = {
+        **_profile_memory(2_027_528, 7_528_872),
+        "chip_largest": 1,
+        "fast_largest": 1,
+    }
+    echo_e1 = _observation(2_027_528, 7_528_808)
+    echo_q1 = _observation(2_026_488, 7_528_576)
+    echo_k4 = _observation(2_026_488, 7_528_552)
+    signature_e1 = _observation(2_027_528, 7_528_872)
+    signature_q1 = _observation(2_026_488, 7_528_552)
+
+    def assess(observations: dict[str, Any]) -> dict[str, Any]:
+        return adapter._assess_qualified_profile(SimpleNamespace(observations=observations))
+
+    halted = assess(
+        {
+            "E1_observation_only": echo_e1,
+            "Q1I_after": echo_q1,
+            "K4_final_observation": echo_k4,
+        }
+    )
+    halted_failures = halted["post_qualification_cleanup"]["failures"]
+    assert halted["initialisation"]["verdict"] == "REJECT"
+    assert halted["verdict"] == "REJECT"
+    assert "final qualification-cycle comparison reading is absent" in halted_failures
+    assert "fresh post-cleanup memory observation is missing" not in halted_failures
+
+    cycles = {f"Q2C{index}_after": signature_q1 for index in range(1, 6)}
+    missing_final = assess(
+        {
+            "E1_observation_only": signature_e1,
+            "Q1I_after": signature_q1,
+            **cycles,
+        }
+    )
+    missing_final_failures = missing_final["post_qualification_cleanup"]["failures"]
+    assert "fresh post-cleanup memory observation is missing" in missing_final_failures
+    assert "final qualification-cycle comparison reading is absent" not in missing_final_failures
+    assert missing_final["verdict"] == "REJECT"
+
+    both = assess({"E1_observation_only": signature_e1, "Q1I_after": signature_q1})
+    both_failures = both["post_qualification_cleanup"]["failures"]
+    assert "fresh post-cleanup memory observation is missing" in both_failures
+    assert "final qualification-cycle comparison reading is absent" in both_failures
+    assert both["verdict"] == "REJECT"
+
+    shortfall = assess(
+        {
+            "E1_observation_only": signature_e1,
+            "Q1I_after": signature_q1,
+            **cycles,
+            "K4_final_observation": _observation(2_026_488, 7_528_552 - 200),
+        }
+    )
+    shortfall_failures = shortfall["post_qualification_cleanup"]["failures"]
+    assert any("exceeds 64" in item for item in shortfall_failures)
+    assert "fresh post-cleanup memory observation is missing" not in shortfall_failures
+    assert "final qualification-cycle comparison reading is absent" not in shortfall_failures
+    assert shortfall["post_qualification_cleanup"]["verdict"] == "REJECT"
+    assert shortfall["verdict"] == "REJECT"
