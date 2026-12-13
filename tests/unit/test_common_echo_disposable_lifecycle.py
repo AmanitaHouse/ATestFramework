@@ -29,6 +29,8 @@ from atestframework.adapt.amigent.echo_shell_route_admission import (
     SCRIPT_PATH,
     STDOUT_PATH,
     STAGING_DIR,
+    build_confined_shell_script,
+    build_resident_echo_numeric_script,
 )
 from atestframework.adapt.protocol import ResourceSnapshot
 from atestframework.admit import host_authority
@@ -358,6 +360,8 @@ class _Transport:
     reads: int = 0
     force_stdout: str | None = None
     force_rc: int | None = None
+    force_rc_bytes: bytes | None = None
+    omit_rc: bool = False
     poll_seconds: float = 4.0
     shortfall_armed: bool = False
     shortfall_after_reads: int = 1
@@ -431,7 +435,14 @@ class _Transport:
             body = "\n"
             rc = 20
         self.ram.put_bytes(body.encode("latin-1"), STDOUT_PATH)
-        self.ram.put_bytes(f"{rc}\n".encode("latin-1"), RC_PATH)
+        if self.omit_rc:
+            return
+        rc_bytes = (
+            self.force_rc_bytes
+            if self.force_rc_bytes is not None
+            else f"{rc}\n".encode("latin-1")
+        )
+        self.ram.put_bytes(rc_bytes, RC_PATH)
 
 
 def _definition(
@@ -663,6 +674,12 @@ def test_production_path_passes_with_clean_stage8_and_persisted_oracle(
     payload = execute["payload"]
     assert payload["output"] == ORACLE_STDOUT
     assert payload["rc"] == 0
+    capture = _echo_capture_payload(store, result.run_id)
+    expected_script = build_resident_echo_numeric_script().encode("iso-8859-1").hex()
+    assert capture["raw"]["capture_mechanism"] == "resident_echo_dollar_rc"
+    assert capture["raw"]["script_staged_hex"] == expected_script
+    assert capture["raw"]["script_read_back_hex"] == expected_script
+    assert bytes.fromhex(capture["raw"]["rc_data_hex"]) == b"0\n"
     assert payload["command"] == DISPOSABLE_ECHO_ROUTE_COMMAND
     route = payload["echo_route"]
     assert route["simulated"] is True
@@ -720,6 +737,88 @@ def test_nonzero_return_code_is_a_functional_rejection(
     assert result.functional == FunctionalVerdict.FAIL
     assert persisted["functional"] == FunctionalVerdict.FAIL.value
     assert "return_code_equals: got 5 want 0" in text
+
+
+def _echo_capture_payload(store: DispositionStore, run_id: str) -> dict[str, Any]:
+    from atestframework.lifecycle.durable_artefacts import (
+        DurableRetainedArtefactStore,
+        decode_observation_payload,
+    )
+
+    execute = _evidence(store, run_id, "execute")
+    capture = execute["payload"]["echo_capture"]
+    retained = DurableRetainedArtefactStore.load(Path(store.root) / "artefacts" / run_id)
+    record = retained.get(capture["artefact_id"])
+    assert record is not None
+    assert record.content_digest == capture["content_digest_record"]
+    return decode_observation_payload(record.content)
+
+
+def test_resident_echo_retains_decimal_seven_and_rejects_the_zero_oracle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    expected = build_resident_echo_numeric_script().encode("iso-8859-1")
+    assert expected == (
+        b"Echo ATEST_ORACLE_OK >RAM:atest-apollo-behav/stdout\n"
+        b"Echo >RAM:atest-apollo-behav/rc $RC\n"
+    )
+    assert "IF WARN" not in expected.decode("ascii")
+    assert "IF WARN" in build_confined_shell_script(
+        "C:Avail", allow_disposable_utilities=True
+    )
+    assert "IF WARN" in build_confined_shell_script(ORACLE_COMMAND_ABSOLUTE)
+    transport = _Transport(ram=_Ram(), screen=_Screen(), force_rc_bytes=b"7\n")
+    result, persisted, store, _transport = _run(
+        tmp_path, monkeypatch, machine="amigaos31-echo-seven", transport=transport
+    )
+    payload = _echo_capture_payload(store, result.run_id)
+    assert bytes.fromhex(payload["raw"]["script_staged_hex"]) == expected
+    assert payload["raw"]["script_read_back_hex"] == payload["raw"]["script_staged_hex"]
+    text = _text(result)
+    assert "return_code_equals: got 7 want 0" in text
+    assert result.functional == FunctionalVerdict.FAIL
+    payload = _echo_capture_payload(store, result.run_id)
+    assert bytes.fromhex(payload["raw"]["rc_data_hex"]) == b"7\n"
+    assert payload["raw"]["capture_mechanism"] == "resident_echo_dollar_rc"
+    assert payload["raw"]["script_read_back_matches"] is True
+    assert payload["binding"]["run_id"] == persisted["run_id"]
+    assert payload["binding"]["verification_stage"] == "execute"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [b"$RC\n", b"\n", b"07\n", b"7\n7\n", b"FAIL\n"],
+)
+def test_malformed_resident_echo_capture_is_not_rewritten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, payload: bytes
+):
+    transport = _Transport(ram=_Ram(), screen=_Screen(), force_rc_bytes=payload)
+    result, _persisted, store, _transport = _run(
+        tmp_path,
+        monkeypatch,
+        machine=f"amigaos31-echo-malformed-{payload.hex()}",
+        transport=transport,
+    )
+    assert result.functional == FunctionalVerdict.FAIL
+    assert _evidence(store, result.run_id, "execute")["payload"]["rc"] is None
+    captured = _echo_capture_payload(store, result.run_id)
+    assert bytes.fromhex(captured["raw"]["rc_data_hex"]) == payload
+    assert captured["raw"]["rc_parse_reason"] != "numeric return code retained"
+
+
+def test_missing_resident_echo_capture_does_not_invent_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    transport = _Transport(ram=_Ram(), screen=_Screen(), omit_rc=True)
+    result, _persisted, store, _transport = _run(
+        tmp_path, monkeypatch, machine="amigaos31-echo-missing-rc", transport=transport
+    )
+    assert result.infrastructure != InfrastructureOutcome.COMPLETED
+    assert "not ready" in _text(result)
+    assert result.functional != FunctionalVerdict.PASS
+    evidence_dir = store.runs / result.run_id / "evidence"
+    for path in evidence_dir.glob("*.json"):
+        assert "echo_capture" not in path.read_text(encoding="utf-8")
 
 
 def test_retained_staging_is_rejected_by_the_route(

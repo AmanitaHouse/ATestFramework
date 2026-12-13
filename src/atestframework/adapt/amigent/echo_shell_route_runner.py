@@ -16,7 +16,6 @@ from typing import Any, Callable
 
 from atestframework.adapt.amigent.echo_shell_route_admission import (
     INVOKE_EXECUTE,
-    ORACLE_SCRIPT,
     RC_PATH,
     RESULT_MAX_BYTES,
     SCRIPT_PATH,
@@ -26,6 +25,7 @@ from atestframework.adapt.amigent.echo_shell_route_admission import (
     assess_echo_shell_route_op,
     build_confined_shell_script,
     build_qualification_shell_script,
+    build_resident_echo_numeric_script,
 )
 from atestframework.adapt.amigent.environment_qualification import SHELL_OPEN_COMMANDS
 from atestframework.adapt.amigent.shell_command_delivery import (
@@ -41,6 +41,7 @@ from atestframework.adapt.amigent.shell_command_delivery import (
 from atestframework.amiga_dos_oracle import (
     AVAIL_CAPTURE_CEILING_BYTES,
     AVAIL_COMMAND_ABSOLUTE,
+    DISPOSABLE_ECHO_ROUTE_COMMAND,
     FILE_UTILITY_CAPTURE_CEILING_BYTES,
     FILE_UTILITY_COMMANDS,
     RESIDENT_CAPTURE_CEILING_BYTES,
@@ -48,6 +49,7 @@ from atestframework.amiga_dos_oracle import (
     evaluate_file_utility_capture,
     evaluate_oracle_capture,
     normalise_amiga_dos_stdout,
+    parse_resident_echo_return_code,
     require_admitted_disposable_lifecycle_command,
     require_admitted_oracle_command,
     require_admitted_qualification_shell_command,
@@ -70,6 +72,11 @@ class EchoShellRouteEvidence:
     # Workload-specific oracle evaluation — never rewritten into ``outcome``.
     oracle_ok: bool = False
     oracle_detail: str = ""
+    capture_mechanism: str = ""
+    script_staged_hex: str = ""
+    script_read_back_hex: str = ""
+    script_read_back_matches: bool = False
+    rc_parse_reason: str = ""
 
 
 class EchoShellRouteHalt(Exception):
@@ -230,6 +237,7 @@ def run_echo_shell_route(
         raise EchoShellRouteHalt(
             "ADMISSION_REFUSED", f"Shell-opening command {shell_open_command!r} refused"
         )
+    numeric_echo = False
     if diagnostic_command:
         try:
             require_admitted_qualification_shell_command(command)
@@ -243,9 +251,16 @@ def run_echo_shell_route(
             require_admitted_disposable_lifecycle_command(command)
         else:
             require_admitted_oracle_command(command)
-        script_text = build_confined_shell_script(
-            command, allow_disposable_utilities=allow_disposable_utilities
+        numeric_echo = (
+            command == DISPOSABLE_ECHO_ROUTE_COMMAND
+            and not dedicated_framework_shell_only
         )
+        if numeric_echo:
+            script_text = build_resident_echo_numeric_script()
+        else:
+            script_text = build_confined_shell_script(
+                command, allow_disposable_utilities=allow_disposable_utilities
+            )
         if command == AVAIL_COMMAND_ABSOLUTE:
             max_capture_bytes = AVAIL_CAPTURE_CEILING_BYTES
         elif command in FILE_UTILITY_COMMANDS:
@@ -254,6 +269,8 @@ def run_echo_shell_route(
             max_capture_bytes = RESULT_MAX_BYTES
 
     ev = EchoShellRouteEvidence()
+    if numeric_echo:
+        ev.capture_mechanism = "resident_echo_dollar_rc"
 
     def note(step: str, op: str, detail: str = "") -> None:
         ev.steps.append({"step": step, "op": op, "detail": detail[:800]})
@@ -284,7 +301,27 @@ def run_echo_shell_route(
         mark("S1_staging_dir")
 
         _require("S2_put_script", "amiga_put", {"amiga_path": SCRIPT_PATH})
-        put_bytes(script_text.encode("iso-8859-1"), SCRIPT_PATH)
+        script_bytes = script_text.encode("iso-8859-1")
+        put_bytes(script_bytes, SCRIPT_PATH)
+        ev.script_staged_hex = script_bytes.hex()
+        if numeric_echo:
+            if not callable(get_bytes):
+                raise EchoShellRouteHalt(
+                    "STAGING",
+                    "resident Echo numeric capture requires get_bytes read-back",
+                )
+            try:
+                read_back = get_bytes(SCRIPT_PATH)
+            except Exception as exc:  # noqa: BLE001
+                raise EchoShellRouteHalt(
+                    "STAGING", f"resident Echo script read-back failed: {exc}"
+                ) from exc
+            if not isinstance(read_back, (bytes, bytearray)) or bytes(read_back) != script_bytes:
+                raise EchoShellRouteHalt(
+                    "STAGING", "resident Echo script read-back does not match the staged bytes"
+                )
+            ev.script_read_back_hex = bytes(read_back).hex()
+            ev.script_read_back_matches = True
         note("S2_put_script", "amiga_put")
         mark("S2_script")
 
@@ -539,8 +576,11 @@ def run_echo_shell_route(
                         "O1_wait_results", "amiga_read_text", {"path": RC_PATH}
                     )
                     rc_try = read_text(RC_PATH)
-                    ev.rc = int(normalise_amiga_dos_stdout(rc_try).strip())
-                    have_rc = True
+                    if numeric_echo:
+                        have_rc = True
+                    else:
+                        ev.rc = int(normalise_amiga_dos_stdout(rc_try).strip())
+                        have_rc = True
                 except Exception:
                     have_rc = False
             if have_out and have_rc:
@@ -588,8 +628,22 @@ def run_echo_shell_route(
 
             _require("O3_read_rc", "amiga_read_text", {"path": RC_PATH})
             rc_text = read_text(RC_PATH)
-            ev.rc = int(normalise_amiga_dos_stdout(rc_text).strip())
-            note("O3_read_rc", "amiga_read_text", f"rc={ev.rc}")
+            if numeric_echo:
+                rc_payload = rc_text.encode("iso-8859-1")
+                if callable(get_bytes):
+                    try:
+                        fetched = get_bytes(RC_PATH)
+                    except Exception:  # noqa: BLE001
+                        fetched = None
+                    if isinstance(fetched, (bytes, bytearray)):
+                        rc_payload = bytes(fetched)
+                parsed, reason = parse_resident_echo_return_code(rc_payload)
+                ev.rc = parsed
+                ev.rc_parse_reason = reason
+                note("O3_read_rc", "resident_echo_dollar_rc", f"rc={ev.rc} reason={reason}")
+            else:
+                ev.rc = int(normalise_amiga_dos_stdout(rc_text).strip())
+                note("O3_read_rc", "amiga_read_text", f"rc={ev.rc}")
 
         def _captured(path: str) -> bytes | None:
             if not callable(get_bytes):

@@ -778,12 +778,19 @@ def _verify_echo_capture(
         return False, "echo capture rc digest disagrees with retained rc bytes"
     if capture.get("stdout_content_digest") != raw.get("stdout_content_digest"):
         return False, "execute summary stdout digest disagrees with retained echo bytes"
-    try:
-        rc_text = rc_bytes.decode("iso-8859-1")
-        rc = int(rc_text.strip())
-        captured_stdout = normalise_amiga_dos_stdout(stdout_bytes)
-    except (UnicodeError, ValueError):
-        return False, "echo capture return-code bytes are not a recorded integer"
+    from atestframework.amiga_dos_oracle import parse_resident_echo_return_code
+
+    captured_stdout = normalise_amiga_dos_stdout(stdout_bytes)
+    if raw.get("capture_mechanism") == "resident_echo_dollar_rc":
+        rc, parse_reason = parse_resident_echo_return_code(rc_bytes)
+        if rc is None:
+            return False, parse_reason
+    else:
+        try:
+            rc_text = rc_bytes.decode("iso-8859-1")
+            rc = int(rc_text.strip())
+        except (UnicodeError, ValueError):
+            return False, "echo capture return-code bytes are not a recorded integer"
     if captured_stdout != persisted_output:
         return False, (
             "captured stdout disagrees with the persisted execution result"

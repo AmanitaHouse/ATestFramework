@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from atestframework.amiga_dos_oracle import (
+    DISPOSABLE_ECHO_ROUTE_COMMAND,
     ORACLE_COMMAND_ABSOLUTE,
     require_admitted_disposable_lifecycle_command,
     require_admitted_oracle_command,
@@ -42,6 +43,19 @@ ORACLE_SCRIPT = (
     f"Echo >{RC_PATH} 0\n"
     "ENDIF\n"
 )
+
+
+def build_resident_echo_numeric_script() -> str:
+    """Exact in-script capture for the common disposable resident Echo workload.
+
+    The shared ``IF WARN`` script is unchanged and is not used here. The
+    return-code line records ``$RC`` of the preceding Echo, not the status of
+    ``C:Execute``.
+    """
+    return (
+        f"{DISPOSABLE_ECHO_ROUTE_COMMAND} >{STDOUT_PATH}\n"
+        f"Echo >{RC_PATH} $RC\n"
+    )
 
 
 def build_confined_shell_script(

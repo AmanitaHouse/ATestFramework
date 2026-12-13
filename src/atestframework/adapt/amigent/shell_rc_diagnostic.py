@@ -63,10 +63,9 @@ STAGING_NAME = "atest-shell-rc"
 # show it was not subtracted. It is not a diagnostic adjustment.
 HISTORICAL_INITIALISATION_SIGNATURE_BYTES = 1360
 
-# The channel opens only for this objective on the proposed machine, and only
-# inside a managed session whose grant is active. A controlled transport does
-# not use the switch. ADR-0011's operation maximum bounds the diagnostic.
-SHELL_RC_DIAGNOSTIC_CONTACT_ENABLED = True
+# Both live budgets are exhausted. A controlled transport does not use the
+# switch. ADR-0011's operation maximum bounds the diagnostic.
+SHELL_RC_DIAGNOSTIC_CONTACT_ENABLED = False
 SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED = SHELL_RC_DIAGNOSTIC_CONTACT_ENABLED
 OPERATION_TIMEOUT_SECONDS = 60.0
 

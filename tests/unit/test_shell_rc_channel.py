@@ -770,7 +770,7 @@ def test_inactive_grant_refuses_before_contact_with_the_channel_enabled(
         SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED,
     )
 
-    assert SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED is True
+    assert SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED is False
     result, _persisted, _store, adapter = _run(
         tmp_path, monkeypatch, transport=None, grant_active=False
     )
@@ -1014,6 +1014,30 @@ def test_exhausted_three_case_objective_refuses_without_a_transport(
 ):
     result, _persisted, _store, adapter = _run(
         tmp_path, monkeypatch, transport=None, grant_active=True
+    )
+    assert result.infrastructure != InfrastructureOutcome.COMPLETED
+    assert "exhausted" in " ".join(result.messages)
+    assert adapter.transport_transmissions == 0
+
+
+def test_exhausted_interactive_objective_refuses_without_a_transport(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from atestframework.adapt.amigent.shell_rc_diagnostic import (
+        INTERACTIVE_OBJECTIVE_ID,
+        INTERACTIVE_TARGET_ID,
+        interactive_shell_rc_grant,
+    )
+
+    result, _persisted, _store, adapter = _run(
+        tmp_path,
+        monkeypatch,
+        transport=None,
+        objective_id=INTERACTIVE_OBJECTIVE_ID,
+        machine_id=INTERACTIVE_TARGET_ID,
+        spec_path=INTERACTIVE_SPEC,
+        grant=interactive_shell_rc_grant(),
+        grant_active=True,
     )
     assert result.infrastructure != InfrastructureOutcome.COMPLETED
     assert "exhausted" in " ".join(result.messages)

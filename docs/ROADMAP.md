@@ -115,8 +115,15 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > ([`discovery/native-shell-interactive-return-code-diagnostic.md`](discovery/native-shell-interactive-return-code-diagnostic.md)).
 > Reclamation stayed `CLEANUP_FAILED` and
 > `amigaos31-a4000-shell-rc-interactive-1` stays `TAINTED`. The observation
-> is not an arbitrary return code and not ApolloOS behaviour. ADR-0015 and
-> ADR-0016 are unchanged.
+> is not an arbitrary return code and not ApolloOS behaviour. Independent
+> review accepted that observation. Both Shell diagnostic live budgets are
+> exhausted: future grant provisioning and the live channel are closed, and
+> historical registrations and dispositions are unchanged. The common
+> disposable Echo route now has a prospective in-script `$RC` capture. That
+> route has not been run live
+> ([`discovery/common-echo-numeric-capture-adoption.md`](discovery/common-echo-numeric-capture-adoption.md)).
+> The Shell capture investigation is closed. Formal Sort is next. ADR-0015
+> and ADR-0016 are unchanged.
 
 ---
 

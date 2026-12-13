@@ -93,7 +93,7 @@ def test_bound_scripts_use_c_execute_and_resident_echo():
     assert "$RC" not in ORACLE_SCRIPT
     assert PLANS[ADR0015_QUALIFICATION_PLAN] == ("I:newshell", "C:newshell:5")
     assert ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES == 64
-    assert SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED is True
+    assert SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED is False
     proposed_shell_rc_grant().validate()
     shell_rc_executable_grant().validate()
 
@@ -200,7 +200,7 @@ def test_provisioner_keeps_the_live_objective_inactive_and_exact():
 
     assert grant_active_for_objective(INTERACTIVE_OBJECTIVE_ID) is False
     assert grant_active_for_objective(INTERACTIVE_OBJECTIVE_ID, "other-machine") is False
-    assert grant_active_for_objective(INTERACTIVE_OBJECTIVE_ID, INTERACTIVE_TARGET_ID) is True
+    assert grant_active_for_objective(INTERACTIVE_OBJECTIVE_ID, INTERACTIVE_TARGET_ID) is False
     from atestframework.adapt.amigent.shell_rc_diagnostic import INTERACTIVE_COMMANDS
 
     _interactive_caps, interactive_ops, interactive_commands = objective_grant_scope(
@@ -255,14 +255,27 @@ def test_workflow_executes_the_outside_session_probe_before_launch():
     spec.loader.exec_module(module)
     report = module.prepare_execution(wheel=None)
     assert report["launch_permitted"] is False
-    assert report["live_channel_enabled"] is True
-    assert SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED is True
+    assert report["live_channel_enabled"] is False
+    assert SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED is False
     assert "installed-package wheel was not supplied" in report["preflight_problems"]
     with pytest.raises(SystemExit) as exc_info:
         module.main([])
     assert exc_info.value.code == 2
 
     calls = {"probe": 0, "launch": 0}
+    blocked = module.evaluate_launch_gate(
+        wheel=REPO / "unused-wheel.whl",
+        target=PROPOSED_TARGET_ID,
+        objective=OBJECTIVE_ID,
+        probe=lambda: calls.__setitem__("probe", calls["probe"] + 1) or {},
+        launch=lambda: calls.__setitem__("launch", calls["launch"] + 1),
+        winuae_count=0,
+        verify=lambda _wheel: ({"version": "0.1.0rc4.dev0"}, []),
+    )
+    assert calls == {"probe": 0, "launch": 0}
+    assert blocked["launched"] is False
+    assert "not authorised" in blocked["blocker"]
+    module.live_execution_permitted = lambda: True
 
     def probe() -> dict:
         calls["probe"] += 1

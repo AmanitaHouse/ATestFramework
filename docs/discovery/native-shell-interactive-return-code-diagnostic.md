@@ -5,7 +5,8 @@
 > command pair on this target. It is not an arbitrary return-code result,
 > not ApolloOS behaviour, not application acceptance, and not ADR-0015
 > qualification. Reclamation remains `CLEANUP_FAILED`. The target remains
-> `TAINTED`. The one-target budget is exhausted.
+> `TAINTED`. The one-target budget is exhausted. Independent review
+> accepted this observation.
 
 ## Question
 
@@ -97,6 +98,13 @@ evidence, the host admission anchor, published tags and release assets are
 unchanged. ADR-0015 and ADR-0016 are unchanged. Pull Request #66 remains
 preserved and unmerged.
 
-No further live variation is proposed under this objective. Formal Sort and
-FreeArgs remain deferred. Phase 5 remains in progress. No physical Echo
-implementation and no physical diagnostic is authorised.
+Independent review accepted the observation above. The reviewed evidence
+head is `ec023db3862a0b98e8517cb460cd6b37566cf13b`. The squash on `main` is
+`2eff3474d2b4bb17bd00b5a656435c81d057ec5f`. Both trees are
+`7e6b0925ce00d7688bf5cebac8a954ba76914e9b`. The feature branch is preserved
+at the reviewed head.
+
+No further disposable return-code diagnostic variation is authorised. The
+Shell capture investigation is closed. Formal Sort is the next programme
+objective. Phase 5 remains in progress. No physical Echo implementation and
+no physical diagnostic is authorised.

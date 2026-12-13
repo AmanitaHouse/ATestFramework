@@ -657,6 +657,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 managed_session=True,
                 binding_genuine=True,
             )
+            if self.controlled_transport is None:
+                raise TargetAdmissionError(
+                    "NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC is exhausted "
+                    "and is not available for another live attempt"
+                )
         else:
             require_shell_rc_grant(receipt.objective_grant)
             require_shell_rc_binding(
@@ -3191,11 +3196,30 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         supplied = isinstance(stdout_bytes, (bytes, bytearray)) and isinstance(
             rc_bytes, (bytes, bytearray)
         )
+        if not str(self.lifecycle_run_id or "").strip():
+            raise AdapterError(
+                "echo capture requires the active run id before retention"
+            )
         binding = self._binding_dict(VerificationStage.EXECUTE.value)
+        if (
+            binding.get("run_id") != self.lifecycle_run_id
+            or not binding.get("session_id")
+            or not binding.get("target_id")
+            or not binding.get("objective_id")
+            or binding.get("verification_stage") != VerificationStage.EXECUTE.value
+        ):
+            raise AdapterError("echo capture binding does not match the active execution")
         raw: dict[str, Any] = {
             "event": "echo_capture",
             "command": command,
             "captured_bytes_present": supplied,
+            "capture_mechanism": getattr(route, "capture_mechanism", "") or "",
+            "rc_parse_reason": getattr(route, "rc_parse_reason", "") or "",
+            "script_staged_hex": getattr(route, "script_staged_hex", "") or "",
+            "script_read_back_hex": getattr(route, "script_read_back_hex", "") or "",
+            "script_read_back_matches": bool(
+                getattr(route, "script_read_back_matches", False)
+            ),
             "observed_at": _utc_now(),
         }
         if supplied:
@@ -3235,6 +3259,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "target_id": binding.get("target_id"),
             "objective_id": binding.get("objective_id"),
             "verification_stage": VerificationStage.EXECUTE.value,
+            "capture_mechanism": raw.get("capture_mechanism"),
+            "rc_parse_reason": raw.get("rc_parse_reason"),
+            "script_staged_hex": raw.get("script_staged_hex"),
+            "script_read_back_hex": raw.get("script_read_back_hex"),
+            "script_read_back_matches": raw.get("script_read_back_matches"),
         }
 
     def _echo_route_disclosure(self, command: str) -> dict[str, Any] | None:

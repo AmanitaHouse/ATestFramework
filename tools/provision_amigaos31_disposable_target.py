@@ -145,15 +145,12 @@ def grant_active_for_objective(
     """
     from atestframework.adapt.amigent.shell_rc_diagnostic import (
         INTERACTIVE_OBJECTIVE_ID,
-        INTERACTIVE_TARGET_ID,
         OBJECTIVE_ID,
     )
 
-    if objective_id == OBJECTIVE_ID:
-        # The three-case live budget is exhausted.
+    if objective_id in {OBJECTIVE_ID, INTERACTIVE_OBJECTIVE_ID}:
+        # Both Shell return-code live budgets are exhausted.
         return False
-    if objective_id == INTERACTIVE_OBJECTIVE_ID:
-        return machine_id == INTERACTIVE_TARGET_ID
     return True
 
 

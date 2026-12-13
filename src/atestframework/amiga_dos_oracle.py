@@ -202,6 +202,31 @@ def stdout_matches_oracle(raw: str | bytes) -> bool:
     return ok
 
 
+def parse_resident_echo_return_code(data: bytes | None) -> tuple[int | None, str]:
+    """Parse one resident Echo ``$RC`` file. A well-formed integer is not remapped.
+
+    Missing, empty, literal ``$RC``, malformed and multi-line captures are
+    refused. ``7`` stays ``7``. This is not a severity classification.
+    """
+    if data is None:
+        return None, "return-code capture missing"
+    if not isinstance(data, (bytes, bytearray)):
+        return None, "malformed return-code capture"
+    raw = bytes(data)
+    if raw == b"" or raw in {b"\n", b"\r", b"\r\n"}:
+        return None, "empty return-code capture"
+    text = raw.decode("iso-8859-1")
+    if "$" in text:
+        return None, "literal $RC was not expanded"
+    normalised = text.replace("\r\n", "\n").replace("\r", "\n")
+    if not normalised.endswith("\n") or normalised.count("\n") != 1:
+        return None, "ambiguous return-code capture"
+    body = normalised[:-1]
+    if not body.isdigit() or body != str(int(body)):
+        return None, "malformed return-code capture"
+    return int(body), "numeric return code retained"
+
+
 def evaluate_oracle_capture(
     raw: str | bytes, rc: int | None
 ) -> tuple[bool, str]:
