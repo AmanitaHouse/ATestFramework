@@ -1,0 +1,568 @@
+{
+  "schema": "atestframework.native_shell_interactive_return_code_diagnostic.v1",
+  "diagnostic_only": true,
+  "acceptance_result": false,
+  "application_qualification": false,
+  "recorded_at": "2026-12-13T08:31:32Z",
+  "expected_git_commit": "1bad1b84c2f14796a0220033baa3576e931c224c",
+  "objective_id": "NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC",
+  "registered_target": {
+    "machine_id": "amigaos31-a4000-shell-rc-interactive-1",
+    "endpoint": "127.0.0.1:16831",
+    "emulator_exe": "D:\\Program Files\\WinUAE\\winuae64.exe",
+    "emulator_sha256": "f3e55700fd811cd543fdfebf6c3221cfaa3d385828f110c6d3eb534c64503123",
+    "config_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-interactive-1\\amigaos31-a4000-shell-rc-interactive-1.uae",
+    "config_sha256": "fc9a394aabdecf9a34059ffc2a4b38575f6ef0e8fcac7653d6d19ab22b264e5b",
+    "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-interactive-1\\disposition",
+    "provenance": {
+      "source_kind": "clean_commodore_amigaos31_host_tree",
+      "source_description": "Provisioned from read-only Commodore AmigaOS 3.1 (Kickstart 40.68 / Workbench 40.42, Cloanto Classic Support Startup-Sequence 40.5) host tree with workstation developer customisations excluded, dedicated amigentd binary and fresh per-target key; not cloned from held target.",
+      "base_os_reference": "Commodore AmigaOS 3.1 (Kickstart 40.68 A4000 / Workbench 40.42)",
+      "provisioned_at": "2026-12-13T08:30:55Z",
+      "daemon_sha256": "6d5f6d0e9e91b37eeb75c1d5fd379781826e587d82bd93fbf414656bd5d8466a",
+      "source_paths": [
+        "D:\\Development\\per\\amiga\\A4000Test\\DH0",
+        "D:\\Development\\per\\amiga\\amiga-os-310-a4000.rom",
+        "D:\\Development\\per\\amigent\\src\\amigent\\amiga\\bin\\amigentd",
+        "D:\\Program Files\\WinUAE\\winuae64.exe"
+      ],
+      "cloned_from_held_target": false,
+      "notes": [
+        "copied_files=363",
+        "excluded_dev_files=['S/UserStartup', 'S/sasc', 'WBStartup/StormScreenManager', 'WBStartup/StormScreenManager.info']",
+        "base_avail_sha256=8989be3d11118c5a028bdd9179dac4f2e7ebf3ef692a4632b1c9b37fff5c1ccd",
+        "base_version_sha256=3d9492e2bc4241ecfb3009fa362442766a96c624ff8be27c437558e6290f00c7"
+      ]
+    }
+  },
+  "launch_gate": {
+    "objective_id": "NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC",
+    "target": "amigaos31-a4000-shell-rc-interactive-1",
+    "live_channel_enabled": true,
+    "launch_permitted": true,
+    "launched": true,
+    "probe_executed": true,
+    "blocker": null,
+    "preflight": {
+      "installed_version": "0.1.0rc4.dev0",
+      "published_rc2_version": "0.1.0rc2",
+      "wheel_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\wheels\\atestframework-0.1.0rc4.dev0-py3-none-any.whl",
+      "wheel_sha256": "6c469c7d2d7f92f8a0407ee76ac6658d1099d188be877d4793bc47ffbc8583c4",
+      "published_rc2_wheel_sha256": "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225",
+      "distinct_from_rc2": true,
+      "editable": false,
+      "module_file": "D:\\Development\\per\\ATestFramework\\.atestframework\\consumer-shell-rc-venv\\Lib\\site-packages\\atestframework\\__init__.py",
+      "venv_prefix": "D:\\Development\\per\\ATestFramework\\.atestframework\\consumer-shell-rc-venv"
+    },
+    "preflight_problems": [],
+    "outside_session_probe": {
+      "exit_code": 1,
+      "run_id": "blocked-8f9c3dfa-d2ed-430d-bdbd-a2d4d7befaf1",
+      "infrastructure": "PREREQUISITE_BLOCKED",
+      "functional": "NOT_EXECUTED",
+      "messages": [
+        "managed session verification failed for 'amigaos31-a4000-shell-rc-interactive-1': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+      ],
+      "stderr": "run_id=blocked-8f9c3dfa-d2ed-430d-bdbd-a2d4d7befaf1\nadapter=disposable_lifecycle\ntarget_id=amigaos31-a4000-shell-rc-interactive-1\nmachine_id=amigaos31-a4000-shell-rc-interactive-1\nevidence_dir=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-interactive-1\\disposition\\runs\\blocked-8f9c3dfa-d2ed-430d-bdbd-a2d4d7befaf1",
+      "refused_at_session_gate_before_contact": true,
+      "refusal": "managed session verification failed for 'amigaos31-a4000-shell-rc-interactive-1': ATEST_MANAGED_SESSION_RECORD not set: run inside a managed session (for example tools/disposable_winuae_session.py run -- ...)"
+    }
+  },
+  "prelaunch": {
+    "verify_prelaunch_exit_code": 0,
+    "verify_prelaunch_stdout": "{\n  \"status\": \"admissible\",\n  \"machine_id\": \"amigaos31-a4000-shell-rc-interactive-1\",\n  \"objective_id\": \"NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC\",\n  \"endpoint\": {\n    \"host\": \"127.0.0.1\",\n    \"port\": 16831\n  },\n  \"authoritative_disposition_dir\": \"D:\\\\Development\\\\per\\\\ATestFramework\\\\.atestframework\\\\host-state\\\\independent-disposable\\\\amigaos31-a4000-shell-rc-interactive-1\\\\disposition\",\n  \"writable_paths\": [\n    \"D:\\\\Development\\\\per\\\\ATestFramework\\\\.atestframework\\\\host-state\\\\independent-disposable\\\\amigaos31-a4000-shell-rc-interactive-1\\\\DH0\",\n    \"D:\\\\Development\\\\per\\\\ATestFramework\\\\.atestframework\\\\host-state\\\\independent-disposable\\\\amigaos31-a4000-shell-rc-interactive-1\\\\DH1\"\n  ]\n}",
+    "verify_prelaunch_stderr": "",
+    "endpoint_listeners_before": 0
+  },
+  "protected_records_before": {
+    "amigaos31-a4000-ae-1": "18cfffcade815bb14563f52a14925c623ec986786408a06edb94ba3d4b47bbe0",
+    "amigaos31-a4000-echo-1": "1dda162fe48755d283fc1d5e55adbea643a71551aee1ab7aef89618aab836ec8",
+    "amigaos31-a4000-indep-1": null,
+    "amigaos31-a4000-indep-10": "5f45543fa8ae083bf1990f6d29af48ec263b47814f4c3fa06f134c1b13d6e08f",
+    "amigaos31-a4000-indep-2": "14f717e69f8c81d922c4bb7f206ea653136dfd7529e6bea758b4c73e6a74a864",
+    "amigaos31-a4000-indep-3": "8a90cb0581dbb44119f42f55d1a9ad16515df18f58aeb47884f888b038765776",
+    "amigaos31-a4000-indep-4": "ea93bda9c0b5be28415b091fd7954bac7f250ed895bd8961d38df00b564fe723",
+    "amigaos31-a4000-indep-5": "29f189308b053723ec5a92b7125da1b99091b96f4ad7f5bbb1fde7607f4c6cc9",
+    "amigaos31-a4000-indep-6": "3bbab63c25090b1543250f8e03b70964fb1b3563f9a34f873db221c441565e58",
+    "amigaos31-a4000-indep-7": "2cd1d99aa8d6d5e02d7eb61362f8b12c0ffdfaf3d64963e801582d675cf7e6cb",
+    "amigaos31-a4000-indep-8": "505611b38bd59b2967d9ec7458f42fbef391afda113a0991bb76ff3bab130a19",
+    "amigaos31-a4000-indep-9": "d6567df3876530fa78cd24f4b90d8b4fbbbd41af5b521212201279a6e97465a6",
+    "amigaos31-a4000-multi-sort": "a3e16469abac58568e2ca389eff30249c2030e3d5ed516087b38224f237cc75b",
+    "amigaos31-a4000-qualified-1": "48b1939d568173bc3d00b3feac3f5ed23a4e86da1876c00642b835b646fcd54e",
+    "amigaos31-a4000-qualified-2": "c68979390b24b1a24e5e438fc9dd9dcb25286d3bcbe07250c3719462e16495b1",
+    "amigaos31-a4000-qualified-3": "dfd4d84b7af54c87acc84c0268bcf4f7313ed1628e9e266edd0479edb7934329",
+    "amigaos31-a4000-r2-sort": "4b91eb7c30db50e4e41caa45025199a81f71783344cb8a2b86eeb5fe56ab2568",
+    "amigaos31-a4000-r3-copy": "d4ed875034058831ce094b3a60fb4b1d5c284a7a2387a5bd497e9228b7452585",
+    "amigaos31-a4000-rrc-a": "f1385fc857d359594d9a6fa601fa7993b58b6b1a471727e27e447a993ba25cd2",
+    "amigaos31-a4000-shell-rc-diag-1": "f634eb03f5f6d8c49b3e4931941b821a65605d4215a56d6986c390b9cd7f5294"
+  },
+  "launched": true,
+  "managed_session": {
+    "cli_exit_code": 0,
+    "status": "COMPLETED_TEARDOWN_VERIFIED",
+    "session_id": "disposable-amigaos31-a4000-shell-rc-interactive-1-a0b61cf85e89",
+    "process_verification": {
+      "ok": true,
+      "pid": 20296,
+      "creation_token": "win:134416242939428898",
+      "detail": "verified pid=20296 config=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-interactive-1\\amigaos31-a4000-shell-rc-interactive-1.uae"
+    },
+    "teardown": {
+      "session_id": "disposable-amigaos31-a4000-shell-rc-interactive-1-a0b61cf85e89",
+      "reason": "completed",
+      "verified": true,
+      "pid": 20296,
+      "graceful_method": "window_close",
+      "graceful_result": "wm_close_posted",
+      "forced": false,
+      "force_result": "",
+      "exit_code": 0,
+      "process_gone": true,
+      "descendants_gone": true,
+      "endpoint": {
+        "host": "127.0.0.1",
+        "port": 16831
+      },
+      "endpoint_released": true,
+      "endpoint_listeners_after": [],
+      "errors": [],
+      "record_persisted": true,
+      "record_errors": [],
+      "started_at": "2026-12-13T08:32:10.453072+00:00",
+      "finished_at": "2026-12-13T08:32:11.270245+00:00"
+    },
+    "post_check_endpoint_free": true,
+    "teardown_verified": true,
+    "winuae_after": 0
+  },
+  "diagnostic_run": {
+    "consumer_target_config": {
+      "adapter": "disposable_lifecycle",
+      "target_id": "consumer-native-shell-interactive-rc",
+      "registered_target": "amigaos31-a4000-shell-rc-interactive-1",
+      "adapter_options": {
+        "amigent_src": "D:\\Development\\per\\amigent\\src"
+      }
+    },
+    "run_started_at": "2026-12-13T08:31:46Z",
+    "run_finished_at": "2026-12-13T08:32:10Z",
+    "run_exit_code": 1,
+    "run_stderr": "run_id=479ad396-305b-4a05-a81b-cd66177bc6ef\nadapter=disposable_lifecycle\ntarget_id=consumer-native-shell-interactive-rc\nmachine_id=amigaos31-a4000-shell-rc-interactive-1\nevidence_dir=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-interactive-1\\disposition\\runs\\479ad396-305b-4a05-a81b-cd66177bc6ef",
+    "run_result": {
+      "run_id": "479ad396-305b-4a05-a81b-cd66177bc6ef",
+      "test_id": "amigaos31.indep.shell_interactive_rc",
+      "target_id": "consumer-native-shell-interactive-rc",
+      "functional": "PASS",
+      "infrastructure": "COMPLETED",
+      "cleanup": "CLEANUP_FAILED",
+      "evidence_completeness": "COMPLETE",
+      "stages": [
+        {
+          "stage": 1,
+          "name": "capability_and_prerequisite_checks",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 2,
+          "name": "resource_and_safety_checks",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 3,
+          "name": "capture_initial_state",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 4,
+          "name": "prepare_test_environment",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 5,
+          "name": "execute_test",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 6,
+          "name": "evaluate_assertions",
+          "status": "completed",
+          "detail": "assertions satisfied"
+        },
+        {
+          "stage": 7,
+          "name": "retrieve_evidence",
+          "status": "completed",
+          "detail": ""
+        },
+        {
+          "stage": 8,
+          "name": "cleanup_and_verify",
+          "status": "failed",
+          "detail": "free_bytes variation unexplained: final=9555040 baseline=9556400 delta=1360 tolerance=64"
+        },
+        {
+          "stage": 9,
+          "name": "record_result",
+          "status": "completed",
+          "detail": ""
+        }
+      ],
+      "messages": [
+        "functional PASS does not mask cleanup=CLEANUP_FAILED, tainted=cleanup verification failed; overall run is unsuccessful"
+      ],
+      "tainted": true,
+      "taint_reason": "cleanup verification failed",
+      "disposition_persist_failed": false
+    },
+    "disposition_before": "CLEAN",
+    "disposition_before_admissible": true,
+    "disposition_before_reason": "clean",
+    "disposition_after": "TAINTED",
+    "disposition_after_admissible": false,
+    "disposition_after_reason": "target amigaos31-a4000-shell-rc-interactive-1 blocked by authoritative disposition TAINTED: cleanup verification failed",
+    "disposition_record_after": {
+      "target_id": "amigaos31-a4000-shell-rc-interactive-1",
+      "disposition": "TAINTED",
+      "reason": "cleanup verification failed",
+      "recovery_verified": false,
+      "operator_confirmed": false,
+      "recovery_evidence_path": "",
+      "incomplete_run_ids": [],
+      "recovery_requirements": [],
+      "taint_run_id": "479ad396-305b-4a05-a81b-cd66177bc6ef",
+      "updated_at": "2026-12-13T08:32:10.383828+00:00",
+      "registration_binding": {
+        "machine_id": "amigaos31-a4000-shell-rc-interactive-1",
+        "registry_root": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\target-registry",
+        "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-interactive-1\\disposition",
+        "registered_at": "2026-12-13T08:30:55Z",
+        "initialised_at": "2026-12-13T08:30:55Z"
+      }
+    },
+    "shell_rc_artefacts": [
+      {
+        "artefact_id": "art-baseline_observation-3107c5fb7268ccf9",
+        "sha256": "db08d9c2c5bfa9a71b7267edfa5a6b151204fa130518267d29b9e870677cdffe",
+        "payload": {
+          "binding": {
+            "objective_id": "NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC",
+            "run_id": "479ad396-305b-4a05-a81b-cd66177bc6ef",
+            "session_id": "disposable-amigaos31-a4000-shell-rc-interactive-1-a0b61cf85e89",
+            "target_id": "amigaos31-a4000-shell-rc-interactive-1",
+            "verification_stage": "baseline"
+          },
+          "raw": {
+            "free_bytes": 9556400,
+            "observed_at": "2026-12-13T08:31:55Z",
+            "observer": "sysinfo.total_free",
+            "schema": "atestframework.live_baseline.v1",
+            "sysinfo": {
+              "attn_flags": "32895",
+              "bsdsocket": "4.1",
+              "chip_free": "2027528",
+              "chip_largest": "2027040",
+              "chip_total": "2093056",
+              "cpu": "68040",
+              "daemon_uptime": "9",
+              "debug": "1",
+              "deflate_best": "6134",
+              "deflate_fast": "14143",
+              "emu68": "0",
+              "exec_version": "40.10",
+              "execbase": "07800810",
+              "fast_free": "7528872",
+              "fast_largest": "7495632",
+              "fast_total": "8388608",
+              "graphics": "40.24",
+              "inflate": "15190",
+              "kickstart": "40.68",
+              "loaded": "1",
+              "note": "1",
+              "poke": "0",
+              "ports": "AMIGENT|ConClip.rendezvous",
+              "probe": "1",
+              "readfrom": "1",
+              "screen_paused": "0",
+              "self": "System:C/amigentd",
+              "tasks": "console.device|UAE fs automounter|\u00ab ConClip \u00bb|amigentd reader|ramlib|\u00ab IPrefs \u00bb|DF0|Workbench|RAM|DH1|trackdisk.device|input.device|DH0|amigentd|UAE fs worker",
+              "text": "1",
+              "total_free": "9556400",
+              "uptime": "20",
+              "zz9000": "0"
+            }
+          },
+          "semantic": {
+            "current_run_observation": true,
+            "free_bytes": 9556400
+          }
+        }
+      },
+      {
+        "artefact_id": "art-filesystem-4afd4c91234c4362",
+        "sha256": "04176edb170006c97801b6386a0d28d916e771f184d0a6f02ae180497104286e",
+        "payload": {
+          "binding": {
+            "objective_id": "NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC",
+            "run_id": "479ad396-305b-4a05-a81b-cd66177bc6ef",
+            "session_id": "disposable-amigaos31-a4000-shell-rc-interactive-1-a0b61cf85e89",
+            "target_id": "amigaos31-a4000-shell-rc-interactive-1",
+            "verification_stage": "execute"
+          },
+          "raw": {
+            "authorised_op": "mkdir",
+            "event": "acquisition",
+            "marker": "RAM:atest/lifecycle-disposable/owned-marker",
+            "marker_bytes": 20,
+            "observed_at": "2026-12-13T08:31:57Z",
+            "path": "RAM:atest/lifecycle-disposable/",
+            "presence_status": "present"
+          },
+          "semantic": {
+            "owned_paths": [
+              "RAM:atest/lifecycle-disposable/"
+            ],
+            "still_present": [
+              "RAM:atest/lifecycle-disposable/"
+            ]
+          }
+        }
+      },
+      {
+        "artefact_id": "art-filesystem-5e881b562b0b83f2",
+        "sha256": "bb79a23adfd72cc5657e9793fbd235251b6541d7748d4353d41b23281f9906f2",
+        "payload": {
+          "binding": {
+            "objective_id": "NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC",
+            "run_id": "479ad396-305b-4a05-a81b-cd66177bc6ef",
+            "session_id": "disposable-amigaos31-a4000-shell-rc-interactive-1-a0b61cf85e89",
+            "target_id": "amigaos31-a4000-shell-rc-interactive-1",
+            "verification_stage": "execute"
+          },
+          "raw": {
+            "captures": {
+              "RAM:atest-shell-rc/case7.rc": {
+                "byte_count": 2,
+                "hex": "370a",
+                "present": true,
+                "sha256": "10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58"
+              }
+            },
+            "case": {
+              "capture_classification": "retrieved",
+              "capture_path": "RAM:atest-shell-rc/case7.rc",
+              "case_id": "7",
+              "command": "Echo >RAM:atest-shell-rc/case7.rc $RC",
+              "provenance": {
+                "command": "Echo >RAM:atest-shell-rc/case7.rc $RC",
+                "observation_kind": "live_channel",
+                "observer": "shell_route.get_bytes",
+                "retrieval_occurred": true
+              },
+              "rc": {
+                "expected": 7,
+                "reason": "numeric return code matched the admitted case",
+                "status": "observed",
+                "value": 7
+              }
+            },
+            "event": "shell_rc_case",
+            "observed_at": "2026-12-13T08:32:03Z"
+          },
+          "semantic": {
+            "acceptance_result": false,
+            "case_id": "7",
+            "command": "Echo >RAM:atest-shell-rc/case7.rc $RC",
+            "diagnostic_only": true,
+            "provenance": {
+              "command": "Echo >RAM:atest-shell-rc/case7.rc $RC",
+              "observation_kind": "live_channel",
+              "observer": "shell_route.get_bytes",
+              "retrieval_occurred": true
+            }
+          }
+        }
+      },
+      {
+        "artefact_id": "art-filesystem-761d67e9cb247ed4",
+        "sha256": "a3d46b535f9f745b04e8e9e62f1bf04d88e691d58b7dc80b28b4af3b7a64b7f4",
+        "payload": {
+          "binding": {
+            "objective_id": "NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC",
+            "run_id": "479ad396-305b-4a05-a81b-cd66177bc6ef",
+            "session_id": "disposable-amigaos31-a4000-shell-rc-interactive-1-a0b61cf85e89",
+            "target_id": "amigaos31-a4000-shell-rc-interactive-1",
+            "verification_stage": "execute"
+          },
+          "raw": {
+            "capture_absence_before": {
+              "capture_listed": false,
+              "names": [
+                "quit7.script"
+              ],
+              "status": "listed"
+            },
+            "captures": {
+              "RAM:atest-shell-rc/case7.rc": {
+                "byte_count": 2,
+                "hex": "370a",
+                "present": true,
+                "sha256": "10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58"
+              }
+            },
+            "cases": [
+              {
+                "capture_classification": "retrieved",
+                "capture_path": "RAM:atest-shell-rc/case7.rc",
+                "case_id": "7",
+                "command": "Echo >RAM:atest-shell-rc/case7.rc $RC",
+                "provenance": {
+                  "command": "Echo >RAM:atest-shell-rc/case7.rc $RC",
+                  "observation_kind": "live_channel",
+                  "observer": "shell_route.get_bytes",
+                  "retrieval_occurred": true
+                },
+                "rc": {
+                  "expected": 7,
+                  "reason": "numeric return code matched the admitted case",
+                  "status": "observed",
+                  "value": 7
+                }
+              }
+            ],
+            "commands_typed": [
+              "C:Execute RAM:atest-shell-rc/quit7.script",
+              "Echo >RAM:atest-shell-rc/case7.rc $RC",
+              "EndShell"
+            ],
+            "deliveries": [
+              {
+                "command": "C:Execute RAM:atest-shell-rc/quit7.script",
+                "notes": [
+                  "delivered_once",
+                  "return_confirmed_completed:new empty Shell prompt observed"
+                ],
+                "screen_after_return": "window 'AmigaShell' 078324f4 (0,0 640x130) active\n  (30,1) AmigaShell\n  (4,11) New Shell process 4\n  (4,19) 4.Ram Disk:> C:Execute RAM:atest-shell-rc/quit7.script\n  (4,27) 4.Ram Disk:>\nwindow '' 0781701c (0,11 640x245)\n  (8,143) DF0:????\n  ... 3 row(s) behind other windows left out\nnote: text drawn as pictures (icons, many buttons, games) is not here; take a screenshot of the part you need when this is not enough",
+                "submission_state": "completed"
+              },
+              {
+                "command": "Echo >RAM:atest-shell-rc/case7.rc $RC",
+                "notes": [
+                  "delivered_once",
+                  "return_confirmed_completed:new empty Shell prompt observed"
+                ],
+                "screen_after_return": "window 'AmigaShell' 078324f4 (0,0 640x130) active\n  (30,1) AmigaShell\n  (4,11) New Shell process 4\n  (4,19) 4.Ram Disk:> C:Execute RAM:atest-shell-rc/quit7.script\n  (4,27) 4.Ram Disk:> Echo >RAM:atest-shell-rc/case7.rc $RC\n  (4,35) 4.Ram Disk:>\nwindow '' 0781701c (0,11 640x245)\n  (8,143) DF0:????\n  ... 3 row(s) behind other windows left out\nnote: text drawn as pictures (icons, many buttons, games) is not here; take a screenshot of the part you need when this is not enough",
+                "submission_state": "completed"
+              }
+            ],
+            "directory_observations": [
+              {
+                "error": null,
+                "names": [
+                  "case7.rc",
+                  "quit7.script"
+                ],
+                "status": "listed"
+              }
+            ],
+            "event": "shell_rc_capture",
+            "observed_at": "2026-12-13T08:32:05Z",
+            "owned_files": [
+              "RAM:atest-shell-rc/quit7.script",
+              "RAM:atest-shell-rc/case7.rc"
+            ],
+            "post_route_ram_names": [
+              "atest",
+              "env",
+              "clipboards",
+              "t"
+            ],
+            "screen_after_capture": "window 'AmigaShell' 078324f4 (0,0 640x130) active\n  (30,1) AmigaShell\n  (4,11) New Shell process 4\n  (4,19) 4.Ram Disk:> C:Execute RAM:atest-shell-rc/quit7.script\n  (4,27) 4.Ram Disk:> Echo >RAM:atest-shell-rc/case7.rc $RC\n  (4,35) 4.Ram Disk:>\nwindow '' 0781701c (0,11 640x245)\n  (8,143) DF0:????\n  ... 3 row(s) behind other windows left out\nnote: text drawn as pictures (icons, many buttons, games) is not here; take a screenshot of the part you need when this is not enough",
+            "screen_after_execute": "window 'AmigaShell' 078324f4 (0,0 640x130) active\n  (30,1) AmigaShell\n  (4,11) New Shell process 4\n  (4,19) 4.Ram Disk:> C:Execute RAM:atest-shell-rc/quit7.script\n  (4,27) 4.Ram Disk:>\nwindow '' 0781701c (0,11 640x245)\n  (8,143) DF0:????\n  ... 3 row(s) behind other windows left out\nnote: text drawn as pictures (icons, many buttons, games) is not here; take a screenshot of the part you need when this is not enough",
+            "sequence_fault": null,
+            "shell_identity": {
+              "h": 130,
+              "title": "AmigaShell",
+              "w": 640,
+              "x": 0,
+              "y": 0
+            },
+            "staged_script": {
+              "path": "RAM:atest-shell-rc/quit7.script",
+              "read_back_hex": "5175697420370a",
+              "read_back_matches": true,
+              "read_back_sha256": "49230af86cec3b8dfe84384fb361fcabc99c489b554996f49f422173f91b7f72",
+              "staged_hex": "5175697420370a",
+              "staged_sha256": "49230af86cec3b8dfe84384fb361fcabc99c489b554996f49f422173f91b7f72"
+            },
+            "steps": [
+              "list_c",
+              "script_verified",
+              "capture_absent_before",
+              "open_shell",
+              "shell_ready",
+              "execute_quit7",
+              "execute_complete",
+              "echo_rc",
+              "capture_observed",
+              "screen_health",
+              "endshell",
+              "shell_terminated",
+              "cleanup_owned"
+            ]
+          },
+          "semantic": {
+            "acceptance_result": false,
+            "diagnostic_only": true,
+            "numeric": "OBSERVED",
+            "owned_paths": [
+              "RAM:atest-shell-rc/quit7.script",
+              "RAM:atest-shell-rc/case7.rc"
+            ],
+            "still_present": []
+          }
+        }
+      }
+    ]
+  },
+  "tainted_prelaunch_refusal": {
+    "exit_code": 1,
+    "run_id": "blocked-84dede9c-5095-4960-8177-1b3ef7c720fe",
+    "infrastructure": "PREREQUISITE_BLOCKED",
+    "functional": "NOT_EXECUTED",
+    "messages": [
+      "target 'amigaos31-a4000-shell-rc-interactive-1' refused before contact: target amigaos31-a4000-shell-rc-interactive-1 blocked by authoritative disposition TAINTED: cleanup verification failed"
+    ],
+    "stderr": "run_id=blocked-84dede9c-5095-4960-8177-1b3ef7c720fe\nadapter=disposable_lifecycle\ntarget_id=amigaos31-a4000-shell-rc-interactive-1\nmachine_id=amigaos31-a4000-shell-rc-interactive-1\nevidence_dir=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-interactive-1\\disposition\\runs\\blocked-84dede9c-5095-4960-8177-1b3ef7c720fe",
+    "refused_at_session_gate_before_contact": false,
+    "refusal": ""
+  },
+  "protected_records_after": {
+    "amigaos31-a4000-ae-1": "18cfffcade815bb14563f52a14925c623ec986786408a06edb94ba3d4b47bbe0",
+    "amigaos31-a4000-echo-1": "1dda162fe48755d283fc1d5e55adbea643a71551aee1ab7aef89618aab836ec8",
+    "amigaos31-a4000-indep-1": null,
+    "amigaos31-a4000-indep-10": "5f45543fa8ae083bf1990f6d29af48ec263b47814f4c3fa06f134c1b13d6e08f",
+    "amigaos31-a4000-indep-2": "14f717e69f8c81d922c4bb7f206ea653136dfd7529e6bea758b4c73e6a74a864",
+    "amigaos31-a4000-indep-3": "8a90cb0581dbb44119f42f55d1a9ad16515df18f58aeb47884f888b038765776",
+    "amigaos31-a4000-indep-4": "ea93bda9c0b5be28415b091fd7954bac7f250ed895bd8961d38df00b564fe723",
+    "amigaos31-a4000-indep-5": "29f189308b053723ec5a92b7125da1b99091b96f4ad7f5bbb1fde7607f4c6cc9",
+    "amigaos31-a4000-indep-6": "3bbab63c25090b1543250f8e03b70964fb1b3563f9a34f873db221c441565e58",
+    "amigaos31-a4000-indep-7": "2cd1d99aa8d6d5e02d7eb61362f8b12c0ffdfaf3d64963e801582d675cf7e6cb",
+    "amigaos31-a4000-indep-8": "505611b38bd59b2967d9ec7458f42fbef391afda113a0991bb76ff3bab130a19",
+    "amigaos31-a4000-indep-9": "d6567df3876530fa78cd24f4b90d8b4fbbbd41af5b521212201279a6e97465a6",
+    "amigaos31-a4000-multi-sort": "a3e16469abac58568e2ca389eff30249c2030e3d5ed516087b38224f237cc75b",
+    "amigaos31-a4000-qualified-1": "48b1939d568173bc3d00b3feac3f5ed23a4e86da1876c00642b835b646fcd54e",
+    "amigaos31-a4000-qualified-2": "c68979390b24b1a24e5e438fc9dd9dcb25286d3bcbe07250c3719462e16495b1",
+    "amigaos31-a4000-qualified-3": "dfd4d84b7af54c87acc84c0268bcf4f7313ed1628e9e266edd0479edb7934329",
+    "amigaos31-a4000-r2-sort": "4b91eb7c30db50e4e41caa45025199a81f71783344cb8a2b86eeb5fe56ab2568",
+    "amigaos31-a4000-r3-copy": "d4ed875034058831ce094b3a60fb4b1d5c284a7a2387a5bd497e9228b7452585",
+    "amigaos31-a4000-rrc-a": "f1385fc857d359594d9a6fa601fa7993b58b6b1a471727e27e447a993ba25cd2",
+    "amigaos31-a4000-shell-rc-diag-1": "f634eb03f5f6d8c49b3e4931941b821a65605d4215a56d6986c390b9cd7f5294"
+  },
+  "protected_records_unchanged": true,
+  "invocation_dir": "cb050bad21514d1e917f44bac33543b6"
+}

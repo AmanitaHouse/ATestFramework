@@ -110,10 +110,13 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > alternative is in
 > [`discovery/native-shell-capture-mechanism-review.md`](discovery/native-shell-capture-mechanism-review.md).
 > It does not authorise another target. The operator later authorised one
-> separate interactive measurement,
-> `NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC`, on
-> `amigaos31-a4000-shell-rc-interactive-1` only. ADR-0015 and ADR-0016 are
-> unchanged.
+> separate interactive measurement. That session observed the bytes of
+> decimal 7 for this command pair only
+> ([`discovery/native-shell-interactive-return-code-diagnostic.md`](discovery/native-shell-interactive-return-code-diagnostic.md)).
+> Reclamation stayed `CLEANUP_FAILED` and
+> `amigaos31-a4000-shell-rc-interactive-1` stays `TAINTED`. The observation
+> is not an arbitrary return code and not ApolloOS behaviour. ADR-0015 and
+> ADR-0016 are unchanged.
 
 ---
 

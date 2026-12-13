@@ -1,0 +1,8 @@
+{
+  "run_id": "blocked-8f9c3dfa-d2ed-430d-bdbd-a2d4d7befaf1",
+  "target_id": "amigaos31-a4000-shell-rc-interactive-1",
+  "test_id": "amigaos31.indep.shell_interactive_rc",
+  "started_at": "2026-12-13T08:31:32.389813+00:00",
+  "status": "blocked",
+  "pid": 22940
+}

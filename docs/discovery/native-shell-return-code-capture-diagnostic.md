@@ -4,8 +4,12 @@
 > exhausted. Case 0 established resident Echo output and `$RC` expansion to
 > 0. Case 7 produced no capture file and no numeric value. Case 20 was not
 > executed. Successful zero capture is a partial observation. Reclamation
-> remains `CLEANUP_FAILED` and the target remains `TAINTED`. ADR-0015 and
-> ADR-0016 are unchanged.
+> remains `CLEANUP_FAILED` and the target remains `TAINTED`. A later,
+> separate interactive session observed decimal 7 for one owned `Quit 7`
+> script and one following `Echo`; that result is recorded in
+> [`native-shell-interactive-return-code-diagnostic.md`](native-shell-interactive-return-code-diagnostic.md)
+> and is not a result of this three-case run. ADR-0015 and ADR-0016 are
+> unchanged.
 
 The question is whether a Commodore AmigaOS 3.1 Shell expands `$RC` to the
 preceding command's numeric return code. The three admitted values are 0, 7

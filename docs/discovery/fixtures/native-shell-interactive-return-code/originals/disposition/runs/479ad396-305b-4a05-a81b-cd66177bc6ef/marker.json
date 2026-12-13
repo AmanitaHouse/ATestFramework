@@ -1,0 +1,10 @@
+{
+  "run_id": "479ad396-305b-4a05-a81b-cd66177bc6ef",
+  "target_id": "amigaos31-a4000-shell-rc-interactive-1",
+  "test_id": "amigaos31.indep.shell_interactive_rc",
+  "started_at": "2026-12-13T08:31:48.566114+00:00",
+  "status": "completed",
+  "pid": 53316,
+  "holder": "active",
+  "completed_at": "2026-12-13T08:32:10.390521+00:00"
+}

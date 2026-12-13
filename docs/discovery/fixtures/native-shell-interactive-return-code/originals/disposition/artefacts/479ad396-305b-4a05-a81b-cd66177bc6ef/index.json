@@ -1,0 +1,29 @@
+{
+  "artefacts": [
+    {
+      "artefact_id": "art-baseline_observation-3107c5fb7268ccf9",
+      "captured_seq": 1,
+      "content_digest": "db08d9c2c5bfa9a71b7267edfa5a6b151204fa130518267d29b9e870677cdffe",
+      "domain": "baseline_observation"
+    },
+    {
+      "artefact_id": "art-filesystem-4afd4c91234c4362",
+      "captured_seq": 2,
+      "content_digest": "04176edb170006c97801b6386a0d28d916e771f184d0a6f02ae180497104286e",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-filesystem-5e881b562b0b83f2",
+      "captured_seq": 3,
+      "content_digest": "bb79a23adfd72cc5657e9793fbd235251b6541d7748d4353d41b23281f9906f2",
+      "domain": "filesystem"
+    },
+    {
+      "artefact_id": "art-filesystem-761d67e9cb247ed4",
+      "captured_seq": 4,
+      "content_digest": "a3d46b535f9f745b04e8e9e62f1bf04d88e691d58b7dc80b28b4af3b7a64b7f4",
+      "domain": "filesystem"
+    }
+  ],
+  "current_seq": 4
+}

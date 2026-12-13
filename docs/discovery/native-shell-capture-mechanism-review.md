@@ -151,5 +151,9 @@ After this review, the operator authorised exactly one later objective,
 `amigaos31-a4000-shell-rc-interactive-1`. The admitted guest commands are
 only `C:Execute RAM:atest-shell-rc/quit7.script` and
 `Echo >RAM:atest-shell-rc/case7.rc $RC`. The exhausted three-case objective
-cannot be provisioned for another live attempt. This note does not record a
-live result.
+cannot be provisioned for another live attempt. The live session is recorded
+in
+[`native-shell-interactive-return-code-diagnostic.md`](native-shell-interactive-return-code-diagnostic.md).
+It observed the bytes of decimal 7 for this pair only. The target is
+`TAINTED` because reclamation exceeded the 64-byte tolerance. That
+observation is not an arbitrary return code and not ApolloOS behaviour.
