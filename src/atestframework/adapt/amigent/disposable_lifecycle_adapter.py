@@ -58,6 +58,7 @@ from atestframework.adapt.application_ready_baseline import (
 )
 from atestframework.amiga_dos_oracle import (
     AVAIL_COMMAND_ABSOLUTE,
+    DISPOSABLE_ECHO_ROUTE_COMMAND,
     DISPOSABLE_LIFECYCLE_SESSION_PATH,
     FILE_UTILITY_COMMANDS,
     FILE_UTILITY_DESTINATION_BY_COMMAND,
@@ -534,23 +535,29 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         self._before_contact()
         with self._with_helpers() as helpers:
             self._env()
-            import sys as _sys
+            transport = self.controlled_transport
+            opener = getattr(transport, "open_channel", None) if transport is not None else None
+            if callable(opener):
+                def _open_ch():
+                    return opener()
+            else:
+                import sys as _sys
 
-            _sys.path.insert(0, str(self.amigent_src))
-            from amigent import safety
-            from amigent.channel import AmigaChannel
+                _sys.path.insert(0, str(self.amigent_src))
+                from amigent import safety
+                from amigent.channel import AmigaChannel
 
-            def _open_ch():
-                safety.resume(self.host)
-                ch = AmigaChannel(
-                    self.roster,
-                    self.port,
-                    timeout=60.0,
-                    key=self.key,
-                    address=self.host,
-                )
-                ch.connect()
-                return ch
+                def _open_ch():
+                    safety.resume(self.host)
+                    ch = AmigaChannel(
+                        self.roster,
+                        self.port,
+                        timeout=60.0,
+                        key=self.key,
+                        address=self.host,
+                    )
+                    ch.connect()
+                    return ch
 
             try:
                 runtime_obs = verify_disposable_runtime_environment(
@@ -1457,6 +1464,77 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "activate_workbench": activate_workbench,
         }
 
+    def _run_controlled_route(
+        self,
+        command: str,
+        checkpoint: Any,
+        *,
+        shell_open_command: str | None,
+        diagnostic_command: bool,
+        run_echo_shell_route: Any,
+    ):
+        """Real Shell route over the controlled transport, without a live channel."""
+        helpers = self._bind_channel_helpers()
+        if checkpoint is not None:
+            checkpoint("R0_screen_link_open")
+        screen = helpers["screen"]
+        tasks_fn = getattr(self.controlled_transport, "tasks", None)
+        poll = getattr(self.controlled_transport, "poll_seconds", 4.0)
+
+        def tasks() -> list[str]:
+            if not callable(tasks_fn):
+                raise AdapterError(
+                    "controlled transport tasks() is required for disposable "
+                    "Shell termination observation"
+                )
+            rows = tasks_fn()
+            if not isinstance(rows, list):
+                raise AdapterError("controlled transport tasks() did not return a list")
+            return [str(row) for row in rows]
+
+        chosen_open = shell_open_command
+        if chosen_open is None:
+            try:
+                names = {
+                    str(entry.get("name") if isinstance(entry, dict) else entry).lower()
+                    for entry in list(helpers["list_dir"]("C:"))
+                }
+            except Exception:  # noqa: BLE001
+                names = set()
+            chosen_open = "NewShell" if "newshell" not in names else "C:NewShell"
+        try:
+            return run_echo_shell_route(
+                command=command,
+                list_dir=helpers["list_dir"],
+                mkdir=helpers["mkdir"],
+                put_bytes=helpers["put_bytes"],
+                delete=helpers["delete"],
+                ui_tree=screen.ui_tree,
+                screen_text=helpers["screen_text"],
+                type_text=screen.type_text,
+                key=screen.press,
+                read_text=helpers["read_text"],
+                menus=getattr(screen, "menus", None),
+                menu_select=getattr(screen, "menu_select", None),
+                move=getattr(screen, "move", None),
+                button=getattr(screen, "button", None),
+                click=screen.click,
+                tasks=tasks,
+                require_shell_task_termination=True,
+                poll_seconds=float(poll),
+                allow_disposable_utilities=True,
+                checkpoint=checkpoint,
+                shell_open_command=chosen_open,
+                diagnostic_command=diagnostic_command,
+            )
+        finally:
+            closer = getattr(screen, "close", None)
+            if callable(closer):
+                try:
+                    closer()
+                except Exception:  # noqa: BLE001
+                    pass
+
     def _run_route(
         self,
         command: str,
@@ -1465,10 +1543,24 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         shell_open_command: str | None = None,
         diagnostic_command: bool = False,
     ):
-        """Disposable path: Echo Shell-route with Shell task-termination capability."""
+        """Disposable path: Echo Shell-route with Shell task-termination capability.
+
+        A controlled transport uses the same route and the same admission gate.
+        It does not open an AmiGent channel and it does not replace this adapter
+        with the parent Echo execute path.
+        """
         from atestframework.adapt.amigent.echo_shell_route_runner import (
             run_echo_shell_route,
         )
+
+        if self.controlled_transport is not None:
+            return self._run_controlled_route(
+                command,
+                checkpoint,
+                shell_open_command=shell_open_command,
+                diagnostic_command=diagnostic_command,
+                run_echo_shell_route=run_echo_shell_route,
+            )
 
         helpers = self._bind_channel_helpers()
         if checkpoint is not None:
@@ -1602,10 +1694,13 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                                 )
                 else:
                     self._retrieve_and_own_destination(helpers, dest, command=command)
-        if route_failed:
+        if route.outcome != "PASS":
+            # Oracle mismatch is an observed functional result and is returned
+            # below. An incomplete route, including retained staging, is not.
+            detail = getattr(route, "reason", "") or getattr(route, "oracle_detail", "")
             raise AdapterError(
                 f"lifecycle workload ({command}) failed: outcome={route.outcome} "
-                f"rc={route.rc} detail={route.oracle_detail}"
+                f"rc={route.rc} detail={detail}"
             )
         if command == AVAIL_COMMAND_ABSOLUTE:
             sysinfo_totals: dict[str, int] | None = None
@@ -1688,7 +1783,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "output": self.last_output,
             "rc": self.last_rc,
             "application_lifecycle": dict(self.last_lifecycle_evidence),
-            "adapter_declared_success": True,
+            "adapter_declared_success": not route_failed,
             "paths": sorted(self.paths),
             "owned_paths": sorted(self.owned_paths),
             "free_bytes": self.free_bytes,
@@ -1696,6 +1791,9 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         }
         if self.last_destination_evidence is not None:
             out_exec["destination_file"] = dict(self.last_destination_evidence)
+        disclosure = self._echo_route_disclosure(command)
+        if disclosure is not None:
+            out_exec["echo_route"] = disclosure
         return out_exec
 
     def _owned_children_under(self, session_path: str) -> list[str]:
@@ -2305,10 +2403,68 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 f"baseline={reclaim_baseline} delta={delta} "
                 f"tolerance={slack}"
             )
+        if self.last_executed_command == DISPOSABLE_ECHO_ROUTE_COMMAND:
+            details.extend(self._echo_staging_absence_issues())
         return (not details), details
+
+    def _echo_route_disclosure(self, command: str) -> dict[str, Any] | None:
+        """Record the route-specific command without rewriting ``C:Echo``."""
+        if command not in {DISPOSABLE_ECHO_ROUTE_COMMAND, ORACLE_COMMAND_ABSOLUTE}:
+            return None
+        return {
+            "common_contract_command": ORACLE_COMMAND_ABSOLUTE,
+            "route_command": command,
+            "invocation": (
+                "amigaos31_shell_resident"
+                if command == DISPOSABLE_ECHO_ROUTE_COMMAND
+                else "path_qualified_c_echo"
+            ),
+            "disk_c_echo_assumed": False,
+            "observation_kind": (
+                "simulated_controlled_transport"
+                if self.controlled_transport is not None
+                else "live_channel"
+            ),
+            "simulated": self.controlled_transport is not None,
+        }
+
+    def _echo_staging_absence_issues(self) -> list[str]:
+        """Stage 8 must see the Shell-route staging directory gone."""
+        from atestframework.adapt.amigent.echo_shell_route_admission import (
+            STAGING_DIR,
+        )
+
+        with self._with_helpers() as helpers:
+            raw, _still = observe_filesystem_path(
+                helpers["list_dir"],
+                STAGING_DIR,
+                expect_present=False,
+                observer="disposable.echo_staging",
+            )
+        status = str(raw.get("presence_status") or "")
+        if status == "confirmed_absent":
+            return []
+        return [
+            f"echo shell staging not confirmed absent: status={status} "
+            f"path={STAGING_DIR}"
+        ]
 
     def _read_tasks(self) -> list[str]:
         self._before_contact()
+        transport = self.controlled_transport
+        if transport is not None:
+            tasks_fn = getattr(transport, "tasks", None)
+            if not callable(tasks_fn):
+                raise AdapterError(
+                    "controlled transport tasks() is required for disposable "
+                    "task observation"
+                )
+            rows = tasks_fn()
+            if not isinstance(rows, list) or not rows:
+                raise AdapterError(
+                    "controlled transport tasks() returned no task list"
+                )
+            return [str(row) for row in rows]
         self._env()
         import sys
 
@@ -2431,11 +2587,10 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         require_tasks: bool,
     ) -> tuple[dict[str, Any], TerminationClass, bool]:
         """ORDERLY only when route succeeds and fresh tasks observation succeeds."""
+        # Process termination is independent of the functional oracle. A
+        # completed route whose stdout or return code is wrong still ended.
         route_ok = bool(
-            route is not None
-            and getattr(route, "rc", None) == 0
-            and getattr(route, "oracle_ok", False)
-            and getattr(route, "outcome", "") == "PASS"
+            route is not None and getattr(route, "outcome", "") == "PASS"
         )
         tasks_ok = False
         echo_present = False

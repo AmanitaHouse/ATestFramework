@@ -1,0 +1,21 @@
+{
+  "observation_kind": "simulated_controlled_transport",
+  "live_target": false,
+  "functional": "PASS",
+  "infrastructure": "COMPLETED",
+  "cleanup": "CLEAN",
+  "evidence_completeness": "COMPLETE",
+  "command": "Echo ATEST_ORACLE_OK",
+  "output": "ATEST_ORACLE_OK",
+  "rc": 0,
+  "echo_route": {
+    "common_contract_command": "C:Echo ATEST_ORACLE_OK",
+    "route_command": "Echo ATEST_ORACLE_OK",
+    "invocation": "amigaos31_shell_resident",
+    "disk_c_echo_assumed": false,
+    "observation_kind": "simulated_controlled_transport",
+    "simulated": true
+  },
+  "cleanup_verify": [],
+  "stage8_status": "completed"
+}

@@ -81,11 +81,20 @@ without changing the framework.
   `SHA256SUMS` rather than against a local build.
 - **ApolloOS catalogue expansion is suspended.** The 138-case validation baseline
   and its known defects are preserved as evidence, not as a consumer feature.
+- **AmigaOS 3.1 disposable Echo uses the resident Shell command.** Clean `SYS:C`
+  has no disk-resident `Echo`. The production disposable lifecycle command is
+  `Echo ATEST_ORACLE_OK`, with the same semantic oracle as `C:Echo ATEST_ORACLE_OK`
+  (normalised stdout `ATEST_ORACLE_OK`, return code 0). The framework does not
+  install a substitute `C:Echo`. Omitting the lifecycle command still means
+  `C:Echo` and is not rewritten. Offline controlled-transport evidence is
+  simulated. Genuine non-loopback Echo contact remains refused. The 64-byte
+  reclaim tolerance is unchanged.
 
 ### Version identity
 
 The package version is defined once, in `atestframework.__version__`, and the wheel
-metadata is derived from it. The published developer preview is `0.1.0rc3`
+metadata is derived from it. This tree's development identity is `0.1.0rc4.dev0`.
+It is not a release and has no tag. The published developer preview remains `0.1.0rc3`
 ([release notes](../releases/0.1.0rc3-developer-preview.md),
 [GitHub pre-release](https://github.com/AmanitaHouse/ATestFramework/releases/tag/v0.1.0rc3)).
 Earlier previews `0.1.0rc2` and `0.1.0rc1` remain available from their tags.
