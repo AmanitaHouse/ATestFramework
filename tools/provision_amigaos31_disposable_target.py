@@ -135,6 +135,15 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def grant_active_for_objective(objective_id: str) -> bool:
+    """The shell return-code objective stays inactive until a later authority."""
+    from atestframework.adapt.amigent.shell_rc_diagnostic import OBJECTIVE_ID
+
+    if objective_id == OBJECTIVE_ID:
+        return False
+    return True
+
+
 def objective_grant_scope(
     objective_id: str,
     *,
@@ -142,6 +151,16 @@ def objective_grant_scope(
     permit_environment_qualification: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     """Return capabilities, execute operations and commands for one objective."""
+    from atestframework.adapt.amigent.shell_rc_diagnostic import (
+        ADMITTED_CAPABILITIES,
+        ADMITTED_COMMANDS,
+        DIAGNOSTIC_OP,
+        OBJECTIVE_ID,
+    )
+
+    if objective_id == OBJECTIVE_ID:
+        # Exact diagnostic scope. Not added to any other objective.
+        return (ADMITTED_CAPABILITIES, (DIAGNOSTIC_OP,), ADMITTED_COMMANDS)
     if objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE:
         from atestframework.amiga_dos_oracle import DISPOSABLE_ECHO_ROUTE_COMMAND
 
@@ -527,7 +546,7 @@ def provision_target(
         permitted_cleanup_ops=("rmdir",),
         permitted_execute_ops=execute_ops,
         max_reclaim_tolerance_bytes=max_reclaim_tolerance_bytes,
-        active=True,
+        active=grant_active_for_objective(objective_id),
         qualification_commands=qualification_commands,
         admitted_qualification_plan=admitted_plan,
     )

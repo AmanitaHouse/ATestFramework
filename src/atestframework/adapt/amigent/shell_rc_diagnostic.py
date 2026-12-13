@@ -1,22 +1,35 @@
-"""Preparation for a native Shell ``$RC`` capture diagnostic.
+"""Native Shell ``$RC`` capture diagnostic on the disposable Shell route.
 
 The diagnostic question is whether a Commodore AmigaOS 3.1 Shell expands
-``$RC`` to the preceding command's numeric return code. This module binds the
-three admitted cases, parses capture files strictly, and accounts a cold
-Stage 3 baseline without subtracting the historical 1360-byte initialisation
-signature.
+``$RC`` to the preceding command's numeric return code. Nested ``Quit``
+propagation into the parent script's ``$RC`` is the hypothesis under test,
+not an established fact.
 
-It does not open an emulator, mint a grant, register a target, or claim that
-a controlled fixture demonstrates native Shell semantics. Live contact stays
-disabled. A numeric observation and a reclamation classification are retained
-as separate outcomes.
+Outer and nested script invocation is absolute ``C:Execute``. The clean
+Commodore AmigaOS 3.1 image contains ``C:Execute``; Startup-Sequence removes
+resident ``Execute`` before Workbench. Resident ``Echo`` is used because that
+image has no disk ``C:Echo``. This module does not install substitute
+commands and does not alter a source image.
+
+The live AmiGent channel stays disabled. A controlled transport runs the same
+route through the existing channel-helper binder. A numeric observation and a
+reclamation classification stay separate, and neither is application
+acceptance.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Mapping
+import hashlib
+import os
+import time
+from typing import Any, Callable, Mapping
 
+from atestframework.adapt.amigent.echo_shell_route_runner import _find_shell
+from atestframework.adapt.amigent.shell_command_delivery import (
+    ShellCommandDeliveryError,
+    deliver_shell_command,
+    is_command_line_empty,
+)
 from atestframework.admit.disposable_registry import (
     ObjectiveAuthorisationGrant,
     TargetAdmissionError,
@@ -35,18 +48,23 @@ PROPOSED_TARGET_ID = "amigaos31-a4000-shell-rc-diag-1"
 TAINTED_ECHO_TARGET_ID = "amigaos31-a4000-echo-1"
 
 STAGING_DIR = "RAM:atest-shell-rc"
+STAGING_NAME = "atest-shell-rc"
 # Historical AmigaOS 3.1 initialisation signature. Recorded so accounting can
 # show it was not subtracted. It is not a diagnostic adjustment.
 HISTORICAL_INITIALISATION_SIGNATURE_BYTES = 1360
 
-# Live channel contact is not part of this preparation.
+# False refuses an AmiGent channel. A controlled transport is not this switch.
 SHELL_RC_DIAGNOSTIC_CONTACT_ENABLED = False
+SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED = SHELL_RC_DIAGNOSTIC_CONTACT_ENABLED
 
 CASE_IDS = ("0", "7", "20")
 EXPECTED_RC = {"0": 0, "7": 7, "20": 20}
 EXPECTED_STDOUT = {"0": "ATEST_SHELL_RC_0", "7": None, "20": None}
 CLASSIFIED_MECHANISMS = frozenset({"warn_class", "if_warn", "unavailable", "classified"})
 SEVERITY_TOKENS = frozenset({"OK", "WARN", "ERROR", "FAIL"})
+SHELL_OPEN_COMMANDS = frozenset({"NewShell", "C:NewShell"})
+NUMERIC_OBSERVED_TOKEN = "SHELL_RC_NUMERIC_OBSERVED"
+NUMERIC_REJECTED_TOKEN = "SHELL_RC_NUMERIC_REJECTED"
 
 _CAPTURE_RC = {
     "0": f"{STAGING_DIR}/case0.rc",
@@ -63,22 +81,28 @@ BOUND_SCRIPTS: dict[str, str] = {
     f"{STAGING_DIR}/quit7.script": "Quit 7\n",
     f"{STAGING_DIR}/case7.script": (
         "FailAt 21\n"
-        f"Execute {STAGING_DIR}/quit7.script\n"
+        f"C:Execute {STAGING_DIR}/quit7.script\n"
         f"Echo >{STAGING_DIR}/case7.rc $RC\n"
     ),
     f"{STAGING_DIR}/quit20.script": "Quit 20\n",
     f"{STAGING_DIR}/case20.script": (
         "FailAt 21\n"
-        f"Execute {STAGING_DIR}/quit20.script\n"
+        f"C:Execute {STAGING_DIR}/quit20.script\n"
         f"Echo >{STAGING_DIR}/case20.rc $RC\n"
     ),
 }
 
 ADMITTED_COMMANDS = (
-    f"Execute {STAGING_DIR}/case0.script",
-    f"Execute {STAGING_DIR}/case7.script",
-    f"Execute {STAGING_DIR}/case20.script",
+    f"C:Execute {STAGING_DIR}/case0.script",
+    f"C:Execute {STAGING_DIR}/case7.script",
+    f"C:Execute {STAGING_DIR}/case20.script",
 )
+
+_CASE_COMMAND = {
+    "0": ADMITTED_COMMANDS[0],
+    "7": ADMITTED_COMMANDS[1],
+    "20": ADMITTED_COMMANDS[2],
+}
 
 ADMITTED_CAPABILITIES = (
     DIAGNOSTIC_CAPABILITY,
@@ -95,8 +119,26 @@ CAPTURE_PATHS = (
 )
 
 
+class ShellRcRouteHalt(RuntimeError):
+    """The diagnostic route stopped before a later case or before contact work."""
+
+    def __init__(self, code: str, detail: str) -> None:
+        self.code = code
+        self.detail = detail
+        super().__init__(f"{code}: {detail}")
+
+
 def proposed_shell_rc_grant() -> ObjectiveAuthorisationGrant:
-    """Grant shape for a later registration. ``active`` stays false."""
+    """Inactive preparation grant. It is not executable admission."""
+    return _shell_rc_grant(active=False)
+
+
+def shell_rc_executable_grant() -> ObjectiveAuthorisationGrant:
+    """Active grant shape. Issuing it is a separate authority this preparation does not exercise."""
+    return _shell_rc_grant(active=True)
+
+
+def _shell_rc_grant(*, active: bool) -> ObjectiveAuthorisationGrant:
     return ObjectiveAuthorisationGrant(
         objective_id=OBJECTIVE_ID,
         authorised_under=PREPARATION_AUTHORITY,
@@ -106,12 +148,12 @@ def proposed_shell_rc_grant() -> ObjectiveAuthorisationGrant:
         permitted_cleanup_ops=("rmdir",),
         permitted_execute_ops=(DIAGNOSTIC_OP,),
         max_reclaim_tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
-        active=False,
+        active=active,
     )
 
 
 def require_shell_rc_grant(grant: ObjectiveAuthorisationGrant) -> None:
-    """Admit only the inactive preparation grant for the three Execute lines."""
+    """Admit only the active three-command grant. An inactive grant is refused."""
     if not isinstance(grant, ObjectiveAuthorisationGrant):
         raise TargetAdmissionError(
             "shell return-code diagnostic requires an ObjectiveAuthorisationGrant"
@@ -125,9 +167,9 @@ def require_shell_rc_grant(grant: ObjectiveAuthorisationGrant) -> None:
         raise TargetAdmissionError(
             "shell return-code diagnostic grant is not the preparation authority"
         )
-    if grant.active:
+    if grant.active is not True:
         raise TargetAdmissionError(
-            "shell return-code diagnostic live grant is not authorised"
+            "inactive preparation grant is not executable admission"
         )
     if grant.max_reclaim_tolerance_bytes != ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES:
         raise TargetAdmissionError(
@@ -142,7 +184,7 @@ def require_shell_rc_grant(grant: ObjectiveAuthorisationGrant) -> None:
     if tuple(grant.allowed_commands) != ADMITTED_COMMANDS:
         raise TargetAdmissionError(
             "shell return-code diagnostic commands are not the three admitted "
-            "Execute lines"
+            "C:Execute lines"
         )
     if tuple(grant.permitted_capabilities) != ADMITTED_CAPABILITIES:
         raise TargetAdmissionError(
@@ -333,35 +375,6 @@ def _require_free_bytes(value: Any, field: str) -> int:
     return value
 
 
-@dataclass(frozen=True)
-class ShellRcCaseObservation:
-    case_id: str
-    rc_text: str | None
-    stdout_text: str | None = None
-    mechanism: str = "shell_rc_file"
-
-
-@dataclass(frozen=True)
-class ShellRcResourceObservation:
-    cold_stage3_free_bytes: int
-    execute_free_bytes: int
-    cleanup_free_bytes: int
-
-
-@dataclass(frozen=True)
-class ControlledShellRcFixture:
-    """Framework-supplied observations. Not a native Shell execution."""
-
-    objective_id: str
-    session_id: str
-    machine_id: str
-    cases: tuple[ShellRcCaseObservation, ...]
-    resources: ShellRcResourceObservation
-    captures_absent_before: bool
-    staging_absent_after_cleanup: bool
-    teardown_verified: bool
-
-
 def _stdout_observation(case_id: str, text: str | None) -> dict[str, Any]:
     expected = EXPECTED_STDOUT[case_id]
     if expected is None:
@@ -391,155 +404,361 @@ def _stdout_observation(case_id: str, text: str | None) -> dict[str, Any]:
     }
 
 
-def _stage_owned_scripts() -> dict[str, str]:
-    """Copy the bound scripts into an owned map. Capture paths must be absent."""
-    owned = dict(BOUND_SCRIPTS)
-    for path in CAPTURE_PATHS:
-        if path in owned:
-            raise TargetAdmissionError(f"capture path {path} collides with a staged script")
-    for path, text in owned.items():
-        if text != BOUND_SCRIPTS[path]:
-            raise TargetAdmissionError(f"staged script {path} is not the bound text")
-    return owned
+def _entry_names(entries: Any) -> set[str]:
+    if not isinstance(entries, list):
+        raise ShellRcRouteHalt("LIST", "directory listing was not a list")
+    names: set[str] = set()
+    for entry in entries:
+        if isinstance(entry, dict):
+            raw = entry.get("name", "")
+        else:
+            raw = entry
+        name = str(raw).strip().strip("/")
+        if ":" in name:
+            name = name.split(":")[-1]
+        name = name.split("/")[-1].lower()
+        if name:
+            names.add(name)
+    return names
 
 
-def run_controlled_shell_rc_diagnostic(
-    grant: ObjectiveAuthorisationGrant,
-    fixture: ControlledShellRcFixture,
-    *,
-    machine_id: str,
-    session_id: str,
-    binding_genuine: bool,
-) -> dict[str, Any]:
-    """Apply the admitted sequence to a controlled fixture.
-
-    The fixture shows how the framework classifies supplied observations.
-    It is not evidence of native ``$RC`` expansion.
-    """
-    require_shell_rc_grant(grant)
-    require_shell_rc_binding(
-        machine_id=machine_id,
-        session_id=session_id,
-        managed_session=True,
-        binding_genuine=binding_genuine,
-    )
-    if not isinstance(fixture, ControlledShellRcFixture):
-        raise TargetAdmissionError("shell return-code diagnostic fixture is not admitted")
-    if fixture.objective_id != grant.objective_id or fixture.objective_id != OBJECTIVE_ID:
-        raise TargetAdmissionError(
-            "fixture objective does not match the admitted diagnostic objective"
+def _read_capture_bytes(get_bytes: Callable[[str], Any], path: str) -> bytes | None:
+    try:
+        data = get_bytes(path)
+    except Exception:  # noqa: BLE001 — a missing capture is a diagnostic rejection
+        return None
+    if not isinstance(data, (bytes, bytearray)):
+        raise ShellRcRouteHalt(
+            "CAPTURE",
+            f"{path} retrieval did not return bytes",
         )
-    if fixture.machine_id != machine_id or fixture.session_id != session_id:
-        raise TargetAdmissionError(
-            "fixture is not bound to the admitted session and target"
-        )
-    if tuple(case.case_id for case in fixture.cases) != CASE_IDS:
-        raise TargetAdmissionError(
-            "fixture cases are not the admitted 0, 7 and 20 sequence"
-        )
+    return bytes(data)
 
-    owned = _stage_owned_scripts()
-    staged = {path: owned[path] for path in BOUND_SCRIPTS}
-    resources = account_cold_baseline(
-        cold_stage3_free_bytes=fixture.resources.cold_stage3_free_bytes,
-        execute_free_bytes=fixture.resources.execute_free_bytes,
-        cleanup_free_bytes=fixture.resources.cleanup_free_bytes,
-    )
-    cases: list[dict[str, Any]] = []
-    if fixture.captures_absent_before is not True:
-        for case in fixture.cases:
-            cases.append(
-                {
-                    "case_id": case.case_id,
-                    "rc": {
-                        "status": "rejected",
-                        "value": None,
-                        "expected": EXPECTED_RC[case.case_id],
-                        "reason": "capture file was present before acquisition",
-                    },
-                    "stdout": {
-                        "status": "rejected",
-                        "value": None,
-                        "expected": EXPECTED_STDOUT[case.case_id],
-                        "reason": "capture file was present before acquisition",
-                    },
-                }
-            )
-        acquisition = "PRESENT_BEFORE"
-    else:
-        acquisition = "ABSENT_BEFORE"
-        for case in fixture.cases:
-            cases.append(
-                {
-                    "case_id": case.case_id,
-                    "capture_path": _CAPTURE_RC[case.case_id],
-                    "rc": parse_shell_rc_capture(
-                        case.rc_text,
-                        expected=EXPECTED_RC[case.case_id],
-                        mechanism=case.mechanism,
-                    ),
-                    "stdout": _stdout_observation(case.case_id, case.stdout_text),
-                }
-            )
 
-    owned.clear()
-    staging = (
-        "ABSENT"
-        if fixture.staging_absent_after_cleanup is True and not owned
-        else "RETAINED"
-    )
-    numeric = "OBSERVED"
-    for case in cases:
-        rc_ok = case["rc"]["status"] == "observed"
-        stdout_ok = case["stdout"]["status"] in {"observed", "not_required"}
-        if not rc_ok or not stdout_ok:
-            numeric = "REJECTED"
-            break
-    teardown = "VERIFIED" if fixture.teardown_verified is True else "UNVERIFIED"
-    outcomes = {
-        "numeric": numeric,
-        "reclamation": resources["classification"],
-        "teardown": teardown,
-        "staging": staging,
-        "acquisition": acquisition,
+def _capture_record(data: bytes | None) -> dict[str, Any]:
+    if data is None:
+        return {"present": False, "byte_count": 0, "sha256": None, "hex": None}
+    return {
+        "present": True,
+        "byte_count": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "hex": data.hex(),
     }
-    if acquisition != "ABSENT_BEFORE":
-        disposition = "ACQUISITION_REFUSED"
-    elif teardown != "VERIFIED":
-        disposition = "TEARDOWN_UNVERIFIED"
-    elif staging != "ABSENT":
-        disposition = "STAGING_RETAINED"
-    elif numeric != "OBSERVED":
-        disposition = "NUMERIC_REJECTED"
-    elif resources["classification"] != "WITHIN_TOLERANCE":
-        disposition = "NUMERIC_OBSERVED_RECLAMATION_REJECTED"
-    else:
-        disposition = "CONTROLLED_OBSERVATION_ONLY"
+
+
+def _decode_capture(data: bytes | None) -> str | None:
+    if data is None:
+        return None
+    return data.decode("latin-1")
+
+
+def run_shell_rc_shell_route(
+    *,
+    list_dir: Callable[[str], Any],
+    mkdir: Callable[[str], Any],
+    put_bytes: Callable[[bytes, str], Any],
+    get_bytes: Callable[[str], Any],
+    delete: Callable[[str], Any],
+    ui_tree: Callable[[], Any],
+    screen_text: Callable[[], str],
+    type_text: Callable[[str], Any],
+    key: Callable[[str], Any],
+    menu_select: Callable[[str], Any] | None,
+    click: Callable[..., Any] | None,
+    tasks: Callable[[], list[str]] | None,
+    observe_screen_health: Callable[[Callable[[], str]], tuple[dict[str, Any], dict[str, Any]]],
+    poll_seconds: float = 5.0,
+    settle_after_return: float = 0.5,
+    observation_kind: str = "simulated_controlled_transport",
+) -> dict[str, Any]:
+    """Stage the bound scripts and run each admitted ``C:Execute`` once.
+
+    Capture bytes are whatever ``get_bytes`` returns. An invalid or unexpected
+    case stops the sequence before the next admitted command. Owned paths are
+    deleted afterwards. ``Quit`` propagation is not given a cause here.
+    """
+    if os.environ.get("AMIGENT_TESTING") != "1":
+        raise ShellRcRouteHalt("ENV", "AMIGENT_TESTING=1 required")
+
+    steps: list[str] = []
+    commands_typed: list[str] = []
+    created = False
+    owned_files: list[str] = []
+    captures: dict[str, dict[str, Any]] = {}
+    cases: list[dict[str, Any]] = []
+    numeric = "REJECTED"
+    stopped_before: str | None = None
+    staging_names: list[str] = []
+    health: dict[str, Any] = {"observed": False, "healthy": False, "quality": "not_taken"}
+
+    def cleanup_owned() -> None:
+        nonlocal staging_names
+        if not created:
+            return
+        for path in reversed(owned_files):
+            try:
+                delete(path)
+            except Exception:  # noqa: BLE001 — absence is re-listed, not assumed
+                pass
+        try:
+            delete(STAGING_DIR)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            staging_names = sorted(_entry_names(list_dir("RAM:")))
+        except Exception as exc:  # noqa: BLE001
+            staging_names = []
+            steps.append(f"post_cleanup_list_failed:{exc}")
+
+    try:
+        steps.append("list_c")
+        c_names = _entry_names(list_dir("C:"))
+        if "execute" not in c_names:
+            raise ShellRcRouteHalt(
+                "PREREQUISITE",
+                "C:Execute is absent on the source image; resident Execute is not substituted",
+            )
+        if "echo" in c_names:
+            raise ShellRcRouteHalt(
+                "PREREQUISITE",
+                "disk C:Echo is present; the diagnostic uses resident Echo only",
+            )
+        shell_open = "C:NewShell" if "newshell" in c_names else "NewShell"
+        if shell_open not in SHELL_OPEN_COMMANDS:
+            raise ShellRcRouteHalt("PREREQUISITE", f"shell open {shell_open!r} is not admitted")
+
+        steps.append("list_ram_before")
+        ram_before = _entry_names(list_dir("RAM:"))
+        if STAGING_NAME in ram_before:
+            raise ShellRcRouteHalt(
+                "COLLISION",
+                f"pre-existing {STAGING_DIR}; refusing to acquire it",
+            )
+
+        steps.append("mkdir_staging")
+        mkdir(STAGING_DIR)
+        created = True
+        steps.append("stage_scripts")
+        for path, text in BOUND_SCRIPTS.items():
+            payload = text.encode("iso-8859-1")
+            put_bytes(payload, path)
+            owned_files.append(path)
+            read_back = _read_capture_bytes(get_bytes, path)
+            if read_back != payload:
+                raise ShellRcRouteHalt(
+                    "STAGING",
+                    f"staged bytes for {path} do not match the bound script",
+                )
+        steps.append("scripts_verified")
+
+        present = _entry_names(list_dir(STAGING_DIR))
+        for path in CAPTURE_PATHS:
+            leaf = path.rsplit("/", 1)[-1].lower()
+            if leaf in present:
+                raise ShellRcRouteHalt(
+                    "ACQUISITION",
+                    f"{path} was present before the sequence",
+                )
+        steps.append("captures_absent_before")
+
+        shell = _find_shell(ui_tree())
+        if shell is None:
+            if menu_select is None:
+                raise ShellRcRouteHalt(
+                    "UNCERTAIN-HALT",
+                    "no Shell and no menu path available",
+                )
+            steps.append("open_shell")
+            menu_select("Workbench/Execute command...")
+            for _ in range(8):
+                key("backspace")
+            type_text(shell_open)
+            shown = screen_text()
+            if shell_open not in shown:
+                raise ShellRcRouteHalt(
+                    "UNCERTAIN-HALT",
+                    f"{shell_open} was not observed in the Execute requester",
+                )
+            key("return")
+            deadline = time.monotonic() + 2.0
+            while True:
+                shell = _find_shell(ui_tree())
+                if shell is not None and is_command_line_empty(screen_text()):
+                    break
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.05)
+            if shell is None:
+                raise ShellRcRouteHalt(
+                    "UNCERTAIN-HALT",
+                    f"{shell_open} did not yield a Shell window",
+                )
+        steps.append("shell_ready")
+
+        _deliver(
+            "cd RAM:",
+            type_text=type_text,
+            key=key,
+            screen_text=screen_text,
+            ui_tree=ui_tree,
+            click=click,
+            tasks=tasks,
+            settle_after_return=settle_after_return,
+        )
+        commands_typed.append("cd RAM:")
+        steps.append("cd_ram")
+
+        for case_id in CASE_IDS:
+            command = _CASE_COMMAND[case_id]
+            needed = [_CAPTURE_RC[case_id]]
+            stdout_path = _CAPTURE_STDOUT.get(case_id)
+            if stdout_path is not None:
+                needed.insert(0, stdout_path)
+            leaves = _entry_names(list_dir(STAGING_DIR))
+            if any(path.rsplit("/", 1)[-1].lower() in leaves for path in needed):
+                raise ShellRcRouteHalt(
+                    "ACQUISITION",
+                    f"case {case_id} capture was present before its command",
+                )
+            _deliver(
+                command,
+                type_text=type_text,
+                key=key,
+                screen_text=screen_text,
+                ui_tree=ui_tree,
+                click=click,
+                tasks=tasks,
+                settle_after_return=settle_after_return,
+            )
+            commands_typed.append(command)
+            steps.append(f"execute_case_{case_id}")
+            found = _poll_captures(
+                list_dir,
+                needed,
+                poll_seconds=poll_seconds,
+            )
+            case_captures: dict[str, bytes | None] = {}
+            for path in needed:
+                data = _read_capture_bytes(get_bytes, path) if path in found else None
+                case_captures[path] = data
+                captures[path] = _capture_record(data)
+                if data is not None:
+                    owned_files.append(path)
+            rc_path = _CAPTURE_RC[case_id]
+            rc_obs = parse_shell_rc_capture(
+                _decode_capture(case_captures.get(rc_path)),
+                expected=EXPECTED_RC[case_id],
+            )
+            stdout_obs = _stdout_observation(
+                case_id,
+                _decode_capture(case_captures.get(stdout_path)) if stdout_path else None,
+            )
+            cases.append(
+                {
+                    "case_id": case_id,
+                    "command": command,
+                    "capture_path": rc_path,
+                    "rc": rc_obs,
+                    "stdout": stdout_obs,
+                }
+            )
+            steps.append(f"retrieved_case_{case_id}")
+            rc_ok = rc_obs["status"] == "observed"
+            stdout_ok = stdout_obs["status"] in {"observed", "not_required"}
+            if not rc_ok or not stdout_ok:
+                numeric = "REJECTED"
+                later = CASE_IDS[CASE_IDS.index(case_id) + 1 :]
+                stopped_before = later[0] if later else None
+                steps.append(f"stopped_after_case_{case_id}")
+                break
+        else:
+            numeric = "OBSERVED"
+            steps.append("numeric_observed")
+
+        _health_raw, health = observe_screen_health(screen_text)
+        steps.append("screen_health")
+    finally:
+        cleanup_owned()
+        steps.append("cleanup_owned")
 
     return {
-        "observation_source": "controlled_fixture",
+        "observation_source": "shell_route",
+        "observation_kind": observation_kind,
         "native_shell_semantics": False,
-        "live_execution": False,
-        "contact_enabled": SHELL_RC_DIAGNOSTIC_CONTACT_ENABLED,
-        "transmitted": False,
+        "native_shell_semantics_reason": (
+            "controlled transport is not native Shell"
+            if observation_kind == "simulated_controlled_transport"
+            else "capture bytes are the diagnostic question; the harness does not infer the mechanism"
+        ),
+        "live_channel": observation_kind == "live_channel",
+        "diagnostic_only": True,
+        "acceptance_result": False,
+        "application_qualification": False,
         "objective_id": OBJECTIVE_ID,
-        "machine_id": machine_id,
-        "session_id": session_id,
         "sequence": SEQUENCE_ID,
         "admitted_commands": list(ADMITTED_COMMANDS),
-        "staged_scripts": staged,
-        "owned_paths_after_cleanup": sorted(owned),
+        "commands_typed": commands_typed,
+        "steps": steps,
         "cases": cases,
-        "resources": resources,
-        "outcomes": outcomes,
-        "authoritative_disposition": disposition,
-        "managed_session_teardown_required": True,
-        "application_qualification": False,
+        "captures": captures,
+        "numeric": numeric,
+        "stopped_before": stopped_before,
+        "staging_listed_absent": STAGING_NAME not in staging_names,
+        "post_route_ram_names": staging_names,
+        "screen_health": health,
+        "owned_files": list(owned_files),
     }
+
+
+def _deliver(
+    command: str,
+    *,
+    type_text: Callable[[str], Any],
+    key: Callable[[str], Any],
+    screen_text: Callable[[], str],
+    ui_tree: Callable[[], Any],
+    click: Callable[..., Any] | None,
+    tasks: Callable[[], list[str]] | None,
+    settle_after_return: float,
+) -> None:
+    shell = _find_shell(ui_tree())
+    try:
+        deliver_shell_command(
+            command=command,
+            type_text=type_text,
+            key=key,
+            screen_text=screen_text,
+            shell=shell,
+            click=click,
+            tasks=tasks,
+            settle_after_return=settle_after_return,
+        )
+    except ShellCommandDeliveryError as exc:
+        raise ShellRcRouteHalt("DELIVERY", f"{command}: {exc}") from exc
+
+
+def _poll_captures(
+    list_dir: Callable[[str], Any],
+    needed: list[str],
+    *,
+    poll_seconds: float,
+) -> set[str]:
+    leaves = {path.rsplit("/", 1)[-1].lower() for path in needed}
+    deadline = time.monotonic() + max(float(poll_seconds), 0.0)
+    while True:
+        try:
+            present = _entry_names(list_dir(STAGING_DIR))
+        except Exception:  # noqa: BLE001
+            present = set()
+        if leaves <= present:
+            return {path for path in needed if path.rsplit("/", 1)[-1].lower() in present}
+        if time.monotonic() >= deadline:
+            return {path for path in needed if path.rsplit("/", 1)[-1].lower() in present}
+        time.sleep(0.05)
 
 
 def shell_rc_ownership_shape(defn: Any, adapter: Any) -> bool:
-    """Structural ownership for a later contact gate. Contact stays separate."""
+    """Structural ownership for the diagnostic operation."""
     from atestframework.admit.registered_binding import is_genuine_binding
     from atestframework.lifecycle.application_lifecycle import lifecycle_required
 
@@ -566,9 +785,11 @@ def shell_rc_ownership_shape(defn: Any, adapter: Any) -> bool:
 
 
 def shell_rc_nonfictional_ownership(defn: Any, adapter: Any) -> bool:
-    """Non-fictional admission. False while preparation refuses contact."""
-    if SHELL_RC_DIAGNOSTIC_CONTACT_ENABLED is not True:
-        return False
+    """Non-fictional admission of the bound diagnostic shape.
+
+    The live channel switch is enforced by the adapter before contact. It does
+    not replace this ownership check.
+    """
     return shell_rc_ownership_shape(defn, adapter)
 
 

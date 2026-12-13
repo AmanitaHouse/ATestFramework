@@ -106,11 +106,17 @@ from atestframework.adapt.amigent.reclamation_diagnostic import (
 from atestframework.adapt.amigent.shell_rc_diagnostic import (
     DIAGNOSTIC_CAPABILITY as SHELL_RC_CAPABILITY,
     DIAGNOSTIC_OP as SHELL_RC_OP,
+    NUMERIC_OBSERVED_TOKEN as SHELL_RC_NUMERIC_OBSERVED,
+    NUMERIC_REJECTED_TOKEN as SHELL_RC_NUMERIC_REJECTED,
+    OBJECTIVE_ID as SHELL_RC_OBJECTIVE,
     SEQUENCE_ID as SHELL_RC_SEQUENCE,
-    ControlledShellRcFixture,
+    STAGING_NAME as SHELL_RC_STAGING_NAME,
+    SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED,
+    ShellRcRouteHalt,
+    account_cold_baseline,
     require_shell_rc_binding,
     require_shell_rc_grant,
-    run_controlled_shell_rc_diagnostic,
+    run_shell_rc_shell_route,
 )
 from atestframework.adapt.amigent.environment_qualification import (
     MEMORY_SAFETY_MARGIN_BYTES,
@@ -273,7 +279,12 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     reclamation_diagnostic_active: bool = False
     shell_rc_diagnostic_contract: bool = True
     shell_rc_diagnostic_active: bool = False
-    controlled_shell_rc_fixture: ControlledShellRcFixture | None = None
+    shell_rc_execute_free_bytes: int | None = None
+    shell_rc_cleanup_names: list[str] | None = None
+    shell_rc_cleanup_list_error: str | None = None
+    shell_rc_screen_health: dict[str, Any] | None = None
+    last_shell_rc_reclamation: dict[str, Any] | None = None
+    last_shell_rc_route: dict[str, Any] | None = None
     diagnostic: ReclamationDiagnosticRecorder | None = None
     diagnostic_artefacts: list[dict[str, Any]] = field(default_factory=list)
     diagnostic_routes: list[dict[str, Any]] = field(default_factory=list)
@@ -588,10 +599,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                         self._require_qualified_echo_admission()
 
     def _bind_shell_rc_scope(self, execute_ops: tuple[Operation, ...]) -> None:
-        """Admit the three-case ``$RC`` sequence under its preparation grant.
+        """Admit the three-case ``$RC`` sequence under an active grant.
 
-        The binding does not enable channel contact. ``execute`` still requires
-        a controlled fixture or refuses.
+        An inactive preparation grant is refused. Opening an AmiGent channel
+        stays refused while the live-channel switch is off. A controlled
+        transport uses the same route without that channel.
         """
         receipt = self.last_session_receipt
         if receipt is None:
@@ -632,6 +644,13 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             raise TargetAdmissionError(
                 "diagnose_shell_return_code sequence is not the admitted "
                 "three-case sequence"
+            )
+        if (
+            self.controlled_transport is None
+            and SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED is not True
+        ):
+            raise TargetAdmissionError(
+                "native Shell return-code diagnostic live channel is not authorised"
             )
         self.shell_rc_diagnostic_active = True
         self.lifecycle_objective_id = receipt.objective_grant.objective_id
@@ -901,6 +920,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         # controlled transport's sysinfo so a live Stage 3 reading can be sealed.
         needs_live_reading = (
             self.authorised_objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
+            or self.authorised_objective_id == SHELL_RC_OBJECTIVE
             or self.qualified_environment_admission is not None
             or self.qualification_plan is not None
         )
@@ -1973,6 +1993,138 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             except Exception:  # noqa: BLE001
                 pass
 
+    def _run_shell_rc_route(self) -> dict[str, Any]:
+        """Run the three-case route on the admitted channel helpers.
+
+        A controlled transport and a live AmiGent channel both call
+        ``run_shell_rc_shell_route``. The live channel is reached only when
+        that switch is enabled; preparation leaves it disabled.
+        """
+        if self.controlled_transport is not None:
+            helpers = self._bind_channel_helpers()
+            screen = helpers["screen"]
+            tasks_fn = getattr(self.controlled_transport, "tasks", None)
+            poll = getattr(self.controlled_transport, "poll_seconds", 4.0)
+            settle = getattr(self.controlled_transport, "shell_settle_seconds", 0.5)
+
+            def tasks() -> list[str]:
+                if not callable(tasks_fn):
+                    raise AdapterError(
+                        "controlled transport tasks() is required for the "
+                        "shell return-code diagnostic"
+                    )
+                rows = tasks_fn()
+                if not isinstance(rows, list):
+                    raise AdapterError(
+                        "controlled transport tasks() did not return a list"
+                    )
+                return [str(row) for row in rows]
+
+            get_bytes = helpers.get("get_bytes")
+            if not callable(get_bytes):
+                raise AdapterError(
+                    "controlled transport get_bytes() is required to retain "
+                    "shell return-code captures"
+                )
+            try:
+                return run_shell_rc_shell_route(
+                    list_dir=helpers["list_dir"],
+                    mkdir=helpers["mkdir"],
+                    put_bytes=helpers["put_bytes"],
+                    get_bytes=get_bytes,
+                    delete=helpers["delete"],
+                    ui_tree=screen.ui_tree,
+                    screen_text=helpers["screen_text"],
+                    type_text=screen.type_text,
+                    key=screen.press,
+                    menu_select=getattr(screen, "menu_select", None),
+                    click=getattr(screen, "click", None),
+                    tasks=tasks,
+                    observe_screen_health=observe_screen_health,
+                    poll_seconds=float(poll),
+                    settle_after_return=float(settle),
+                    observation_kind="simulated_controlled_transport",
+                )
+            except ShellRcRouteHalt as exc:
+                raise AdapterError(str(exc)) from exc
+            finally:
+                closer = getattr(screen, "close", None)
+                if callable(closer):
+                    try:
+                        closer()
+                    except Exception:  # noqa: BLE001
+                        pass
+
+        helpers = self._bind_channel_helpers()
+        screen = helpers["screen"]
+        tools = self._screen_tools(screen)
+        get_bytes = helpers.get("get_bytes")
+        if not callable(get_bytes):
+            raise AdapterError("live channel get_bytes() is required")
+        try:
+            return run_shell_rc_shell_route(
+                list_dir=helpers["list_dir"],
+                mkdir=helpers["mkdir"],
+                put_bytes=helpers["put_bytes"],
+                get_bytes=get_bytes,
+                delete=helpers["delete"],
+                ui_tree=screen.ui_tree,
+                screen_text=helpers["screen_text"],
+                type_text=screen.type_text,
+                key=screen.press,
+                menu_select=tools["menu_select"],
+                click=screen.click,
+                tasks=tools["tasks"],
+                observe_screen_health=observe_screen_health,
+                poll_seconds=60.0,
+                settle_after_return=0.5,
+                observation_kind="live_channel",
+            )
+        except ShellRcRouteHalt as exc:
+            raise AdapterError(str(exc)) from exc
+        finally:
+            try:
+                screen.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _retain_shell_rc_captures(self, route: dict[str, Any]) -> None:
+        """Retain the bytes ``get_bytes`` returned for each capture file."""
+        binding = self._binding_dict(VerificationStage.EXECUTE.value)
+        names = route.get("post_route_ram_names")
+        listed = list(names) if isinstance(names, list) else []
+        still = (
+            [f"RAM:{SHELL_RC_STAGING_NAME}"]
+            if SHELL_RC_STAGING_NAME in set(listed)
+            else []
+        )
+        owned = list(route.get("owned_files") or [])
+        record = self.artefact_store.retain(
+            domain="filesystem",
+            payload={
+                "binding": binding,
+                "raw": {
+                    "event": "shell_rc_capture",
+                    "captures": route.get("captures") or {},
+                    "cases": route.get("cases") or [],
+                    "commands_typed": list(route.get("commands_typed") or []),
+                    "steps": list(route.get("steps") or []),
+                    "post_route_ram_names": listed,
+                    "owned_files": owned,
+                    "observed_at": _utc_now(),
+                },
+                "semantic": {
+                    "diagnostic_only": True,
+                    "acceptance_result": False,
+                    "numeric": route.get("numeric"),
+                    "owned_paths": owned,
+                    "still_present": still,
+                },
+            },
+        )
+        route["artefact_id"] = record.artefact_id
+        route["content_digest"] = record.content_digest
+
     def execute(
         self, ops: tuple[Operation, ...], *, max_scratch_bytes: int
     ) -> dict[str, Any]:
@@ -1981,35 +2133,39 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 raise AdapterError(
                     "diagnose_shell_return_code is not admitted for this session"
                 )
-            fixture = self.controlled_shell_rc_fixture
-            if fixture is None:
+            if (
+                self.controlled_transport is None
+                and SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED is not True
+            ):
                 raise AdapterError(
-                    "native Shell return-code diagnostic contact is not authorised"
+                    "native Shell return-code diagnostic live channel is not authorised"
                 )
-            receipt = self.last_session_receipt
-            if receipt is None:
-                raise AdapterError(
-                    "diagnose_shell_return_code requires a live ManagedSession "
-                    "admission receipt"
-                )
-            result = run_controlled_shell_rc_diagnostic(
-                receipt.objective_grant,
-                fixture,
-                machine_id=self.expected_machine_id,
-                session_id=receipt.session_id,
-                binding_genuine=True,
+            route = self._run_shell_rc_route()
+            self.last_shell_rc_route = route
+            self._retain_shell_rc_captures(route)
+            snap = self.read_resources()
+            self.shell_rc_execute_free_bytes = snap.free_bytes
+            self.shell_rc_screen_health = (
+                dict(route.get("screen_health"))
+                if isinstance(route.get("screen_health"), dict)
+                else None
             )
             self.last_executed_command = SHELL_RC_SEQUENCE
             self.last_rc = None
-            self.last_output = ""
+            token = (
+                SHELL_RC_NUMERIC_OBSERVED
+                if route.get("numeric") == "OBSERVED"
+                else SHELL_RC_NUMERIC_REJECTED
+            )
+            self.last_output = token
             return {
                 "phase": "execute",
-                "output": "",
+                "output": token,
                 "rc": None,
                 "paths": sorted(self.paths),
                 "owned_paths": sorted(self.owned_paths),
                 "free_bytes": self.free_bytes,
-                "shell_rc_diagnostic": result,
+                "shell_rc_diagnostic": route,
             }
         if (
             len(ops) == 1
@@ -2478,6 +2634,21 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                         )
                     if diag is not None:
                         diag.light("K3_after_parent_release")
+            if self.shell_rc_diagnostic_active:
+                try:
+                    listed = helpers["list_dir"]("RAM:")
+                except Exception as exc:  # noqa: BLE001
+                    self.shell_rc_cleanup_names = None
+                    self.shell_rc_cleanup_list_error = str(exc)
+                else:
+                    names: list[str] = []
+                    if isinstance(listed, list):
+                        for entry in listed:
+                            raw = entry.get("name") if isinstance(entry, dict) else entry
+                            name = str(raw).strip().strip("/").split("/")[-1].lower()
+                            if name:
+                                names.append(name)
+                    self.shell_rc_cleanup_names = names
         out: dict[str, Any] = {"phase": "cleanup"}
         if diag is not None:
             diag.full("K4_final_observation")
@@ -2798,6 +2969,21 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 "workspace ownership unestablished after failed creation: "
                 f"{self.workspace_ownership_unestablished}"
             )
+        if self.shell_rc_diagnostic_active:
+            names = self.shell_rc_cleanup_names
+            if names is None:
+                details.append("shell return-code staging was not listed after cleanup")
+            elif SHELL_RC_STAGING_NAME in names:
+                details.append("owned shell return-code staging remains after cleanup")
+            if self.shell_rc_execute_free_bytes is not None:
+                self.last_shell_rc_reclamation = account_cold_baseline(
+                    cold_stage3_free_bytes=baseline.free_bytes,
+                    execute_free_bytes=self.shell_rc_execute_free_bytes,
+                    cleanup_free_bytes=self.free_bytes,
+                )
+            health = self.shell_rc_screen_health
+            if isinstance(health, dict) and health.get("healthy") is not True:
+                details.append("final screen health observation was not healthy")
         if self.qualification_plan == "Q-amigaos31-a4000-workbench-newshell":
             profile = self.qualification_profile_assessment
             if not isinstance(profile, dict) or profile.get("verdict") != "ACCEPT":
