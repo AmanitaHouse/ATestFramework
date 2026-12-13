@@ -403,12 +403,13 @@
     },
     {
       "path": "observations/post-taint-prelaunch.json",
-      "sha256": "31a76d456bd800e2655f9db2750bbc57c9ba4601d2e5cc9fd85fc71fc195c668",
-      "size": 272,
+      "sha256": "b7cbf8be76b6ef22808f0fc0f48496c8864ede50b6b4c76c2fd5edddfba1c49e",
+      "size": 350,
       "sources": [
         {
           "kind": "derived",
-          "path": ".atestframework/host-state/independent-disposable/echo-live/post-taint-prelaunch.txt"
+          "path": ".atestframework/host-state/independent-disposable/echo-live/post-taint-prelaunch.txt",
+          "note": "stdout retained; exit_code is the process exit code; objective_id is the verify-prelaunch binding"
         }
       ]
     }

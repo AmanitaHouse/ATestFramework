@@ -71,9 +71,9 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 >
 > **Status note (2026-12-13):** Offline common Echo disposable lifecycle
 > integration merged in Pull Request #62 (squash `dcf6de7`, tree `6f8ad3e4`).
-> One authorised disposable live validation on `amigaos31-a4000-echo-1` returned
-> `REJECTED` at qualification `Q1I`, with no Echo contact and the target left
-> `TAINTED`
+> One authorised disposable live validation on `amigaos31-a4000-echo-1` is
+> closed `REJECTED` at qualification `Q1I`. Echo was not contacted. The target
+> remains `TAINTED`. The live budget is exhausted
 > ([`discovery/common-echo-disposable-live-validation.md`](discovery/common-echo-disposable-live-validation.md)).
 > No retry, replacement target, physical contact or release publication.
 
@@ -678,9 +678,9 @@ investigation; genuine physical Echo BLOCKED):**
 - Tolerance remains **64**. Do not assume ADR-0015 applies to ApolloOS.
 
 **Remaining in Phase 5:**
-- The one authorised `COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION` attempt returned
-  `REJECTED` (qualification halted at `Q1I`; Echo not executed; target
-  `TAINTED`; no retry) and is awaiting independent review. Physical Echo
+- `COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION` is closed `REJECTED`.
+  Qualification halted at `Q1I`; Echo was not executed; `amigaos31-a4000-echo-1`
+  remains `TAINTED`; the one-target budget is exhausted. Physical Echo
   execution, formal Sort acceptance and FreeArgs validation remain
   outstanding. Isolated-guest onboarding stays
   deferred (upstream ApolloExplorer PR #15 stays with its maintainers).

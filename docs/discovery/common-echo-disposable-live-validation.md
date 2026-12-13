@@ -1,10 +1,11 @@
 # `COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION`
 
-> **Status:** Executed once under ADR-0012 and returned for independent review.
-> Acceptance verdict: **`REJECTED`**. Qualification halted at `Q1I`. The
-> resident Echo application was not contacted. The target is **`TAINTED`**.
-> Teardown is **`COMPLETED_TEARDOWN_VERIFIED`**. This is not a functional pass
-> and it is not `DEFECT_DETECTION_DEMONSTRATED`.
+> **Status:** **Closed** (2026-12-13). The one authorised attempt is complete.
+> Verdict: **`REJECTED`**. The live budget is exhausted. Qualification halted
+> at `Q1I`. The resident Echo application was not contacted. Target
+> `amigaos31-a4000-echo-1` remains **`TAINTED`**. Teardown is
+> **`COMPLETED_TEARDOWN_VERIFIED`**. Application functional acceptance and
+> application reclamation-defect detection were not demonstrated.
 >
 > **Execution revision:** `dcf6de771418beca8c9560f9d675210cafc9ea04`
 > (tree `6f8ad3e4a70b53174b170ef3be9ef9a8c2117bcd`), the squash merge of
@@ -40,9 +41,10 @@ replacement target. No physical target contact.
 The grant's only application command is `Echo ATEST_ORACLE_OK`. `NewShell` and
 `C:Avail` are qualification commands for that plan. Tolerance remains 64 bytes.
 The provisioner copied 363 files from the clean Commodore source and refused a
-source that contains disk `C/Echo`. The cloned `DH0/C/Echo` was absent before
-the workload and was still absent after teardown. No substitute `C:Echo` was
-installed.
+source that contains disk `C/Echo`. Absence of `DH0/C/Echo` on the clone is a
+host-backed directory observation of that path, taken before the workload and
+again after teardown. It is not a completed live AmigaDOS listing. No
+substitute `C:Echo` was installed.
 
 ## 2. Preflight
 
@@ -77,16 +79,41 @@ application phase:
 | Retained | 1,040 | 232 | 1,272 |
 | Reference signature | 1,040 | 320 | 1,360 |
 
-Zero-retention is false. Fast retained `232` differs from the reference `320`
-by 88 bytes, and total retained `1,272` differs from `1,360` by 88 bytes. The
-profile records `reference_signature_is_reclaim_allowance=false`. The
-initialisation verdict is `REJECT`.
+Zero-retention is false. The profile records
+`reference_signature_is_reclaim_allowance=false`. The prescribed initialisation
+boundary is `E1_observation_only` to `Q1I_after`. That retained interval is
+Chip `1,040`, Fast `232`, total `1,272`, so the initialisation verdict remains
+`REJECT`. This reconciliation does not assign the intervals to a common
+allocation owner, and it does not treat the arithmetic as a demonstrated cause.
+
+The retained timeline in `08_cleanup.json`, using free-memory subtraction
+(earlier reading minus later reading), is:
+
+| Label | Chip free | Fast free | Total free |
+| --- | ---: | ---: | ---: |
+| `P0_after_baseline` (Stage 3 / P0) | 2,027,528 | 7,528,872 | 9,556,400 |
+| `E1_observation_only` | 2,027,528 | 7,528,808 | 9,556,336 |
+| `Q1I_after` | 2,026,488 | 7,528,576 | 9,555,064 |
+| `K4_final_observation` | 2,026,488 | 7,528,552 | 9,555,040 |
+
+| Interval | Chip | Fast | Total |
+| --- | ---: | ---: | ---: |
+| P0 to E1 | 0 | 64 | 64 |
+| E1 to `Q1I_after` | 1,040 | 232 | 1,272 |
+| `Q1I_after` to K4 | 0 | 24 | 24 |
+| P0 to K4 | 1,040 | 320 | 1,360 |
+
+The 64-byte Fast drop from P0 to E1 is the reading already present at
+`P1_settling#2` and held through E1. Adding the three successive intervals
+gives Chip `1,040`, Fast `320` and total `1,360`, the same figures as P0 to K4.
+That final cold-to-cleanup retention equals the historical reference signature.
+It does not replace the prescribed E1 to `Q1I_after` measurement. P0 and K4 are
+not substituted for that boundary.
 
 The qualification stability record has an empty cycle list, reason
 `missing readings`, and verdict `INCOMPLETE`. Its overall qualification verdict
-is `REJECT`. The independent cold-start comparison remains separate: cold
-Chip `2,027,528`, Fast `7,528,872`, total `9,556,400`; delta Chip `-1,040`,
-Fast `-320`, total `-1,360`; verdict `REJECT`.
+is `REJECT`. The independent cold-start comparison uses the P0 reading and the
+K4 reading: delta Chip `-1,040`, Fast `-320`, total `-1,360`; verdict `REJECT`.
 
 The run result is functional `NOT_EXECUTED`, infrastructure `SETUP_FAILED`,
 cleanup `CLEANUP_FAILED`. The consumer halt reason is `qualification did not
@@ -94,16 +121,30 @@ pass; application phase not contacted`. No application-ready baseline was
 sealed and `Echo ATEST_ORACLE_OK` was not executed. No separate Echo process is
 claimed.
 
-Cleanup verification failed because a fresh post-cleanup memory observation is
-missing. The authoritative disposition is `TAINTED`, taint run
-`0277f5b2-6da1-4996-8e60-32b85c3db8c5`, reason `cleanup verification failed`.
+`K4_final_observation` is present, with the free-memory reading in the table
+above. The profile text `fresh post-cleanup memory observation is missing` is
+the existing combined diagnostic. It is emitted when the K4 reading is absent
+or when the last required qualification-cycle reading is absent. On this run
+the K4 reading is present and `Q2C5_after` is absent, so the missing input is
+the final qualification-cycle comparison reading. The original runner result,
+profile verdict, retained artefacts and `TAINTED` disposition are unchanged.
+The taint run is `0277f5b2-6da1-4996-8e60-32b85c3db8c5` and the recorded reason
+is `cleanup verification failed`.
 
 ## 4. Post-taint refusal and teardown
 
-After the session ended, host-side `verify-prelaunch` refused without launching
-an emulator:
+After the session ended, host-side `verify-prelaunch` for target
+`amigaos31-a4000-echo-1` and objective
+`COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION` exited `1` and did not launch an
+emulator. The retained stdout is:
 
-`pre-launch admission refused for 'amigaos31-a4000-echo-1': target amigaos31-a4000-echo-1 blocked by authoritative disposition TAINTED: cleanup verification failed`
+```json
+{
+  "status": "refused",
+  "target": "amigaos31-a4000-echo-1",
+  "reason": "pre-launch admission refused for 'amigaos31-a4000-echo-1': target amigaos31-a4000-echo-1 blocked by authoritative disposition TAINTED: cleanup verification failed"
+}
+```
 
 The managed-session teardown report is verified. Process `53468` and its
 descendants are gone, `127.0.0.1:16823` was released, `TeardownReport.verified`
