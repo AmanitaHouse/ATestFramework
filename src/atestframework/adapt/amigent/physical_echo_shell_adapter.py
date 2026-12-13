@@ -77,6 +77,15 @@ class PhysicalEchoShellAdapter:
     # Sealed portable Echo physical binding. Non-loopback real contact requires
     # a binding that resolves independently from existing physical stores.
     portable_echo_binding: object | None = None
+    # ADR-0016 session contract. Presence does not enable real contact.
+    confined_echo_authorisation: object | None = None
+    confined_approval_status: str = "claimed"
+    confined_elapsed_s: float = 0.0
+    controlled_observations: dict[str, Any] | None = None
+    return_code_capture: Any | None = None
+    # Opt-in for the production lifecycle definition. The formal oracle path
+    # leaves this false.
+    application_lifecycle_contract: bool = False
     # Offline simulated execution seal — structurally separate from real
     # physical_contact_allowed. Controlled transports alone never admit contact.
     offline_simulated_execution: object | None = None
@@ -204,9 +213,57 @@ class PhysicalEchoShellAdapter:
             fictional=False,
         )
 
+    def _refuse_inadmissible_authority(self) -> None:
+        """Stop further transmissions when the bound contract is not live."""
+        auth = self.confined_echo_authorisation
+        if auth is None:
+            return
+        from atestframework.adapt.amigent.confined_echo_contract import (
+            transmission_allowed,
+        )
+
+        allowed, reason = transmission_allowed(
+            self.confined_approval_status,
+            phase="during_execution",
+            elapsed_s=float(self.confined_elapsed_s),
+            operation_limit_s=float(auth.baseline_operation_s),
+        )
+        if not allowed:
+            raise AdapterError(reason)
+
+    def _enforce_confined_admitted_transport(self) -> None:
+        """Check target, endpoint and TLS on the transport about to be used.
+
+        Adapter construction and the provider-launch consume marker do not
+        satisfy this check. A missing peer identity is a refusal.
+        """
+        auth = self.confined_echo_authorisation
+        if auth is None:
+            return
+        endpoint = f"{self.host}:{int(self.port)}"
+        if endpoint != auth.network_endpoint:
+            raise AdapterError(
+                f"admitted endpoint {endpoint!r} is not the authorised endpoint "
+                f"{auth.network_endpoint!r}"
+            )
+        if (
+            self.expected_machine_id
+            and self.expected_machine_id != auth.framework_target_id
+        ):
+            raise AdapterError(
+                "admitted target does not match the authorised physical target"
+            )
+        if self.tls_peer_identity != auth.tls_certificate_fingerprint:
+            raise AdapterError(
+                "TLS peer identity on the admitted transport does not match "
+                "the authorised fingerprint"
+            )
+
     def read_resources(self) -> ResourceSnapshot:
         """Measure free memory via AmiGent sysinfo; fail closed if unverified."""
+        self._refuse_inadmissible_authority()
         self._require_contact_admission()
+        self._enforce_confined_admitted_transport()
         self._contact_count += 1
         if self.controlled_transport is not None:
             self._transport_transmissions += 1
@@ -293,6 +350,112 @@ class PhysicalEchoShellAdapter:
             return str(data.get("run_id") or "")
         return ""
 
+    def seal_lifecycle_authorisation(self, defn: Any, *, target_id: str) -> Any:
+        """Seal lifecycle authority from the bound session contract only."""
+        from atestframework.adapt.amigent.confined_echo_contract import (
+            APPLICATION_COMMAND,
+            CONFINED_ECHO_CLASS,
+        )
+        from atestframework.lifecycle.application_lifecycle import (
+            ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+            seal_lifecycle_objective_authorisation,
+        )
+        from atestframework.model.digest import test_specification_digest
+
+        auth = self.confined_echo_authorisation
+        if auth is None or getattr(auth, "operation_class", "") != CONFINED_ECHO_CLASS:
+            raise PermissionError(
+                "confined Echo lifecycle seal requires the bound session contract"
+            )
+        if test_specification_digest(defn) != auth.lifecycle_definition_digest:
+            raise PermissionError(
+                "lifecycle definition digest does not match the session contract"
+            )
+        if defn.id != "physical.confined_echo_oracle":
+            raise PermissionError("lifecycle test id is not the confined Echo definition")
+        return seal_lifecycle_objective_authorisation(
+            objective_id=auth.objective_id,
+            target_id=target_id,
+            session_id=auth.session_id,
+            test_id=defn.id,
+            permitted_execute=(
+                {
+                    "op": "observe_application_lifecycle",
+                    "args": {"command": APPLICATION_COMMAND},
+                },
+            ),
+            max_reclaim_tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+            fictional=True,
+        )
+
+    def _execute_confined_lifecycle(self, op: Operation) -> dict[str, Any]:
+        from atestframework.adapt.amigent.confined_echo_contract import (
+            APPLICATION_COMMAND,
+            APPROVED_STAGING_SCRIPT,
+            assess_return_code_capture,
+            health_issues,
+            shell_readiness_issues,
+            staging_absence_issues,
+        )
+        from atestframework.amiga_dos_oracle import normalise_amiga_dos_stdout
+
+        auth = self.confined_echo_authorisation
+        if auth is None:
+            raise AdapterError(
+                "observe_application_lifecycle requires the bound confined Echo contract"
+            )
+        command = str(op.args.get("command") or "")
+        if command != APPLICATION_COMMAND:
+            raise AdapterError(f"unauthorised command {command!r}")
+        self._refuse_inadmissible_authority()
+        self._require_contact_admission()
+        self._enforce_confined_admitted_transport()
+        observations = self.controlled_observations
+        if not isinstance(observations, dict):
+            raise AdapterError("BLOCKED: production observations are unavailable")
+        if observations.get("script_text") != APPROVED_STAGING_SCRIPT:
+            raise AdapterError(
+                "approved staging script content was not presented"
+            )
+        shell_problems = shell_readiness_issues(observations.get("shell"))
+        if shell_problems:
+            raise AdapterError("; ".join(shell_problems))
+        before = staging_absence_issues(
+            observations.get("ram_before"), name="before-staging"
+        )
+        if before:
+            raise AdapterError("; ".join(before))
+        problems = health_issues(observations.get("health"))
+        if problems:
+            raise AdapterError("; ".join(problems))
+        stdout_raw = observations.get("stdout")
+        if not isinstance(stdout_raw, str):
+            raise AdapterError("BLOCKED: command stdout was not captured")
+        capture = assess_return_code_capture(observations.get("return_code"))
+        self.return_code_capture = capture
+        self.last_output = normalise_amiga_dos_stdout(stdout_raw)
+        # A WARN-class or missing capture stays unset. An observed integer,
+        # including a non-zero code, is recorded as that integer.
+        self.last_rc = capture.value if capture.status == "OBSERVED" else None
+        self.last_route = None
+        return {
+            "phase": "execute",
+            "output": self.last_output,
+            "rc": self.last_rc,
+            "return_code_capture": {
+                "status": capture.status,
+                "value": capture.value,
+                "reason": capture.reason,
+            },
+            "shell_observation": dict(observations.get("shell") or {}),
+            "application_lifecycle": {
+                "return_code_capture": capture.status,
+                "notes": capture.reason,
+            },
+            "paths": sorted(self.paths),
+            "owned_paths": sorted(self.owned_paths),
+        }
+
     def prepare(self, ops: tuple[Operation, ...], *, max_scratch_bytes: int) -> dict[str, Any]:
         if ops:
             raise AdapterError("physical echo adapter refuses prepare ops")
@@ -308,6 +471,8 @@ class PhysicalEchoShellAdapter:
         if max_scratch_bytes < 4096:
             raise AdapterError("max_scratch_bytes too small for Shell-route staging")
 
+        if op_name == "observe_application_lifecycle":
+            return self._execute_confined_lifecycle(ops[0])
         if op_name == "observe_amiga_dos_command":
             command = str(ops[0].args.get("command", ""))
             require_admitted_oracle_command(command)
@@ -527,7 +692,36 @@ class PhysicalEchoShellAdapter:
             window_or_command_completion_only=True,
         )
 
-    def verify_cleanup(self, baseline: BaselineSnapshot) -> tuple[bool, list[str]]:
+    def verify_cleanup(self, baseline: BaselineSnapshot, **_extra: Any) -> tuple[bool, list[str]]:
+        if self.confined_echo_authorisation is not None:
+            from atestframework.adapt.amigent.confined_echo_contract import (
+                staging_absence_issues,
+            )
+            from atestframework.lifecycle.application_lifecycle import (
+                ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+            )
+
+            observations = self.controlled_observations
+            listing = (
+                observations.get("ram_after")
+                if isinstance(observations, dict)
+                else None
+            )
+            absent = staging_absence_issues(listing, name="after-cleanup")
+            if absent:
+                return False, absent
+            final = None
+            if isinstance(observations, dict):
+                final = observations.get("final_free_bytes")
+            if type(final) is not int:
+                return False, ["BLOCKED: final resource measurement missing"]
+            delta = abs(int(final) - int(baseline.free_bytes))
+            if delta > ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES:
+                return False, [
+                    f"reclaim delta {delta} exceeds "
+                    f"{ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES}"
+                ]
+            return True, ["confined Echo staging enumeration and reclaim verified"]
         # DisposableLifecycleAdapter overrides with real reclaim verification.
         # Physical confined Echo derives acceptance from retained observations.
         from atestframework.portable_echo_compatibility import (

@@ -56,10 +56,11 @@ PROPOSED_CONFINED_ECHO_OPERATION = "confined_echo_oracle"
 # contact-boundary implementation. Do not flip this flag as a shortcut.
 CONFINED_ECHO_REAL_CONTACT_ENABLED = False
 ECHO_EXECUTION_CONTRACT_GAP = (
-    "existing physical_authorisation PERMITTED_OPERATIONS admits only "
-    f"{sorted(PERMITTED_OPERATIONS)}; formal_observation currently authorises "
-    "amiga_list, not confined Echo. A separately ratified confined Echo "
-    "execution contract is required before genuine physical contact authority"
+    "ADR-0016 ratifies confined_echo_oracle as contract design only; "
+    "CONFINED_ECHO_REAL_CONTACT_ENABLED is false; "
+    f"PERMITTED_OPERATIONS={sorted(PERMITTED_OPERATIONS)}; "
+    "membership does not enable non-loopback contact. formal_observation "
+    "remains amiga_list only"
 )
 _BINDING_SEAL = object()
 _OFFLINE_SIM_SEAL = object()

@@ -1394,6 +1394,8 @@ class LifecycleRunner:
             "oracle_detail",
             "echo_route",
             "echo_capture",
+            "return_code_capture",
+            "shell_observation",
             "cases",
             "application_lifecycle",
             "adapter_declared_success",

@@ -1,0 +1,37 @@
+{
+  "id": "physical.confined_echo_oracle",
+  "description": "Production lifecycle definition for confined physical Echo. Distinct from the functional oracle specification. Requires lifecycle.application and Stage 8 verification. Does not treat a WARN-class file as the command return code.",
+  "environment": "workbench",
+  "required_capabilities": [
+    "lifecycle.application",
+    "obs.amiga_dos_command",
+    "sim.baseline",
+    "sim.cleanup"
+  ],
+  "resources": {
+    "min_free_bytes": 0,
+    "max_scratch_bytes": 4096
+  },
+  "safety": {
+    "write_scope": "ram_volatile",
+    "allow_unclassified_writes": false
+  },
+  "prepare": [],
+  "execute": [
+    {
+      "op": "observe_application_lifecycle",
+      "command": "C:Echo ATEST_ORACLE_OK"
+    }
+  ],
+  "assertions": [
+    {"kind": "output_equals", "value": "ATEST_ORACLE_OK"},
+    {"kind": "return_code_equals", "value": 0}
+  ],
+  "evidence": [
+    {"kind": "stdout"},
+    {"kind": "application_lifecycle"},
+    {"kind": "baseline"}
+  ],
+  "cleanup": [],
+  "cleanup_verify": []
+}

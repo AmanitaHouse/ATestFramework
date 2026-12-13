@@ -91,7 +91,10 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > Ratification does not enable contact, issuance or admission, and it does not
 > establish that the production observations are available. Exact command
 > return code zero is required. The WARN-class capture is not that return
-> code. Disposable Echo live acceptance remains outstanding.
+> code. The offline implementation records exact return-code capture as
+> **BLOCKED**. Live readiness remains **BLOCKED**. Contact stays refused
+> ([`discovery/physical-echo-execution-contract-implementation.md`](discovery/physical-echo-execution-contract-implementation.md)).
+> Disposable Echo live acceptance remains outstanding.
 
 ---
 

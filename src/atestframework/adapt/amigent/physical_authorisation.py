@@ -49,12 +49,18 @@ OperationClass = Literal[
     "bootstrap_discovery",
     "readonly_discovery",
     "formal_observation",
+    "confined_echo_execution",
     "supervised_session",
     "physical_intervention",
 ]
 PERMITTED_OPERATION = "amiga_baseline"  # legacy default for baseline contracts
 PERMITTED_OPERATIONS = frozenset(
-    {"amiga_baseline", "amiga_list", "amiga_screen_text"}
+    {
+        "amiga_baseline",
+        "amiga_list",
+        "amiga_screen_text",
+        "confined_echo_oracle",
+    }
 )
 SAFE_AUTH_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SAFE_SESSION = SAFE_AUTH_ID
@@ -67,8 +73,10 @@ AUTONOMOUS_DISCOVERY_CLASSES = frozenset({
 # Phase 3 formal observation: bounded autonomous execution of one approved,
 # digest-bound test specification (no continuous supervision).
 FORMAL_OBSERVATION_CLASS = "formal_observation"
+CONFINED_ECHO_CLASS = "confined_echo_execution"
 AUTONOMOUS_OPERATION_CLASSES = AUTONOMOUS_DISCOVERY_CLASSES | {
     FORMAL_OBSERVATION_CLASS,
+    CONFINED_ECHO_CLASS,
 }
 # Classes whose pre-operation evidence is ReadonlyDiscoveryPreEvidence.
 RETAINED_BASELINE_PRE_EVIDENCE_CLASSES = frozenset({
@@ -158,8 +166,13 @@ class SessionAuthorisation:
     # Simulated exercise of the physical launch path (loopback FakeAmiga only).
     path_verification: bool = False
     secret: str = field(default_factory=lambda: secrets.token_hex(16))
-    # formal_observation only: sha256 of the canonical approved test JSON.
+    # formal_observation or confined_echo_execution: sha256 of the canonical test.
     test_specification_digest: str = ""
+    # Included in the contract digest when set. A caller label outside this
+    # field is not authority.
+    objective_id: str = ""
+    # Production lifecycle definition, distinct from the functional workload.
+    lifecycle_definition_digest: str = ""
 
     def is_bootstrap_discovery(self) -> bool:
         return self.operation_class == "bootstrap_discovery"
@@ -193,6 +206,7 @@ class SessionAuthorisation:
             "bootstrap_discovery",
             "readonly_discovery",
             FORMAL_OBSERVATION_CLASS,
+            CONFINED_ECHO_CLASS,
             "supervised_session",
             "physical_intervention",
         }:
@@ -212,10 +226,20 @@ class SessionAuthorisation:
                     "formal_observation authorises only amiga_list "
                     f"(got {self.permitted_operation!r})"
                 )
+        elif self.operation_class == CONFINED_ECHO_CLASS:
+            self._validate_confined_echo_contract()
         elif self.test_specification_digest:
             raise PermissionError(
                 "test_specification_digest is bound only to formal_observation "
-                f"contracts (operation_class={self.operation_class!r})"
+                f"or confined_echo_execution contracts "
+                f"(operation_class={self.operation_class!r})"
+            )
+        elif self.lifecycle_definition_digest or (
+            self.objective_id and self.operation_class == CONFINED_ECHO_CLASS
+        ):
+            raise PermissionError(
+                "lifecycle_definition_digest is bound only to "
+                "confined_echo_execution"
             )
         # Freeze / normalise permitted_arguments for the selected operation.
         if self.permitted_operation == "amiga_baseline":
@@ -338,6 +362,50 @@ class SessionAuthorisation:
                     "refusing silent over-limit authorisation"
                 )
 
+    def _validate_confined_echo_contract(self) -> None:
+        from atestframework.adapt.amigent.confined_echo_contract import (
+            APPLICATION_COMMAND,
+            CONFINED_ECHO_OPERATION,
+            FUNCTIONAL_WORKLOAD_DIGEST,
+            PHYSICAL_CONFINED_ECHO_OBJECTIVE,
+            canonical_permitted_arguments,
+            lifecycle_definition_digest,
+        )
+
+        if self.permitted_operation != CONFINED_ECHO_OPERATION:
+            raise PermissionError(
+                "confined_echo_execution authorises only confined_echo_oracle "
+                f"(got {self.permitted_operation!r})"
+            )
+        if self.objective_id != PHYSICAL_CONFINED_ECHO_OBJECTIVE:
+            raise PermissionError(
+                "confined_echo_execution requires objective_id "
+                f"{PHYSICAL_CONFINED_ECHO_OBJECTIVE!r} inside the contract "
+                f"(got {self.objective_id!r})"
+            )
+        if self.test_specification_digest != FUNCTIONAL_WORKLOAD_DIGEST:
+            raise PermissionError(
+                "confined_echo_execution functional digest mismatch"
+            )
+        expected_lifecycle = lifecycle_definition_digest()
+        if self.lifecycle_definition_digest != expected_lifecycle:
+            raise PermissionError(
+                "confined_echo_execution lifecycle definition digest mismatch"
+            )
+        expected_args = canonical_permitted_arguments()
+        if dict(self.permitted_arguments) != expected_args:
+            raise PermissionError(
+                "confined_echo_execution permitted_arguments mismatch"
+            )
+        command = self.permitted_arguments.get("command")
+        if command != APPLICATION_COMMAND:
+            raise PermissionError(
+                f"confined Echo command {command!r} refused"
+            )
+        object.__setattr__(
+            self, "permitted_arguments", MappingProxyType(dict(expected_args))
+        )
+
     def contract_digest(self) -> str:
         payload = {
             "authorisation_id": self.authorisation_id,
@@ -373,6 +441,10 @@ class SessionAuthorisation:
         # Present only when bound, so historical contract digests are unchanged.
         if self.test_specification_digest:
             payload["test_specification_digest"] = self.test_specification_digest
+        if self.objective_id:
+            payload["objective_id"] = self.objective_id
+        if self.lifecycle_definition_digest:
+            payload["lifecycle_definition_digest"] = self.lifecycle_definition_digest
         blob = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         return hashlib.sha256(blob).hexdigest()
 
@@ -441,6 +513,10 @@ class SessionAuthorisation:
         }
         if self.test_specification_digest:
             out["test_specification_digest"] = self.test_specification_digest
+        if self.objective_id:
+            out["objective_id"] = self.objective_id
+        if self.lifecycle_definition_digest:
+            out["lifecycle_definition_digest"] = self.lifecycle_definition_digest
         return out
 
 
@@ -523,6 +599,8 @@ class AdmittedExecutionOwnership:
     dedicated_xdg_config_home: str
     approval_path: str
     test_specification_digest: str = ""
+    objective_id: str = ""
+    lifecycle_definition_digest: str = ""
     _seal: object = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -568,6 +646,11 @@ def validate_pre_operation_evidence_for_authorisation(
     - supervised / intervention → SessionVolatileRefresh (manual O7/O8)
     """
     root = Path(authoritative_root).resolve()
+    if authorisation.operation_class == CONFINED_ECHO_CLASS:
+        # The admitted session collects its own telemetry. This class does not
+        # demand a manual volatile refresh, and it does not treat a missing
+        # manual record as a successful observation.
+        return
     if authorisation.is_bootstrap_discovery():
         from atestframework.adapt.amigent.physical_preflight import (
             load_bootstrap_pre_telemetry,
@@ -1012,6 +1095,8 @@ def seal_admitted_execution_ownership(
         dedicated_xdg_config_home=xdg,
         approval_path=approval_file,
         test_specification_digest=authorisation.test_specification_digest,
+        objective_id=authorisation.objective_id,
+        lifecycle_definition_digest=authorisation.lifecycle_definition_digest,
         _seal=_ADMISSION_OWNERSHIP_SEAL,
     )
 
@@ -1065,6 +1150,17 @@ def verify_admitted_execution_ownership(
             "restricted physical launch refused: ownership "
             "test_specification_digest mismatch"
         )
+    if ownership.objective_id != authorisation.objective_id:
+        raise PermissionError(
+            "restricted physical launch refused: ownership objective_id mismatch"
+        )
+    if ownership.lifecycle_definition_digest != (
+        authorisation.lifecycle_definition_digest
+    ):
+        raise PermissionError(
+            "restricted physical launch refused: ownership "
+            "lifecycle_definition_digest mismatch"
+        )
     if Path(ownership.authoritative_root).resolve() != Path(
         authorisation.authoritative_root
     ).resolve():
@@ -1106,6 +1202,17 @@ def verify_admitted_execution_ownership(
     ):
         raise PermissionError(
             "restricted physical launch refused: claim test_specification_digest "
+            "mismatch"
+        )
+    if claim.get("objective_id", "") != authorisation.objective_id:
+        raise PermissionError(
+            "restricted physical launch refused: claim objective_id mismatch"
+        )
+    if claim.get("lifecycle_definition_digest", "") != (
+        authorisation.lifecycle_definition_digest
+    ):
+        raise PermissionError(
+            "restricted physical launch refused: claim lifecycle_definition_digest "
             "mismatch"
         )
 
@@ -1246,6 +1353,12 @@ def claim_authorisation_durably(
     }
     if authorisation.test_specification_digest:
         payload["test_specification_digest"] = authorisation.test_specification_digest
+    if authorisation.objective_id:
+        payload["objective_id"] = authorisation.objective_id
+    if authorisation.lifecycle_definition_digest:
+        payload["lifecycle_definition_digest"] = (
+            authorisation.lifecycle_definition_digest
+        )
     try:
         fd = os.open(str(claim_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError as e:
