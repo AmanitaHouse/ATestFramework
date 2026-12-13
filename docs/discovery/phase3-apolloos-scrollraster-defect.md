@@ -113,9 +113,64 @@ do not weaken the Autodocs oracle.
 | `newshell_endshell_unreclaimed_53208` | Known failing; **not** re-opened |
 | `gfx_scroll_raster_destroys_ink` | This candidate — negative-`dy` offscreen ScrollRaster |
 
-## 7. Suggested developer focus
+## 7. Developer handover (2026-12-13)
 
-`graphics.library` `ScrollRaster` blit path for **negative `dy`** on
-layer-less / offscreen bitmaps (copy then BPen fill). Positive `dy` and
-pure `dx` already match Autodocs on the same ApolloOS build. Compare with
-working `BltBitMap` path (`gfx_blit_*` suite cases PASS).
+Further measurement is deferred until a candidate `graphics.library` build
+is available. The public frozen tree now supplies a source hypothesis. It
+is not established that Kickstart 51.51 was built from that file.
+
+### Expected
+
+Autodocs `graphics.library/ScrollRaster`: bits move by `(dx,dy)` towards
+`(0,0)`. Positive `dy` moves content up. Negative `dy` moves content down.
+The vacated area is filled with `BPen`. A depth-1 marker at `(20,16)` inside
+rectangle `(0,0)-(39,23)` must be readable at `(20-dx,16-dy)` after the
+call, and `(20,16)` must read as pen 0. The exterior pixel `(50,28)` stays 1.
+
+### Observed
+
+On ApolloOS, offscreen depth-1, `dy < 0` clears the source and leaves the
+destination empty. Planar bit 0 agrees with `ReadPixel`. The exterior pixel
+stays 1.
+
+| dx | dy | Destination | ApolloOS offscreen | AmigaOS 3.1 offscreen |
+| --- | --- | --- | --- | --- |
+| +5 | 0 | (15,16) | pass | pass |
+| −5 | 0 | (25,16) | pass | pass |
+| 0 | +3 | (20,13) | pass | pass |
+| 0 | −3 | (20,19) | source 0, destination 0 | source 0, destination 1 |
+| −5 | −3 | (25,19) | source 0, destination 0 | source 0, destination 1 |
+| +5 | +3 | (15,13) | pass | pass |
+
+The same C source passes all 12 offscreen and window cases on AmigaOS 3.1.
+ApolloOS window `ReadPixel` does not round-trip on the 8-bit RTG bitmap;
+that is a separate observation. Host-RGB window scrolling was already
+recorded as passing.
+
+### Build and hardware
+
+| | ApolloOS | AmigaOS 3.1 |
+| --- | --- | --- |
+| Machine | V4-SA, 68080 | Disposable WinUAE A4000, 68040 |
+| System | Kickstart 51.51, Workbench 40.0, exec 51.3 | Kickstart 40.68 |
+| Binary | `scrollraster_repro`, `-m68080` | `scrollraster_repro_68020`, `-m68020` |
+| SHA-256 | `53a6fc9179943639a4222186084e839876c49fbbf37332e15fb1f2a138379580` | not the same binary |
+
+Reproducer: [`native/scrollraster-repro/`](../../native/scrollraster-repro/).
+
+### Hypothesis
+
+In the frozen ApolloOS tree, `rom/graphics/scrollraster.c` copies with
+`MoveRaster` and then `RectFill`s the vacated strip. For `dy < 0` that
+strip is the top of the rectangle. With this reproducer and `dy = -3`,
+the marker at y=16 is outside that strip, so the trailing fill does not
+explain a cleared source and an empty destination. The suspected fault is
+the downward `MoveRaster` on a layer-less bitmap. This is a hypothesis.
+`BltBitMap` catalogue cases already pass, which points away from a general
+blitter failure.
+
+No ScrollRaster issue was present before this handover. It is now
+[ApolloTeam-dev/ApolloOS#169](https://github.com/ApolloTeam-dev/ApolloOS/issues/169).
+Pull requests on that repository are disabled. NewShell
+`newshell_endshell_unreclaimed_53208` also has no issue there. It stays
+recorded and is not being retested or re-filed.
