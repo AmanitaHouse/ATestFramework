@@ -44,7 +44,16 @@ from atestframework.admit.disposable_registry import (
     normalise_loopback_host,
     verify_live_session_target_admission,
 )
-from atestframework.amiga_dos_oracle import ORACLE_COMMAND_ABSOLUTE
+from atestframework.amiga_dos_oracle import (
+    ADMITTED_ECHO_APPLICATION_TEST_ID,
+    COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE,
+    DISPOSABLE_ECHO_ROUTE_COMMAND,
+    ORACLE_COMMAND_ABSOLUTE,
+)
+from atestframework.qualification_plans import (
+    ADR0015_QUALIFICATION_PLAN,
+    plan_commands,
+)
 from atestframework.validate.validate import required_capabilities_for
 
 DEFAULT_LIFECYCLE_COMMAND = ORACLE_COMMAND_ABSOLUTE
@@ -163,26 +172,65 @@ def enforce_objective_grant_scope(
     _check_ops(getattr(defn, "prepare", ()), grant.permitted_prepare_ops, "prepare")
     _check_ops(getattr(defn, "execute", ()), grant.permitted_execute_ops, "execute")
     _check_ops(getattr(defn, "cleanup", ()), grant.permitted_cleanup_ops, "cleanup")
-    commands = set(grant.allowed_commands)
+    application_commands = set(grant.allowed_commands)
+    qualification_commands = set(grant.qualification_commands)
+    live_echo = oid == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
     for op in getattr(defn, "execute", ()) or ():
+        op_name = str(op.op).lower()
         cmd = op.args.get("command")
-        if cmd is None and str(op.op).lower() == "observe_application_lifecycle":
+        if cmd is None and op_name == "observe_application_lifecycle":
             cmd = DEFAULT_LIFECYCLE_COMMAND
-        if cmd is not None and str(cmd) not in commands:
+        if op_name == "observe_application_lifecycle":
+            if live_echo:
+                if getattr(defn, "id", None) != ADMITTED_ECHO_APPLICATION_TEST_ID:
+                    raise TargetAdmissionError(
+                        "application definition is not the admitted resident Echo "
+                        f"workload under objective {oid!r}"
+                    )
+                if str(cmd) != DISPOSABLE_ECHO_ROUTE_COMMAND:
+                    raise TargetAdmissionError(
+                        f"command {cmd!r} is not the admitted resident Echo "
+                        f"application under objective {oid!r}"
+                    )
+                if str(cmd) in qualification_commands:
+                    raise TargetAdmissionError(
+                        f"qualification command {cmd!r} is not an application "
+                        f"workload under objective {oid!r}"
+                    )
+            elif cmd is not None and str(cmd) not in application_commands:
+                raise TargetAdmissionError(
+                    f"command {cmd!r} is not permitted under objective {oid!r} "
+                    f"(allowed: {sorted(application_commands)})"
+                )
+        elif cmd is not None and str(cmd) not in application_commands:
             raise TargetAdmissionError(
                 f"command {cmd!r} is not permitted under objective {oid!r} "
-                f"(allowed: {sorted(commands)})"
+                f"(allowed: {sorted(application_commands)})"
             )
-        if str(op.op).lower() == "qualify_execution_environment":
-            from atestframework.qualification_plans import plan_commands
-
+        if op_name == "qualify_execution_environment":
+            plan = op.args.get("plan")
+            if live_echo and plan != ADR0015_QUALIFICATION_PLAN:
+                raise TargetAdmissionError(
+                    f"qualification plan {plan!r} is not the admitted ADR-0015 plan "
+                    f"{ADR0015_QUALIFICATION_PLAN!r} under objective {oid!r}"
+                )
+            if live_echo and qualification_commands != set(
+                plan_commands(ADR0015_QUALIFICATION_PLAN)
+            ):
+                raise TargetAdmissionError(
+                    "qualification commands are not bound to the admitted "
+                    f"ADR-0015 plan under objective {oid!r}"
+                )
+            universe = (
+                qualification_commands if qualification_commands else application_commands
+            )
             try:
-                missing = sorted(set(plan_commands(op.args.get("plan"))) - commands)
+                missing = sorted(set(plan_commands(plan)) - universe)
             except (TypeError, ValueError) as exc:
                 raise TargetAdmissionError(str(exc)) from exc
             if missing:
                 raise TargetAdmissionError(
-                    f"qualification plan {op.args.get('plan')!r} needs commands {missing} "
+                    f"qualification plan {plan!r} needs commands {missing} "
                     f"not permitted under objective {oid!r}"
                 )
 

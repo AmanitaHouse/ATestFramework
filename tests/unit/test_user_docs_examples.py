@@ -84,7 +84,7 @@ def test_install_instructions_match_the_installed_version():
         if ".dev" in atestframework.__version__:
             # During post-release development cycles, consumer quick-start remains pinned
             # to the latest published tag rather than referencing an unpublished .dev tag.
-            assert "@v0.1.0rc2\"" in readme_quick_start, readme_quick_start
+            assert "@v0.1.0rc3\"" in readme_quick_start, readme_quick_start
             assert f"@v{atestframework.__version__}\"" not in readme_quick_start
         else:
             # The package version may be set before its tag exists. The quick
@@ -92,7 +92,7 @@ def test_install_instructions_match_the_installed_version():
             # not published, instead of advertising a tag that does not exist.
             proposed = f"@v{atestframework.__version__}\""
             if proposed not in readme_quick_start:
-                assert "@v0.1.0rc2\"" in readme_quick_start, readme_quick_start
+                assert "@v0.1.0rc3\"" in readme_quick_start, readme_quick_start
                 assert "not published" in readme.lower()
             else:
                 assert proposed in readme_quick_start

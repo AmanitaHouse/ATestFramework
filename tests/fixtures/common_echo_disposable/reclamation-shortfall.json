@@ -1,0 +1,15 @@
+{
+  "observation_kind": "simulated_controlled_transport",
+  "live_target": false,
+  "functional": "FAIL",
+  "infrastructure": "COMPLETED",
+  "cleanup": "CLEANUP_FAILED",
+  "baseline_free_bytes": 8000000,
+  "final_free_bytes": 7999800,
+  "delta_bytes": 200,
+  "tolerance_bytes": 64,
+  "cleanup_verify": [
+    "free_bytes variation unexplained: final=7999800 baseline=8000000 delta=200 tolerance=64"
+  ],
+  "rejection_contains_distinct_readings": true
+}

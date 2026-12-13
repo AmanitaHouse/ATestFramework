@@ -48,6 +48,7 @@ from atestframework.admit.disposable_registry import (  # noqa: E402
 )
 from atestframework.amiga_dos_oracle import (  # noqa: E402
     AVAIL_COMMAND_ABSOLUTE,
+    COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE,
     ORACLE_COMMAND_ABSOLUTE,
 )
 
@@ -141,6 +142,15 @@ def objective_grant_scope(
     permit_environment_qualification: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     """Return capabilities, execute operations and commands for one objective."""
+    if objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE:
+        from atestframework.amiga_dos_oracle import DISPOSABLE_ECHO_ROUTE_COMMAND
+
+        # Application command only. Qualification commands are a separate binding.
+        return (
+            (*PERMITTED_DISPOSABLE_CAPABILITIES, ENVIRONMENT_QUALIFICATION_CAPABILITY),
+            ("observe_application_lifecycle", ENVIRONMENT_QUALIFICATION_OP),
+            (DISPOSABLE_ECHO_ROUTE_COMMAND,),
+        )
     if objective_id == MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY:
         from atestframework.amiga_dos_oracle import COPY_COMMAND_ABSOLUTE
 
@@ -199,6 +209,22 @@ def objective_grant_scope(
         execute_ops = (*execute_ops, ENVIRONMENT_QUALIFICATION_OP)
         allowed_commands = (*allowed_commands, *ENVIRONMENT_QUALIFICATION_COMMANDS)
     return capabilities, execute_ops, allowed_commands
+
+
+def objective_qualification_binding(objective_id: str) -> tuple[tuple[str, ...], str]:
+    """Return qualification-only commands and the admitted plan, if any.
+
+    Historical objectives keep an empty binding and continue to authorise plan
+    commands through ``allowed_commands``.
+    """
+    if objective_id != COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE:
+        return (), ""
+    from atestframework.qualification_plans import (
+        ADR0015_QUALIFICATION_PLAN,
+        plan_commands,
+    )
+
+    return plan_commands(ADR0015_QUALIFICATION_PLAN), ADR0015_QUALIFICATION_PLAN
 
 
 def _verify_clean_commodore_source(
@@ -404,6 +430,7 @@ def provision_target(
         permit_reclamation_diagnosis=permit_reclamation_diagnosis,
         permit_environment_qualification=permit_environment_qualification,
     )
+    qualification_commands, admitted_plan = objective_qualification_binding(objective_id)
     if target_root.exists():
         raise TargetAdmissionError(
             f"target_root already exists and will never be overwritten: {target_root}"
@@ -501,6 +528,8 @@ def provision_target(
         permitted_execute_ops=execute_ops,
         max_reclaim_tolerance_bytes=max_reclaim_tolerance_bytes,
         active=True,
+        qualification_commands=qualification_commands,
+        admitted_qualification_plan=admitted_plan,
     )
     registration = DisposableTargetRegistration(
         machine_id=machine_id,

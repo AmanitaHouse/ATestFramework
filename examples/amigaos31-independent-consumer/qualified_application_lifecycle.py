@@ -51,19 +51,23 @@ OBJECTIVE = "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION"
 MULTI_OBJECTIVE = "MULTI_APPLICATION_LIFECYCLE_VALIDATION"
 MULTI_OBJECTIVE_R2 = "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2"
 MULTI_OBJECTIVE_R3_COPY = "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY"
+ECHO_OBJECTIVE = "COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION"
 MULTI_OBJECTIVES = frozenset(
     {MULTI_OBJECTIVE, MULTI_OBJECTIVE_R2, MULTI_OBJECTIVE_R3_COPY}
 )
-SUPPORTED_OBJECTIVES = frozenset({OBJECTIVE, *MULTI_OBJECTIVES})
+SUPPORTED_OBJECTIVES = frozenset({OBJECTIVE, ECHO_OBJECTIVE, *MULTI_OBJECTIVES})
 PLAN = "Q-amigaos31-a4000-workbench-newshell"
 SCHEMA = "atestframework.qualified_application_lifecycle_invocation.v1"
 PREFLIGHT_SCHEMA = "atestframework.qualified_application_lifecycle_preflight.v1"
 DEFAULT_APPLICATION_SPEC = {
     OBJECTIVE: SPECS / "avail_lifecycle_pass.json",
+    ECHO_OBJECTIVE: SPECS / "echo_lifecycle_pass.json",
     MULTI_OBJECTIVE: SPECS / "sort_lifecycle_pass.json",
     MULTI_OBJECTIVE_R2: SPECS / "sort_lifecycle_pass.json",
     MULTI_OBJECTIVE_R3_COPY: SPECS / "copy_lifecycle_pass.json",
 }
+ECHO_WORKLOAD_ID = "consumer-amigaos31-echo-workload"
+AVAIL_WORKLOAD_ID = "consumer-amigaos31-qualified-avail-workload"
 QUALIFIED_ALLOWED_COMMANDS = frozenset(
     {
         "C:Echo ATEST_ORACLE_OK",
@@ -88,6 +92,11 @@ MULTI_ALLOWED_COMMANDS = frozenset(
         "NewShell FROM NIL:",
     }
 )
+# Resident Echo is the only application command. NewShell and C:Avail belong
+# to the qualification binding and are not application workloads.
+ECHO_ALLOWED_COMMANDS = frozenset({"Echo ATEST_ORACLE_OK"})
+ECHO_QUALIFICATION_COMMANDS = frozenset({"C:Avail", "NewShell"})
+ADMITTED_ECHO_TEST_ID = "amigaos31.indep.echo_lifecycle"
 # R3_COPY authorises sealed C:Copy only — Sort is excluded from the grant.
 MULTI_R3_COPY_ALLOWED_COMMANDS = frozenset(
     {
@@ -104,6 +113,8 @@ MULTI_R3_COPY_ALLOWED_COMMANDS = frozenset(
 
 
 def _allowed_commands_for_objective(objective_id: str) -> frozenset[str]:
+    if objective_id == ECHO_OBJECTIVE:
+        return ECHO_ALLOWED_COMMANDS
     if objective_id == MULTI_OBJECTIVE_R3_COPY:
         return MULTI_R3_COPY_ALLOWED_COMMANDS
     if objective_id in {MULTI_OBJECTIVE, MULTI_OBJECTIVE_R2}:
@@ -291,15 +302,19 @@ def _write_target_config(
     target: str,
     amigent: Path,
     qualified_admission: Path | None = None,
+    objective: str = OBJECTIVE,
 ) -> dict[str, Any]:
     options: dict[str, Any] = {"amigent_src": str(amigent.resolve())}
     if qualified_admission is not None:
         options["qualified_environment_admission_path"] = str(
             qualified_admission.resolve()
         )
+    workload_id = (
+        ECHO_WORKLOAD_ID if objective == ECHO_OBJECTIVE else AVAIL_WORKLOAD_ID
+    )
     config = {
         "adapter": "disposable_lifecycle",
-        "target_id": "consumer-amigaos31-qualified-avail-workload",
+        "target_id": workload_id,
         "registered_target": target,
         "adapter_options": options,
     }
@@ -307,7 +322,37 @@ def _write_target_config(
     return config
 
 
+def _echo_application_definition(path: Path) -> None:
+    """Refuse any application spec other than the admitted resident Echo definition."""
+    try:
+        spec = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"application spec is not the admitted Echo definition: {exc}") from exc
+    execute = spec.get("execute") if isinstance(spec, dict) else None
+    command = None
+    op_name = None
+    if isinstance(execute, list) and len(execute) == 1 and isinstance(execute[0], dict):
+        command = execute[0].get("command")
+        op_name = execute[0].get("op")
+    if (
+        not isinstance(spec, dict)
+        or spec.get("id") != ADMITTED_ECHO_TEST_ID
+        or op_name != "observe_application_lifecycle"
+        or command != "Echo ATEST_ORACLE_OK"
+    ):
+        raise SystemExit(
+            f"application spec {path} is not the admitted resident Echo definition "
+            f"for {ECHO_OBJECTIVE}"
+        )
+
+
 def _resolve_application_spec(objective: str, application_spec: str | None) -> Path:
+    if objective == ECHO_OBJECTIVE:
+        path = Path(application_spec) if application_spec else DEFAULT_APPLICATION_SPEC[ECHO_OBJECTIVE]
+        if not path.is_file():
+            raise SystemExit(f"application spec not found: {path}")
+        _echo_application_definition(path)
+        return path
     if application_spec:
         path = Path(application_spec)
         if not path.is_file():
@@ -365,11 +410,28 @@ def _cmd_inner(args: argparse.Namespace) -> int:
         )
         return 0
 
+    if args.objective == ECHO_OBJECTIVE:
+        try:
+            qdoc = json.loads(Path(args.qualification_spec).read_text(encoding="utf-8"))
+            q_execute = qdoc.get("execute") or [{}]
+            q_plan = q_execute[0].get("plan") if q_execute else None
+        except (OSError, ValueError, AttributeError, IndexError):
+            q_plan = None
+        if q_plan != PLAN:
+            report["halt_reason"] = (
+                f"qualification plan {q_plan!r} is not the admitted ADR-0015 plan {PLAN!r}"
+            )
+            (inv / "inner-session-report.json").write_text(
+                json.dumps(report, indent=2) + "\n", encoding="utf-8"
+            )
+            return 0
+
     qualification_cfg = inv / "qualification-target.json"
     _write_target_config(
         qualification_cfg,
         target=args.target,
         amigent=Path(args.amigent),
+        objective=args.objective,
     )
     q_proc = _run_atest(
         ["run", args.qualification_spec, "--target-config", str(qualification_cfg)],
@@ -460,6 +522,7 @@ def _cmd_inner(args: argparse.Namespace) -> int:
             target=args.target,
             amigent=Path(args.amigent),
             qualified_admission=admission_path,
+            objective=args.objective,
         )
         app_proc = _run_atest(
             [
@@ -525,6 +588,9 @@ def _preflight_template(path: Path) -> dict[str, Any]:
         "allowed_commands",
         "max_reclaim_tolerance_bytes",
     }
+    echo_fields = {"qualification_commands", "admitted_qualification_plan"}
+    if isinstance(value, dict) and value.get("objective_id") == ECHO_OBJECTIVE:
+        required = required | echo_fields
     if not isinstance(value, dict) or set(value) != required:
         raise ValueError(f"preflight template fields must be exactly {sorted(required)}")
     if value["schema"] != "atestframework.qualified_live_target_template.v1":
@@ -557,6 +623,13 @@ def _preflight_template(path: Path) -> dict[str, Any]:
         raise ValueError("dry target template commands do not match")
     if value["max_reclaim_tolerance_bytes"] != 64:
         raise ValueError("dry target template reclaim tolerance must be 64")
+    if value["objective_id"] == ECHO_OBJECTIVE:
+        if set(value["qualification_commands"]) != ECHO_QUALIFICATION_COMMANDS:
+            raise ValueError("dry target template qualification commands do not match")
+        if value["admitted_qualification_plan"] != PLAN:
+            raise ValueError("dry target template qualification plan is not admitted")
+        if "C:Avail" in set(value["allowed_commands"]):
+            raise ValueError("C:Avail is not an Echo application command")
     return value
 
 
@@ -996,6 +1069,8 @@ def run_preflight(
                 "permitted_capabilities": list(grant.permitted_capabilities),
                 "permitted_execute_ops": list(grant.permitted_execute_ops),
                 "allowed_commands": list(grant.allowed_commands),
+                "qualification_commands": list(grant.qualification_commands),
+                "admitted_qualification_plan": grant.admitted_qualification_plan,
                 "max_reclaim_tolerance_bytes": grant.max_reclaim_tolerance_bytes,
             }
             q_spec = json.loads(
@@ -1044,11 +1119,29 @@ def run_preflight(
                         objective != MULTI_OBJECTIVE_R3_COPY
                         or "C:Sort" not in " ".join(grant.allowed_commands)
                     )
+                    and (
+                        objective != ECHO_OBJECTIVE
+                        or (
+                            set(grant.permitted_prepare_ops) == {"mkdir"}
+                            and set(grant.allowed_commands) == ECHO_ALLOWED_COMMANDS
+                            and set(grant.qualification_commands)
+                            == ECHO_QUALIFICATION_COMMANDS
+                            and grant.admitted_qualification_plan == PLAN
+                            and "C:Avail" not in set(grant.allowed_commands)
+                            and "C:Sort" not in " ".join(grant.allowed_commands)
+                            and "C:Copy" not in " ".join(grant.allowed_commands)
+                            and "C:Echo ATEST_ORACLE_OK" not in set(
+                                grant.allowed_commands
+                            )
+                        )
+                    )
                 )
             finally:
                 q_path.unlink(missing_ok=True)
             probe_cfg = out.parent / f".{out.name}.probe-target.json"
-            _write_target_config(probe_cfg, target=target, amigent=amigent)
+            _write_target_config(
+                probe_cfg, target=target, amigent=amigent, objective=objective
+            )
             probe = _run_atest(
                 [
                     "run",
@@ -1092,6 +1185,15 @@ def run_preflight(
                 and (
                     objective != MULTI_OBJECTIVE_R3_COPY
                     or "C:Sort" not in " ".join(selected["allowed_commands"])
+                )
+                and (
+                    objective != ECHO_OBJECTIVE
+                    or (
+                        set(selected["qualification_commands"])
+                        == ECHO_QUALIFICATION_COMMANDS
+                        and selected["admitted_qualification_plan"] == PLAN
+                        and "C:Avail" not in set(selected["allowed_commands"])
+                    )
                 )
             )
             outside_detail = "pending real registered target; harness refusal logic unit-tested"
@@ -1470,7 +1572,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
             + ", ".join(missing_protected)
         )
     probe_cfg = inv / "probe-target.json"
-    _write_target_config(probe_cfg, target=args.target, amigent=Path(args.amigent))
+    _write_target_config(
+        probe_cfg,
+        target=args.target,
+        amigent=Path(args.amigent),
+        objective=args.objective,
+    )
     env = consumer_env()
     prelaunch = subprocess.run(
         [

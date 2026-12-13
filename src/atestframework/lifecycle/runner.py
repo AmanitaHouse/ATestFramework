@@ -1392,6 +1392,8 @@ class LifecycleRunner:
             "route_reason",
             "oracle_ok",
             "oracle_detail",
+            "echo_route",
+            "echo_capture",
             "cases",
             "application_lifecycle",
             "adapter_declared_success",

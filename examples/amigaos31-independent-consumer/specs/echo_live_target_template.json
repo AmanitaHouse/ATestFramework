@@ -1,0 +1,29 @@
+{
+  "schema": "atestframework.qualified_live_target_template.v1",
+  "objective_id": "COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION",
+  "registered_target": "amigaos31-a4000-echo-unprovisioned",
+  "endpoint_host": "127.0.0.1",
+  "endpoint_port": 16830,
+  "authoritative_disposition_path": ".atestframework/host-state/independent-disposable/common-echo-live/dry-target-disposition",
+  "permitted_capabilities": [
+    "diag.environment_qualification",
+    "lifecycle.application",
+    "obs.amiga_dos_command",
+    "sim.baseline",
+    "sim.cleanup",
+    "sim.filesystem"
+  ],
+  "permitted_execute_ops": [
+    "qualify_execution_environment",
+    "observe_application_lifecycle"
+  ],
+  "allowed_commands": [
+    "Echo ATEST_ORACLE_OK"
+  ],
+  "qualification_commands": [
+    "C:Avail",
+    "NewShell"
+  ],
+  "admitted_qualification_plan": "Q-amigaos31-a4000-workbench-newshell",
+  "max_reclaim_tolerance_bytes": 64
+}

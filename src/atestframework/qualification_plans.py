@@ -19,10 +19,12 @@ SHELL_OPEN_COMMANDS: Mapping[str, str] = {
 }
 STABILITY_CYCLES = 5
 
+# The only plan the common Echo live objective may run.
+ADR0015_QUALIFICATION_PLAN = "Q-amigaos31-a4000-workbench-newshell"
 PLANS: Mapping[str, tuple[str, ...]] = {
     # ADR-0015 bounded profile: one explicit initialisation cycle followed by
     # five distinct post-initialisation qualification cycles.
-    "Q-amigaos31-a4000-workbench-newshell": ("I:newshell", "C:newshell:5"),
+    ADR0015_QUALIFICATION_PLAN: ("I:newshell", "C:newshell:5"),
     "P1": ("A", "B", "C:newshell:5", "R"),
     "P2-requester-repeat": ("A", "A", "C:newshell:5"),
     "P2-route-first": ("C:newshell:5",),

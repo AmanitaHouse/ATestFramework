@@ -60,7 +60,8 @@ PUBLISHED_RC2_WHEEL_SHA256 = (
     "65b247e7c2daa5bdd6a02981bbb46407cd696cfcac0bde86723c1c805aa28225"
 )
 PUBLISHED_RC2_VERSION = "0.1.0rc2"
-EXPECTED_DEV_VERSION = "0.1.0rc3"
+# Development identity of this tree. The published preview remains 0.1.0rc3.
+EXPECTED_DEV_VERSION = "0.1.0rc4.dev0"
 
 
 def _utc_now() -> str:

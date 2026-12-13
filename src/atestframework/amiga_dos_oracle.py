@@ -6,9 +6,11 @@ The locked behavioural command text for ``observe_amiga_dos_command`` remains
 ``C:Echo ATEST_ORACLE_OK`` (standalone contract). For genuine AmigaOS 3.1
 disposable lifecycle testing (where ``Echo`` is a Kickstart ROM Shell resident
 and ``C:Avail`` is a documented Commodore disk utility in ``SYS:C``),
-``observe_application_lifecycle`` additionally admits the single zero-argument
-read-only utility ``C:Avail`` under a bounded capture ceiling and deterministic
-memory-table conservation oracle.
+``observe_application_lifecycle`` additionally admits the resident Shell command
+``Echo ATEST_ORACLE_OK`` (AmigaOS 3.1, where clean ``SYS:C`` has no Echo file)
+and the single zero-argument read-only utility ``C:Avail`` under a bounded
+capture ceiling and deterministic memory-table conservation oracle. Omitting
+the lifecycle command still means ``C:Echo`` and is not rewritten.
 
 Classic / general ``amiga_exec`` remains blocked; this module does not admit it.
 """
@@ -88,6 +90,14 @@ FILE_UTILITY_COMMAND_BY_TEST_ID = {
     "amigaos31.multi.sort_lifecycle": SORT_COMMAND_ABSOLUTE,
     "amigaos31.multi.copy_lifecycle": COPY_COMMAND_ABSOLUTE,
 }
+# Trusted admitted test identities for the resident Echo lifecycle. Output text
+# alone never selects this workload.
+ECHO_LIFECYCLE_TEST_IDS = frozenset(
+    {
+        "amigaos31.echo_disposable_lifecycle",
+        "amigaos31.indep.echo_lifecycle",
+    }
+)
 FILE_UTILITY_PREPARE_WRITE_BY_TEST_ID = {
     "amigaos31.multi.sort_lifecycle": frozenset({SORT_UNSORTED_PATH}),
     "amigaos31.multi.copy_lifecycle": frozenset({COPY_SOURCE_PATH}),
@@ -97,9 +107,27 @@ FILE_UTILITY_PREPARE_WRITE_BY_COMMAND = {
     COPY_COMMAND_ABSOLUTE: frozenset({COPY_SOURCE_PATH}),
 }
 
+# Commodore AmigaOS 3.1 disposable lifecycle route for the common Echo contract.
+# Clean SYS:C has no disk-resident Echo; the Shell command is internal. This is
+# the unqualified resident form already named ``ORACLE_COMMAND``. It is not a
+# substitute binary and it does not replace the formal ``C:Echo`` observation.
+DISPOSABLE_ECHO_ROUTE_COMMAND = ORACLE_COMMAND
+ECHO_COMMAND_BY_TEST_ID = {
+    test_id: DISPOSABLE_ECHO_ROUTE_COMMAND for test_id in ECHO_LIFECYCLE_TEST_IDS
+}
+COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE = "COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION"
+ADMITTED_ECHO_APPLICATION_TEST_ID = "amigaos31.indep.echo_lifecycle"
+ECHO_OBJECTIVE_BY_TEST_ID = {
+    "amigaos31.echo_disposable_lifecycle": (
+        "COMMON_ECHO_DISPOSABLE_LIFECYCLE_INTEGRATION"
+    ),
+    ADMITTED_ECHO_APPLICATION_TEST_ID: COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE,
+}
+
 ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS = frozenset(
     {
         ORACLE_COMMAND_ABSOLUTE,
+        DISPOSABLE_ECHO_ROUTE_COMMAND,
         AVAIL_COMMAND_ABSOLUTE,
         *FILE_UTILITY_COMMANDS,
     }

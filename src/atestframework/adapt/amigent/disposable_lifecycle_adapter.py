@@ -12,6 +12,7 @@ disposable contact (``fictional=False``).
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import time
 from dataclasses import dataclass, field
@@ -57,7 +58,10 @@ from atestframework.adapt.application_ready_baseline import (
     ApplicationReadyBaselineRegistry,
 )
 from atestframework.amiga_dos_oracle import (
+    ADMITTED_ECHO_APPLICATION_TEST_ID,
     AVAIL_COMMAND_ABSOLUTE,
+    COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE,
+    DISPOSABLE_ECHO_ROUTE_COMMAND,
     DISPOSABLE_LIFECYCLE_SESSION_PATH,
     FILE_UTILITY_COMMANDS,
     FILE_UTILITY_DESTINATION_BY_COMMAND,
@@ -147,6 +151,12 @@ def _norm(path: str) -> str:
 def _norm_file(path: str) -> str:
     """Normalise an Amiga file path without forcing a trailing directory slash."""
     return path.rstrip("/")
+
+
+def _task_name(row: str) -> str:
+    parts = str(row).split("\t")
+    name = parts[2].strip().lower() if len(parts) > 2 else str(row).strip().lower()
+    return name
 
 
 def _utc_now() -> str:
@@ -239,6 +249,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     # Destination bytes retrieved after sealed Sort/Copy (for assertions).
     last_file_bytes: dict[str, bytes] = field(default_factory=dict)
     last_destination_evidence: dict[str, Any] | None = None
+    last_echo_capture: dict[str, Any] | None = None
     # Measured free_bytes variation vs stage-3 baseline (investigation only).
     last_reclaim_delta_bytes: int | None = None
     # Workspace parent created by this adapter after it was observed absent.
@@ -307,6 +318,241 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     def _enforce_loopback_admission(self, *, pre_run: bool = False) -> None:
         self._before_contact(pre_run=pre_run)
 
+    def _require_application_command(self, grant: Any, command: str, defn: Any) -> None:
+        """Application commands are not the qualification-plan command set."""
+        if grant.objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE:
+            if getattr(defn, "id", None) != ADMITTED_ECHO_APPLICATION_TEST_ID:
+                raise TargetAdmissionError(
+                    "application definition is not the admitted resident Echo "
+                    f"workload under objective {grant.objective_id!r}"
+                )
+            if command != DISPOSABLE_ECHO_ROUTE_COMMAND:
+                raise TargetAdmissionError(
+                    f"command {command!r} is not the admitted resident Echo "
+                    f"application under objective {grant.objective_id!r}"
+                )
+            if command in set(grant.qualification_commands):
+                raise TargetAdmissionError(
+                    f"qualification command {command!r} is not an application "
+                    f"workload under objective {grant.objective_id!r}"
+                )
+        if command not in set(grant.allowed_commands):
+            raise TargetAdmissionError(
+                f"command {command!r} is not permitted under objective "
+                f"{grant.objective_id!r} (allowed: {list(grant.allowed_commands)})"
+            )
+
+    def _require_qualified_echo_admission(self) -> None:
+        """The live Echo objective cannot run as an unqualified historical lifecycle."""
+        from atestframework.adapt.application_ready_baseline import (
+            ApplicationReadyBaselineError,
+            validate_qualified_environment_admission,
+        )
+        from atestframework.lifecycle.durable_artefacts import (
+            DurableRetainedArtefactStore,
+            decode_observation_payload,
+        )
+        from atestframework.adapt.live_baseline import (
+            LIVE_BASELINE_DOMAIN,
+            validate_live_markers,
+        )
+        from atestframework.qualification_plans import ADR0015_QUALIFICATION_PLAN
+        from atestframework.qualification_profile import (
+            PROFILE_ID,
+            PROFILE_OPERATING_SYSTEM,
+            PROFILE_ROUTE_ID,
+        )
+
+        binding = getattr(self, "registered_loopback_binding", None)
+        if not is_genuine_binding(binding):
+            raise TargetAdmissionError(
+                "qualified Echo application requires a run-bound admission"
+            )
+        package = self.qualified_environment_admission
+        if not package:
+            raise TargetAdmissionError(
+                "qualified environment admission is missing before the Echo "
+                "application phase"
+            )
+        try:
+            checked = validate_qualified_environment_admission(
+                package, profile_id=PROFILE_ID
+            )
+        except ApplicationReadyBaselineError as exc:
+            raise TargetAdmissionError(
+                f"qualification admission is mismatched: {exc}"
+            ) from exc
+        evidence = checked["qualification_evidence"]
+        if evidence.get("target_id") != binding.machine_id:
+            raise TargetAdmissionError(
+                "qualification admission target is foreign to the registered machine"
+            )
+        if evidence.get("objective_id") != binding.objective_id:
+            raise TargetAdmissionError(
+                "qualification admission objective is mismatched"
+            )
+        if evidence.get("session_id") != binding.session_id:
+            raise TargetAdmissionError(
+                "qualification admission session is stale"
+            )
+        if evidence.get("boot_id") != binding.session_id:
+            raise TargetAdmissionError(
+                "qualification admission boot identity is not the managed session"
+            )
+        if (
+            evidence.get("operating_system") != PROFILE_OPERATING_SYSTEM
+            or evidence.get("route_id") != PROFILE_ROUTE_ID
+        ):
+            raise TargetAdmissionError(
+                "qualification admission route is not the admitted ADR-0015 profile"
+            )
+        run_id = str(evidence.get("run_id") or "")
+        result_path = (
+            Path(binding.authoritative_disposition_dir) / "runs" / run_id / "result.json"
+        )
+        try:
+            result = json.loads(result_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: retained qualification "
+                "result is missing"
+            ) from exc
+        stages = result.get("stages")
+        stages_clean = (
+            isinstance(stages, list)
+            and len(stages) == 9
+            and all(
+                isinstance(stage, dict) and stage.get("status") == "completed"
+                for stage in stages
+            )
+        )
+        if (
+            result.get("run_id") != run_id
+            or result.get("functional") != "PASS"
+            or result.get("infrastructure") != "COMPLETED"
+            or result.get("cleanup") != "CLEAN"
+            or result.get("tainted") is not False
+            or result.get("evidence_completeness") != "COMPLETE"
+            or result.get("messages")
+            or not stages_clean
+        ):
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: retained qualification "
+                "is not a complete clean pass"
+            )
+        try:
+            store = DurableRetainedArtefactStore.load(
+                Path(binding.authoritative_disposition_dir) / "artefacts" / run_id
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: qualification artefacts "
+                f"could not be reloaded ({exc})"
+            ) from exc
+        profiles: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        live_payloads: list[dict[str, Any]] = []
+        for item in store._records.values():
+            try:
+                decoded = decode_observation_payload(item.content)
+            except Exception:  # noqa: BLE001
+                continue
+            if item.domain == LIVE_BASELINE_DOMAIN:
+                live_payloads.append(decoded)
+                continue
+            if item.domain != "reclamation_diagnostic":
+                continue
+            artefact_binding = decoded.get("binding") or {}
+            qualification = ((decoded.get("raw") or {}).get("qualification") or {})
+            profile = qualification.get("profile_assessment") or {}
+            if not profile:
+                continue
+            if (
+                artefact_binding.get("run_id") != run_id
+                or artefact_binding.get("target_id") != binding.machine_id
+                or artefact_binding.get("session_id") != binding.session_id
+                or artefact_binding.get("objective_id") != binding.objective_id
+                or artefact_binding.get("verification_stage") != "cleanup"
+            ):
+                continue
+            profiles.append((qualification, profile))
+        if len(profiles) != 1:
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: retained observations "
+                "are not the cleanup-stage ADR-0015 qualification"
+            )
+        qualification, profile = profiles[0]
+        cold = (profile.get("cold_start_comparison") or {}).get("cold")
+        if (
+            qualification.get("plan") != ADR0015_QUALIFICATION_PLAN
+            or profile.get("verdict") != "ACCEPT"
+            or profile.get("profile_id") != PROFILE_ID
+            or evidence.get("initialisation") != profile.get("initialisation")
+            or evidence.get("qualification") != profile.get("qualification")
+            or evidence.get("framework_resources") != profile.get("framework_resources")
+            or checked["cold_baseline"] != cold
+        ):
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: supplied qualification "
+                "does not match the retained observations"
+            )
+        if len(live_payloads) != 1:
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: retained cold baseline "
+                "observation is missing"
+            )
+        sysinfo = (live_payloads[0].get("raw") or {}).get("sysinfo") or {}
+        try:
+            observed_cold = {
+                "total_free": int(str(sysinfo["total_free"]).strip()),
+                "chip_free": int(str(sysinfo["chip_free"]).strip()),
+                "fast_free": int(str(sysinfo["fast_free"]).strip()),
+            }
+        except (KeyError, TypeError, ValueError) as exc:
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: retained cold baseline "
+                "observation is unreadable"
+            ) from exc
+        if observed_cold != cold:
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: cold baseline does not "
+                "match the retained resource observation"
+            )
+        provenance_path = (
+            Path(binding.authoritative_disposition_dir)
+            / "runs"
+            / run_id
+            / "evidence"
+            / "live_baseline_admission.json"
+        )
+        try:
+            sealed = json.loads(provenance_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: sealed cold-baseline "
+                "provenance is missing"
+            ) from exc
+        provenance = checked["cold_baseline_provenance"]
+        try:
+            sealed_markers = validate_live_markers(sealed.get("markers"))
+        except Exception as exc:  # noqa: BLE001
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: sealed cold-baseline "
+                f"provenance is not admitted ({exc})"
+            ) from exc
+        if (
+            sealed.get("run_id") != provenance.get("run_id")
+            or sealed.get("target_id") != provenance.get("target_id")
+            or sealed.get("session_id") != provenance.get("session_id")
+            or sealed.get("objective_id") != provenance.get("objective_id")
+            or sealed.get("free_bytes") != provenance.get("free_bytes")
+            or sealed_markers != provenance.get("markers")
+            or sealed.get("free_bytes") != cold.get("total_free")
+        ):
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: cold-baseline provenance "
+                "does not match the sealed Stage 3 admission"
+            )
+
     def validate_run_scope(self, defn: Any) -> None:
         self._before_contact(pre_run=True)
         self.reclamation_diagnostic_active = False
@@ -322,11 +568,9 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 if op.op.lower() == "observe_application_lifecycle":
                     cmd = str(op.args.get("command") or ORACLE_COMMAND_ABSOLUTE)
                     require_admitted_disposable_lifecycle_command(cmd)
-                    if cmd not in set(grant.allowed_commands):
-                        raise TargetAdmissionError(
-                            f"command {cmd!r} is not permitted under objective "
-                            f"{grant.objective_id!r} (allowed: {list(grant.allowed_commands)})"
-                        )
+                    self._require_application_command(grant, cmd, defn)
+                    if grant.objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE:
+                        self._require_qualified_echo_admission()
 
     def _bind_diagnostic_scope(self, execute_ops: tuple[Operation, ...]) -> None:
         """Diagnostics run only under a live session whose grant names them.
@@ -375,8 +619,17 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 f"{QUALIFICATION_OP} is not permitted under objective {grant.objective_id!r}"
             )
         plan = execute_ops[0].args.get("plan")
+        if grant.objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE:
+            from atestframework.qualification_plans import ADR0015_QUALIFICATION_PLAN
+
+            if plan != ADR0015_QUALIFICATION_PLAN:
+                raise TargetAdmissionError(
+                    f"qualification plan {plan!r} is not the admitted ADR-0015 plan "
+                    f"{ADR0015_QUALIFICATION_PLAN!r}"
+                )
+        universe = grant.qualification_commands or grant.allowed_commands
         try:
-            require_admitted_plan(plan, grant.allowed_commands)
+            require_admitted_plan(plan, universe)
         except ValueError as exc:
             raise TargetAdmissionError(str(exc)) from exc
         self.qualification_plan = str(plan)
@@ -534,23 +787,29 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         self._before_contact()
         with self._with_helpers() as helpers:
             self._env()
-            import sys as _sys
+            transport = self.controlled_transport
+            opener = getattr(transport, "open_channel", None) if transport is not None else None
+            if callable(opener):
+                def _open_ch():
+                    return opener()
+            else:
+                import sys as _sys
 
-            _sys.path.insert(0, str(self.amigent_src))
-            from amigent import safety
-            from amigent.channel import AmigaChannel
+                _sys.path.insert(0, str(self.amigent_src))
+                from amigent import safety
+                from amigent.channel import AmigaChannel
 
-            def _open_ch():
-                safety.resume(self.host)
-                ch = AmigaChannel(
-                    self.roster,
-                    self.port,
-                    timeout=60.0,
-                    key=self.key,
-                    address=self.host,
-                )
-                ch.connect()
-                return ch
+                def _open_ch():
+                    safety.resume(self.host)
+                    ch = AmigaChannel(
+                        self.roster,
+                        self.port,
+                        timeout=60.0,
+                        key=self.key,
+                        address=self.host,
+                    )
+                    ch.connect()
+                    return ch
 
             try:
                 runtime_obs = verify_disposable_runtime_environment(
@@ -569,6 +828,16 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         self.live_baseline_markers = None
         self._last_sysinfo = None
         snap = self.read_resources()
+        # Historical integration runs keep their existing baseline contract.
+        # The live objective, including its qualification phase, records the
+        # controlled transport's sysinfo so a live Stage 3 reading can be sealed.
+        needs_live_reading = (
+            self.authorised_objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
+            or self.qualified_environment_admission is not None
+            or self.qualification_plan is not None
+        )
+        if self._last_sysinfo is None and needs_live_reading:
+            self._observe_controlled_sysinfo()
         reading = self._last_sysinfo
         self.baseline = BaselineSnapshot(
             free_bytes=snap.free_bytes,
@@ -673,6 +942,30 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
 
     def _observe_sysinfo(self, info: dict[str, Any]) -> None:
         self._last_sysinfo = {"observed_at": live_utc_timestamp(), "sysinfo": dict(info)}
+
+    def _observe_controlled_sysinfo(self) -> None:
+        """Read Stage 3 sysinfo from the controlled transport when it supplies a channel.
+
+        A live AmiGent measurement already records sysinfo inside ``read_resources``.
+        The controlled transport's resource snapshot does not, so the same channel
+        the diagnostic recorder uses supplies the reading.
+        """
+        transport = self.controlled_transport
+        opener = getattr(transport, "open_channel", None) if transport is not None else None
+        if not callable(opener):
+            return
+        channel = opener()
+        try:
+            info = channel.sysinfo()
+        finally:
+            closer = getattr(channel, "close", None)
+            if callable(closer):
+                try:
+                    closer()
+                except Exception:  # noqa: BLE001
+                    pass
+        if isinstance(info, dict):
+            self._observe_sysinfo(info)
 
     def _retain_live_baseline(self, reading: dict[str, Any], free_bytes: int) -> None:
         """Durably retain the Stage 3 reading and describe it as current-run live.
@@ -1019,6 +1312,15 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     def _open_diag_channel(self) -> Any:
         self._before_contact()
         self._contact_count += 1
+        transport = self.controlled_transport
+        opener = getattr(transport, "open_channel", None) if transport is not None else None
+        if callable(opener):
+            channel = opener()
+            if channel is None:
+                raise CommunicationsError(
+                    "controlled transport open_channel returned nothing"
+                )
+            return channel
         self._env()
         import sys as _sys
 
@@ -1457,6 +1759,78 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "activate_workbench": activate_workbench,
         }
 
+    def _run_controlled_route(
+        self,
+        command: str,
+        checkpoint: Any,
+        *,
+        shell_open_command: str | None,
+        diagnostic_command: bool,
+        run_echo_shell_route: Any,
+    ):
+        """Real Shell route over the controlled transport, without a live channel."""
+        helpers = self._bind_channel_helpers()
+        if checkpoint is not None:
+            checkpoint("R0_screen_link_open")
+        screen = helpers["screen"]
+        tasks_fn = getattr(self.controlled_transport, "tasks", None)
+        poll = getattr(self.controlled_transport, "poll_seconds", 4.0)
+
+        def tasks() -> list[str]:
+            if not callable(tasks_fn):
+                raise AdapterError(
+                    "controlled transport tasks() is required for disposable "
+                    "Shell termination observation"
+                )
+            rows = tasks_fn()
+            if not isinstance(rows, list):
+                raise AdapterError("controlled transport tasks() did not return a list")
+            return [str(row) for row in rows]
+
+        chosen_open = shell_open_command
+        if chosen_open is None:
+            try:
+                names = {
+                    str(entry.get("name") if isinstance(entry, dict) else entry).lower()
+                    for entry in list(helpers["list_dir"]("C:"))
+                }
+            except Exception:  # noqa: BLE001
+                names = set()
+            chosen_open = "NewShell" if "newshell" not in names else "C:NewShell"
+        try:
+            return run_echo_shell_route(
+                command=command,
+                list_dir=helpers["list_dir"],
+                mkdir=helpers["mkdir"],
+                put_bytes=helpers["put_bytes"],
+                delete=helpers["delete"],
+                ui_tree=screen.ui_tree,
+                screen_text=helpers["screen_text"],
+                type_text=screen.type_text,
+                key=screen.press,
+                read_text=helpers["read_text"],
+                get_bytes=helpers.get("get_bytes"),
+                menus=getattr(screen, "menus", None),
+                menu_select=getattr(screen, "menu_select", None),
+                move=getattr(screen, "move", None),
+                button=getattr(screen, "button", None),
+                click=screen.click,
+                tasks=tasks,
+                require_shell_task_termination=True,
+                poll_seconds=float(poll),
+                allow_disposable_utilities=True,
+                checkpoint=checkpoint,
+                shell_open_command=chosen_open,
+                diagnostic_command=diagnostic_command,
+            )
+        finally:
+            closer = getattr(screen, "close", None)
+            if callable(closer):
+                try:
+                    closer()
+                except Exception:  # noqa: BLE001
+                    pass
+
     def _run_route(
         self,
         command: str,
@@ -1465,10 +1839,24 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         shell_open_command: str | None = None,
         diagnostic_command: bool = False,
     ):
-        """Disposable path: Echo Shell-route with Shell task-termination capability."""
+        """Disposable path: Echo Shell-route with Shell task-termination capability.
+
+        A controlled transport uses the same route and the same admission gate.
+        It does not open an AmiGent channel and it does not replace this adapter
+        with the parent Echo execute path.
+        """
         from atestframework.adapt.amigent.echo_shell_route_runner import (
             run_echo_shell_route,
         )
+
+        if self.controlled_transport is not None:
+            return self._run_controlled_route(
+                command,
+                checkpoint,
+                shell_open_command=shell_open_command,
+                diagnostic_command=diagnostic_command,
+                run_echo_shell_route=run_echo_shell_route,
+            )
 
         helpers = self._bind_channel_helpers()
         if checkpoint is not None:
@@ -1497,6 +1885,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 type_text=screen.type_text,
                 key=screen.press,
                 read_text=read_text,
+                get_bytes=helpers.get("get_bytes"),
                 menus=screen.menus,
                 menu_select=menu_select,
                 move=screen.move,
@@ -1550,27 +1939,47 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             raise AdapterError(
                 "disposable lifecycle execute admits observe_application_lifecycle only"
             )
-        path = DISPOSABLE_LIFECYCLE_SESSION_PATH
-        if path not in self.owned_paths:
-            raise AdapterError("session path not acquired under prepare")
-
         # Independently observe a short-lived AmigaDOS process terminate.
+        # The live objective refuses before prepare ownership or the route, so a
+        # direct adapter call cannot become an unqualified historical Echo run.
         command = str(ops[0].args.get("command") or ORACLE_COMMAND_ABSOLUTE)
         try:
             require_admitted_disposable_lifecycle_command(command)
         except ValueError as exc:
             raise AdapterError(str(exc)) from exc
-        if self.last_session_receipt is not None:
-            allowed_cmds = set(self.last_session_receipt.objective_grant.allowed_commands)
-            if command not in allowed_cmds:
+        receipt = self.last_session_receipt
+        grant = receipt.objective_grant if receipt is not None else None
+        live_objective = (
+            self.authorised_objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
+            or (grant is not None and grant.objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE)
+        )
+        if live_objective:
+            qualification_commands = set(grant.qualification_commands) if grant is not None else set()
+            if (
+                command != DISPOSABLE_ECHO_ROUTE_COMMAND
+                or command in qualification_commands
+            ):
                 raise AdapterError(
-                    f"command {command!r} is not authorised under objective "
-                    f"{self.last_session_receipt.objective_grant.objective_id!r}"
+                    f"command {command!r} is not the admitted resident Echo "
+                    f"application under objective {COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE!r}"
                 )
+            try:
+                self._require_qualified_echo_admission()
+            except TargetAdmissionError as exc:
+                raise AdapterError(str(exc)) from exc
+        path = DISPOSABLE_LIFECYCLE_SESSION_PATH
+        if path not in self.owned_paths:
+            raise AdapterError("session path not acquired under prepare")
+        if grant is not None and command not in set(grant.allowed_commands):
+            raise AdapterError(
+                f"command {command!r} is not authorised under objective "
+                f"{grant.objective_id!r}"
+            )
         self.last_executed_command = command
         self.last_avail_report = None
         self.last_file_bytes = {}
-        self.last_destination_evidence: dict[str, Any] | None = None
+        self.last_destination_evidence = None
+        self.last_echo_capture = None
         dest = FILE_UTILITY_DESTINATION_BY_COMMAND.get(command)
         if dest is not None:
             with self._with_helpers() as helpers:
@@ -1602,10 +2011,18 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                                 )
                 else:
                     self._retrieve_and_own_destination(helpers, dest, command=command)
-        if route_failed:
+        echo_functional = command in {
+            DISPOSABLE_ECHO_ROUTE_COMMAND,
+            ORACLE_COMMAND_ABSOLUTE,
+        }
+        if route.outcome != "PASS" or (route_failed and not echo_functional):
+            # Resident Echo and path-qualified C:Echo keep a completed route
+            # whose oracle failed, so Stage 6 can record the functional result.
+            # Avail, Sort and Copy still fail closed on route_failed.
+            detail = getattr(route, "reason", "") or getattr(route, "oracle_detail", "")
             raise AdapterError(
                 f"lifecycle workload ({command}) failed: outcome={route.outcome} "
-                f"rc={route.rc} detail={route.oracle_detail}"
+                f"rc={route.rc} detail={detail}"
             )
         if command == AVAIL_COMMAND_ABSOLUTE:
             sysinfo_totals: dict[str, int] | None = None
@@ -1623,6 +2040,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             if not av_ok or av_rep is None:
                 raise AdapterError(f"Avail oracle cross-check failed: {av_detail}")
             self.last_avail_report = av_rep.to_dict()
+        self._retain_echo_capture(route, command)
 
         with self._with_helpers() as helpers:
             health_raw, health_obs = self._observe_health(helpers)
@@ -1688,7 +2106,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "output": self.last_output,
             "rc": self.last_rc,
             "application_lifecycle": dict(self.last_lifecycle_evidence),
-            "adapter_declared_success": True,
+            "adapter_declared_success": not route_failed,
             "paths": sorted(self.paths),
             "owned_paths": sorted(self.owned_paths),
             "free_bytes": self.free_bytes,
@@ -1696,6 +2114,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         }
         if self.last_destination_evidence is not None:
             out_exec["destination_file"] = dict(self.last_destination_evidence)
+        if self.last_echo_capture is not None:
+            out_exec["echo_capture"] = dict(self.last_echo_capture)
+        disclosure = self._echo_route_disclosure(command)
+        if disclosure is not None:
+            out_exec["echo_route"] = disclosure
         return out_exec
 
     def _owned_children_under(self, session_path: str) -> list[str]:
@@ -2305,10 +2728,136 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 f"baseline={reclaim_baseline} delta={delta} "
                 f"tolerance={slack}"
             )
+        if self.last_executed_command == DISPOSABLE_ECHO_ROUTE_COMMAND:
+            details.extend(self._echo_staging_absence_issues())
         return (not details), details
+
+    def _retain_echo_capture(self, route: Any, command: str) -> None:
+        """Retain transport-supplied stdout and return-code bytes for resident Echo.
+
+        Normalised text is not stored as captured bytes. When the transport
+        does not provide ``get_bytes``, the artefact records that absence.
+        """
+        if command != DISPOSABLE_ECHO_ROUTE_COMMAND:
+            return
+        stdout_bytes = getattr(route, "stdout_bytes", None)
+        rc_bytes = getattr(route, "rc_bytes", None)
+        supplied = isinstance(stdout_bytes, (bytes, bytearray)) and isinstance(
+            rc_bytes, (bytes, bytearray)
+        )
+        binding = self._binding_dict(VerificationStage.EXECUTE.value)
+        raw: dict[str, Any] = {
+            "event": "echo_capture",
+            "command": command,
+            "captured_bytes_present": supplied,
+            "observed_at": _utc_now(),
+        }
+        if supplied:
+            stdout_payload = bytes(stdout_bytes)
+            rc_payload = bytes(rc_bytes)
+            raw.update(
+                {
+                    "stdout_data_hex": stdout_payload.hex(),
+                    "rc_data_hex": rc_payload.hex(),
+                    "stdout_byte_count": len(stdout_payload),
+                    "rc_byte_count": len(rc_payload),
+                    "stdout_content_digest": hashlib.sha256(stdout_payload).hexdigest(),
+                    "rc_content_digest": hashlib.sha256(rc_payload).hexdigest(),
+                }
+            )
+        record = self.artefact_store.retain(
+            domain="filesystem",
+            payload={
+                "binding": binding,
+                "raw": raw,
+                "semantic": {
+                    "owned_paths": [],
+                    "still_present": [],
+                    "captured_bytes_present": supplied,
+                },
+            },
+        )
+        self.last_echo_capture = {
+            "command": command,
+            "captured_bytes_present": supplied,
+            "artefact_id": record.artefact_id,
+            "content_digest_record": record.content_digest,
+            "stdout_content_digest": raw.get("stdout_content_digest"),
+            "rc_content_digest": raw.get("rc_content_digest"),
+            "run_id": binding.get("run_id"),
+            "session_id": binding.get("session_id"),
+            "target_id": binding.get("target_id"),
+            "objective_id": binding.get("objective_id"),
+            "verification_stage": VerificationStage.EXECUTE.value,
+        }
+
+    def _echo_route_disclosure(self, command: str) -> dict[str, Any] | None:
+        """Record the route-specific command without rewriting ``C:Echo``."""
+        if command not in {DISPOSABLE_ECHO_ROUTE_COMMAND, ORACLE_COMMAND_ABSOLUTE}:
+            return None
+        return {
+            "common_contract_command": ORACLE_COMMAND_ABSOLUTE,
+            "route_command": command,
+            "invocation": (
+                "amigaos31_shell_resident"
+                if command == DISPOSABLE_ECHO_ROUTE_COMMAND
+                else "path_qualified_c_echo"
+            ),
+            "disk_c_echo_assumed": False,
+            "observation_kind": (
+                "simulated_controlled_transport"
+                if self.controlled_transport is not None
+                else "live_channel"
+            ),
+            "simulated": self.controlled_transport is not None,
+        }
+
+    def _observe_echo_staging(self) -> dict[str, Any] | None:
+        """Fresh Shell-route staging observation. Empty listings stay ambiguous."""
+        if self.last_executed_command != DISPOSABLE_ECHO_ROUTE_COMMAND:
+            return None
+        from atestframework.adapt.amigent.echo_shell_route_admission import (
+            STAGING_DIR,
+        )
+
+        with self._with_helpers() as helpers:
+            raw, _still = observe_filesystem_path(
+                helpers["list_dir"],
+                STAGING_DIR,
+                expect_present=False,
+                observer="disposable.echo_staging",
+            )
+        return raw
+
+    def _echo_staging_absence_issues(self) -> list[str]:
+        """Stage 8 must see the Shell-route staging directory gone."""
+        raw = self._observe_echo_staging()
+        if raw is None:
+            return []
+        status = str(raw.get("presence_status") or "")
+        path = str(raw.get("path") or "")
+        if status == "confirmed_absent":
+            return []
+        return [
+            f"echo shell staging not confirmed absent: status={status} path={path}"
+        ]
 
     def _read_tasks(self) -> list[str]:
         self._before_contact()
+        transport = self.controlled_transport
+        if transport is not None:
+            tasks_fn = getattr(transport, "tasks", None)
+            if not callable(tasks_fn):
+                raise AdapterError(
+                    "controlled transport tasks() is required for disposable "
+                    "task observation"
+                )
+            rows = tasks_fn()
+            if not isinstance(rows, list) or not rows:
+                raise AdapterError(
+                    "controlled transport tasks() returned no task list"
+                )
+            return [str(row) for row in rows]
         self._env()
         import sys
 
@@ -2344,6 +2893,16 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             fs_raw, still = self._observe_filesystem(
                 helpers, path, expect_present=False
             )
+        staging = self._observe_echo_staging()
+        if staging is not None:
+            fs_raw = dict(fs_raw)
+            fs_raw["echo_staging"] = {
+                "path": staging.get("path"),
+                "presence_status": staging.get("presence_status"),
+                "observer": staging.get("observer"),
+                "observed_at": staging.get("observed_at"),
+                "error": staging.get("error"),
+            }
         # Fresh final termination evidence — must not reuse execute-only tasks.
         term_raw, term_class, orderly = self._observe_termination(
             self.last_route,
@@ -2431,33 +2990,56 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         require_tasks: bool,
     ) -> tuple[dict[str, Any], TerminationClass, bool]:
         """ORDERLY only when route succeeds and fresh tasks observation succeeds."""
-        route_ok = bool(
-            route is not None
-            and getattr(route, "rc", None) == 0
-            and getattr(route, "oracle_ok", False)
-            and getattr(route, "outcome", "") == "PASS"
+        # Process termination is independent of the functional oracle. A
+        # completed route whose stdout or return code is wrong still ended.
+        from atestframework.adapt.amigent.shell_command_delivery import (
+            interactive_shell_task_rows,
         )
+
+        route_ok = bool(
+            route is not None and getattr(route, "outcome", "") == "PASS"
+        )
+        rc = getattr(route, "rc", None) if route is not None else None
+        command = self.last_executed_command
+        echo_internal = command in {
+            DISPOSABLE_ECHO_ROUTE_COMMAND,
+            ORACLE_COMMAND_ABSOLUTE,
+        }
         tasks_ok = False
-        echo_present = False
+        shell_present: bool | None = None
+        separate_echo = False
         task_rows: list[str] = []
         tasks_error = ""
         if require_tasks:
             try:
                 task_rows = self._read_tasks()
+                if any(not str(row).strip() for row in task_rows):
+                    raise AdapterError("ambiguous empty task row")
                 tasks_ok = True
-                echo_present = any(
-                    tok in str(row).lower()
+                shell_rows = interactive_shell_task_rows(task_rows)
+                shell_present = bool(shell_rows)
+                separate_echo = any(
+                    _task_name(row) == "echo" or _task_name(row).startswith("echo ")
                     for row in task_rows
-                    for tok in ("echo", "avail")
                 )
             except Exception as exc:  # noqa: BLE001
                 tasks_error = str(exc)
                 tasks_ok = False
+                shell_present = None
+        # Command completion is the route outcome and return code. Shell
+        # quiescence is the absence of an interactive Shell/CLI task. Neither
+        # is a claim that a separate Echo process was terminated: resident
+        # Echo runs inside the Shell.
+        command_completed = bool(route_ok and rc == 0)
+        shell_quiescent = shell_present is False
+        orderly = bool(
+            route_ok and tasks_ok and shell_quiescent and not separate_echo
+        )
         raw = {
             "observer": "disposable.echo_shell_route+tasks",
             "observed_at": _utc_now(),
-            "command": self.last_executed_command,
-            "rc": getattr(route, "rc", None) if route is not None else None,
+            "command": command,
+            "rc": rc,
             "normalised_stdout": (
                 getattr(route, "normalised_stdout", None) if route is not None else None
             ),
@@ -2465,16 +3047,21 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "oracle_ok": getattr(route, "oracle_ok", None) if route is not None else None,
             "steps": list(getattr(route, "steps", ()) or ()) if route is not None else [],
             "tasks_observation_ok": tasks_ok,
-            "echo_task_present": echo_present,
+            "echo_task_present": separate_echo,
+            "shell_task_present": shell_present,
+            "command_completed": command_completed,
+            "shell_quiescent": shell_quiescent,
+            "separate_echo_process_terminated": False,
+            "termination_subject": (
+                "interactive_shell" if echo_internal else "workload_process"
+            ),
             "tasks_snapshot": task_rows[:40],
             "tasks_error": tasks_error,
             "fresh_final_observation": bool(fresh_final),
         }
-        orderly = bool(route_ok and tasks_ok and not echo_present)
         if not tasks_ok and require_tasks:
-            # Task observation failure must prevent orderly-termination acceptance.
             return raw, TerminationClass.UNKNOWN, False
-        if echo_present:
+        if shell_present or separate_echo:
             return raw, TerminationClass.STILL_RUNNING, False
         if orderly:
             return raw, TerminationClass.ORDERLY, True

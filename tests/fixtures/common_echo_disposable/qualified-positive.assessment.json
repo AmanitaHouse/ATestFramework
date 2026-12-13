@@ -1,0 +1,14 @@
+{
+  "observation_kind": "simulated_controlled_transport",
+  "live_target": false,
+  "verdict": "FUNCTIONAL_PASS",
+  "scope": "qualified_environment",
+  "durable_artefact_contract": "qualified_echo",
+  "functional": "PASS",
+  "infrastructure": "COMPLETED",
+  "cleanup": "CLEAN",
+  "evidence_completeness": "COMPLETE",
+  "qualification_profile_verdict": "ACCEPT",
+  "echo_capture_bytes_agree_with_persisted_result": true,
+  "teardown_verified": true
+}
