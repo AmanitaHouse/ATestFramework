@@ -516,6 +516,16 @@ def _retained_capture(store: DispositionStore, run_id: str, artefact_id: str) ->
     return json.loads(body.read_bytes())
 
 
+def _assert_bound_capture(payload: dict[str, Any], run_id: str) -> None:
+    binding = payload["binding"]
+    assert binding["run_id"] == run_id
+    assert binding["run_id"] != ""
+    assert binding["objective_id"] == OBJECTIVE_ID
+    assert binding["target_id"] == PROPOSED_TARGET_ID
+    assert binding["session_id"]
+    assert binding["verification_stage"] == "execute"
+
+
 def _cleanup_verify(store: DispositionStore, run_id: str) -> list[str]:
     matches = list((store.runs / run_id / "evidence").glob("*_cleanup.json"))
     assert len(matches) == 1
@@ -557,6 +567,12 @@ def test_three_cases_are_retrieved_in_order_and_staging_is_removed(
     assert all("\tShell\t" not in row for row in transport.tasks())
     assert STAGING_DIR.rstrip("/") not in transport.ram.dirs
     retained = _retained_capture(store, result.run_id, route["artefact_id"])
+    _assert_bound_capture(retained, result.run_id)
+    assert route["case_artefact_ids"]
+    for artefact_id in route["case_artefact_ids"]:
+        _assert_bound_capture(
+            _retained_capture(store, result.run_id, artefact_id), result.run_id
+        )
     captures = retained["raw"]["captures"]
     assert bytes.fromhex(captures[f"{STAGING_DIR}/case0.rc"]["hex"]) == b"0\n"
     assert bytes.fromhex(captures[f"{STAGING_DIR}/case7.rc"]["hex"]) == b"7\n"
@@ -591,6 +607,30 @@ def test_unexpected_case_seven_stops_case_twenty(
     assert adapter.transport_transmissions > 0
 
 
+def test_mismatched_identity_is_not_retained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    real_execute = DisposableLifecycleAdapter.execute
+
+    def execute(self, ops, *, max_scratch_bytes):
+        if ops and ops[0].op.lower() == "diagnose_shell_return_code":
+            self.lifecycle_objective_id = "OTHER"
+        return real_execute(self, ops, max_scratch_bytes=max_scratch_bytes)
+
+    monkeypatch.setattr(DisposableLifecycleAdapter, "execute", execute)
+    result, _persisted, store, _adapter = _run(
+        tmp_path, monkeypatch, transport=_transport()
+    )
+    assert result.infrastructure == InfrastructureOutcome.SETUP_FAILED
+    assert any("does not match the active binding" in msg for msg in result.messages)
+    root = store.root / "artefacts" / result.run_id
+    if root.is_dir():
+        for body in root.glob("art-filesystem-*.bin"):
+            payload = json.loads(body.read_bytes())
+            assert payload["binding"]["run_id"] == result.run_id
+            assert payload["binding"]["objective_id"] != "OTHER"
+
+
 def test_missing_capture_refuses_the_diagnostic(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -600,6 +640,12 @@ def test_missing_capture_refuses_the_diagnostic(
     assert route["cases"][1]["rc"]["reason"] == "capture file missing"
     assert route["cases"][1]["rc"]["value"] is None
     assert route["stopped_before"] == "20"
+    absent = _retained_capture(store, result.run_id, route["case_artefact_ids"][1])
+    _assert_bound_capture(absent, result.run_id)
+    missing_record = absent["raw"]["captures"][f"{STAGING_DIR}/case7.rc"]
+    assert missing_record["present"] is False
+    assert missing_record["hex"] is None
+    assert absent["raw"]["case"]["rc"]["value"] is None
     assert result.functional == FunctionalVerdict.FAIL
 
 
@@ -783,6 +829,7 @@ def test_later_execution_failure_preserves_earlier_captures(
     assert STAGING_DIR in transport.ram.dirs
     assert route["case_artefact_ids"]
     retained = _retained_capture(store, result.run_id, route["case_artefact_ids"][0])
+    _assert_bound_capture(retained, result.run_id)
     assert retained["raw"]["case"]["case_id"] == "0"
     assert bytes.fromhex(retained["raw"]["captures"][f"{STAGING_DIR}/case0.rc"]["hex"]) == b"0\n"
     assert result.functional == FunctionalVerdict.FAIL

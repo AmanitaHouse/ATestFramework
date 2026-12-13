@@ -106,7 +106,10 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > `amigaos31-a4000-shell-rc-diag-1` stays `TAINTED`. The one-target budget is
 > exhausted
 > ([`discovery/native-shell-return-code-capture-diagnostic.md`](discovery/native-shell-return-code-capture-diagnostic.md)).
-> ADR-0015 and ADR-0016 are unchanged.
+> An offline review of the missing capture and of a separate-command
+> alternative is in
+> [`discovery/native-shell-capture-mechanism-review.md`](discovery/native-shell-capture-mechanism-review.md).
+> It does not authorise another target. ADR-0015 and ADR-0016 are unchanged.
 
 ---
 
