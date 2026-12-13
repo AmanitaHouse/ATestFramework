@@ -135,12 +135,21 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def grant_active_for_objective(objective_id: str) -> bool:
-    """The shell return-code objective stays inactive until a later authority."""
-    from atestframework.adapt.amigent.shell_rc_diagnostic import OBJECTIVE_ID
+def grant_active_for_objective(
+    objective_id: str, machine_id: str | None = None
+) -> bool:
+    """Active authority is the diagnostic objective on the one proposed machine.
+
+    Every other objective keeps its existing active grant. This objective stays
+    inactive for any other machine, and when the machine is omitted.
+    """
+    from atestframework.adapt.amigent.shell_rc_diagnostic import (
+        OBJECTIVE_ID,
+        PROPOSED_TARGET_ID,
+    )
 
     if objective_id == OBJECTIVE_ID:
-        return False
+        return machine_id == PROPOSED_TARGET_ID
     return True
 
 
@@ -546,7 +555,7 @@ def provision_target(
         permitted_cleanup_ops=("rmdir",),
         permitted_execute_ops=execute_ops,
         max_reclaim_tolerance_bytes=max_reclaim_tolerance_bytes,
-        active=grant_active_for_objective(objective_id),
+        active=grant_active_for_objective(objective_id, machine_id),
         qualification_commands=qualification_commands,
         admitted_qualification_plan=admitted_plan,
     )

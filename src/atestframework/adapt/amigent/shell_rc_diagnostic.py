@@ -11,10 +11,11 @@ resident ``Execute`` before Workbench. Resident ``Echo`` is used because that
 image has no disk ``C:Echo``. This module does not install substitute
 commands and does not alter a source image.
 
-The live AmiGent channel stays disabled. A controlled transport runs the same
-route through the existing channel-helper binder. A numeric observation and a
-reclamation classification stay separate, and neither is application
-acceptance.
+The AmiGent channel is admitted only for this objective on
+``amigaos31-a4000-shell-rc-diag-1``, under an active grant and a managed
+session. A controlled transport runs the same route through the existing
+channel-helper binder. A numeric observation, cleanup, and a reclamation
+classification stay separate, and none of them is application acceptance.
 """
 
 from __future__ import annotations
@@ -27,7 +28,9 @@ from typing import Any, Callable, Mapping
 from atestframework.adapt.amigent.echo_shell_route_runner import _find_shell
 from atestframework.adapt.amigent.shell_command_delivery import (
     ShellCommandDeliveryError,
+    confirm_shell_terminated,
     deliver_shell_command,
+    interactive_shell_active_commands,
     is_command_line_empty,
 )
 from atestframework.admit.disposable_registry import (
@@ -53,9 +56,12 @@ STAGING_NAME = "atest-shell-rc"
 # show it was not subtracted. It is not a diagnostic adjustment.
 HISTORICAL_INITIALISATION_SIGNATURE_BYTES = 1360
 
-# False refuses an AmiGent channel. A controlled transport is not this switch.
-SHELL_RC_DIAGNOSTIC_CONTACT_ENABLED = False
+# The channel opens only for this objective on the proposed machine, and only
+# inside a managed session whose grant is active. A controlled transport does
+# not use the switch. ADR-0011's operation maximum bounds the diagnostic.
+SHELL_RC_DIAGNOSTIC_CONTACT_ENABLED = True
 SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED = SHELL_RC_DIAGNOSTIC_CONTACT_ENABLED
+OPERATION_TIMEOUT_SECONDS = 60.0
 
 CASE_IDS = ("0", "7", "20")
 EXPECTED_RC = {"0": 0, "7": 7, "20": 20}
@@ -134,7 +140,7 @@ def proposed_shell_rc_grant() -> ObjectiveAuthorisationGrant:
 
 
 def shell_rc_executable_grant() -> ObjectiveAuthorisationGrant:
-    """Active grant shape. Issuing it is a separate authority this preparation does not exercise."""
+    """Active grant shape. The provisioner issues it only for the proposed machine."""
     return _shell_rc_grant(active=True)
 
 
@@ -404,22 +410,50 @@ def _stdout_observation(case_id: str, text: str | None) -> dict[str, Any]:
     }
 
 
-def _entry_names(entries: Any) -> set[str]:
+def strict_directory_names(entries: Any) -> list[str]:
+    """Return leaf names from a successful directory listing.
+
+    A non-list, a non-object entry, or an entry without a name is a malformed
+    observation. Callers must not treat that as an empty directory.
+    """
     if not isinstance(entries, list):
         raise ShellRcRouteHalt("LIST", "directory listing was not a list")
-    names: set[str] = set()
+    names: list[str] = []
     for entry in entries:
-        if isinstance(entry, dict):
-            raw = entry.get("name", "")
-        else:
-            raw = entry
-        name = str(raw).strip().strip("/")
+        if not isinstance(entry, dict):
+            raise ShellRcRouteHalt("LIST", "directory entry was not an object")
+        raw = entry.get("name")
+        if not isinstance(raw, str) or not raw.strip():
+            raise ShellRcRouteHalt("LIST", "directory entry has no name")
+        name = raw.strip().strip("/")
         if ":" in name:
             name = name.split(":")[-1]
         name = name.split("/")[-1].lower()
-        if name:
-            names.add(name)
+        if not name:
+            raise ShellRcRouteHalt("LIST", "directory entry name was empty")
+        names.append(name)
     return names
+
+
+def _entry_names(entries: Any) -> set[str]:
+    return set(strict_directory_names(entries))
+
+
+def _enumerate_directory(list_dir: Callable[[str], Any], path: str) -> dict[str, Any]:
+    """List one directory without turning a failed or malformed list into absence."""
+    try:
+        listed = list_dir(path)
+    except Exception as exc:  # noqa: BLE001 — the failure is the observation
+        return {"status": "failed", "names": None, "error": str(exc), "path": path}
+    try:
+        names = strict_directory_names(listed)
+    except ShellRcRouteHalt as exc:
+        return {"status": "malformed", "names": None, "error": str(exc), "path": path}
+    if path == "RAM:":
+        status = "present" if STAGING_NAME in names else "confirmed_absent"
+    else:
+        status = "listed"
+    return {"status": status, "names": names, "error": None, "path": path}
 
 
 def _read_capture_bytes(get_bytes: Callable[[str], Any], path: str) -> bytes | None:
@@ -452,6 +486,20 @@ def _decode_capture(data: bytes | None) -> str | None:
     return data.decode("latin-1")
 
 
+def _shell_windows(tree: Any) -> list[dict[str, Any]]:
+    """Interactive Shell, CLI or ATEST windows. Workbench is not one of them."""
+    if not isinstance(tree, list):
+        return []
+    found: list[dict[str, Any]] = []
+    for window in tree:
+        if not isinstance(window, dict) or window.get("kind") != "window":
+            continue
+        title = str(window.get("title", "")).lower()
+        if any(hint in title for hint in ("shell", "cli", "atest")):
+            found.append(window)
+    return found
+
+
 def run_shell_rc_shell_route(
     *,
     list_dir: Callable[[str], Any],
@@ -470,45 +518,218 @@ def run_shell_rc_shell_route(
     poll_seconds: float = 5.0,
     settle_after_return: float = 0.5,
     observation_kind: str = "simulated_controlled_transport",
+    operation_timeout_seconds: float = OPERATION_TIMEOUT_SECONDS,
+    on_case: Callable[[dict[str, Any], dict[str, Any]], str | None] | None = None,
 ) -> dict[str, Any]:
     """Stage the bound scripts and run each admitted ``C:Execute`` once.
 
-    Capture bytes are whatever ``get_bytes`` returns. An invalid or unexpected
-    case stops the sequence before the next admitted command. Owned paths are
-    deleted afterwards. ``Quit`` propagation is not given a cause here.
+    Capture bytes are whatever ``get_bytes`` returns. Each completed case is
+    handed to ``on_case`` before the next command. An invalid or unexpected
+    case stops the sequence. The session-created Shell is ended only after
+    that command has completed and the prompt is quiescent. Owned paths are
+    deleted only after that termination is verified. ``Quit`` propagation is
+    not given a cause here.
     """
     if os.environ.get("AMIGENT_TESTING") != "1":
         raise ShellRcRouteHalt("ENV", "AMIGENT_TESTING=1 required")
 
     steps: list[str] = []
     commands_typed: list[str] = []
-    created = False
+    created_established = False
+    shell_created = False
+    command_delivery_certain = True
     owned_files: list[str] = []
     captures: dict[str, dict[str, Any]] = {}
     cases: list[dict[str, Any]] = []
-    numeric = "REJECTED"
+    case_artefact_ids: list[str] = []
+    acquisition_uncertain: list[dict[str, str]] = []
+    numeric = "INCOMPLETE"
     stopped_before: str | None = None
-    staging_names: list[str] = []
+    sequence_fault: str | None = None
+    evidence_failure: str | None = None
+    enumeration: dict[str, Any] = {
+        "status": "not_attempted",
+        "names": None,
+        "error": None,
+        "path": "RAM:",
+    }
+    shell_termination: dict[str, Any] = {
+        "ok": False,
+        "attempted": False,
+        "reason": "not_attempted",
+        "issues": [],
+    }
     health: dict[str, Any] = {"observed": False, "healthy": False, "quality": "not_taken"}
+    operation_deadline = time.monotonic() + max(float(operation_timeout_seconds), 0.0)
+    finalized = False
 
-    def cleanup_owned() -> None:
-        nonlocal staging_names
-        if not created:
+    def _task_rows() -> list[str]:
+        if tasks is None:
+            return []
+        rows = tasks()
+        if not isinstance(rows, list):
+            raise ShellRcRouteHalt("LIST", "task listing was not a list")
+        return [str(row) for row in rows]
+
+    def _quiescent() -> bool:
+        if len(_shell_windows(ui_tree())) != 1:
+            return False
+        if not is_command_line_empty(screen_text()):
+            return False
+        return not interactive_shell_active_commands(_task_rows())
+
+    def _terminate_owned_shell() -> dict[str, Any]:
+        """End the Shell this session opened, after the prompt is idle.
+
+        Reuses ``deliver_shell_command`` and ``confirm_shell_terminated``.
+        A busy or ambiguous Shell is left in place.
+        """
+        settle_deadline = min(time.monotonic() + 5.0, operation_deadline)
+        while True:
+            if _quiescent():
+                break
+            if len(_shell_windows(ui_tree())) == 0:
+                break
+            if time.monotonic() >= settle_deadline:
+                return {
+                    "ok": False,
+                    "attempted": False,
+                    "reason": "shell command line was not quiescent",
+                    "issues": ["not_quiescent"],
+                }
+            time.sleep(0.05)
+        for _attempt in (1, 2):
+            windows = _shell_windows(ui_tree())
+            if len(windows) == 0:
+                term = confirm_shell_terminated(
+                    ui_tree=ui_tree,
+                    find_shell=_find_shell,
+                    tasks=_task_rows,
+                )
+                if term.get("shell_task_present"):
+                    return {
+                        "ok": False,
+                        "attempted": True,
+                        "reason": "Shell window absent but a Shell task remains",
+                        "issues": list(term.get("issues") or []),
+                        "confirm": term,
+                    }
+                return {
+                    "ok": True,
+                    "attempted": True,
+                    "reason": "shell window and task are absent",
+                    "issues": [],
+                    "confirm": term,
+                }
+            if len(windows) != 1:
+                return {
+                    "ok": False,
+                    "attempted": False,
+                    "reason": "Shell identity was ambiguous",
+                    "issues": ["ambiguous_shell"],
+                }
+            try:
+                deliver_shell_command(
+                    command="EndShell",
+                    type_text=type_text,
+                    key=key,
+                    screen_text=screen_text,
+                    shell=windows[0],
+                    click=click,
+                    tasks=tasks,
+                    settle_after_return=settle_after_return,
+                    allow_window_close=True,
+                )
+            except ShellCommandDeliveryError as exc:
+                return {
+                    "ok": False,
+                    "attempted": True,
+                    "reason": f"EndShell delivery failed: {exc}",
+                    "issues": ["endshell_delivery_failed"],
+                }
+            commands_typed.append("EndShell")
+            steps.append("endshell")
+        term = confirm_shell_terminated(
+            ui_tree=ui_tree,
+            find_shell=_find_shell,
+            tasks=_task_rows,
+        )
+        if term.get("ok"):
+            return {
+                "ok": True,
+                "attempted": True,
+                "reason": "shell window and task are absent",
+                "issues": [],
+                "confirm": term,
+            }
+        return {
+            "ok": False,
+            "attempted": True,
+            "reason": "Shell termination was not verified",
+            "issues": list(term.get("issues") or []),
+            "confirm": term,
+        }
+
+    def _finalize() -> None:
+        nonlocal enumeration, shell_termination, finalized
+        if finalized:
             return
+        finalized = True
+        if not created_established and not shell_created and not acquisition_uncertain:
+            return
+        delete_staging = (
+            created_established
+            and command_delivery_certain
+            and not acquisition_uncertain
+        )
+        if shell_created and command_delivery_certain:
+            shell_termination = _terminate_owned_shell()
+            if shell_termination.get("ok") is True:
+                steps.append("shell_terminated")
+            else:
+                steps.append("shell_termination_failed")
+                delete_staging = False
+        elif shell_created:
+            shell_termination = {
+                "ok": False,
+                "attempted": False,
+                "reason": "command delivery or execution was uncertain",
+                "issues": ["uncertain_delivery"],
+            }
+            steps.append("shell_left_after_uncertain_command")
+            delete_staging = False
+        if not delete_staging:
+            if created_established or acquisition_uncertain:
+                enumeration = {
+                    "status": "not_attempted",
+                    "names": None,
+                    "error": "staging retained; safe cleanup was not established",
+                    "path": "RAM:",
+                }
+                steps.append("cleanup_retained")
+            return
+        delete_errors: list[str] = []
         for path in reversed(owned_files):
             try:
                 delete(path)
-            except Exception:  # noqa: BLE001 — absence is re-listed, not assumed
-                pass
-        try:
-            delete(STAGING_DIR)
-        except Exception:  # noqa: BLE001
-            pass
-        try:
-            staging_names = sorted(_entry_names(list_dir("RAM:")))
-        except Exception as exc:  # noqa: BLE001
-            staging_names = []
-            steps.append(f"post_cleanup_list_failed:{exc}")
+            except Exception as exc:  # noqa: BLE001 — the failure stays visible
+                delete_errors.append(f"{path}: {exc}")
+                break
+        if not delete_errors:
+            try:
+                delete(STAGING_DIR)
+            except Exception as exc:  # noqa: BLE001
+                delete_errors.append(f"{STAGING_DIR}: {exc}")
+        enumeration = _enumerate_directory(list_dir, "RAM:")
+        if delete_errors:
+            enumeration = dict(enumeration)
+            enumeration["delete_errors"] = delete_errors
+            if enumeration.get("status") == "confirmed_absent":
+                enumeration["status"] = "delete_failed"
+        if enumeration.get("status") == "confirmed_absent":
+            steps.append("cleanup_owned")
+        else:
+            steps.append("cleanup_enumeration_failed")
 
     try:
         steps.append("list_c")
@@ -526,29 +747,68 @@ def run_shell_rc_shell_route(
         shell_open = "C:NewShell" if "newshell" in c_names else "NewShell"
         if shell_open not in SHELL_OPEN_COMMANDS:
             raise ShellRcRouteHalt("PREREQUISITE", f"shell open {shell_open!r} is not admitted")
+        if _shell_windows(ui_tree()):
+            raise ShellRcRouteHalt(
+                "PREEXISTING_SHELL",
+                "a Shell window is already present; refusing to acquire it",
+            )
 
         steps.append("list_ram_before")
-        ram_before = _entry_names(list_dir("RAM:"))
-        if STAGING_NAME in ram_before:
+        ram_before = _enumerate_directory(list_dir, "RAM:")
+        if ram_before["status"] in {"failed", "malformed"}:
+            raise ShellRcRouteHalt(
+                "LIST",
+                f"RAM: could not be listed before staging: {ram_before['error']}",
+            )
+        if STAGING_NAME in set(ram_before["names"] or []):
             raise ShellRcRouteHalt(
                 "COLLISION",
                 f"pre-existing {STAGING_DIR}; refusing to acquire it",
             )
 
         steps.append("mkdir_staging")
-        mkdir(STAGING_DIR)
-        created = True
+        try:
+            mkdir(STAGING_DIR)
+        except Exception as exc:  # noqa: BLE001 — creation outcome stays unestablished
+            acquisition_uncertain.append(
+                {"path": STAGING_DIR, "error": f"mkdir result was not established: {exc}"}
+            )
+            sequence_fault = f"ACQUISITION: {exc}"
+            raise ShellRcRouteHalt("ACQUISITION", sequence_fault) from exc
+        created_listing = _enumerate_directory(list_dir, "RAM:")
+        if (
+            created_listing["status"] in {"failed", "malformed"}
+            or STAGING_NAME not in set(created_listing["names"] or [])
+        ):
+            acquisition_uncertain.append(
+                {
+                    "path": STAGING_DIR,
+                    "error": created_listing["error"]
+                    or "mkdir returned without the staging directory in the listing",
+                }
+            )
+            sequence_fault = "ACQUISITION: staging directory was not confirmed"
+            raise ShellRcRouteHalt("ACQUISITION", sequence_fault)
+        created_established = True
         steps.append("stage_scripts")
         for path, text in BOUND_SCRIPTS.items():
             payload = text.encode("iso-8859-1")
-            put_bytes(payload, path)
-            owned_files.append(path)
+            try:
+                put_bytes(payload, path)
+            except Exception as exc:  # noqa: BLE001
+                acquisition_uncertain.append(
+                    {"path": path, "error": f"put_bytes result was not established: {exc}"}
+                )
+                sequence_fault = f"ACQUISITION: {path}"
+                raise ShellRcRouteHalt("ACQUISITION", sequence_fault) from exc
             read_back = _read_capture_bytes(get_bytes, path)
             if read_back != payload:
-                raise ShellRcRouteHalt(
-                    "STAGING",
-                    f"staged bytes for {path} do not match the bound script",
+                acquisition_uncertain.append(
+                    {"path": path, "error": "staged bytes could not be confirmed"}
                 )
+                sequence_fault = f"STAGING: {path} result was not established"
+                raise ShellRcRouteHalt("STAGING", sequence_fault)
+            owned_files.append(path)
         steps.append("scripts_verified")
 
         present = _entry_names(list_dir(STAGING_DIR))
@@ -561,38 +821,46 @@ def run_shell_rc_shell_route(
                 )
         steps.append("captures_absent_before")
 
-        shell = _find_shell(ui_tree())
-        if shell is None:
-            if menu_select is None:
+        if menu_select is None:
+            raise ShellRcRouteHalt(
+                "UNCERTAIN-HALT",
+                "no menu path available to open a session Shell",
+            )
+        steps.append("open_shell")
+        menu_select("Workbench/Execute command...")
+        for _ in range(8):
+            key("backspace")
+        type_text(shell_open)
+        shown = screen_text()
+        if shell_open not in shown:
+            raise ShellRcRouteHalt(
+                "UNCERTAIN-HALT",
+                f"{shell_open} was not observed in the Execute requester",
+            )
+        key("return")
+        open_deadline = min(time.monotonic() + 2.0, operation_deadline)
+        while time.monotonic() < open_deadline:
+            windows = _shell_windows(ui_tree())
+            if len(windows) > 1:
+                shell_created = True
                 raise ShellRcRouteHalt(
                     "UNCERTAIN-HALT",
-                    "no Shell and no menu path available",
+                    "more than one Shell window appeared",
                 )
-            steps.append("open_shell")
-            menu_select("Workbench/Execute command...")
-            for _ in range(8):
-                key("backspace")
-            type_text(shell_open)
-            shown = screen_text()
-            if shell_open not in shown:
-                raise ShellRcRouteHalt(
-                    "UNCERTAIN-HALT",
-                    f"{shell_open} was not observed in the Execute requester",
-                )
-            key("return")
-            deadline = time.monotonic() + 2.0
-            while True:
-                shell = _find_shell(ui_tree())
-                if shell is not None and is_command_line_empty(screen_text()):
+            if len(windows) == 1:
+                shell_created = True
+                if is_command_line_empty(screen_text()):
                     break
-                if time.monotonic() >= deadline:
-                    break
-                time.sleep(0.05)
-            if shell is None:
-                raise ShellRcRouteHalt(
-                    "UNCERTAIN-HALT",
-                    f"{shell_open} did not yield a Shell window",
-                )
+            time.sleep(0.05)
+        windows = _shell_windows(ui_tree())
+        if len(windows) != 1 or not is_command_line_empty(screen_text()):
+            if windows:
+                shell_created = True
+            raise ShellRcRouteHalt(
+                "UNCERTAIN-HALT",
+                f"{shell_open} did not yield one quiescent session Shell",
+            )
+        shell_created = True
         steps.append("shell_ready")
 
         _deliver(
@@ -609,6 +877,11 @@ def run_shell_rc_shell_route(
         steps.append("cd_ram")
 
         for case_id in CASE_IDS:
+            if time.monotonic() >= operation_deadline:
+                sequence_fault = "operation deadline reached before the next case"
+                stopped_before = case_id
+                steps.append("operation_deadline")
+                break
             command = _CASE_COMMAND[case_id]
             needed = [_CAPTURE_RC[case_id]]
             stdout_path = _CAPTURE_STDOUT.get(case_id)
@@ -632,14 +905,29 @@ def run_shell_rc_shell_route(
             )
             commands_typed.append(command)
             steps.append(f"execute_case_{case_id}")
-            found = _poll_captures(
+            found, poll_state = _poll_captures(
                 list_dir,
                 needed,
                 poll_seconds=poll_seconds,
+                operation_deadline=operation_deadline,
             )
+            if poll_state == "timeout" and not _quiescent():
+                command_delivery_certain = False
+                sequence_fault = (
+                    "capture wait expired while the Shell command was still active"
+                )
+                stopped_before = case_id
+                steps.append(f"uncertain_case_{case_id}")
+                break
             case_captures: dict[str, bytes | None] = {}
             for path in needed:
                 data = _read_capture_bytes(get_bytes, path) if path in found else None
+                if path in found and data is None:
+                    acquisition_uncertain.append(
+                        {"path": path, "error": "listed capture could not be read"}
+                    )
+                    sequence_fault = f"CAPTURE: {path} result was not established"
+                    raise ShellRcRouteHalt("CAPTURE", sequence_fault)
                 case_captures[path] = data
                 captures[path] = _capture_record(data)
                 if data is not None:
@@ -653,16 +941,34 @@ def run_shell_rc_shell_route(
                 case_id,
                 _decode_capture(case_captures.get(stdout_path)) if stdout_path else None,
             )
-            cases.append(
-                {
-                    "case_id": case_id,
+            case = {
+                "case_id": case_id,
+                "command": command,
+                "capture_path": rc_path,
+                "rc": rc_obs,
+                "stdout": stdout_obs,
+                "provenance": {
+                    "observer": "shell_route.get_bytes",
+                    "observation_kind": observation_kind,
                     "command": command,
-                    "capture_path": rc_path,
-                    "rc": rc_obs,
-                    "stdout": stdout_obs,
-                }
-            )
+                },
+            }
+            cases.append(case)
             steps.append(f"retrieved_case_{case_id}")
+            if on_case is not None:
+                try:
+                    artefact_id = on_case(
+                        case,
+                        {path: captures[path] for path in needed if path in captures},
+                    )
+                except Exception as exc:  # noqa: BLE001 — keep the case already stored
+                    evidence_failure = str(exc)
+                    steps.append(f"evidence_failed_case_{case_id}")
+                    later = CASE_IDS[CASE_IDS.index(case_id) + 1 :]
+                    stopped_before = later[0] if later else None
+                    break
+                if artefact_id:
+                    case_artefact_ids.append(str(artefact_id))
             rc_ok = rc_obs["status"] == "observed"
             stdout_ok = stdout_obs["status"] in {"observed", "not_required"}
             if not rc_ok or not stdout_ok:
@@ -672,15 +978,59 @@ def run_shell_rc_shell_route(
                 steps.append(f"stopped_after_case_{case_id}")
                 break
         else:
-            numeric = "OBSERVED"
-            steps.append("numeric_observed")
+            if not sequence_fault and not evidence_failure:
+                numeric = "OBSERVED"
+                steps.append("numeric_observed")
 
-        _health_raw, health = observe_screen_health(screen_text)
-        steps.append("screen_health")
+        try:
+            _health_raw, health = observe_screen_health(screen_text)
+            steps.append("screen_health")
+        except Exception as exc:  # noqa: BLE001 — health does not discard captures
+            health = {
+                "observed": False,
+                "healthy": False,
+                "quality": "not_taken",
+                "error": str(exc),
+            }
+            steps.append("screen_health_failed")
+    except ShellRcRouteHalt as exc:
+        sequence_fault = sequence_fault or f"{exc.code}: {exc.detail}"
+        uncertain_command = exc.code in {"DELIVERY", "LIST"} or (
+            exc.code == "UNCERTAIN-HALT" and (bool(commands_typed) or shell_created)
+        )
+        if uncertain_command:
+            command_delivery_certain = False
+        if exc.code in {"CAPTURE", "STAGING", "ACQUISITION"} and not any(
+            item["path"] == STAGING_DIR or item["path"] in BOUND_SCRIPTS for item in acquisition_uncertain
+        ):
+            acquisition_uncertain.append({"path": STAGING_DIR, "error": str(exc)})
+        if (
+            not cases
+            and not created_established
+            and not shell_created
+            and not acquisition_uncertain
+        ):
+            raise
+    except Exception as exc:
+        sequence_fault = sequence_fault or str(exc)
+        command_delivery_certain = False
+        if not cases and not created_established and not shell_created:
+            raise
     finally:
-        cleanup_owned()
-        steps.append("cleanup_owned")
+        _finalize()
 
+    if numeric != "REJECTED":
+        observed = [
+            case
+            for case in cases
+            if case["rc"]["status"] == "observed"
+            and case["stdout"]["status"] in {"observed", "not_required"}
+        ]
+        if len(observed) == len(CASE_IDS) and not sequence_fault:
+            numeric = "OBSERVED"
+        else:
+            numeric = "INCOMPLETE"
+    names = enumeration.get("names")
     return {
         "observation_source": "shell_route",
         "observation_kind": observation_kind,
@@ -701,10 +1051,18 @@ def run_shell_rc_shell_route(
         "steps": steps,
         "cases": cases,
         "captures": captures,
+        "case_artefact_ids": case_artefact_ids,
         "numeric": numeric,
         "stopped_before": stopped_before,
-        "staging_listed_absent": STAGING_NAME not in staging_names,
-        "post_route_ram_names": staging_names,
+        "sequence_fault": sequence_fault,
+        "evidence_failure": evidence_failure,
+        "shell_created_by_session": shell_created,
+        "shell_termination": shell_termination,
+        "acquisition_uncertain": acquisition_uncertain,
+        "enumeration_status": enumeration.get("status"),
+        "enumeration": enumeration,
+        "staging_listed_absent": enumeration.get("status") == "confirmed_absent",
+        "post_route_ram_names": list(names) if isinstance(names, list) else [],
         "screen_health": health,
         "owned_files": list(owned_files),
     }
@@ -742,18 +1100,22 @@ def _poll_captures(
     needed: list[str],
     *,
     poll_seconds: float,
-) -> set[str]:
+    operation_deadline: float,
+) -> tuple[set[str], str]:
+    """Wait until each capture name is listed, the poll ends, or the operation deadline hits.
+
+    A failed or malformed listing is raised. It is not treated as an empty directory.
+    """
     leaves = {path.rsplit("/", 1)[-1].lower() for path in needed}
-    deadline = time.monotonic() + max(float(poll_seconds), 0.0)
+    poll_deadline = time.monotonic() + max(float(poll_seconds), 0.0)
     while True:
-        try:
-            present = _entry_names(list_dir(STAGING_DIR))
-        except Exception:  # noqa: BLE001
-            present = set()
+        present = _entry_names(list_dir(STAGING_DIR))
+        found = {path for path in needed if path.rsplit("/", 1)[-1].lower() in present}
         if leaves <= present:
-            return {path for path in needed if path.rsplit("/", 1)[-1].lower() in present}
-        if time.monotonic() >= deadline:
-            return {path for path in needed if path.rsplit("/", 1)[-1].lower() in present}
+            return found, "complete"
+        now = time.monotonic()
+        if now >= poll_deadline or now >= operation_deadline:
+            return found, "timeout"
         time.sleep(0.05)
 
 

@@ -114,6 +114,7 @@ from atestframework.adapt.amigent.shell_rc_diagnostic import (
     SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED,
     ShellRcRouteHalt,
     account_cold_baseline,
+    strict_directory_names,
     require_shell_rc_binding,
     require_shell_rc_grant,
     run_shell_rc_shell_route,
@@ -282,6 +283,8 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     shell_rc_execute_free_bytes: int | None = None
     shell_rc_cleanup_names: list[str] | None = None
     shell_rc_cleanup_list_error: str | None = None
+    shell_rc_cleanup_enumeration_status: str | None = None
+    shell_rc_case_artefact_ids: list[str] = field(default_factory=list)
     shell_rc_screen_health: dict[str, Any] | None = None
     last_shell_rc_reclamation: dict[str, Any] | None = None
     last_shell_rc_route: dict[str, Any] | None = None
@@ -601,8 +604,9 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     def _bind_shell_rc_scope(self, execute_ops: tuple[Operation, ...]) -> None:
         """Admit the three-case ``$RC`` sequence under an active grant.
 
-        An inactive preparation grant is refused. Opening an AmiGent channel
-        stays refused while the live-channel switch is off. A controlled
+        An inactive grant is refused. The live channel opens only when the
+        switch is on, which it is for this objective on the proposed machine.
+        Any other machine or objective is refused before contact. A controlled
         transport uses the same route without that channel.
         """
         receipt = self.last_session_receipt
@@ -1993,12 +1997,37 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             except Exception:  # noqa: BLE001
                 pass
 
+    def _retain_shell_rc_case(self, case: dict[str, Any], captures: dict[str, Any]) -> str:
+        """Retain one case before the route starts the next command."""
+        binding = self._binding_dict(VerificationStage.EXECUTE.value)
+        record = self.artefact_store.retain(
+            domain="filesystem",
+            payload={
+                "binding": binding,
+                "raw": {
+                    "event": "shell_rc_case",
+                    "case": case,
+                    "captures": captures,
+                    "observed_at": _utc_now(),
+                },
+                "semantic": {
+                    "diagnostic_only": True,
+                    "acceptance_result": False,
+                    "case_id": case.get("case_id"),
+                    "command": case.get("command"),
+                    "provenance": case.get("provenance"),
+                },
+            },
+        )
+        self.shell_rc_case_artefact_ids.append(record.artefact_id)
+        return record.artefact_id
+
     def _run_shell_rc_route(self) -> dict[str, Any]:
         """Run the three-case route on the admitted channel helpers.
 
         A controlled transport and a live AmiGent channel both call
-        ``run_shell_rc_shell_route``. The live channel is reached only when
-        that switch is enabled; preparation leaves it disabled.
+        ``run_shell_rc_shell_route``. Each completed case is retained before
+        the next command. The live channel is the proposed machine only.
         """
         if self.controlled_transport is not None:
             helpers = self._bind_channel_helpers()
@@ -2044,6 +2073,14 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                     poll_seconds=float(poll),
                     settle_after_return=float(settle),
                     observation_kind="simulated_controlled_transport",
+                    operation_timeout_seconds=float(
+                        getattr(
+                            self.controlled_transport,
+                            "operation_timeout_seconds",
+                            60.0,
+                        )
+                    ),
+                    on_case=self._retain_shell_rc_case,
                 )
             except ShellRcRouteHalt as exc:
                 raise AdapterError(str(exc)) from exc
@@ -2079,6 +2116,8 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 poll_seconds=60.0,
                 settle_after_return=0.5,
                 observation_kind="live_channel",
+                operation_timeout_seconds=60.0,
+                on_case=self._retain_shell_rc_case,
             )
         except ShellRcRouteHalt as exc:
             raise AdapterError(str(exc)) from exc
@@ -2640,15 +2679,22 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 except Exception as exc:  # noqa: BLE001
                     self.shell_rc_cleanup_names = None
                     self.shell_rc_cleanup_list_error = str(exc)
+                    self.shell_rc_cleanup_enumeration_status = "failed"
                 else:
-                    names: list[str] = []
-                    if isinstance(listed, list):
-                        for entry in listed:
-                            raw = entry.get("name") if isinstance(entry, dict) else entry
-                            name = str(raw).strip().strip("/").split("/")[-1].lower()
-                            if name:
-                                names.append(name)
-                    self.shell_rc_cleanup_names = names
+                    try:
+                        names = strict_directory_names(listed)
+                    except ShellRcRouteHalt as exc:
+                        self.shell_rc_cleanup_names = None
+                        self.shell_rc_cleanup_list_error = str(exc)
+                        self.shell_rc_cleanup_enumeration_status = "malformed"
+                    else:
+                        self.shell_rc_cleanup_names = names
+                        self.shell_rc_cleanup_list_error = None
+                        self.shell_rc_cleanup_enumeration_status = (
+                            "present"
+                            if SHELL_RC_STAGING_NAME in names
+                            else "confirmed_absent"
+                        )
         out: dict[str, Any] = {"phase": "cleanup"}
         if diag is not None:
             diag.full("K4_final_observation")
@@ -2970,11 +3016,38 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 f"{self.workspace_ownership_unestablished}"
             )
         if self.shell_rc_diagnostic_active:
-            names = self.shell_rc_cleanup_names
-            if names is None:
-                details.append("shell return-code staging was not listed after cleanup")
-            elif SHELL_RC_STAGING_NAME in names:
+            status = self.shell_rc_cleanup_enumeration_status
+            if status == "present":
                 details.append("owned shell return-code staging remains after cleanup")
+            elif status != "confirmed_absent":
+                details.append(
+                    "shell return-code staging enumeration "
+                    f"{status or 'missing'}: positive absence was not observed"
+                )
+            route = (
+                self.last_shell_rc_route
+                if isinstance(self.last_shell_rc_route, dict)
+                else None
+            )
+            if route is not None:
+                route_status = route.get("enumeration_status")
+                if route_status != "confirmed_absent":
+                    details.append(
+                        "shell route staging enumeration "
+                        f"{route_status or 'missing'}: positive absence was not observed"
+                    )
+                termination = route.get("shell_termination")
+                terminated = (
+                    isinstance(termination, dict) and termination.get("ok") is True
+                )
+                if route.get("shell_created_by_session") and not terminated:
+                    details.append(
+                        "session-created Shell termination was not verified"
+                    )
+                if route.get("acquisition_uncertain"):
+                    details.append("staging acquisition was not established")
+                if route.get("evidence_failure"):
+                    details.append("shell return-code evidence retention failed")
             if self.shell_rc_execute_free_bytes is not None:
                 self.last_shell_rc_reclamation = account_cold_baseline(
                     cold_stage3_free_bytes=baseline.free_bytes,

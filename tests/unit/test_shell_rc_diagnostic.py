@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from atestframework.adapt.amigent.echo_shell_route_admission import ORACLE_SCRIPT
 from atestframework.adapt.amigent.shell_rc_diagnostic import (
     ADMITTED_CAPABILITIES,
@@ -91,7 +93,7 @@ def test_bound_scripts_use_c_execute_and_resident_echo():
     assert "$RC" not in ORACLE_SCRIPT
     assert PLANS[ADR0015_QUALIFICATION_PLAN] == ("I:newshell", "C:newshell:5")
     assert ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES == 64
-    assert SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED is False
+    assert SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED is True
     proposed_shell_rc_grant().validate()
     shell_rc_executable_grant().validate()
 
@@ -189,6 +191,8 @@ def test_provisioner_keeps_the_live_objective_inactive_and_exact():
     assert execute_ops == (DIAGNOSTIC_OP,)
     assert commands == ADMITTED_COMMANDS
     assert grant_active_for_objective(OBJECTIVE_ID) is False
+    assert grant_active_for_objective(OBJECTIVE_ID, "other-machine") is False
+    assert grant_active_for_objective(OBJECTIVE_ID, PROPOSED_TARGET_ID) is True
     assert grant_active_for_objective("OTHER_OBJECTIVE") is True
     _caps, other_ops, other_commands = objective_grant_scope("OTHER_OBJECTIVE")
     assert DIAGNOSTIC_OP not in other_ops
@@ -217,7 +221,7 @@ def test_spec_admits_only_the_locked_sequence():
         load_and_validate(spec)
 
 
-def test_proposed_workflow_refuses_launch_without_a_live_channel():
+def test_workflow_executes_the_outside_session_probe_before_launch():
     import importlib.util
 
     script = (
@@ -232,11 +236,64 @@ def test_proposed_workflow_refuses_launch_without_a_live_channel():
     spec.loader.exec_module(module)
     report = module.prepare_execution(wheel=None)
     assert report["launch_permitted"] is False
-    assert report["live_channel_enabled"] is False
-    assert report["objective_id"] == OBJECTIVE_ID
+    assert report["live_channel_enabled"] is True
+    assert SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED is True
     assert "installed-package wheel was not supplied" in report["preflight_problems"]
-    assert "LIVE_CHANNEL" in report["blocker"]
-    assert module.main([]) == 2
+    with pytest.raises(SystemExit) as exc_info:
+        module.main([])
+    assert exc_info.value.code == 2
+
+    calls = {"probe": 0, "launch": 0}
+
+    def probe() -> dict:
+        calls["probe"] += 1
+        return {"refused_at_session_gate_before_contact": False}
+
+    def launch() -> None:
+        calls["launch"] += 1
+
+    refused = module.evaluate_launch_gate(
+        wheel=REPO / "unused-wheel.whl",
+        target=PROPOSED_TARGET_ID,
+        objective=OBJECTIVE_ID,
+        probe=probe,
+        launch=launch,
+        winuae_count=0,
+        verify=lambda _wheel: ({"version": "0.1.0rc4.dev0"}, []),
+    )
+    assert calls["probe"] == 1
+    assert calls["launch"] == 0
+    assert refused["launched"] is False
+    assert "session-admission" in refused["blocker"]
+
+    def admitting_probe() -> dict:
+        calls["probe"] += 1
+        return {"refused_at_session_gate_before_contact": True}
+
+    admitted = module.evaluate_launch_gate(
+        wheel=REPO / "unused-wheel.whl",
+        target=PROPOSED_TARGET_ID,
+        objective=OBJECTIVE_ID,
+        probe=admitting_probe,
+        launch=launch,
+        winuae_count=0,
+        verify=lambda _wheel: ({"version": "0.1.0rc4.dev0"}, []),
+    )
+    assert calls["probe"] == 2
+    assert calls["launch"] == 1
+    assert admitted["launched"] is True
+
+    occupied = module.evaluate_launch_gate(
+        wheel=REPO / "unused-wheel.whl",
+        target=PROPOSED_TARGET_ID,
+        objective=OBJECTIVE_ID,
+        probe=admitting_probe,
+        launch=launch,
+        winuae_count=1,
+        verify=lambda _wheel: ({"version": "0.1.0rc4.dev0"}, []),
+    )
+    assert occupied["launched"] is False
+    assert calls["launch"] == 1
 
 
 def test_ownership_requires_a_genuine_binding():

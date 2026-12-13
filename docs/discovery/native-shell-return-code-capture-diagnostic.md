@@ -1,12 +1,9 @@
 # Native Shell return-code capture — diagnostic preparation
 
-> **Status:** proposed disposable budget. Not live authorisation.
-> The disposable Shell route is connected. The live AmiGent channel stays
-> disabled. This preparation does not launch an emulator, register a target,
-> issue an active grant, or enable admission. A controlled transport is not
-> native Shell. ADR-0015 is unchanged. ADR-0016 does not authorise this
-> diagnostic, and it does not authorise a later physical resident-Shell
-> diagnostic.
+> **Status:** disposable Shell route corrected. Live channel limited to one
+> objective and one proposed machine. A controlled transport is not native
+> Shell. ADR-0015 is unchanged. ADR-0016 does not authorise this diagnostic,
+> and it does not authorise a later physical resident-Shell diagnostic.
 
 The question is whether a Commodore AmigaOS 3.1 Shell expands `$RC` to the
 preceding command's numeric return code. The three admitted values are 0, 7
@@ -141,12 +138,13 @@ The operation is `diagnose_shell_return_code` with sequence
 `NATIVE_SHELL_RETURN_CODE_CAPTURE_DIAGNOSTIC`, authority
 `NATIVE_SHELL_RETURN_CODE_CAPTURE_DIAGNOSTIC_PREPARATION`, the three
 `C:Execute` lines above, and reclaim tolerance 64. The inactive preparation
-grant is not executable admission. An active grant of the same shape is
-usable only inside a genuine registered-target binding and a managed-session
-receipt. The provisioner does not issue that active grant.
-`SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED` stays false, so the adapter
-refuses to open an AmiGent channel before contact. A controlled transport
-runs the same route through the existing channel helpers.
+grant is not executable admission. The provisioner issues an active grant
+only when the machine is `amigaos31-a4000-shell-rc-diag-1`. Any other
+machine stays inactive. The active grant is usable only inside a genuine
+registered-target binding and a managed-session receipt.
+`SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED` is true for that pair. It does
+not admit general script execution or any other objective. A controlled
+transport runs the same route through the existing channel helpers.
 
 Any other objective, including the common Echo objective, is refused. The
 tainted target `amigaos31-a4000-echo-1` is refused. The only proposed machine
@@ -182,23 +180,48 @@ outcomes are. An unverified teardown is `TEARDOWN_UNVERIFIED`.
 The channel regression runs `LifecycleRunner` through
 `DisposableLifecycleAdapter` and the existing controlled transport. The
 transport stores and returns bytes when an admitted `C:Execute` is delivered.
+Its Shell window and Shell task follow that session Shell: present after open,
+absent after `EndShell`.
 The tests check ordered retrieval of 0, 7 and 20, an unexpected case 7
-capture stopping case 20, missing and malformed captures, removal of owned
-staging, a measured reclamation shortfall beside a valid numeric
-observation, refusal before contact when the session or the objective is
-wrong, and verified managed-session teardown. Resource deltas come from
-`read_resources` during that run. The 1360-byte signature is not subtracted.
+capture stopping case 20, missing and malformed captures, removal of owned staging only after verified Shell termination, a
+termination failure that retains staging, a failed or malformed final RAM
+listing that is not treated as absence, a later execution failure that keeps
+the earlier capture, a measured reclamation shortfall beside a valid numeric
+observation, refusal before contact when the session, the objective or the
+grant is wrong, and verified managed-session teardown. Resource deltas come
+from `read_resources` during that run. The 1360-byte signature is not
+subtracted. A matching memory reading does not clear an enumeration failure.
 
 The controlled guest is not native Shell. `Quit` propagation remains a
 hypothesis until the later live diagnostic.
 
+## Shell release and evidence
+
+The route refuses a Shell window that is already open. It opens one session
+Shell, runs the admitted commands, and ends that Shell with the existing
+`EndShell` delivery and `confirm_shell_terminated` check only after the
+command line is quiescent. Uncertain delivery or a still-running command does
+not end the Shell and does not delete staging. A failed or malformed directory
+listing stays a failure. Staging is absent only when a successful listing does
+not contain `atest-shell-rc`. Each completed case, including its capture bytes,
+command and `get_bytes` provenance, is retained before the next case. An
+incomplete sequence is not reported as `SHELL_RC_NUMERIC_OBSERVED`.
+
 ## Bounded live plan
 
-This section is the plan for a later objective. It is not permission to run.
+The consumer workflow
+`examples/amigaos31-independent-consumer/diagnose_shell_return_code.py`
+verifies the non-editable wheel, runs the diagnostic specification outside a
+managed session, and launches one session only when that probe refuses for
+the session-admission reason. The execution revision is the squash merge of
+Pull Request #68 after this correction. Do not run the connected head
+`0e670f9771185eb85cfbca8b560dc02a94a1465b`, the preparation head
+`8e1c8ba48ceaea6848c9b3df6ab8578eea96f915`, or `main` at
+`61f66d1146b694579a35119061c6e6819fcfdf3a`.
 
 | Item | Requirement |
 | --- | --- |
-| Execution revision | The independently reviewed head of this correction on `feature/native-shell-rc-diagnostic-preparation`. Do not run against any other tree, including current `main` `61f66d1146b694579a35119061c6e6819fcfdf3a` or the earlier preparation head `8e1c8ba48ceaea6848c9b3df6ab8578eea96f915`, until that head has been reviewed and recorded. |
+| Execution revision | The squash merge of Pull Request #68 that contains this correction. Record that commit, its tree and the installed wheel digest before launch. |
 | Package | Non-editable install of that revision. `atestframework.__version__` is `0.1.0rc4.dev0`. Record the wheel digest of that install. Do not reuse an earlier wheel digest. |
 | Anchor | The host admission authority file is unchanged. |
 | Target | One fresh Commodore AmigaOS 3.1 disposable registration, proposed id `amigaos31-a4000-shell-rc-diag-1`. Not `amigaos31-a4000-echo-1`. A new listener-free loopback port, not `127.0.0.1:16823`. |
@@ -214,18 +237,16 @@ revision, the outside-managed-session probe refused, and no change to the
 admission anchor, firewall, AmiGent, published tags, or the tainted Echo
 disposition.
 
-## Unsupported in this preparation
+## Still not established
 
-- The AmiGent channel stays closed.
-  `SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED` is false. The route is the
-  disposable Shell route; opening that channel is the remaining live blocker.
-- Parent-Shell `$RC` after `C:Execute` of `Quit 7` or `Quit 20` is not proven.
-  An unexpected integer is not given a cause.
+- Parent-Shell `$RC` after `C:Execute` of `Quit 7` or `Quit 20` is not proven
+  by the controlled transport. An unexpected integer is not given a cause.
 - The ApolloOS resident `ATEST-FW` Shell is outside this objective. A
   physical resident-Shell diagnostic needs its own authority. ADR-0016's
-  confined Echo contract does not grant it.
-- This preparation does not issue a real approval, enable the live channel,
-  register `amigaos31-a4000-shell-rc-diag-1`, or change ADR-0015.
+  confined Echo contract does not grant it. The prohibition on ending that
+  resident Shell does not apply to the session-created disposable Shell.
+- This correction does not register `amigaos31-a4000-shell-rc-diag-1` by
+  itself, and it does not change ADR-0015 or ADR-0016.
 
 ## Preservation
 

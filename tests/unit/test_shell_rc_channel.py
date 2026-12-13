@@ -24,6 +24,7 @@ from atestframework.adapt.amigent.shell_rc_diagnostic import (
     OBJECTIVE_ID,
     PROPOSED_TARGET_ID,
     STAGING_DIR,
+    proposed_shell_rc_grant,
     shell_rc_executable_grant,
 )
 from atestframework.adapt.protocol import ResourceSnapshot
@@ -107,9 +108,19 @@ class _Ram:
         self.dirs = {"RAM:", "C:"}
         self.files: dict[str, bytes] = {"C:Execute": b""}
         self.retain_staging = False
+        self.fault_ram_after_staging_delete: str | None = None
+        self._staging_delete_seen = False
 
-    def list_dir(self, path: str) -> list[dict[str, str]]:
+    def list_dir(self, path: str) -> list[dict[str, str]] | str:
         key = path.rstrip("/")
+        if (
+            key == "RAM:"
+            and self._staging_delete_seen
+            and self.fault_ram_after_staging_delete
+        ):
+            if self.fault_ram_after_staging_delete == "malformed":
+                return "not-a-list"
+            raise RuntimeError("ram enumeration failed")
         if key not in self.dirs:
             raise FileNotFoundError(f"object not found: {path}")
         rows: list[dict[str, str]] = []
@@ -152,6 +163,8 @@ class _Ram:
             del self.files[key]
             return
         if key in self.dirs:
+            if key == staging:
+                self._staging_delete_seen = True
             prefix = key + "/"
             self.dirs = {item for item in self.dirs if item != key and not item.startswith(prefix)}
             self.files = {
@@ -252,6 +265,8 @@ class _Screen:
     req_text: str = ""
     typed: list[str] = field(default_factory=list)
     guest: _Guest | None = None
+    refuse_endshell: bool = False
+    fail_command: str | None = None
 
     def ui_tree(self) -> list[dict[str, Any]]:
         nodes: list[dict[str, Any]] = [
@@ -313,6 +328,15 @@ class _Screen:
         if self.lines and self.lines[-1].startswith("1.RAM:>"):
             cmd = self.lines[-1][len("1.RAM:> ") :].strip()
         self.typed.append(cmd)
+        if cmd.lower() == "endshell":
+            if self.refuse_endshell:
+                self.lines.append("1.RAM:> ")
+                return
+            self.title = ""
+            self.lines = ["Workbench screen ready"]
+            return
+        if self.fail_command and cmd == self.fail_command:
+            raise RuntimeError(f"uncertain delivery of {cmd}")
         if self.guest is not None and cmd:
             self.guest.command(cmd)
         if self.lines and self.lines[-1].startswith("1.RAM:>"):
@@ -338,7 +362,10 @@ class _Transport:
     retrieved: list[tuple[str, bytes]] = field(default_factory=list)
 
     def tasks(self) -> list[str]:
-        return ["Workbench"]
+        rows = ["1\t1\tWorkbench\t\t5\t0"]
+        if self.screen.title:
+            rows.append("1\t2\tShell\t\t5\t0")
+        return rows
 
     def open_channel(self) -> _Channel:
         return _Channel(self.free_bytes)
@@ -389,9 +416,10 @@ def _run(
     bind_session: bool = True,
     objective_id: str = OBJECTIVE_ID,
     grant_objective: str | None = None,
+    grant_active: bool = True,
 ):
     harness = _FixtureHarness(tmp_path)
-    grant = shell_rc_executable_grant()
+    grant = shell_rc_executable_grant() if grant_active else proposed_shell_rc_grant()
     if grant_objective is not None:
         data = grant.to_dict()
         data["objective_id"] = grant_objective
@@ -464,8 +492,16 @@ def _run(
 def _transport(**overrides: Any) -> _Transport:
     ram = overrides.pop("ram", None) or _Ram()
     overrides_map = overrides.pop("capture_overrides", {})
+    initial_title = overrides.pop("initial_title", "")
+    refuse_endshell = overrides.pop("refuse_endshell", False)
+    fail_command = overrides.pop("fail_command", None)
     guest = _Guest(ram, overrides_map)
-    screen = _Screen(guest=guest)
+    screen = _Screen(
+        guest=guest,
+        title=initial_title,
+        refuse_endshell=refuse_endshell,
+        fail_command=fail_command,
+    )
     return _Transport(ram=ram, screen=screen, **overrides)
 
 
@@ -514,6 +550,11 @@ def test_three_cases_are_retrieved_in_order_and_staging_is_removed(
     assert "list_ram_before" in route["steps"]
     assert route["steps"].index("list_ram_before") < route["steps"].index("mkdir_staging")
     assert route["staging_listed_absent"] is True
+    assert route["shell_created_by_session"] is True
+    assert route["shell_termination"]["ok"] is True
+    assert "EndShell" in transport.screen.typed
+    assert transport.screen.title == ""
+    assert all("\tShell\t" not in row for row in transport.tasks())
     assert STAGING_DIR.rstrip("/") not in transport.ram.dirs
     retained = _retained_capture(store, result.run_id, route["artefact_id"])
     captures = retained["raw"]["captures"]
@@ -659,13 +700,92 @@ def test_unrelated_objective_refuses_before_contact(
     assert adapter.transport_transmissions == 0
 
 
-def test_live_channel_stays_refused_before_contact(
+def test_inactive_grant_refuses_before_contact_with_the_channel_enabled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
+    from atestframework.adapt.amigent.shell_rc_diagnostic import (
+        SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED,
+    )
+
+    assert SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED is True
     result, _persisted, _store, adapter = _run(
-        tmp_path, monkeypatch, transport=None
+        tmp_path, monkeypatch, transport=None, grant_active=False
     )
     assert result.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
-    assert "live channel is not authorised" in " ".join(result.messages)
+    assert "not authorised" in " ".join(result.messages)
     assert adapter.transport_transmissions == 0
     assert adapter.controlled_transport is None
+
+
+def test_pre_existing_shell_is_not_acquired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    transport = _transport(initial_title="AmigaShell")
+    result, _persisted, _store, _adapter = _run(tmp_path, monkeypatch, transport=transport)
+    assert result.infrastructure == InfrastructureOutcome.SETUP_FAILED
+    assert "already present" in " ".join(result.messages)
+    assert "EndShell" not in transport.screen.typed
+    assert not any(cmd.startswith("C:Execute ") for cmd in transport.screen.typed)
+    assert STAGING_DIR not in transport.ram.dirs
+    assert transport.screen.title == "AmigaShell"
+
+
+def test_shell_termination_failure_retains_staging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    transport = _transport(refuse_endshell=True)
+    result, _persisted, store, _adapter = _run(tmp_path, monkeypatch, transport=transport)
+    route = _execute_payload(store, result.run_id)["shell_rc_diagnostic"]
+    assert [case["rc"]["value"] for case in route["cases"]] == [0, 7, 20]
+    assert route["numeric"] == "OBSERVED"
+    assert route["shell_termination"]["ok"] is False
+    assert result.functional == FunctionalVerdict.PASS
+    assert result.cleanup == CleanupDisposition.CLEANUP_FAILED
+    verify = " ".join(_cleanup_verify(store, result.run_id))
+    assert "session-created Shell termination was not verified" in verify
+    assert STAGING_DIR in transport.ram.dirs
+    assert transport.screen.title == "AmigaShell"
+    assert store.load_target(PROPOSED_TARGET_ID).disposition == TargetDisposition.TAINTED
+
+
+@pytest.mark.parametrize("fault", ["raise", "malformed"])
+def test_final_enumeration_failure_is_not_treated_as_absence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+):
+    ram = _Ram()
+    ram.fault_ram_after_staging_delete = fault
+    transport = _transport(ram=ram)
+    result, _persisted, store, adapter = _run(tmp_path, monkeypatch, transport=transport)
+    route = _execute_payload(store, result.run_id)["shell_rc_diagnostic"]
+    assert route["numeric"] == "OBSERVED"
+    assert route["enumeration_status"] == ("failed" if fault == "raise" else "malformed")
+    assert route["staging_listed_absent"] is False
+    assert result.functional == FunctionalVerdict.PASS
+    assert result.cleanup == CleanupDisposition.CLEANUP_FAILED
+    verify = " ".join(_cleanup_verify(store, result.run_id))
+    assert "positive absence was not observed" in verify
+    assert adapter.last_shell_rc_reclamation["classification"] == "WITHIN_TOLERANCE"
+    assert store.load_target(PROPOSED_TARGET_ID).disposition == TargetDisposition.TAINTED
+
+
+def test_later_execution_failure_preserves_earlier_captures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    transport = _transport(fail_command=ADMITTED_COMMANDS[1])
+    result, _persisted, store, _adapter = _run(tmp_path, monkeypatch, transport=transport)
+    route = _execute_payload(store, result.run_id)["shell_rc_diagnostic"]
+    assert route["numeric"] == "INCOMPLETE"
+    assert [case["case_id"] for case in route["cases"]] == ["0"]
+    assert route["cases"][0]["rc"]["value"] == 0
+    assert route["cases"][0]["command"] == ADMITTED_COMMANDS[0]
+    assert ADMITTED_COMMANDS[2] not in route["commands_typed"]
+    assert "EndShell" not in transport.screen.typed
+    assert STAGING_DIR in transport.ram.dirs
+    assert route["case_artefact_ids"]
+    retained = _retained_capture(store, result.run_id, route["case_artefact_ids"][0])
+    assert retained["raw"]["case"]["case_id"] == "0"
+    assert bytes.fromhex(retained["raw"]["captures"][f"{STAGING_DIR}/case0.rc"]["hex"]) == b"0\n"
+    assert result.functional == FunctionalVerdict.FAIL
+    assert result.infrastructure == InfrastructureOutcome.COMPLETED
+    assert result.cleanup == CleanupDisposition.CLEANUP_FAILED
+    assert store.load_target(PROPOSED_TARGET_ID).disposition == TargetDisposition.TAINTED

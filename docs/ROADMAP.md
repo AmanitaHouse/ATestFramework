@@ -98,12 +98,13 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > Disposable Echo live acceptance remains outstanding.
 >
 > **Status note (2026-12-13, Shell return-code diagnostic):** The disposable
-> Shell route for `NATIVE_SHELL_RETURN_CODE_CAPTURE_DIAGNOSTIC` is connected
-> and the live AmiGent channel stays disabled. It is a proposed disposable
-> budget, not live authorisation
+> Shell route ends the session-created Shell, fails closed on directory
+> listings, and retains each case before the next. The live channel and the
+> active grant are limited to `NATIVE_SHELL_RETURN_CODE_CAPTURE_DIAGNOSTIC`
+> on `amigaos31-a4000-shell-rc-diag-1`
 > ([`discovery/native-shell-return-code-capture-diagnostic.md`](discovery/native-shell-return-code-capture-diagnostic.md)).
 > It asks whether native Shell `$RC` preserves three numeric codes. It does
-> not revise ADR-0015, repeat Echo acceptance, or authorise emulator launch.
+> not revise ADR-0015, repeat Echo acceptance, or admit general script execution.
 
 ---
 
@@ -718,8 +719,9 @@ investigation; genuine physical Echo BLOCKED):**
   remains `TAINTED`; the one-target budget is exhausted. Physical Echo
   execution, formal Sort acceptance and FreeArgs validation remain
   outstanding. Confined Echo implementation remains **BLOCKED** at the
-  preserved Pull Request #66 revision. Native Shell `$RC` capture is connected
-  on the disposable Shell route and is not a live diagnostic. Isolated-guest onboarding stays
+  preserved Pull Request #66 revision. Native Shell `$RC` capture ends its
+  session-created disposable Shell and is authorised for one fresh target,
+  `amigaos31-a4000-shell-rc-diag-1`, after Pull Request #68 merges. Isolated-guest onboarding stays
   deferred (upstream ApolloExplorer PR #15 stays with its maintainers).
 - Cross-target portable compatibility across AmigaOS 3.1 and ApolloOS is not
   demonstrated. Phase 5 is **not** complete.
