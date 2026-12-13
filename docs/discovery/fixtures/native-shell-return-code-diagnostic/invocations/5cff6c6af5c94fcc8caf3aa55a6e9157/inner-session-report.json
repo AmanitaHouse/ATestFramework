@@ -1,0 +1,458 @@
+{
+  "consumer_target_config": {
+    "adapter": "disposable_lifecycle",
+    "target_id": "consumer-native-shell-rc-diagnostic",
+    "registered_target": "amigaos31-a4000-shell-rc-diag-1",
+    "adapter_options": {
+      "amigent_src": "D:\\Development\\per\\amigent\\src"
+    }
+  },
+  "run_started_at": "2026-12-13T07:33:00Z",
+  "run_finished_at": "2026-12-13T07:34:19Z",
+  "run_exit_code": 1,
+  "run_stderr": "run_id=afee8dd7-27e0-46a8-8dbf-534acd817ac7\nadapter=disposable_lifecycle\ntarget_id=consumer-native-shell-rc-diagnostic\nmachine_id=amigaos31-a4000-shell-rc-diag-1\nevidence_dir=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-diag-1\\disposition\\runs\\afee8dd7-27e0-46a8-8dbf-534acd817ac7",
+  "run_result": {
+    "run_id": "afee8dd7-27e0-46a8-8dbf-534acd817ac7",
+    "test_id": "amigaos31.indep.shell_rc_diagnostic",
+    "target_id": "consumer-native-shell-rc-diagnostic",
+    "functional": "FAIL",
+    "infrastructure": "COMPLETED",
+    "cleanup": "CLEANUP_FAILED",
+    "evidence_completeness": "COMPLETE",
+    "stages": [
+      {
+        "stage": 1,
+        "name": "capability_and_prerequisite_checks",
+        "status": "completed",
+        "detail": ""
+      },
+      {
+        "stage": 2,
+        "name": "resource_and_safety_checks",
+        "status": "completed",
+        "detail": ""
+      },
+      {
+        "stage": 3,
+        "name": "capture_initial_state",
+        "status": "completed",
+        "detail": ""
+      },
+      {
+        "stage": 4,
+        "name": "prepare_test_environment",
+        "status": "completed",
+        "detail": ""
+      },
+      {
+        "stage": 5,
+        "name": "execute_test",
+        "status": "completed",
+        "detail": ""
+      },
+      {
+        "stage": 6,
+        "name": "evaluate_assertions",
+        "status": "failed",
+        "detail": "output_contains: missing 'SHELL_RC_NUMERIC_OBSERVED'"
+      },
+      {
+        "stage": 7,
+        "name": "retrieve_evidence",
+        "status": "completed",
+        "detail": ""
+      },
+      {
+        "stage": 8,
+        "name": "cleanup_and_verify",
+        "status": "failed",
+        "detail": "free_bytes variation unexplained: final=9555040 baseline=9556400 delta=1360 tolerance=64"
+      },
+      {
+        "stage": 9,
+        "name": "record_result",
+        "status": "completed",
+        "detail": ""
+      }
+    ],
+    "messages": [],
+    "tainted": true,
+    "taint_reason": "cleanup verification failed",
+    "disposition_persist_failed": false
+  },
+  "disposition_before": "CLEAN",
+  "disposition_before_admissible": true,
+  "disposition_before_reason": "clean",
+  "disposition_after": "TAINTED",
+  "disposition_after_admissible": false,
+  "disposition_after_reason": "target amigaos31-a4000-shell-rc-diag-1 blocked by authoritative disposition TAINTED: cleanup verification failed",
+  "disposition_record_after": {
+    "target_id": "amigaos31-a4000-shell-rc-diag-1",
+    "disposition": "TAINTED",
+    "reason": "cleanup verification failed",
+    "recovery_verified": false,
+    "operator_confirmed": false,
+    "recovery_evidence_path": "",
+    "incomplete_run_ids": [],
+    "recovery_requirements": [],
+    "taint_run_id": "afee8dd7-27e0-46a8-8dbf-534acd817ac7",
+    "updated_at": "2026-12-13T07:34:19.886249+00:00",
+    "registration_binding": {
+      "machine_id": "amigaos31-a4000-shell-rc-diag-1",
+      "registry_root": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\target-registry",
+      "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-diag-1\\disposition",
+      "registered_at": "2026-12-13T07:30:12Z",
+      "initialised_at": "2026-12-13T07:30:13Z"
+    }
+  },
+  "shell_rc_artefacts": [
+    {
+      "artefact_id": "art-baseline_observation-0a40f4191d5ceda5",
+      "sha256": "84f7820442f10a7ab359bd0d6f899d69a1b10feefd6903105055f1add785f74e",
+      "payload": {
+        "binding": {
+          "objective_id": "NATIVE_SHELL_RETURN_CODE_CAPTURE_DIAGNOSTIC",
+          "run_id": "afee8dd7-27e0-46a8-8dbf-534acd817ac7",
+          "session_id": "disposable-amigaos31-a4000-shell-rc-diag-1-172728285a43",
+          "target_id": "amigaos31-a4000-shell-rc-diag-1",
+          "verification_stage": "baseline"
+        },
+        "raw": {
+          "free_bytes": 9556400,
+          "observed_at": "2026-12-13T07:33:08Z",
+          "observer": "sysinfo.total_free",
+          "schema": "atestframework.live_baseline.v1",
+          "sysinfo": {
+            "attn_flags": "32895",
+            "bsdsocket": "4.1",
+            "chip_free": "2027528",
+            "chip_largest": "2027040",
+            "chip_total": "2093056",
+            "cpu": "68040",
+            "daemon_uptime": "10",
+            "debug": "1",
+            "deflate_best": "5822",
+            "deflate_fast": "12129",
+            "emu68": "0",
+            "exec_version": "40.10",
+            "execbase": "07800810",
+            "fast_free": "7528872",
+            "fast_largest": "7495632",
+            "fast_total": "8388608",
+            "graphics": "40.24",
+            "inflate": "16281",
+            "kickstart": "40.68",
+            "loaded": "1",
+            "note": "1",
+            "poke": "0",
+            "ports": "AMIGENT|ConClip.rendezvous",
+            "probe": "1",
+            "readfrom": "1",
+            "screen_paused": "0",
+            "self": "System:C/amigentd",
+            "tasks": "console.device|UAE fs automounter|\u00ab ConClip \u00bb|amigentd reader|ramlib|\u00ab IPrefs \u00bb|DF0|Workbench|RAM|DH1|trackdisk.device|input.device|DH0|amigentd|UAE fs worker",
+            "text": "1",
+            "total_free": "9556400",
+            "uptime": "20",
+            "zz9000": "0"
+          }
+        },
+        "semantic": {
+          "current_run_observation": true,
+          "free_bytes": 9556400
+        }
+      }
+    },
+    {
+      "artefact_id": "art-filesystem-17514d591d77b3ca",
+      "sha256": "7e6fec350fbcbc9b31adc3f8c46817b9fbf7ba16e356532d823b36768ecfd0e3",
+      "payload": {
+        "binding": {
+          "objective_id": "NATIVE_SHELL_RETURN_CODE_CAPTURE_DIAGNOSTIC",
+          "run_id": "",
+          "session_id": "disposable-amigaos31-a4000-shell-rc-diag-1-172728285a43",
+          "target_id": "amigaos31-a4000-shell-rc-diag-1",
+          "verification_stage": "execute"
+        },
+        "raw": {
+          "captures": {
+            "RAM:atest-shell-rc/case0.rc": {
+              "byte_count": 2,
+              "hex": "300a",
+              "present": true,
+              "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            },
+            "RAM:atest-shell-rc/case0.stdout": {
+              "byte_count": 17,
+              "hex": "41544553545f5348454c4c5f52435f300a",
+              "present": true,
+              "sha256": "133d821a1078fb6d200167e0ee6e28f5a5d1cc9ac080dc235d5d639aae134fc6"
+            }
+          },
+          "case": {
+            "capture_path": "RAM:atest-shell-rc/case0.rc",
+            "case_id": "0",
+            "command": "C:Execute RAM:atest-shell-rc/case0.script",
+            "provenance": {
+              "command": "C:Execute RAM:atest-shell-rc/case0.script",
+              "observation_kind": "live_channel",
+              "observer": "shell_route.get_bytes"
+            },
+            "rc": {
+              "expected": 0,
+              "reason": "numeric return code matched the admitted case",
+              "status": "observed",
+              "value": 0
+            },
+            "stdout": {
+              "expected": "ATEST_SHELL_RC_0",
+              "reason": "stdout matched the admitted Echo text",
+              "status": "observed",
+              "value": "ATEST_SHELL_RC_0"
+            }
+          },
+          "event": "shell_rc_case",
+          "observed_at": "2026-12-13T07:33:17Z"
+        },
+        "semantic": {
+          "acceptance_result": false,
+          "case_id": "0",
+          "command": "C:Execute RAM:atest-shell-rc/case0.script",
+          "diagnostic_only": true,
+          "provenance": {
+            "command": "C:Execute RAM:atest-shell-rc/case0.script",
+            "observation_kind": "live_channel",
+            "observer": "shell_route.get_bytes"
+          }
+        }
+      }
+    },
+    {
+      "artefact_id": "art-filesystem-413568ad57f033fe",
+      "sha256": "6f58db52c1b1879bf452e76a3e385f7a80461a8841997a6347ce805190b0887a",
+      "payload": {
+        "binding": {
+          "objective_id": "NATIVE_SHELL_RETURN_CODE_CAPTURE_DIAGNOSTIC",
+          "run_id": "",
+          "session_id": "disposable-amigaos31-a4000-shell-rc-diag-1-172728285a43",
+          "target_id": "amigaos31-a4000-shell-rc-diag-1",
+          "verification_stage": "execute"
+        },
+        "raw": {
+          "captures": {
+            "RAM:atest-shell-rc/case0.rc": {
+              "byte_count": 2,
+              "hex": "300a",
+              "present": true,
+              "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            },
+            "RAM:atest-shell-rc/case0.stdout": {
+              "byte_count": 17,
+              "hex": "41544553545f5348454c4c5f52435f300a",
+              "present": true,
+              "sha256": "133d821a1078fb6d200167e0ee6e28f5a5d1cc9ac080dc235d5d639aae134fc6"
+            },
+            "RAM:atest-shell-rc/case7.rc": {
+              "byte_count": 0,
+              "hex": null,
+              "present": false,
+              "sha256": null
+            }
+          },
+          "cases": [
+            {
+              "capture_path": "RAM:atest-shell-rc/case0.rc",
+              "case_id": "0",
+              "command": "C:Execute RAM:atest-shell-rc/case0.script",
+              "provenance": {
+                "command": "C:Execute RAM:atest-shell-rc/case0.script",
+                "observation_kind": "live_channel",
+                "observer": "shell_route.get_bytes"
+              },
+              "rc": {
+                "expected": 0,
+                "reason": "numeric return code matched the admitted case",
+                "status": "observed",
+                "value": 0
+              },
+              "stdout": {
+                "expected": "ATEST_SHELL_RC_0",
+                "reason": "stdout matched the admitted Echo text",
+                "status": "observed",
+                "value": "ATEST_SHELL_RC_0"
+              }
+            },
+            {
+              "capture_path": "RAM:atest-shell-rc/case7.rc",
+              "case_id": "7",
+              "command": "C:Execute RAM:atest-shell-rc/case7.script",
+              "provenance": {
+                "command": "C:Execute RAM:atest-shell-rc/case7.script",
+                "observation_kind": "live_channel",
+                "observer": "shell_route.get_bytes"
+              },
+              "rc": {
+                "expected": 7,
+                "reason": "capture file missing",
+                "status": "rejected",
+                "value": null
+              },
+              "stdout": {
+                "expected": null,
+                "reason": "",
+                "status": "not_required",
+                "value": null
+              }
+            }
+          ],
+          "commands_typed": [
+            "cd RAM:",
+            "C:Execute RAM:atest-shell-rc/case0.script",
+            "C:Execute RAM:atest-shell-rc/case7.script",
+            "EndShell"
+          ],
+          "event": "shell_rc_capture",
+          "observed_at": "2026-12-13T07:34:14Z",
+          "owned_files": [
+            "RAM:atest-shell-rc/case0.script",
+            "RAM:atest-shell-rc/quit7.script",
+            "RAM:atest-shell-rc/case7.script",
+            "RAM:atest-shell-rc/quit20.script",
+            "RAM:atest-shell-rc/case20.script",
+            "RAM:atest-shell-rc/case0.stdout",
+            "RAM:atest-shell-rc/case0.rc"
+          ],
+          "post_route_ram_names": [
+            "atest",
+            "env",
+            "clipboards",
+            "t"
+          ],
+          "steps": [
+            "list_c",
+            "list_ram_before",
+            "mkdir_staging",
+            "stage_scripts",
+            "scripts_verified",
+            "captures_absent_before",
+            "open_shell",
+            "shell_ready",
+            "cd_ram",
+            "execute_case_0",
+            "retrieved_case_0",
+            "execute_case_7",
+            "retrieved_case_7",
+            "stopped_after_case_7",
+            "screen_health",
+            "endshell",
+            "shell_terminated",
+            "cleanup_owned"
+          ]
+        },
+        "semantic": {
+          "acceptance_result": false,
+          "diagnostic_only": true,
+          "numeric": "REJECTED",
+          "owned_paths": [
+            "RAM:atest-shell-rc/case0.script",
+            "RAM:atest-shell-rc/quit7.script",
+            "RAM:atest-shell-rc/case7.script",
+            "RAM:atest-shell-rc/quit20.script",
+            "RAM:atest-shell-rc/case20.script",
+            "RAM:atest-shell-rc/case0.stdout",
+            "RAM:atest-shell-rc/case0.rc"
+          ],
+          "still_present": []
+        }
+      }
+    },
+    {
+      "artefact_id": "art-filesystem-9479871ddfcc513c",
+      "sha256": "48fb2872eaa6d59b53b112534c8deb49884c590a5de1841ee5ad9dd3c3ca55c5",
+      "payload": {
+        "binding": {
+          "objective_id": "NATIVE_SHELL_RETURN_CODE_CAPTURE_DIAGNOSTIC",
+          "run_id": "",
+          "session_id": "disposable-amigaos31-a4000-shell-rc-diag-1-172728285a43",
+          "target_id": "amigaos31-a4000-shell-rc-diag-1",
+          "verification_stage": "execute"
+        },
+        "raw": {
+          "authorised_op": "mkdir",
+          "event": "acquisition",
+          "marker": "RAM:atest/lifecycle-disposable/owned-marker",
+          "marker_bytes": 20,
+          "observed_at": "2026-12-13T07:33:11Z",
+          "path": "RAM:atest/lifecycle-disposable/",
+          "presence_status": "present"
+        },
+        "semantic": {
+          "owned_paths": [
+            "RAM:atest/lifecycle-disposable/"
+          ],
+          "still_present": [
+            "RAM:atest/lifecycle-disposable/"
+          ]
+        }
+      }
+    },
+    {
+      "artefact_id": "art-filesystem-de365d1f3442ecdc",
+      "sha256": "0b913f0ef7812bcc22ef6e46165270ec34b00092915ec75211cc44dbd6e6fc73",
+      "payload": {
+        "binding": {
+          "objective_id": "NATIVE_SHELL_RETURN_CODE_CAPTURE_DIAGNOSTIC",
+          "run_id": "",
+          "session_id": "disposable-amigaos31-a4000-shell-rc-diag-1-172728285a43",
+          "target_id": "amigaos31-a4000-shell-rc-diag-1",
+          "verification_stage": "execute"
+        },
+        "raw": {
+          "captures": {
+            "RAM:atest-shell-rc/case7.rc": {
+              "byte_count": 0,
+              "hex": null,
+              "present": false,
+              "sha256": null
+            }
+          },
+          "case": {
+            "capture_path": "RAM:atest-shell-rc/case7.rc",
+            "case_id": "7",
+            "command": "C:Execute RAM:atest-shell-rc/case7.script",
+            "provenance": {
+              "command": "C:Execute RAM:atest-shell-rc/case7.script",
+              "observation_kind": "live_channel",
+              "observer": "shell_route.get_bytes"
+            },
+            "rc": {
+              "expected": 7,
+              "reason": "capture file missing",
+              "status": "rejected",
+              "value": null
+            },
+            "stdout": {
+              "expected": null,
+              "reason": "",
+              "status": "not_required",
+              "value": null
+            }
+          },
+          "event": "shell_rc_case",
+          "observed_at": "2026-12-13T07:34:12Z"
+        },
+        "semantic": {
+          "acceptance_result": false,
+          "case_id": "7",
+          "command": "C:Execute RAM:atest-shell-rc/case7.script",
+          "diagnostic_only": true,
+          "provenance": {
+            "command": "C:Execute RAM:atest-shell-rc/case7.script",
+            "observation_kind": "live_channel",
+            "observer": "shell_route.get_bytes"
+          }
+        }
+      }
+    }
+  ]
+}
