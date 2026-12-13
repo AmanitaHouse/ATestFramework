@@ -13,8 +13,10 @@ by 7-Zip on the host.
 ## Extraction
 
 Run `9c36ea9a-1722-4334-a636-3a8bd952498a` on
-`amigaos31-a4000-olha-0404-1` returned 0. The destination digest equals the
-payload digest `a08fe4a3573163d6646f99f0ca2b10a24b63a9f65dd43e78124605a02fabecb2`.
+`amigaos31-a4000-olha-0404-1` completed. The confined script recorded an
+`IF WARN` classification of 0, meaning the command stayed below `WARN`. That
+value is not a numeric `$RC`. The destination digest equals the payload
+digest `a08fe4a3573163d6646f99f0ca2b10a24b63a9f65dd43e78124605a02fabecb2`.
 Termination was `ORDERLY`. Infrastructure `COMPLETED`. Evidence `COMPLETE`.
 
 ## Reclamation, kept separate
@@ -36,24 +38,22 @@ Functional `NOT_EXECUTED`, infrastructure `PREREQUISITE_BLOCKED`, disposition
 left clean, teardown verified.
 
 That refusal is preserved. The extract above is a second boot,
-`disposable-amigaos31-a4000-olha-0404-1-f734c322d80c`, made so the authorised
-application question could still be answered. It is the departure from the
-single-session authorisation.
+`disposable-amigaos31-a4000-olha-0404-1-f734c322d80c`. It is the departure
+from the single-session authorisation. A prerequisite refusal exhausts the
+session budget. It does not permit an automatic replacement boot.
 
 ## 17,848-byte retention
 
-The reading is `sysinfo.total_free`. These candidates do not account for it.
+The reading is `sysinfo.total_free`. While the files were still present, free memory was 9,426,960, which is 129,440 below the baseline. Cleanup recovered 111,592 bytes, to 9,538,552. The shortfall that remained is 17,848. The prepared files total 108,310 bytes. The recovery is near that total and does not identify an owner.
 
-| Candidate | What the evidence shows |
+The comparisons below do not explain the shortfall. They also do not conclusively exclude the candidates: a fragment of any of them can still sit inside 17,848 bytes.
+
+| Candidate | Comparison |
 | --- | --- |
-| Olha left loaded | `LoadSeg` image is 253,488 bytes (hunks 100,832 and 152,256 plus four small hunks). A segment left resident would dwarf 17,848. |
-| Extract buffer | `-lh0-` uses a 65,536-byte buffer and frees it. The process ended `ORDERLY`, which returns that heap. |
-| Prepared files | Binary 107,720, archive 304, payload 267 and the ownership marker were released with `RAM:atest`. The shortfall is much smaller than those files. |
-| Daemon transfer buffer | The daemon's transfer chunk is 32,768 bytes. |
-| Standing 1,360-byte observation | The same baseline figure, 9,556,400, retained 1,360 bytes on the Sort run. This shortfall is a different magnitude. It is reported in full. |
+| Olha left loaded | The `LoadSeg` image is 253,488 bytes. A fully resident segment would be larger than the shortfall. A fragment is not excluded. |
+| Extract buffer | `-lh0-` uses a 65,536-byte buffer and the source frees it. Orderly process exit would return that heap. A residue is not excluded. |
+| Prepared files | The files and `RAM:atest` were released. Their 108,310 bytes are larger than the shortfall. A `RAM:` allocator residue is not excluded. |
+| Daemon transfer buffer | The transfer chunk is 32,768 bytes, which is larger than the shortfall. A retained fragment is not excluded. |
+| Standing 1,360-byte observation | The Sort run on baseline 9,556,400 retained 1,360 bytes. This shortfall is a different magnitude and is reported in full. That difference does not exclude a shared environmental component. |
 
-While the files were still present, free memory was 9,426,960, which is 129,440 below the baseline. Cleanup then returned 11,592. That is not a 1:1 return of the prepared file sizes, and it does not identify an owner for the 17,848 bytes that remained.
-
-No actionable allocation was found in Olha's extract path, the Shell route, or the daemon transfer loop. The observation stays unresolved.
-
-A later discriminating test, not part of this record, would repeat the same lifecycle with `C:Copy` of a file the same size as `olha_040` and compare the shortfall with 17,848 and with the standing 1,360. Matching 17,848 would tie the retention to the `RAM:` working set. Matching 1,360 would point back at loading this binary.
+The observation stays unresolved. A `C:Copy` control of a file the same size as `olha_040` is deferred until there is a concrete diagnostic need.

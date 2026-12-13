@@ -156,12 +156,22 @@ def test_recorded_olha_extract_keeps_bytes_and_reclamation_apart():
     assert hashlib.sha256(OLHA_EXPECTED_BYTES).hexdigest() == record["payload_sha256"]
     assert extract["destination_sha256"] == record["payload_sha256"]
     assert extract["assertions"] == "passed"
-    assert extract["rc"] == 0
+    assert extract["return_code_capture"] == "if_warn"
+    assert extract["if_warn"] is False
+    assert extract["recorded_classification"] == 0
     assert extract["functional"] == "FAIL"
     assert extract["cleanup"] == "CLEANUP_FAILED"
     assert extract["tainted"] is True
+    assert extract["cleanup_recovered_bytes"] == 111592
+    assert extract["final_free_bytes"] - extract["execute_free_bytes"] == 111592
     assert extract["reclamation_shortfall_bytes"] == 17848
     assert extract["baseline_free_bytes"] - extract["final_free_bytes"] == 17848
+    assert (
+        extract["baseline_free_bytes"]
+        - extract["execute_free_bytes"]
+        - extract["cleanup_recovered_bytes"]
+        == 17848
+    )
     assert refusal["functional"] == "NOT_EXECUTED"
     assert refusal["infrastructure"] == "PREREQUISITE_BLOCKED"
     assert refusal["tainted"] is False
