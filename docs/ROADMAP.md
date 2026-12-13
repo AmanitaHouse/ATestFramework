@@ -122,8 +122,26 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > disposable Echo route now has a prospective in-script `$RC` capture. That
 > route has not been run live
 > ([`discovery/common-echo-numeric-capture-adoption.md`](discovery/common-echo-numeric-capture-adoption.md)).
-> The Shell capture investigation is closed. Formal Sort is next. ADR-0015
-> and ADR-0016 are unchanged.
+> The Shell capture investigation is closed. ADR-0015 and ADR-0016 are
+> unchanged.
+>
+> **Status note (2026-12-13, Phase 5 reassessment):** Priorities are revised.
+> The recurring 1,360-byte retention is a standing environmental observation
+> of unresolved allocation ownership. Report the full measured shortfall.
+> The 64-byte tolerance, historical verdicts and authoritative dispositions
+> stay as recorded. Do not subtract 1,360 bytes, add a tolerance, or
+> attribute that retention to the application because it recurred. Recurrence
+> alone does not open another investigation and does not block a later test
+> on a fresh disposable. Investigate materially different reclamation when it
+> is actionable. ADR-0015 qualification is not a prerequisite for ordinary
+> diagnostic application testing. A run that skipped it is not
+> qualified-environment acceptance. Formal Sort, common Echo live acceptance,
+> physical Echo, further Shell diagnostics, catalogue expansion and release
+> publication wait for a concrete workload. Phase 5 is complete when one
+> fresh disposable application test uses the existing lifecycle, separates
+> the functional and reclamation results, records an authoritative
+> disposition and verifies teardown, without a new framework objective. An
+> application defect is not a framework failure.
 
 ---
 
@@ -733,25 +751,22 @@ investigation; genuine physical Echo BLOCKED):**
 - Tolerance remains **64**. Do not assume ADR-0015 applies to ApolloOS.
 
 **Remaining in Phase 5:**
-- `COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION` is closed `REJECTED`.
-  Qualification halted at `Q1I`; Echo was not executed; `amigaos31-a4000-echo-1`
-  remains `TAINTED`; the one-target budget is exhausted. Physical Echo
-  execution, formal Sort acceptance and FreeArgs validation remain
-  outstanding. Confined Echo implementation remains **BLOCKED** at the
-  preserved Pull Request #66 revision. Native Shell `$RC` capture is closed
-  `REJECTED`: case 0 observed, case 7 capture absent, case 20 not run,
-  `amigaos31-a4000-shell-rc-diag-1` remains `TAINTED`, and the one-target
-  budget is exhausted. Isolated-guest onboarding stays
-  deferred (upstream ApolloExplorer PR #15 stays with its maintainers).
-- Cross-target portable compatibility across AmigaOS 3.1 and ApolloOS is not
-  demonstrated. Phase 5 is **not** complete.
-- Offline release-readiness assessment accepted and merged (Pull Request #59,
-  squash `f2c39c6`, tree `9c67f84cef71f9a657f2abd84d680f3a5e5872e3`):
-  [`discovery/release-readiness-assessment.md`](discovery/release-readiness-assessment.md).
-- Developer preview `0.1.0rc3` is published as GitHub pre-release `v0.1.0rc3`
-  → `be115b8`:
-  [`releases/0.1.0rc3-developer-preview.md`](releases/0.1.0rc3-developer-preview.md).
-  Historical results cited there were not executed with the rc3 release wheel.
+- Exit criteria are the revised ones in the 2026-12-13 reassessment note
+  above. Phase 5 is **not** complete: no application session under that
+  policy has yet separated a functional result from reclamation on a fresh
+  disposable and verified teardown.
+- The next application question is ApolloExplorer 1.4.5. Upstream
+  `7e19dee` (2026-11-24) frees the directory-list buffer and the file-send
+  context that the 1.3.0U run `289d6efd` left unfreed. Upstream
+  [PR #15](https://github.com/WDrijver/ApolloExplorer/pull/15) (unreachable
+  `FreeArgs`) is still open. A session was not started: the server binds
+  `INADDR_ANY` through WinUAE `bsdsocket_emu`, and the existing containment
+  gate is unavailable on this host without firewall changes, which are not
+  authorised.
+- Formal Sort, common Echo live acceptance, physical Echo, further Shell
+  diagnostics, catalogue expansion and release publication are deferred
+  until a concrete workload needs them. Pull Request #66 stays unmerged.
+  Published preview `v0.1.0rc3` is unchanged.
 
 ---
 
