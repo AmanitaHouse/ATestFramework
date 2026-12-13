@@ -1166,7 +1166,13 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                     record = self.artefact_store.retain(
                         domain="filesystem",
                         payload={
-                            "binding": self._binding_dict(VerificationStage.EXECUTE.value),
+                            "binding": (
+                                self._shell_rc_evidence_binding(
+                                    VerificationStage.EXECUTE.value
+                                )
+                                if self.shell_rc_diagnostic_active
+                                else self._binding_dict(VerificationStage.EXECUTE.value)
+                            ),
                             "raw": {
                                 "event": "acquisition",
                                 "path": path,
@@ -1997,9 +2003,46 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             except Exception:  # noqa: BLE001
                 pass
 
+    def _shell_rc_evidence_binding(self, stage: str) -> dict[str, str]:
+        """Bind one diagnostic artefact to the active run, or refuse retention.
+
+        The baseline path already reads ``bound_run_id``. Case and aggregate
+        retention must use that same run, session, machine and objective.
+        A missing or different identity is not stored with an empty run id.
+        """
+        binding = getattr(self, "registered_loopback_binding", None)
+        run_id = bound_run_id(binding)
+        if not is_genuine_binding(binding) or not run_id:
+            raise AdapterError(
+                "shell return-code evidence requires the active bound run"
+            )
+        if binding.objective_id != SHELL_RC_OBJECTIVE:
+            raise AdapterError(
+                "shell return-code evidence objective does not match the diagnostic"
+            )
+        expected = {
+            "run_id": run_id,
+            "objective_id": binding.objective_id,
+            "target_id": binding.machine_id,
+            "session_id": binding.session_id,
+        }
+        actual = {
+            "run_id": run_id,
+            "objective_id": self.lifecycle_objective_id,
+            "target_id": self.lifecycle_target_id,
+            "session_id": self.lifecycle_session_id,
+        }
+        if actual != expected:
+            raise AdapterError(
+                "shell return-code evidence identity does not match the active binding"
+            )
+        self.lifecycle_run_id = run_id
+        self._use_run_artefact_store(run_id)
+        return {**expected, "verification_stage": stage}
+
     def _retain_shell_rc_case(self, case: dict[str, Any], captures: dict[str, Any]) -> str:
         """Retain one case before the route starts the next command."""
-        binding = self._binding_dict(VerificationStage.EXECUTE.value)
+        binding = self._shell_rc_evidence_binding(VerificationStage.EXECUTE.value)
         record = self.artefact_store.retain(
             domain="filesystem",
             payload={
@@ -2128,8 +2171,8 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 pass
 
     def _retain_shell_rc_captures(self, route: dict[str, Any]) -> None:
-        """Retain the bytes ``get_bytes`` returned for each capture file."""
-        binding = self._binding_dict(VerificationStage.EXECUTE.value)
+        """Retain the capture records, including a file that the listing omitted."""
+        binding = self._shell_rc_evidence_binding(VerificationStage.EXECUTE.value)
         names = route.get("post_route_ram_names")
         listed = list(names) if isinstance(names, list) else []
         still = (
