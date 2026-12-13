@@ -31,6 +31,7 @@ _BUILTIN_MUTATING = frozenset({
     "observe_application_lifecycle",
     "diagnose_reclamation",
     "qualify_execution_environment",
+    "diagnose_shell_return_code",
 })
 
 _BUILTIN_OP_CAPS = {
@@ -48,6 +49,7 @@ _BUILTIN_OP_CAPS = {
     "observe_application_lifecycle": "lifecycle.application",
     "diagnose_reclamation": "diag.reclamation",
     "qualify_execution_environment": "diag.environment_qualification",
+    "diagnose_shell_return_code": "diag.shell_return_code",
 }
 
 

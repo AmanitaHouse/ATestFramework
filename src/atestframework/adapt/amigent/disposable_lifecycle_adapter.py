@@ -103,6 +103,15 @@ from atestframework.adapt.amigent.reclamation_diagnostic import (
     diff_observations,
     memory_timeline,
 )
+from atestframework.adapt.amigent.shell_rc_diagnostic import (
+    DIAGNOSTIC_CAPABILITY as SHELL_RC_CAPABILITY,
+    DIAGNOSTIC_OP as SHELL_RC_OP,
+    SEQUENCE_ID as SHELL_RC_SEQUENCE,
+    ControlledShellRcFixture,
+    require_shell_rc_binding,
+    require_shell_rc_grant,
+    run_controlled_shell_rc_diagnostic,
+)
 from atestframework.adapt.amigent.environment_qualification import (
     MEMORY_SAFETY_MARGIN_BYTES,
     QUALIFICATION_CAPABILITY,
@@ -262,6 +271,9 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     # Reclamation diagnostics (``diagnose_reclamation`` only; never acceptance).
     reclamation_diagnostic_contract: bool = True
     reclamation_diagnostic_active: bool = False
+    shell_rc_diagnostic_contract: bool = True
+    shell_rc_diagnostic_active: bool = False
+    controlled_shell_rc_fixture: ControlledShellRcFixture | None = None
     diagnostic: ReclamationDiagnosticRecorder | None = None
     diagnostic_artefacts: list[dict[str, Any]] = field(default_factory=list)
     diagnostic_routes: list[dict[str, Any]] = field(default_factory=list)
@@ -556,9 +568,12 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     def validate_run_scope(self, defn: Any) -> None:
         self._before_contact(pre_run=True)
         self.reclamation_diagnostic_active = False
+        self.shell_rc_diagnostic_active = False
         self.qualification_plan = None
         execute_ops = tuple(getattr(defn, "execute", ()) or ()) if defn is not None else ()
-        if any(op.op.lower() == DIAGNOSTIC_OP for op in execute_ops):
+        if any(op.op.lower() == SHELL_RC_OP for op in execute_ops):
+            self._bind_shell_rc_scope(execute_ops)
+        elif any(op.op.lower() == DIAGNOSTIC_OP for op in execute_ops):
             self._bind_diagnostic_scope(execute_ops)
         elif any(op.op.lower() == QUALIFICATION_OP for op in execute_ops):
             self._bind_qualification_scope(execute_ops)
@@ -571,6 +586,58 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                     self._require_application_command(grant, cmd, defn)
                     if grant.objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE:
                         self._require_qualified_echo_admission()
+
+    def _bind_shell_rc_scope(self, execute_ops: tuple[Operation, ...]) -> None:
+        """Admit the three-case ``$RC`` sequence under its preparation grant.
+
+        The binding does not enable channel contact. ``execute`` still requires
+        a controlled fixture or refuses.
+        """
+        receipt = self.last_session_receipt
+        if receipt is None:
+            raise TargetAdmissionError(
+                "diagnose_shell_return_code requires a live ManagedSession "
+                "admission receipt"
+            )
+        binding = getattr(self, "registered_loopback_binding", None)
+        if not is_genuine_binding(binding):
+            raise TargetAdmissionError(
+                "diagnose_shell_return_code requires a genuine registered-target binding"
+            )
+        if getattr(binding, "machine_id", None) != self.expected_machine_id:
+            raise TargetAdmissionError(
+                "registered binding machine does not match the adapter target"
+            )
+        if getattr(binding, "session_id", "") != receipt.session_id:
+            raise TargetAdmissionError(
+                "binding session does not match the managed session"
+            )
+        require_shell_rc_grant(receipt.objective_grant)
+        require_shell_rc_binding(
+            machine_id=self.expected_machine_id,
+            session_id=receipt.session_id,
+            managed_session=True,
+            binding_genuine=True,
+        )
+        if len(execute_ops) != 1:
+            raise TargetAdmissionError(
+                "diagnose_shell_return_code must be the only execute op"
+            )
+        op = execute_ops[0]
+        if (
+            op.op.lower() != SHELL_RC_OP
+            or op.args.get("sequence") != SHELL_RC_SEQUENCE
+            or set(op.args) != {"sequence"}
+        ):
+            raise TargetAdmissionError(
+                "diagnose_shell_return_code sequence is not the admitted "
+                "three-case sequence"
+            )
+        self.shell_rc_diagnostic_active = True
+        self.lifecycle_objective_id = receipt.objective_grant.objective_id
+        self.lifecycle_target_id = self.expected_machine_id
+        self.lifecycle_session_id = receipt.session_id
+        self.lifecycle_max_tolerance = ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES
 
     def _bind_diagnostic_scope(self, execute_ops: tuple[Operation, ...]) -> None:
         """Diagnostics run only under a live session whose grant names them.
@@ -710,6 +777,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                     "lifecycle.application",
                     "obs.amiga_dos_command",
                     DIAGNOSTIC_CAPABILITY,
+                    SHELL_RC_CAPABILITY,
                     QUALIFICATION_CAPABILITY,
                     "sim.baseline",
                     "sim.cleanup",
@@ -1908,6 +1976,41 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     def execute(
         self, ops: tuple[Operation, ...], *, max_scratch_bytes: int
     ) -> dict[str, Any]:
+        if len(ops) == 1 and ops[0].op.lower() == SHELL_RC_OP:
+            if not self.shell_rc_diagnostic_active:
+                raise AdapterError(
+                    "diagnose_shell_return_code is not admitted for this session"
+                )
+            fixture = self.controlled_shell_rc_fixture
+            if fixture is None:
+                raise AdapterError(
+                    "native Shell return-code diagnostic contact is not authorised"
+                )
+            receipt = self.last_session_receipt
+            if receipt is None:
+                raise AdapterError(
+                    "diagnose_shell_return_code requires a live ManagedSession "
+                    "admission receipt"
+                )
+            result = run_controlled_shell_rc_diagnostic(
+                receipt.objective_grant,
+                fixture,
+                machine_id=self.expected_machine_id,
+                session_id=receipt.session_id,
+                binding_genuine=True,
+            )
+            self.last_executed_command = SHELL_RC_SEQUENCE
+            self.last_rc = None
+            self.last_output = ""
+            return {
+                "phase": "execute",
+                "output": "",
+                "rc": None,
+                "paths": sorted(self.paths),
+                "owned_paths": sorted(self.owned_paths),
+                "free_bytes": self.free_bytes,
+                "shell_rc_diagnostic": result,
+            }
         if (
             len(ops) == 1
             and ops[0].op.lower() == DIAGNOSTIC_OP

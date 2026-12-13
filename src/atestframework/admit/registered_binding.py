@@ -233,6 +233,23 @@ def enforce_objective_grant_scope(
                     f"qualification plan {plan!r} needs commands {missing} "
                     f"not permitted under objective {oid!r}"
                 )
+        if op_name == "diagnose_shell_return_code":
+            from atestframework.adapt.amigent.shell_rc_diagnostic import (
+                ADMITTED_COMMANDS,
+                OBJECTIVE_ID,
+                SEQUENCE_ID,
+            )
+
+            if oid != OBJECTIVE_ID or op.args.get("sequence") != SEQUENCE_ID:
+                raise TargetAdmissionError(
+                    "diagnose_shell_return_code is not permitted under objective "
+                    f"{oid!r}"
+                )
+            if tuple(grant.allowed_commands) != ADMITTED_COMMANDS:
+                raise TargetAdmissionError(
+                    "diagnose_shell_return_code commands are not the three "
+                    f"admitted Execute lines under objective {oid!r}"
+                )
 
 
 def _resolve_machine(
