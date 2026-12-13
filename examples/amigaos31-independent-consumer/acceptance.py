@@ -675,11 +675,21 @@ def _verify_echo_capture(
     machine_id: str | None,
     session_id: str | None,
     objective_id: str | None,
+    persisted_output: str | None = None,
+    persisted_rc: int | None = None,
 ) -> tuple[bool, str]:
-    """Evaluate the Echo oracle from digest-verified captured bytes."""
+    """Evaluate the Echo oracle from digest-verified captured bytes.
+
+    The normalised captured stdout and captured return code must also agree
+    with the persisted execution result. A self-consistent capture that
+    disagrees with that result is refused.
+    """
     import hashlib
 
-    from atestframework.amiga_dos_oracle import evaluate_oracle_capture
+    from atestframework.amiga_dos_oracle import (
+        evaluate_oracle_capture,
+        normalise_amiga_dos_stdout,
+    )
     from atestframework.lifecycle.durable_artefacts import decode_observation_payload
 
     if store is None:
@@ -771,8 +781,17 @@ def _verify_echo_capture(
     try:
         rc_text = rc_bytes.decode("iso-8859-1")
         rc = int(rc_text.strip())
+        captured_stdout = normalise_amiga_dos_stdout(stdout_bytes)
     except (UnicodeError, ValueError):
         return False, "echo capture return-code bytes are not a recorded integer"
+    if captured_stdout != persisted_output:
+        return False, (
+            "captured stdout disagrees with the persisted execution result"
+        )
+    if not isinstance(persisted_rc, int) or isinstance(persisted_rc, bool) or rc != persisted_rc:
+        return False, (
+            "captured return code disagrees with the persisted execution result"
+        )
     ok, detail = evaluate_oracle_capture(stdout_bytes, rc)
     if not ok:
         return False, detail
@@ -1510,6 +1529,8 @@ def inspect_run_evidence(
             machine_id=machine_id,
             session_id=session_id,
             objective_id=objective_id,
+            persisted_output=facts.get("recorded_command_output"),
+            persisted_rc=facts.get("recorded_command_rc"),
         )
         if not echo_ok:
             problems.append(echo_detail)

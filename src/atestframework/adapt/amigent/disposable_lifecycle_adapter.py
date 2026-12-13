@@ -352,8 +352,16 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             DurableRetainedArtefactStore,
             decode_observation_payload,
         )
+        from atestframework.adapt.live_baseline import (
+            LIVE_BASELINE_DOMAIN,
+            validate_live_markers,
+        )
         from atestframework.qualification_plans import ADR0015_QUALIFICATION_PLAN
-        from atestframework.qualification_profile import PROFILE_ID
+        from atestframework.qualification_profile import (
+            PROFILE_ID,
+            PROFILE_OPERATING_SYSTEM,
+            PROFILE_ROUTE_ID,
+        )
 
         binding = getattr(self, "registered_loopback_binding", None)
         if not is_genuine_binding(binding):
@@ -387,6 +395,17 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             raise TargetAdmissionError(
                 "qualification admission session is stale"
             )
+        if evidence.get("boot_id") != binding.session_id:
+            raise TargetAdmissionError(
+                "qualification admission boot identity is not the managed session"
+            )
+        if (
+            evidence.get("operating_system") != PROFILE_OPERATING_SYSTEM
+            or evidence.get("route_id") != PROFILE_ROUTE_ID
+        ):
+            raise TargetAdmissionError(
+                "qualification admission route is not the admitted ADR-0015 profile"
+            )
         run_id = str(evidence.get("run_id") or "")
         result_path = (
             Path(binding.authoritative_disposition_dir) / "runs" / run_id / "result.json"
@@ -398,11 +417,24 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 "qualification admission is mismatched: retained qualification "
                 "result is missing"
             ) from exc
+        stages = result.get("stages")
+        stages_clean = (
+            isinstance(stages, list)
+            and len(stages) == 9
+            and all(
+                isinstance(stage, dict) and stage.get("status") == "completed"
+                for stage in stages
+            )
+        )
         if (
-            result.get("functional") != "PASS"
+            result.get("run_id") != run_id
+            or result.get("functional") != "PASS"
             or result.get("infrastructure") != "COMPLETED"
             or result.get("cleanup") != "CLEAN"
             or result.get("tainted") is not False
+            or result.get("evidence_completeness") != "COMPLETE"
+            or result.get("messages")
+            or not stages_clean
         ):
             raise TargetAdmissionError(
                 "qualification admission is mismatched: retained qualification "
@@ -417,27 +449,108 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 "qualification admission is mismatched: qualification artefacts "
                 f"could not be reloaded ({exc})"
             ) from exc
-        accepted_plan = False
+        profiles: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        live_payloads: list[dict[str, Any]] = []
         for item in store._records.values():
-            if item.domain != "reclamation_diagnostic":
-                continue
             try:
                 decoded = decode_observation_payload(item.content)
             except Exception:  # noqa: BLE001
                 continue
+            if item.domain == LIVE_BASELINE_DOMAIN:
+                live_payloads.append(decoded)
+                continue
+            if item.domain != "reclamation_diagnostic":
+                continue
+            artefact_binding = decoded.get("binding") or {}
             qualification = ((decoded.get("raw") or {}).get("qualification") or {})
             profile = qualification.get("profile_assessment") or {}
+            if not profile:
+                continue
             if (
-                qualification.get("plan") == ADR0015_QUALIFICATION_PLAN
-                and profile.get("verdict") == "ACCEPT"
-                and profile.get("profile_id") == PROFILE_ID
+                artefact_binding.get("run_id") != run_id
+                or artefact_binding.get("target_id") != binding.machine_id
+                or artefact_binding.get("session_id") != binding.session_id
+                or artefact_binding.get("objective_id") != binding.objective_id
+                or artefact_binding.get("verification_stage") != "cleanup"
             ):
-                accepted_plan = True
-                break
-        if not accepted_plan:
+                continue
+            profiles.append((qualification, profile))
+        if len(profiles) != 1:
             raise TargetAdmissionError(
                 "qualification admission is mismatched: retained observations "
-                "are not the admitted ADR-0015 qualification"
+                "are not the cleanup-stage ADR-0015 qualification"
+            )
+        qualification, profile = profiles[0]
+        cold = (profile.get("cold_start_comparison") or {}).get("cold")
+        if (
+            qualification.get("plan") != ADR0015_QUALIFICATION_PLAN
+            or profile.get("verdict") != "ACCEPT"
+            or profile.get("profile_id") != PROFILE_ID
+            or evidence.get("initialisation") != profile.get("initialisation")
+            or evidence.get("qualification") != profile.get("qualification")
+            or evidence.get("framework_resources") != profile.get("framework_resources")
+            or checked["cold_baseline"] != cold
+        ):
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: supplied qualification "
+                "does not match the retained observations"
+            )
+        if len(live_payloads) != 1:
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: retained cold baseline "
+                "observation is missing"
+            )
+        sysinfo = (live_payloads[0].get("raw") or {}).get("sysinfo") or {}
+        try:
+            observed_cold = {
+                "total_free": int(str(sysinfo["total_free"]).strip()),
+                "chip_free": int(str(sysinfo["chip_free"]).strip()),
+                "fast_free": int(str(sysinfo["fast_free"]).strip()),
+            }
+        except (KeyError, TypeError, ValueError) as exc:
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: retained cold baseline "
+                "observation is unreadable"
+            ) from exc
+        if observed_cold != cold:
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: cold baseline does not "
+                "match the retained resource observation"
+            )
+        provenance_path = (
+            Path(binding.authoritative_disposition_dir)
+            / "runs"
+            / run_id
+            / "evidence"
+            / "live_baseline_admission.json"
+        )
+        try:
+            sealed = json.loads(provenance_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: sealed cold-baseline "
+                "provenance is missing"
+            ) from exc
+        provenance = checked["cold_baseline_provenance"]
+        try:
+            sealed_markers = validate_live_markers(sealed.get("markers"))
+        except Exception as exc:  # noqa: BLE001
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: sealed cold-baseline "
+                f"provenance is not admitted ({exc})"
+            ) from exc
+        if (
+            sealed.get("run_id") != provenance.get("run_id")
+            or sealed.get("target_id") != provenance.get("target_id")
+            or sealed.get("session_id") != provenance.get("session_id")
+            or sealed.get("objective_id") != provenance.get("objective_id")
+            or sealed.get("free_bytes") != provenance.get("free_bytes")
+            or sealed_markers != provenance.get("markers")
+            or sealed.get("free_bytes") != cold.get("total_free")
+        ):
+            raise TargetAdmissionError(
+                "qualification admission is mismatched: cold-baseline provenance "
+                "does not match the sealed Stage 3 admission"
             )
 
     def validate_run_scope(self, defn: Any) -> None:

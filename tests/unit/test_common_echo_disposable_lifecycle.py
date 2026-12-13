@@ -1293,6 +1293,50 @@ def test_independent_evaluator_rejects_missing_malformed_and_foreign_echo_eviden
     assert any("not bound to objective" in item for item in unbound), unbound
 
 
+def test_independent_evaluator_rejects_capture_disagreeing_with_persisted_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Transport bytes stay intact; disagreement with the execution result is refused."""
+    sink: list[dict[str, Any]] = []
+    result, _persisted, store, _transport = _run(
+        tmp_path, monkeypatch, machine="amigaos31-echo-capture-consistency", sink=sink
+    )
+    ctx = sink[0]
+    execute_path = next((store.runs / result.run_id / "evidence").glob("*_execute.json"))
+    original = execute_path.read_text(encoding="utf-8")
+
+    def inspect():
+        return _inspect(
+            store,
+            result.run_id,
+            session_id=ctx["session_id"],
+            machine_id=ctx["machine_id"],
+        )
+
+    _facts, clean = inspect()
+    assert clean == [], clean
+    doc = json.loads(original)
+    body = doc.get("payload") or doc
+    body["output"] = "NOT_THE_CAPTURED_STDOUT"
+    execute_path.write_text(json.dumps(doc), encoding="utf-8")
+    _facts, stdout_problems = inspect()
+    assert any(
+        "captured stdout disagrees with the persisted execution result" in item
+        for item in stdout_problems
+    ), stdout_problems
+
+    doc = json.loads(original)
+    body = doc.get("payload") or doc
+    body["rc"] = 7
+    execute_path.write_text(json.dumps(doc), encoding="utf-8")
+    _facts, rc_problems = inspect()
+    assert any(
+        "captured return code disagrees with the persisted execution result" in item
+        for item in rc_problems
+    ), rc_problems
+    execute_path.write_text(original, encoding="utf-8")
+
+
 def acceptance_inspect_foreign_objective(store, run_id: str, ctx: dict) -> tuple:
     acceptance = _acceptance()
     return acceptance.inspect_run_evidence(
@@ -1575,6 +1619,20 @@ def _reseal_admission(admission: dict[str, Any], **changes: str) -> dict[str, An
     return package
 
 
+def _reseal_measurement(admission: dict[str, Any], section: str, **changes: Any) -> dict[str, Any]:
+    """Re-digest a package whose measurements no longer match retained observations."""
+    from atestframework.adapt.application_ready_baseline import _canonical_digest
+
+    package = json.loads(json.dumps(admission))
+    evidence = package["qualification_evidence"]
+    block = dict(evidence[section])
+    block.update(changes)
+    evidence[section] = block
+    evidence["content_digest"] = _canonical_digest(evidence)
+    package["content_digest"] = _canonical_digest(package)
+    return package
+
+
 def _echo_application_definition() -> Any:
     _qal, cons = _consumer()
     return load_and_validate(
@@ -1847,12 +1905,16 @@ def test_qualified_echo_acceptance_and_admission_boundary(
             "foreign": _reseal_admission(admission, target_id="foreign-machine"),
             "stale": _reseal_admission(admission, session_id="stale-session"),
             "mismatched": {**admission, "profile_id": "not-the-profile"},
+            "redigested": _reseal_measurement(
+                admission, "initialisation", retained_bytes=1
+            ),
         }
         expected = {
             "missing": "qualified environment admission is missing",
             "foreign": "qualification admission target is foreign",
             "stale": "qualification admission session is stale",
             "mismatched": "qualification admission is mismatched",
+            "redigested": "does not match the retained observations",
         }
         for name, package in refusals.items():
             before = set(transport.ram.dirs)
