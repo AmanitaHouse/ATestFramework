@@ -1,0 +1,67 @@
+{
+  "session_id": "disposable-amigaos31-a4000-shell-rc-interactive-1-a0b61cf85e89",
+  "name": "disposable-amigaos31-a4000-shell-rc-interactive-1",
+  "state": "terminated_verified",
+  "argv": [
+    "D:\\Program Files\\WinUAE\\winuae64.exe",
+    "-f",
+    "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-interactive-1\\amigaos31-a4000-shell-rc-interactive-1.uae"
+  ],
+  "endpoint": {
+    "host": "127.0.0.1",
+    "port": 16831
+  },
+  "harness": {
+    "pid": 58144,
+    "creation_token": "win:134416242924657878",
+    "image": "C:\\Program Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\\python3.13.exe"
+  },
+  "identity_image_needle": "winuae",
+  "process_group": false,
+  "metadata": {
+    "machine_id": "amigaos31-a4000-shell-rc-interactive-1",
+    "emulator_kind": "winuae",
+    "emulator_exe": "D:\\Program Files\\WinUAE\\winuae64.exe",
+    "emulator_sha256": "f3e55700fd811cd543fdfebf6c3221cfaa3d385828f110c6d3eb534c64503123",
+    "config_path": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-interactive-1\\amigaos31-a4000-shell-rc-interactive-1.uae",
+    "config_sha256": "fc9a394aabdecf9a34059ffc2a4b38575f6ef0e8fcac7653d6d19ab22b264e5b",
+    "objective_id": "NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC",
+    "registry_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\target-registry",
+    "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-interactive-1\\disposition"
+  },
+  "started_at": "2026-12-13T08:31:33.931003+00:00",
+  "updated_at": "2026-12-13T08:32:11.270323+00:00",
+  "process": {
+    "pid": 20296,
+    "creation_token": "win:134416242939428898",
+    "image": "D:\\Program Files\\WinUAE\\winuae64.exe"
+  },
+  "kill_on_harness_exit": "windows_job_kill_on_close",
+  "ready_at": "2026-12-13T08:31:45.961467+00:00",
+  "teardown_reason": "completed",
+  "teardown": {
+    "session_id": "disposable-amigaos31-a4000-shell-rc-interactive-1-a0b61cf85e89",
+    "reason": "completed",
+    "verified": true,
+    "pid": 20296,
+    "graceful_method": "window_close",
+    "graceful_result": "wm_close_posted",
+    "forced": false,
+    "force_result": "",
+    "exit_code": 0,
+    "process_gone": true,
+    "descendants_gone": true,
+    "endpoint": {
+      "host": "127.0.0.1",
+      "port": 16831
+    },
+    "endpoint_released": true,
+    "endpoint_listeners_after": [],
+    "errors": [],
+    "record_persisted": true,
+    "record_errors": [],
+    "started_at": "2026-12-13T08:32:10.453072+00:00",
+    "finished_at": "2026-12-13T08:32:11.270245+00:00"
+  },
+  "ended_at": "2026-12-13T08:32:11.270313+00:00"
+}

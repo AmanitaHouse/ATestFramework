@@ -1,0 +1,207 @@
+{
+  "name": "execute",
+  "stage": 5,
+  "payload": {
+    "phase": "execute",
+    "output": "SHELL_RC_NUMERIC_OBSERVED",
+    "rc": null,
+    "paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "owned_paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "free_bytes": 9554648,
+    "shell_rc_diagnostic": {
+      "sequence": "native_shell_interactive_quit7",
+      "objective_id": "NATIVE_SHELL_INTERACTIVE_RETURN_CODE_DIAGNOSTIC",
+      "diagnostic_only": true,
+      "acceptance_result": false,
+      "application_qualification": false,
+      "native_shell_semantics": true,
+      "native_shell_semantics_reason": "live interactive Shell observation",
+      "observation_kind": "live_channel",
+      "live_channel": true,
+      "admitted_commands": [
+        "C:Execute RAM:atest-shell-rc/quit7.script",
+        "Echo >RAM:atest-shell-rc/case7.rc $RC"
+      ],
+      "commands_typed": [
+        "C:Execute RAM:atest-shell-rc/quit7.script",
+        "Echo >RAM:atest-shell-rc/case7.rc $RC",
+        "EndShell"
+      ],
+      "deliveries": [
+        {
+          "command": "C:Execute RAM:atest-shell-rc/quit7.script",
+          "submission_state": "completed",
+          "notes": [
+            "delivered_once",
+            "return_confirmed_completed:new empty Shell prompt observed"
+          ],
+          "screen_after_return": "window 'AmigaShell' 078324f4 (0,0 640x130) active\n  (30,1) AmigaShell\n  (4,11) New Shell process 4\n  (4,19) 4.Ram Disk:> C:Execute RAM:atest-shell-rc/quit7.script\n  (4,27) 4.Ram Disk:>\nwindow '' 0781701c (0,11 640x245)\n  (8,143) DF0:????\n  ... 3 row(s) behind other windows left out\nnote: text drawn as pictures (icons, many buttons, games) is not here; take a screenshot of the part you need when this is not enough"
+        },
+        {
+          "command": "Echo >RAM:atest-shell-rc/case7.rc $RC",
+          "submission_state": "completed",
+          "notes": [
+            "delivered_once",
+            "return_confirmed_completed:new empty Shell prompt observed"
+          ],
+          "screen_after_return": "window 'AmigaShell' 078324f4 (0,0 640x130) active\n  (30,1) AmigaShell\n  (4,11) New Shell process 4\n  (4,19) 4.Ram Disk:> C:Execute RAM:atest-shell-rc/quit7.script\n  (4,27) 4.Ram Disk:> Echo >RAM:atest-shell-rc/case7.rc $RC\n  (4,35) 4.Ram Disk:>\nwindow '' 0781701c (0,11 640x245)\n  (8,143) DF0:????\n  ... 3 row(s) behind other windows left out\nnote: text drawn as pictures (icons, many buttons, games) is not here; take a screenshot of the part you need when this is not enough"
+        }
+      ],
+      "steps": [
+        "list_c",
+        "script_verified",
+        "capture_absent_before",
+        "open_shell",
+        "shell_ready",
+        "execute_quit7",
+        "execute_complete",
+        "echo_rc",
+        "capture_observed",
+        "screen_health",
+        "endshell",
+        "shell_terminated",
+        "cleanup_owned"
+      ],
+      "numeric": "OBSERVED",
+      "sequence_fault": null,
+      "evidence_failure": null,
+      "stopped_before": null,
+      "cases": [
+        {
+          "case_id": "7",
+          "command": "Echo >RAM:atest-shell-rc/case7.rc $RC",
+          "capture_path": "RAM:atest-shell-rc/case7.rc",
+          "capture_classification": "retrieved",
+          "rc": {
+            "status": "observed",
+            "value": 7,
+            "expected": 7,
+            "reason": "numeric return code matched the admitted case"
+          },
+          "provenance": {
+            "observer": "shell_route.get_bytes",
+            "observation_kind": "live_channel",
+            "command": "Echo >RAM:atest-shell-rc/case7.rc $RC",
+            "retrieval_occurred": true
+          }
+        }
+      ],
+      "case_artefact_ids": [
+        "art-filesystem-5e881b562b0b83f2"
+      ],
+      "captures": {
+        "RAM:atest-shell-rc/case7.rc": {
+          "present": true,
+          "byte_count": 2,
+          "sha256": "10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58",
+          "hex": "370a"
+        }
+      },
+      "staged_script": {
+        "path": "RAM:atest-shell-rc/quit7.script",
+        "staged_hex": "5175697420370a",
+        "staged_sha256": "49230af86cec3b8dfe84384fb361fcabc99c489b554996f49f422173f91b7f72",
+        "read_back_hex": "5175697420370a",
+        "read_back_sha256": "49230af86cec3b8dfe84384fb361fcabc99c489b554996f49f422173f91b7f72",
+        "read_back_matches": true
+      },
+      "capture_absence_before": {
+        "status": "listed",
+        "names": [
+          "quit7.script"
+        ],
+        "capture_listed": false
+      },
+      "shell_identity": {
+        "title": "AmigaShell",
+        "x": 0,
+        "y": 0,
+        "w": 640,
+        "h": 130
+      },
+      "shell_ready_screen": "window 'AmigaShell' 078324f4 (0,0 640x130) active\n  (30,1) AmigaShell\n  (4,11) New Shell process 4\n  (4,19) 4.Ram Disk:>\nwindow '' 0781701c (0,11 640x245)\n  (8,143) DF0:????\n  ... 3 row(s) behind other windows left out\nnote: text drawn as pictures (icons, many buttons, games) is not here; take a screenshot of the part you need when this is not enough",
+      "screen_after_execute": "window 'AmigaShell' 078324f4 (0,0 640x130) active\n  (30,1) AmigaShell\n  (4,11) New Shell process 4\n  (4,19) 4.Ram Disk:> C:Execute RAM:atest-shell-rc/quit7.script\n  (4,27) 4.Ram Disk:>\nwindow '' 0781701c (0,11 640x245)\n  (8,143) DF0:????\n  ... 3 row(s) behind other windows left out\nnote: text drawn as pictures (icons, many buttons, games) is not here; take a screenshot of the part you need when this is not enough",
+      "screen_after_capture": "window 'AmigaShell' 078324f4 (0,0 640x130) active\n  (30,1) AmigaShell\n  (4,11) New Shell process 4\n  (4,19) 4.Ram Disk:> C:Execute RAM:atest-shell-rc/quit7.script\n  (4,27) 4.Ram Disk:> Echo >RAM:atest-shell-rc/case7.rc $RC\n  (4,35) 4.Ram Disk:>\nwindow '' 0781701c (0,11 640x245)\n  (8,143) DF0:????\n  ... 3 row(s) behind other windows left out\nnote: text drawn as pictures (icons, many buttons, games) is not here; take a screenshot of the part you need when this is not enough",
+      "directory_observations": [
+        {
+          "status": "listed",
+          "names": [
+            "case7.rc",
+            "quit7.script"
+          ],
+          "error": null
+        }
+      ],
+      "shell_created_by_session": true,
+      "shell_termination": {
+        "ok": true,
+        "attempted": true,
+        "reason": "shell window and task are absent",
+        "issues": [],
+        "confirm": {
+          "window_present": false,
+          "shell_task_present": false,
+          "ok": true,
+          "issues": [],
+          "task_sample": [
+            "T\t078d06d0\tamigentd channel\t\tprocess\t0\trun\t16384\t0\t80001000\t00000000",
+            "T\t0780db10\tUAE fs automounter\t\ttask\t10\twait\t2048\t82\t00002000\t00000000",
+            "T\t0784bb50\t\u00ab ConClip \u00bb\t\tprocess\t0\twait\t3000\t158\t80000000\t00000000",
+            "T\t07877028\tamigentd reader\t\tprocess\t-1\twait\t16384\t98\t00009000\t00000000",
+            "T\t07815248\tramlib\t\tprocess\t0\twait\t2048\t206\t00000010\t00000100",
+            "T\t0783f0e8\t\u00ab IPrefs \u00bb\t\tprocess\t0\twait\t3500\t914\t0000f000\t00000104",
+            "T\t0780d4a0\tconsole.device\t\ttask\t5\twait\t4096\t90\tf0000000\t00000000",
+            "T\t078118f0\tDF0\t\tprocess\t10\twait\t2400\t130\t40000100\t00000000",
+            "T\t078137e0\tDH1\t\tprocess\t10\twait\t6000\t86\t00002100\t00000000",
+            "T\t078d87d0\tWorkbench\tWorkbench\tprocess\t1\twait\t6000\t166\t80000000\t00000004",
+            "T\t0781a3c0\tRAM\t\tprocess\t10\twait\t1200\t678\tc0000100\t00000000",
+            "T\t07809182\tinput.device\t\ttask\t20\twait\t4096\t86\tc0000000\t00000000",
+            "T\t0780e8bc\ttrackdisk.device\t\ttask\t5\twait\t512\t98\t00000300\t00000000",
+            "T\t07810098\tDH0\t\tprocess\t10\twait\t6000\t86\t00002100\t00000000",
+            "T\t0784c7f8\tBackground CLI\tC:amigentd\tprocess\t2\twait\t4096\t354\t82001000\t09000000",
+            "T\t078032f0\tUAE fs worker\t\ttask\t20\twait\t2048\t82\t00000100\t00000000"
+          ]
+        }
+      },
+      "acquisition_uncertain": [],
+      "enumeration_status": "confirmed_absent",
+      "enumeration": {
+        "status": "confirmed_absent",
+        "names": [
+          "atest",
+          "env",
+          "clipboards",
+          "t"
+        ],
+        "error": null,
+        "path": "RAM:"
+      },
+      "staging_listed_absent": true,
+      "post_route_ram_names": [
+        "atest",
+        "env",
+        "clipboards",
+        "t"
+      ],
+      "screen_health": {
+        "observed": true,
+        "healthy": true,
+        "software_failure_detected": false,
+        "quality": "verified_healthy"
+      },
+      "owned_files": [
+        "RAM:atest-shell-rc/quit7.script",
+        "RAM:atest-shell-rc/case7.rc"
+      ],
+      "artefact_id": "art-filesystem-761d67e9cb247ed4",
+      "content_digest": "a3d46b535f9f745b04e8e9e62f1bf04d88e691d58b7dc80b28b4af3b7a64b7f4"
+    }
+  },
+  "note": ""
+}

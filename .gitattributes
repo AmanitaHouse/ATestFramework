@@ -11,3 +11,4 @@ docs/discovery/fixtures/amigaos31-execution-environment-qualification/** -text
 docs/discovery/fixtures/qualified-application-lifecycle-acceptance/** -text
 docs/discovery/fixtures/qualified-application-lifecycle-validation/** -text
 docs/discovery/fixtures/native-shell-return-code-diagnostic/** -text
+docs/discovery/fixtures/native-shell-interactive-return-code/** -text
