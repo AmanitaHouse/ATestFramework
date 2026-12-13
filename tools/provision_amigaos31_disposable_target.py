@@ -97,6 +97,7 @@ MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R2 = (
 MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY = (
     "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY"
 )
+OLHA_0404_EXTRACT_OBJECTIVE = "OLHA_0404_EXTRACT"
 APOLLOEXPLORER_QUALIFIED_LIFECYCLE_OBJECTIVE = (
     "APOLLOEXPLORER_QUALIFIED_LIFECYCLE_ACCEPTANCE"
 )
@@ -183,6 +184,15 @@ def objective_grant_scope(
             (*PERMITTED_DISPOSABLE_CAPABILITIES, ENVIRONMENT_QUALIFICATION_CAPABILITY),
             ("observe_application_lifecycle", ENVIRONMENT_QUALIFICATION_OP),
             (DISPOSABLE_ECHO_ROUTE_COMMAND,),
+        )
+    if objective_id == OLHA_0404_EXTRACT_OBJECTIVE:
+        from atestframework.amiga_dos_oracle import OLHA_COMMAND_ABSOLUTE
+
+        # One extract. Echo, Avail, Sort, Copy and qualification are not granted.
+        return (
+            PERMITTED_DISPOSABLE_CAPABILITIES,
+            ("observe_application_lifecycle",),
+            (OLHA_COMMAND_ABSOLUTE,),
         )
     if objective_id == MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY:
         from atestframework.amiga_dos_oracle import COPY_COMMAND_ABSOLUTE
@@ -549,6 +559,7 @@ def provision_target(
         MULTI_APPLICATION_LIFECYCLE_OBJECTIVE,
         MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R2,
         MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY,
+        OLHA_0404_EXTRACT_OBJECTIVE,
     }:
         prepare_ops = ("mkdir", "write")
     grant = ObjectiveAuthorisationGrant(
