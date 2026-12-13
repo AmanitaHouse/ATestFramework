@@ -142,6 +142,20 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > the functional and reclamation results, records an authoritative
 > disposition and verifies teardown, without a new framework objective. An
 > application defect is not a framework failure.
+>
+> **Status note (2026-12-13, Phase 5 closed):** The operator accepted the
+> Sort session and closed Phase 5. Run
+> `8c0725cf-51a0-4293-872f-c641f0e3fe0f` on
+> `amigaos31-a4000-sort-app-1` executed the sealed `C:Sort` specification.
+> The destination assertion passed (26 bytes). The runner verdict is
+> functional `FAIL`, infrastructure `COMPLETED`, cleanup `CLEANUP_FAILED`,
+> evidence `COMPLETE`. Reclamation shortfall 1,360 bytes (baseline
+> 9,556,400, final 9,555,040) against the unchanged 64-byte tolerance.
+> Disposition `TAINTED`. Teardown verified. ApolloExplorer runtime testing
+> stays deferred until network containment is straightforward. The local
+> Sort numeric-capture preparation stays unpushed and is not being
+> developed. Catalogue expansion and release publication stay deferred.
+> The next programme is the retained ApolloOS `gfx_scroll_raster` defect.
 
 ---
 
@@ -160,9 +174,9 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 | **Lifecycle AE** | ApolloExplorer disposable lifecycle adoption | **Accepted / closed** | Independent consumer adoption (`36c762a` / AE `d6b8583`); genuine reclaim defect detected on disposable AmigaOS 3.1 (`289d6efd`, Δ 209,728); target TAINTED |
 | **Usability** | Developer usability & distribution readiness | **Accepted / closed** | Wheel/sdist verification, non-editable consumer installs (Windows + Linux, Host CI), consumer docs, CLI input errors, suite validation; PR #38 `f4814ec` |
 | **Preview 2** | Developer preview `0.1.0rc2` | **Published** | GitHub pre-release `v0.1.0rc2` → `468cf49`, six verified assets; PyPI deferred. Tag and assets unchanged by the later notes correction |
-| **Preview 3** | Developer preview `0.1.0rc3` | **Published** | GitHub pre-release `v0.1.0rc3` → `be115b8`, six verified assets; PyPI deferred. Phase 5 not complete |
+| **Preview 3** | Developer preview `0.1.0rc3` | **Published** | GitHub pre-release `v0.1.0rc3` → `be115b8`, six verified assets; PyPI deferred. Predates Phase 5 closure |
 | **Phase 4** | ApolloOS Core Suite & Workflow Stabilisation | **Paused** | Resume only when reusability gaps that block multi-consumer use are addressed; preserve existing catalogue/defects |
-| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **In progress** | ADR-0014 admission delivered; ADR-0015 `qualified-3` preserved; AE Target A Δ176 TAINTED preserved; upstream FreeArgs PR #15 open (left to maintainers); Sort `b1b6a333`/`0f2dd259` preserved (formal Sort acceptance outstanding); R3_COPY `5da95ea3` FUNCTIONAL_PASS (PR #56); `PORTABLE_COMPATIBILITY_READINESS` closed as investigation with genuine physical Echo **BLOCKED**; offline common Echo disposable lifecycle integration merged (Pull Request #62, squash `dcf6de7`); one authorised disposable live validation on `amigaos31-a4000-echo-1` returned `REJECTED` at qualification `Q1I` with no Echo contact ([`discovery/common-echo-disposable-live-validation.md`](discovery/common-echo-disposable-live-validation.md)); development identity `0.1.0rc4.dev0`; live cross-platform compatibility not demonstrated; Phase 5 not complete |
+| **Phase 5** | Multi-Target Expansion (AmigaOS & Beyond) | **Complete** | Closed 2026-12-13 on the revised exit criteria. Sort run `8c0725cf` destination assertion passed; runner functional `FAIL`; cleanup `CLEANUP_FAILED`; `amigaos31-a4000-sort-app-1` `TAINTED` (1,360-byte shortfall). ApolloExplorer deferred. Historical verdicts preserved |
 | **Deferred** | Advanced Automation & Persistent-State Testing | Deferred | Remote power, video capture, unattended recovery, non-MCP adapters, concurrent/parallel orchestration |
 
 ---
@@ -358,7 +372,7 @@ work under [`ADR-0012`](adr/0012-objective-level-operator-authorisation.md).
 
 ---
 
-## Phase 5: Multi-Target Support — AmigaOS and Compatibility Expansion (In progress — qualified-environment demonstration rejected)
+## Phase 5: Multi-Target Support — AmigaOS and Compatibility Expansion (Complete)
 
 **Achieved under `AMIGAOS_REFERENCE_CONSUMER_WORKFLOW` (offline increment on `0.1.0rc2`):**
 
@@ -750,23 +764,14 @@ investigation; genuine physical Echo BLOCKED):**
   authorisation and is not an active recovery hold.
 - Tolerance remains **64**. Do not assume ADR-0015 applies to ApolloOS.
 
-**Remaining in Phase 5:**
-- Exit criteria are the revised ones in the 2026-12-13 reassessment note
-  above. Phase 5 is **not** complete: no application session under that
-  policy has yet separated a functional result from reclamation on a fresh
-  disposable and verified teardown.
-- The next application question is ApolloExplorer 1.4.5. Upstream
-  `7e19dee` (2026-11-24) frees the directory-list buffer and the file-send
-  context that the 1.3.0U run `289d6efd` left unfreed. Upstream
-  [PR #15](https://github.com/WDrijver/ApolloExplorer/pull/15) (unreachable
-  `FreeArgs`) is still open. A session was not started: the server binds
-  `INADDR_ANY` through WinUAE `bsdsocket_emu`, and the existing containment
-  gate is unavailable on this host without firewall changes, which are not
-  authorised.
-- Formal Sort, common Echo live acceptance, physical Echo, further Shell
-  diagnostics, catalogue expansion and release publication are deferred
-  until a concrete workload needs them. Pull Request #66 stays unmerged.
-  Published preview `v0.1.0rc3` is unchanged.
+**Phase 5 closed (2026-12-13).** The revised exit criteria are met by Sort
+run `8c0725cf-51a0-4293-872f-c641f0e3fe0f`. The destination assertion
+passed. The runner verdict remains functional `FAIL`, infrastructure
+`COMPLETED`, cleanup `CLEANUP_FAILED`, evidence `COMPLETE`, disposition
+`TAINTED`. ApolloExplorer 1.4.5 stays deferred. Pull Request #66 stays
+unmerged. Published preview `v0.1.0rc3` is unchanged. The retained
+ApolloOS defect `gfx_scroll_raster` is the next investigation. The
+catalogue is not being expanded.
 
 ---
 
