@@ -84,6 +84,14 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > and five-cycle requirement are unchanged. The unidentified-allocation
 > classification remains. Echo run `0277f5b2` remains `REJECTED`, and
 > `amigaos31-a4000-echo-1` remains `TAINTED`.
+>
+> **Status note (2026-12-13, physical Echo contract):** ADR-0016 is ratified
+> as contract design
+> ([`adr/0016-confined-echo-physical-execution-contract.md`](adr/0016-confined-echo-physical-execution-contract.md)).
+> Ratification does not enable contact, issuance or admission, and it does not
+> establish that the production observations are available. Exact command
+> return code zero is required. The WARN-class capture is not that return
+> code. Disposable Echo live acceptance remains outstanding.
 
 ---
 
@@ -677,9 +685,11 @@ investigation; genuine physical Echo BLOCKED):**
   accepts the common definition. The retained `excess_reclaim_rejected` record
   (baseline and final both 7,500,000) was rejected for unrelated run identity,
   not as demonstrated excess reclamation.
-- Genuine physical Echo authority is **BLOCKED** (issuer does not admit
-  confined Echo). The proposed execution contract stays unratified:
-  [`discovery/portable-compatibility-echo-execution-contract-proposal.md`](discovery/portable-compatibility-echo-execution-contract-proposal.md).
+- Genuine physical Echo authority remains **BLOCKED** until a later live
+  objective. ADR-0016 is ratified as contract design only:
+  [`adr/0016-confined-echo-physical-execution-contract.md`](adr/0016-confined-echo-physical-execution-contract.md).
+  Contact stays refused even if the operation name is added to the permitted
+  list. The WARN-class capture is not exact return code zero.
 - Live cross-platform compatibility was **not** demonstrated.
 - Physical inspection: `apollo-v4-sa-phys-1` contact-disabled; CLEAN is not
   authorisation and is not an active recovery hold.
