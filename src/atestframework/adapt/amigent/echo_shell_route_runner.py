@@ -310,6 +310,7 @@ def run_echo_shell_route(
                     "STAGING",
                     "resident Echo numeric capture requires get_bytes read-back",
                 )
+            _require("S2_put_script", "amiga_get_bytes", {"path": SCRIPT_PATH})
             try:
                 read_back = get_bytes(SCRIPT_PATH)
             except Exception as exc:  # noqa: BLE001
@@ -561,28 +562,28 @@ def run_echo_shell_route(
                 have_out = have_rc = True
                 break
             if STDOUT_NAME_OK(staging_names) and RC_NAME_OK(staging_names):
-                try:
-                    _require(
-                        "O1_wait_results",
-                        "amiga_read_text",
-                        {"path": STDOUT_PATH},
-                    )
-                    ev.stdout_raw = read_text(STDOUT_PATH)
-                    have_out = True
-                except Exception:
-                    have_out = False
-                try:
-                    _require(
-                        "O1_wait_results", "amiga_read_text", {"path": RC_PATH}
-                    )
-                    rc_try = read_text(RC_PATH)
-                    if numeric_echo:
-                        have_rc = True
-                    else:
+                if numeric_echo:
+                    have_out = have_rc = True
+                else:
+                    try:
+                        _require(
+                            "O1_wait_results",
+                            "amiga_read_text",
+                            {"path": STDOUT_PATH},
+                        )
+                        ev.stdout_raw = read_text(STDOUT_PATH)
+                        have_out = True
+                    except Exception:
+                        have_out = False
+                    try:
+                        _require(
+                            "O1_wait_results", "amiga_read_text", {"path": RC_PATH}
+                        )
+                        rc_try = read_text(RC_PATH)
                         ev.rc = int(normalise_amiga_dos_stdout(rc_try).strip())
                         have_rc = True
-                except Exception:
-                    have_rc = False
+                    except Exception:
+                        have_rc = False
             if have_out and have_rc:
                 break
             time.sleep(0.5)
@@ -615,33 +616,61 @@ def run_echo_shell_route(
                 ev.rc = None
             note("O3_read_rc", "amiga_read_text", f"rc={ev.rc} raw={rc_text[:40]!r}")
         else:
-            raw_bytes = ev.stdout_raw.encode("iso-8859-1", errors="replace")
-            if len(raw_bytes) > max_capture_bytes:
-                raise EchoShellRouteHalt(
-                    "CAPTURE_CEILING",
-                    f"stdout exceeds {max_capture_bytes} bytes",
-                )
-
-            _require("O2_read_stdout", "amiga_read_text", {"path": STDOUT_PATH})
-            ev.stdout_raw = read_text(STDOUT_PATH)
-            note("O2_read_stdout", "amiga_read_text", f"bytes={len(ev.stdout_raw)}")
-
-            _require("O3_read_rc", "amiga_read_text", {"path": RC_PATH})
-            rc_text = read_text(RC_PATH)
             if numeric_echo:
-                rc_payload = rc_text.encode("iso-8859-1")
-                if callable(get_bytes):
+                if not callable(get_bytes):
+                    raise EchoShellRouteHalt(
+                        "CAPTURE",
+                        "resident Echo numeric capture requires get_bytes",
+                    )
+
+                def _retrieve_once(step: str, path: str) -> bytes | None:
+                    _require(step, "amiga_get_bytes", {"path": path})
                     try:
-                        fetched = get_bytes(RC_PATH)
-                    except Exception:  # noqa: BLE001
-                        fetched = None
-                    if isinstance(fetched, (bytes, bytearray)):
-                        rc_payload = bytes(fetched)
-                parsed, reason = parse_resident_echo_return_code(rc_payload)
-                ev.rc = parsed
-                ev.rc_parse_reason = reason
-                note("O3_read_rc", "resident_echo_dollar_rc", f"rc={ev.rc} reason={reason}")
+                        fetched = get_bytes(path)
+                    except Exception as exc:  # noqa: BLE001
+                        note(step, "amiga_get_bytes", f"failed: {exc}")
+                        return None
+                    if not isinstance(fetched, (bytes, bytearray)):
+                        note(step, "amiga_get_bytes", "did not return bytes")
+                        return None
+                    payload = bytes(fetched)
+                    note(step, "amiga_get_bytes", f"bytes={len(payload)}")
+                    return payload
+
+                stdout_payload = _retrieve_once("O2_read_stdout", STDOUT_PATH)
+                rc_payload = _retrieve_once("O3_read_rc", RC_PATH)
+                ev.stdout_bytes = stdout_payload
+                ev.rc_bytes = rc_payload
+                if stdout_payload is None:
+                    ev.stdout_raw = ""
+                elif len(stdout_payload) > max_capture_bytes:
+                    raise EchoShellRouteHalt(
+                        "CAPTURE_CEILING",
+                        f"stdout exceeds {max_capture_bytes} bytes",
+                    )
+                else:
+                    ev.stdout_raw = stdout_payload.decode("iso-8859-1")
+                if rc_payload is None:
+                    ev.rc = None
+                    ev.rc_parse_reason = "return-code byte retrieval failed"
+                else:
+                    parsed, reason = parse_resident_echo_return_code(rc_payload)
+                    ev.rc = parsed
+                    ev.rc_parse_reason = reason
             else:
+                raw_bytes = ev.stdout_raw.encode("iso-8859-1", errors="replace")
+                if len(raw_bytes) > max_capture_bytes:
+                    raise EchoShellRouteHalt(
+                        "CAPTURE_CEILING",
+                        f"stdout exceeds {max_capture_bytes} bytes",
+                    )
+
+                _require("O2_read_stdout", "amiga_read_text", {"path": STDOUT_PATH})
+                ev.stdout_raw = read_text(STDOUT_PATH)
+                note("O2_read_stdout", "amiga_read_text", f"bytes={len(ev.stdout_raw)}")
+
+                _require("O3_read_rc", "amiga_read_text", {"path": RC_PATH})
+                rc_text = read_text(RC_PATH)
                 ev.rc = int(normalise_amiga_dos_stdout(rc_text).strip())
                 note("O3_read_rc", "amiga_read_text", f"rc={ev.rc}")
 
@@ -656,10 +685,11 @@ def run_echo_shell_route(
                 return bytes(data)
             return None
 
-        if have_out:
-            ev.stdout_bytes = _captured(STDOUT_PATH)
-        if have_rc:
-            ev.rc_bytes = _captured(RC_PATH)
+        if not numeric_echo:
+            if have_out:
+                ev.stdout_bytes = _captured(STDOUT_PATH)
+            if have_rc:
+                ev.rc_bytes = _captured(RC_PATH)
         if ev.stdout_bytes is not None and len(ev.stdout_bytes) > max_capture_bytes:
             raise EchoShellRouteHalt(
                 "CAPTURE_CEILING",
@@ -684,6 +714,14 @@ def run_echo_shell_route(
                 ok, detail, _rep = evaluate_avail_oracle(ev.stdout_raw, ev.rc)
             elif command in FILE_UTILITY_COMMANDS:
                 ok, detail = evaluate_file_utility_capture(ev.stdout_raw, ev.rc)
+            elif numeric_echo:
+                if ev.stdout_bytes is None or ev.rc is None:
+                    ok, detail = (
+                        False,
+                        ev.rc_parse_reason or "numeric capture bytes unavailable",
+                    )
+                else:
+                    ok, detail = evaluate_oracle_capture(ev.stdout_bytes, ev.rc)
             else:
                 ok, detail = evaluate_oracle_capture(ev.stdout_raw, ev.rc)
             ev.oracle_ok = ok

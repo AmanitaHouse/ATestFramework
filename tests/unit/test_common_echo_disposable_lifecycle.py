@@ -362,6 +362,9 @@ class _Transport:
     force_rc: int | None = None
     force_rc_bytes: bytes | None = None
     omit_rc: bool = False
+    fail_byte_paths: tuple[str, ...] = ()
+    alternate_rc_bytes: tuple[bytes, ...] = ()
+    byte_retrievals: list[str] = field(default_factory=list)
     poll_seconds: float = 4.0
     shortfall_armed: bool = False
     shortfall_after_reads: int = 1
@@ -402,9 +405,18 @@ class _Transport:
             "put_bytes": self.ram.put_bytes,
             "delete": self.ram.delete,
             "read_text": self.ram.read_text,
-            "get_bytes": lambda path: self.ram.read_text(path).encode("latin-1"),
+            "get_bytes": self.get_bytes,
             "screen_text": self.screen.render,
         }
+
+    def get_bytes(self, path: str) -> bytes:
+        self.byte_retrievals.append(path)
+        if path in self.fail_byte_paths:
+            raise OSError(f"byte retrieval failed for {path}")
+        if path == RC_PATH and self.alternate_rc_bytes:
+            seen = sum(1 for item in self.byte_retrievals if item == RC_PATH)
+            return self.alternate_rc_bytes[min(seen - 1, len(self.alternate_rc_bytes) - 1)]
+        return self.ram.read_text(path).encode("latin-1")
 
     def _interpret_script(self) -> None:
         script = self.ram.read_text(SCRIPT_PATH)
@@ -640,6 +652,7 @@ def _run(
                     "store": store,
                     "session_id": session.session_id,
                     "machine_id": reg.machine_id,
+                    "adapter": adapter,
                 }
             )
         result = results[0]
@@ -787,7 +800,7 @@ def test_resident_echo_retains_decimal_seven_and_rejects_the_zero_oracle(
 
 @pytest.mark.parametrize(
     "payload",
-    [b"$RC\n", b"\n", b"07\n", b"7\n7\n", b"FAIL\n"],
+    [b"$RC\n", b"\n", b"07\n", b"7\n7\n", b"FAIL\n", bytes([0xB2, 0x0A]), b"1" * 11 + b"\n"],
 )
 def test_malformed_resident_echo_capture_is_not_rewritten(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, payload: bytes
@@ -804,6 +817,82 @@ def test_malformed_resident_echo_capture_is_not_rewritten(
     captured = _echo_capture_payload(store, result.run_id)
     assert bytes.fromhex(captured["raw"]["rc_data_hex"]) == payload
     assert captured["raw"]["rc_parse_reason"] != "numeric return code retained"
+
+
+def test_parser_rejects_non_ascii_and_excessive_digits_without_raising():
+    from atestframework.amiga_dos_oracle import parse_resident_echo_return_code
+
+    value, reason = parse_resident_echo_return_code(bytes([0xB2, 0x0A]))
+    assert value is None
+    assert reason == "malformed return-code capture"
+    value, reason = parse_resident_echo_return_code(b"1" * 11 + b"\n")
+    assert value is None
+    assert reason == "excessive numeric return-code capture"
+    value, reason = parse_resident_echo_return_code(b"7\n")
+    assert value == 7
+
+
+def test_failed_byte_retrieval_does_not_reuse_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    transport = _Transport(
+        ram=_Ram(), screen=_Screen(), fail_byte_paths=(RC_PATH,)
+    )
+    result, _persisted, store, _transport = _run(
+        tmp_path,
+        monkeypatch,
+        machine="amigaos31-echo-bytes-failed",
+        transport=transport,
+    )
+    assert result.functional != FunctionalVerdict.PASS
+    assert "got 0" not in _text(result)
+    captured = _echo_capture_payload(store, result.run_id)
+    assert "rc_data_hex" not in captured["raw"]
+    assert captured["raw"]["stdout_data_hex"]
+    assert captured["raw"]["captured_bytes_present"] is False
+    assert RC_PATH in transport.byte_retrievals
+
+
+def test_one_byte_retrieval_is_the_retained_observation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    transport = _Transport(
+        ram=_Ram(),
+        screen=_Screen(),
+        alternate_rc_bytes=(b"0\n", b"7\n"),
+    )
+    result, _persisted, store, _transport = _run(
+        tmp_path,
+        monkeypatch,
+        machine="amigaos31-echo-one-retrieval",
+        transport=transport,
+    )
+    assert result.functional == FunctionalVerdict.PASS
+    assert transport.byte_retrievals.count(RC_PATH) == 1
+    captured = _echo_capture_payload(store, result.run_id)
+    assert bytes.fromhex(captured["raw"]["rc_data_hex"]) == b"0\n"
+    assert _evidence(store, result.run_id, "execute")["payload"]["rc"] == 0
+
+
+def test_foreign_identity_is_refused_before_retention(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from atestframework.adapt.amigent.disposable_lifecycle_adapter import (
+        DisposableLifecycleAdapter,
+    )
+
+    original = DisposableLifecycleAdapter._retain_echo_capture
+
+    def foreign(self, route, command):
+        self.lifecycle_target_id = "foreign-machine"
+        return original(self, route, command)
+
+    monkeypatch.setattr(DisposableLifecycleAdapter, "_retain_echo_capture", foreign)
+    result, _persisted, _store, _transport = _run(
+        tmp_path, monkeypatch, machine="amigaos31-echo-foreign-identity"
+    )
+    assert result.functional != FunctionalVerdict.PASS
+    assert "does not match the active binding" in _text(result)
 
 
 def test_missing_resident_echo_capture_does_not_invent_zero(
@@ -1433,6 +1522,59 @@ def test_independent_evaluator_rejects_capture_disagreeing_with_persisted_result
         "captured return code disagrees with the persisted execution result" in item
         for item in rc_problems
     ), rc_problems
+    execute_path.write_text(original, encoding="utf-8")
+
+
+def test_altered_capture_metadata_does_not_select_the_legacy_parser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from atestframework.lifecycle.durable_artefacts import (
+        DurableRetainedArtefactStore,
+        decode_observation_payload,
+    )
+
+    sink: list[dict[str, Any]] = []
+    result, _persisted, store, _transport = _run(
+        tmp_path, monkeypatch, machine="amigaos31-echo-metadata", sink=sink
+    )
+    ctx = sink[0]
+    execute_path = next((store.runs / result.run_id / "evidence").glob("*_execute.json"))
+    original = execute_path.read_text(encoding="utf-8")
+    artefact_store = DurableRetainedArtefactStore.load(
+        Path(store.root) / "artefacts" / result.run_id
+    )
+
+    def inspect():
+        return _inspect(
+            store,
+            result.run_id,
+            session_id=ctx["session_id"],
+            machine_id=ctx["machine_id"],
+        )
+
+    def repoint(mutate) -> None:
+        doc = json.loads(original)
+        body = doc.get("payload") or doc
+        current = artefact_store.get(body["echo_capture"]["artefact_id"])
+        assert current is not None
+        payload = decode_observation_payload(current.content)
+        mutated = json.loads(json.dumps(payload))
+        mutate(mutated, body["echo_capture"])
+        retained = artefact_store.retain(domain="filesystem", payload=mutated)
+        body["echo_capture"]["artefact_id"] = retained.artefact_id
+        body["echo_capture"]["content_digest_record"] = retained.content_digest
+        execute_path.write_text(json.dumps(doc), encoding="utf-8")
+
+    repoint(lambda payload, summary: payload["raw"].__setitem__("capture_mechanism", ""))
+    _facts, missing_mechanism = inspect()
+    assert any("capture mechanism missing or altered" in item for item in missing_mechanism)
+
+    execute_path.write_text(original, encoding="utf-8")
+    repoint(
+        lambda payload, summary: payload["raw"].__setitem__("script_read_back_hex", "00")
+    )
+    _facts, mismatched = inspect()
+    assert any("script read-back missing or mismatched" in item for item in mismatched)
     execute_path.write_text(original, encoding="utf-8")
 
 

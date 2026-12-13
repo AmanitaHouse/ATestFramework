@@ -202,11 +202,16 @@ def stdout_matches_oracle(raw: str | bytes) -> bool:
     return ok
 
 
+# ASCII digits only. Eleven or more digits is excessive for this capture.
+RESIDENT_ECHO_RC_MAX_DIGITS = 10
+
+
 def parse_resident_echo_return_code(data: bytes | None) -> tuple[int | None, str]:
     """Parse one resident Echo ``$RC`` file. A well-formed integer is not remapped.
 
-    Missing, empty, literal ``$RC``, malformed and multi-line captures are
-    refused. ``7`` stays ``7``. This is not a severity classification.
+    Conversion is bounded ASCII decimal. Missing, empty, literal ``$RC``,
+    non-ASCII, excessive, malformed and multi-line captures are refused
+    without raising. ``7`` stays ``7``. This is not a severity classification.
     """
     if data is None:
         return None, "return-code capture missing"
@@ -215,16 +220,31 @@ def parse_resident_echo_return_code(data: bytes | None) -> tuple[int | None, str
     raw = bytes(data)
     if raw == b"" or raw in {b"\n", b"\r", b"\r\n"}:
         return None, "empty return-code capture"
-    text = raw.decode("iso-8859-1")
-    if "$" in text:
+    if b"$" in raw:
         return None, "literal $RC was not expanded"
-    normalised = text.replace("\r\n", "\n").replace("\r", "\n")
-    if not normalised.endswith("\n") or normalised.count("\n") != 1:
+    if raw.endswith(b"\r\n"):
+        body = raw[:-2]
+    elif raw.endswith(b"\n") or raw.endswith(b"\r"):
+        body = raw[:-1]
+    else:
         return None, "ambiguous return-code capture"
-    body = normalised[:-1]
-    if not body.isdigit() or body != str(int(body)):
+    if not body:
+        return None, "empty return-code capture"
+    if b"\n" in body or b"\r" in body:
+        return None, "ambiguous return-code capture"
+    if len(body) > RESIDENT_ECHO_RC_MAX_DIGITS:
+        return None, "excessive numeric return-code capture"
+    if any(byte < 48 or byte > 57 for byte in body):
         return None, "malformed return-code capture"
-    return int(body), "numeric return code retained"
+    if len(body) > 1 and body.startswith(b"0"):
+        return None, "malformed return-code capture"
+    try:
+        value = int(body.decode("ascii"))
+    except (UnicodeError, ValueError):
+        return None, "malformed return-code capture"
+    if str(value).encode("ascii") != body:
+        return None, "malformed return-code capture"
+    return value, "numeric return code retained"
 
 
 def evaluate_oracle_capture(

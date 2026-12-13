@@ -17,7 +17,12 @@ Echo >RAM:atest-apollo-behav/rc $RC
 
 The second line records `$RC` of the preceding resident Echo. It is not the
 status of `C:Execute` and it is not the status of the capture command. The
-staged bytes are read back before Execute. A mismatch stops the route.
+staged bytes are read back with `get_bytes` before Execute. A mismatch
+stops the route. Stdout and the return code are each retrieved once with
+`get_bytes`. The normalised text and the parsed number come from those same
+bytes, and those bytes are the retained evidence. A failed byte retrieval
+does not borrow `read_text` output, and it does not satisfy the numeric
+assertion. A partial retrieval is retained without inventing the missing side.
 
 The shared `IF WARN` script remains the script for Avail, Sort, Copy,
 qualification and the historical physical and path-qualified routes. Those
