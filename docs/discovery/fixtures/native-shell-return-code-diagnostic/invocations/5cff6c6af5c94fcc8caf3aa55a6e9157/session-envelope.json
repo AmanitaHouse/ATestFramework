@@ -1,0 +1,54 @@
+{
+  "machine_id": "amigaos31-a4000-shell-rc-diag-1",
+  "objective_id": "NATIVE_SHELL_RETURN_CODE_CAPTURE_DIAGNOSTIC",
+  "session_id": "disposable-amigaos31-a4000-shell-rc-diag-1-172728285a43",
+  "endpoint": {
+    "host": "127.0.0.1",
+    "port": 16830
+  },
+  "command": [
+    "D:\\Development\\per\\ATestFramework\\.atestframework\\consumer-shell-rc-venv\\Scripts\\python.exe",
+    "D:\\Development\\per\\ATestFramework\\examples\\amigaos31-independent-consumer\\diagnose_shell_return_code.py",
+    "_inner",
+    "--target",
+    "amigaos31-a4000-shell-rc-diag-1",
+    "--amigent",
+    "D:\\Development\\per\\amigent\\src",
+    "--invocation-dir",
+    "D:\\Development\\per\\ATestFramework\\docs\\discovery\\fixtures\\native-shell-return-code-diagnostic\\invocations\\5cff6c6af5c94fcc8caf3aa55a6e9157"
+  ],
+  "session_record": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\sessions\\disposable-amigaos31-a4000-shell-rc-diag-1-172728285a43.json",
+  "reaped_orphans": [],
+  "process_verification": {
+    "ok": true,
+    "pid": 8900,
+    "creation_token": "win:134416207671627447",
+    "detail": "verified pid=8900 config=D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-diag-1\\amigaos31-a4000-shell-rc-diag-1.uae"
+  },
+  "teardown": {
+    "session_id": "disposable-amigaos31-a4000-shell-rc-diag-1-172728285a43",
+    "reason": "completed",
+    "verified": true,
+    "pid": 8900,
+    "graceful_method": "window_close",
+    "graceful_result": "wm_close_posted",
+    "forced": false,
+    "force_result": "",
+    "exit_code": 0,
+    "process_gone": true,
+    "descendants_gone": true,
+    "endpoint": {
+      "host": "127.0.0.1",
+      "port": 16830
+    },
+    "endpoint_released": true,
+    "endpoint_listeners_after": [],
+    "errors": [],
+    "record_persisted": true,
+    "record_errors": [],
+    "started_at": "2026-12-13T07:34:19.948793+00:00",
+    "finished_at": "2026-12-13T07:34:20.757579+00:00"
+  },
+  "command_rc": 0,
+  "status": "COMPLETED_TEARDOWN_VERIFIED"
+}

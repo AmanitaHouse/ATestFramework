@@ -1,0 +1,204 @@
+{
+  "name": "execute",
+  "stage": 5,
+  "payload": {
+    "phase": "execute",
+    "output": "SHELL_RC_NUMERIC_REJECTED",
+    "rc": null,
+    "paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "owned_paths": [
+      "RAM:atest/lifecycle-disposable/",
+      "RAM:atest/lifecycle-disposable/owned-marker"
+    ],
+    "free_bytes": 9554648,
+    "shell_rc_diagnostic": {
+      "observation_source": "shell_route",
+      "observation_kind": "live_channel",
+      "native_shell_semantics": false,
+      "native_shell_semantics_reason": "capture bytes are the diagnostic question; the harness does not infer the mechanism",
+      "live_channel": true,
+      "diagnostic_only": true,
+      "acceptance_result": false,
+      "application_qualification": false,
+      "objective_id": "NATIVE_SHELL_RETURN_CODE_CAPTURE_DIAGNOSTIC",
+      "sequence": "native_shell_rc_three_cases",
+      "admitted_commands": [
+        "C:Execute RAM:atest-shell-rc/case0.script",
+        "C:Execute RAM:atest-shell-rc/case7.script",
+        "C:Execute RAM:atest-shell-rc/case20.script"
+      ],
+      "commands_typed": [
+        "cd RAM:",
+        "C:Execute RAM:atest-shell-rc/case0.script",
+        "C:Execute RAM:atest-shell-rc/case7.script",
+        "EndShell"
+      ],
+      "steps": [
+        "list_c",
+        "list_ram_before",
+        "mkdir_staging",
+        "stage_scripts",
+        "scripts_verified",
+        "captures_absent_before",
+        "open_shell",
+        "shell_ready",
+        "cd_ram",
+        "execute_case_0",
+        "retrieved_case_0",
+        "execute_case_7",
+        "retrieved_case_7",
+        "stopped_after_case_7",
+        "screen_health",
+        "endshell",
+        "shell_terminated",
+        "cleanup_owned"
+      ],
+      "cases": [
+        {
+          "case_id": "0",
+          "command": "C:Execute RAM:atest-shell-rc/case0.script",
+          "capture_path": "RAM:atest-shell-rc/case0.rc",
+          "rc": {
+            "status": "observed",
+            "value": 0,
+            "expected": 0,
+            "reason": "numeric return code matched the admitted case"
+          },
+          "stdout": {
+            "status": "observed",
+            "value": "ATEST_SHELL_RC_0",
+            "expected": "ATEST_SHELL_RC_0",
+            "reason": "stdout matched the admitted Echo text"
+          },
+          "provenance": {
+            "observer": "shell_route.get_bytes",
+            "observation_kind": "live_channel",
+            "command": "C:Execute RAM:atest-shell-rc/case0.script"
+          }
+        },
+        {
+          "case_id": "7",
+          "command": "C:Execute RAM:atest-shell-rc/case7.script",
+          "capture_path": "RAM:atest-shell-rc/case7.rc",
+          "rc": {
+            "status": "rejected",
+            "value": null,
+            "expected": 7,
+            "reason": "capture file missing"
+          },
+          "stdout": {
+            "status": "not_required",
+            "value": null,
+            "expected": null,
+            "reason": ""
+          },
+          "provenance": {
+            "observer": "shell_route.get_bytes",
+            "observation_kind": "live_channel",
+            "command": "C:Execute RAM:atest-shell-rc/case7.script"
+          }
+        }
+      ],
+      "captures": {
+        "RAM:atest-shell-rc/case0.stdout": {
+          "present": true,
+          "byte_count": 17,
+          "sha256": "133d821a1078fb6d200167e0ee6e28f5a5d1cc9ac080dc235d5d639aae134fc6",
+          "hex": "41544553545f5348454c4c5f52435f300a"
+        },
+        "RAM:atest-shell-rc/case0.rc": {
+          "present": true,
+          "byte_count": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "hex": "300a"
+        },
+        "RAM:atest-shell-rc/case7.rc": {
+          "present": false,
+          "byte_count": 0,
+          "sha256": null,
+          "hex": null
+        }
+      },
+      "case_artefact_ids": [
+        "art-filesystem-17514d591d77b3ca",
+        "art-filesystem-de365d1f3442ecdc"
+      ],
+      "numeric": "REJECTED",
+      "stopped_before": "20",
+      "sequence_fault": null,
+      "evidence_failure": null,
+      "shell_created_by_session": true,
+      "shell_termination": {
+        "ok": true,
+        "attempted": true,
+        "reason": "shell window and task are absent",
+        "issues": [],
+        "confirm": {
+          "window_present": false,
+          "shell_task_present": false,
+          "ok": true,
+          "issues": [],
+          "task_sample": [
+            "T\t078d06d0\tamigentd channel\t\tprocess\t0\trun\t16384\t0\t80001000\t00000000",
+            "T\t0780db10\tUAE fs automounter\t\ttask\t10\twait\t2048\t82\t00002000\t00000000",
+            "T\t0784bb50\t\u00ab ConClip \u00bb\t\tprocess\t0\twait\t3000\t158\t80000000\t00000000",
+            "T\t07877028\tamigentd reader\t\tprocess\t-1\twait\t16384\t98\t00009000\t00000000",
+            "T\t07815248\tramlib\t\tprocess\t0\twait\t2048\t206\t00000010\t00000000",
+            "T\t0783f0e8\t\u00ab IPrefs \u00bb\t\tprocess\t0\twait\t3500\t914\t0000f000\t00000104",
+            "T\t0780d4a0\tconsole.device\t\ttask\t5\twait\t4096\t90\tf0000000\t00000000",
+            "T\t0781a3c0\tRAM\t\tprocess\t10\twait\t1200\t678\tc0000100\t00000000",
+            "T\t078118f0\tDF0\t\tprocess\t10\twait\t2400\t130\t40000100\t00000000",
+            "T\t078137e0\tDH1\t\tprocess\t10\twait\t6000\t86\t00002100\t00000000",
+            "T\t078d87d0\tWorkbench\tWorkbench\tprocess\t1\twait\t6000\t166\t80000000\t00000004",
+            "T\t0780e8bc\ttrackdisk.device\t\ttask\t5\twait\t512\t98\t00000300\t00000000",
+            "T\t07809182\tinput.device\t\ttask\t20\twait\t4096\t86\tc0000000\t00000000",
+            "T\t07810098\tDH0\t\tprocess\t10\twait\t6000\t86\t00002100\t00000000",
+            "T\t0784c7f8\tBackground CLI\tC:amigentd\tprocess\t2\twait\t4096\t354\t82001000\t09000000",
+            "T\t078032f0\tUAE fs worker\t\ttask\t20\twait\t2048\t82\t00000100\t00000000"
+          ]
+        }
+      },
+      "acquisition_uncertain": [],
+      "enumeration_status": "confirmed_absent",
+      "enumeration": {
+        "status": "confirmed_absent",
+        "names": [
+          "atest",
+          "env",
+          "clipboards",
+          "t"
+        ],
+        "error": null,
+        "path": "RAM:"
+      },
+      "staging_listed_absent": true,
+      "post_route_ram_names": [
+        "atest",
+        "env",
+        "clipboards",
+        "t"
+      ],
+      "screen_health": {
+        "observed": true,
+        "healthy": true,
+        "software_failure_detected": false,
+        "quality": "verified_healthy"
+      },
+      "owned_files": [
+        "RAM:atest-shell-rc/case0.script",
+        "RAM:atest-shell-rc/quit7.script",
+        "RAM:atest-shell-rc/case7.script",
+        "RAM:atest-shell-rc/quit20.script",
+        "RAM:atest-shell-rc/case20.script",
+        "RAM:atest-shell-rc/case0.stdout",
+        "RAM:atest-shell-rc/case0.rc"
+      ],
+      "artefact_id": "art-filesystem-413568ad57f033fe",
+      "content_digest": "6f58db52c1b1879bf452e76a3e385f7a80461a8841997a6347ce805190b0887a"
+    }
+  },
+  "note": ""
+}

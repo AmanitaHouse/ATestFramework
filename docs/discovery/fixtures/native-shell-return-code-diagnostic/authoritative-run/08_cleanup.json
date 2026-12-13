@@ -1,0 +1,44 @@
+{
+  "name": "cleanup",
+  "stage": 8,
+  "payload": {
+    "result": {
+      "phase": "cleanup",
+      "paths": [],
+      "owned_paths": [],
+      "free_bytes": 9555040,
+      "workspace_parent": {
+        "path": "RAM:atest",
+        "owned": false,
+        "events": [
+          {
+            "event": "acquire",
+            "path": "RAM:atest",
+            "observed_at": "2026-12-13T07:33:11Z",
+            "outcome": "created_owned"
+          },
+          {
+            "event": "release",
+            "path": "RAM:atest",
+            "observed_at": "2026-12-13T07:34:18Z",
+            "outcome": "removed"
+          }
+        ],
+        "leaf_events": [
+          {
+            "event": "acquire",
+            "path": "RAM:atest/lifecycle-disposable",
+            "observed_at": "2026-12-13T07:33:11Z",
+            "absence_basis": "parent_created_by_run",
+            "outcome": "created_owned"
+          }
+        ],
+        "ownership_unestablished": []
+      }
+    },
+    "verify": [
+      "free_bytes variation unexplained: final=9555040 baseline=9556400 delta=1360 tolerance=64"
+    ]
+  },
+  "note": ""
+}
