@@ -108,6 +108,8 @@ from atestframework.adapt.amigent.shell_rc_diagnostic import (
     DIAGNOSTIC_OP as SHELL_RC_OP,
     NUMERIC_OBSERVED_TOKEN as SHELL_RC_NUMERIC_OBSERVED,
     NUMERIC_REJECTED_TOKEN as SHELL_RC_NUMERIC_REJECTED,
+    INTERACTIVE_OBJECTIVE_ID,
+    INTERACTIVE_SEQUENCE_ID,
     OBJECTIVE_ID as SHELL_RC_OBJECTIVE,
     SEQUENCE_ID as SHELL_RC_SEQUENCE,
     STAGING_NAME as SHELL_RC_STAGING_NAME,
@@ -115,8 +117,11 @@ from atestframework.adapt.amigent.shell_rc_diagnostic import (
     ShellRcRouteHalt,
     account_cold_baseline,
     strict_directory_names,
+    require_interactive_shell_rc_binding,
+    require_interactive_shell_rc_grant,
     require_shell_rc_binding,
     require_shell_rc_grant,
+    run_interactive_shell_rc_route,
     run_shell_rc_shell_route,
 )
 from atestframework.adapt.amigent.environment_qualification import (
@@ -280,6 +285,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     reclamation_diagnostic_active: bool = False
     shell_rc_diagnostic_contract: bool = True
     shell_rc_diagnostic_active: bool = False
+    shell_rc_sequence: str = ""
     shell_rc_execute_free_bytes: int | None = None
     shell_rc_cleanup_names: list[str] | None = None
     shell_rc_cleanup_list_error: str | None = None
@@ -583,6 +589,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         self._before_contact(pre_run=True)
         self.reclamation_diagnostic_active = False
         self.shell_rc_diagnostic_active = False
+        self.shell_rc_sequence = ""
         self.qualification_plan = None
         execute_ops = tuple(getattr(defn, "execute", ()) or ()) if defn is not None else ()
         if any(op.op.lower() == SHELL_RC_OP for op in execute_ops):
@@ -628,27 +635,41 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             raise TargetAdmissionError(
                 "binding session does not match the managed session"
             )
-        require_shell_rc_grant(receipt.objective_grant)
-        require_shell_rc_binding(
-            machine_id=self.expected_machine_id,
-            session_id=receipt.session_id,
-            managed_session=True,
-            binding_genuine=True,
-        )
         if len(execute_ops) != 1:
             raise TargetAdmissionError(
                 "diagnose_shell_return_code must be the only execute op"
             )
         op = execute_ops[0]
+        sequence = op.args.get("sequence")
         if (
             op.op.lower() != SHELL_RC_OP
-            or op.args.get("sequence") != SHELL_RC_SEQUENCE
             or set(op.args) != {"sequence"}
+            or sequence not in {SHELL_RC_SEQUENCE, INTERACTIVE_SEQUENCE_ID}
         ):
             raise TargetAdmissionError(
-                "diagnose_shell_return_code sequence is not the admitted "
-                "three-case sequence"
+                "diagnose_shell_return_code sequence is not an admitted sequence"
             )
+        if sequence == INTERACTIVE_SEQUENCE_ID:
+            require_interactive_shell_rc_grant(receipt.objective_grant)
+            require_interactive_shell_rc_binding(
+                machine_id=self.expected_machine_id,
+                session_id=receipt.session_id,
+                managed_session=True,
+                binding_genuine=True,
+            )
+        else:
+            require_shell_rc_grant(receipt.objective_grant)
+            require_shell_rc_binding(
+                machine_id=self.expected_machine_id,
+                session_id=receipt.session_id,
+                managed_session=True,
+                binding_genuine=True,
+            )
+            if self.controlled_transport is None:
+                raise TargetAdmissionError(
+                    "NATIVE_SHELL_RETURN_CODE_CAPTURE_DIAGNOSTIC is exhausted "
+                    "and is not available for another live attempt"
+                )
         if (
             self.controlled_transport is None
             and SHELL_RC_DIAGNOSTIC_LIVE_CHANNEL_ENABLED is not True
@@ -656,6 +677,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             raise TargetAdmissionError(
                 "native Shell return-code diagnostic live channel is not authorised"
             )
+        self.shell_rc_sequence = sequence
         self.shell_rc_diagnostic_active = True
         self.lifecycle_objective_id = receipt.objective_grant.objective_id
         self.lifecycle_target_id = self.expected_machine_id
@@ -924,7 +946,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         # controlled transport's sysinfo so a live Stage 3 reading can be sealed.
         needs_live_reading = (
             self.authorised_objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
-            or self.authorised_objective_id == SHELL_RC_OBJECTIVE
+            or self.authorised_objective_id in {SHELL_RC_OBJECTIVE, INTERACTIVE_OBJECTIVE_ID}
             or self.qualified_environment_admission is not None
             or self.qualification_plan is not None
         )
@@ -2016,7 +2038,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             raise AdapterError(
                 "shell return-code evidence requires the active bound run"
             )
-        if binding.objective_id != SHELL_RC_OBJECTIVE:
+        if binding.objective_id not in {SHELL_RC_OBJECTIVE, INTERACTIVE_OBJECTIVE_ID}:
             raise AdapterError(
                 "shell return-code evidence objective does not match the diagnostic"
             )
@@ -2039,6 +2061,11 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         self.lifecycle_run_id = run_id
         self._use_run_artefact_store(run_id)
         return {**expected, "verification_stage": stage}
+
+    def _shell_rc_runner(self):
+        if self.shell_rc_sequence == INTERACTIVE_SEQUENCE_ID:
+            return run_interactive_shell_rc_route
+        return run_shell_rc_shell_route
 
     def _retain_shell_rc_case(self, case: dict[str, Any], captures: dict[str, Any]) -> str:
         """Retain one case before the route starts the next command."""
@@ -2099,7 +2126,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                     "shell return-code captures"
                 )
             try:
-                return run_shell_rc_shell_route(
+                return self._shell_rc_runner()(
                     list_dir=helpers["list_dir"],
                     mkdir=helpers["mkdir"],
                     put_bytes=helpers["put_bytes"],
@@ -2142,7 +2169,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         if not callable(get_bytes):
             raise AdapterError("live channel get_bytes() is required")
         try:
-            return run_shell_rc_shell_route(
+            return self._shell_rc_runner()(
                 list_dir=helpers["list_dir"],
                 mkdir=helpers["mkdir"],
                 put_bytes=helpers["put_bytes"],
@@ -2191,6 +2218,14 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                     "cases": route.get("cases") or [],
                     "commands_typed": list(route.get("commands_typed") or []),
                     "steps": list(route.get("steps") or []),
+                    "staged_script": route.get("staged_script") or {},
+                    "capture_absence_before": route.get("capture_absence_before") or {},
+                    "deliveries": list(route.get("deliveries") or []),
+                    "directory_observations": list(route.get("directory_observations") or []),
+                    "shell_identity": route.get("shell_identity"),
+                    "screen_after_execute": route.get("screen_after_execute") or "",
+                    "screen_after_capture": route.get("screen_after_capture") or "",
+                    "sequence_fault": route.get("sequence_fault"),
                     "post_route_ram_names": listed,
                     "owned_files": owned,
                     "observed_at": _utc_now(),

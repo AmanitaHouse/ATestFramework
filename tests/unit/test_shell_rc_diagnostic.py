@@ -192,7 +192,26 @@ def test_provisioner_keeps_the_live_objective_inactive_and_exact():
     assert commands == ADMITTED_COMMANDS
     assert grant_active_for_objective(OBJECTIVE_ID) is False
     assert grant_active_for_objective(OBJECTIVE_ID, "other-machine") is False
-    assert grant_active_for_objective(OBJECTIVE_ID, PROPOSED_TARGET_ID) is True
+    assert grant_active_for_objective(OBJECTIVE_ID, PROPOSED_TARGET_ID) is False
+    from atestframework.adapt.amigent.shell_rc_diagnostic import (
+        INTERACTIVE_OBJECTIVE_ID,
+        INTERACTIVE_TARGET_ID,
+    )
+
+    assert grant_active_for_objective(INTERACTIVE_OBJECTIVE_ID) is False
+    assert grant_active_for_objective(INTERACTIVE_OBJECTIVE_ID, "other-machine") is False
+    assert grant_active_for_objective(INTERACTIVE_OBJECTIVE_ID, INTERACTIVE_TARGET_ID) is True
+    from atestframework.adapt.amigent.shell_rc_diagnostic import INTERACTIVE_COMMANDS
+
+    _interactive_caps, interactive_ops, interactive_commands = objective_grant_scope(
+        INTERACTIVE_OBJECTIVE_ID
+    )
+    assert interactive_ops == (DIAGNOSTIC_OP,)
+    assert interactive_commands == INTERACTIVE_COMMANDS
+    assert interactive_commands == (
+        "C:Execute RAM:atest-shell-rc/quit7.script",
+        "Echo >RAM:atest-shell-rc/case7.rc $RC",
+    )
     assert grant_active_for_objective("OTHER_OBJECTIVE") is True
     _caps, other_ops, other_commands = objective_grant_scope("OTHER_OBJECTIVE")
     assert DIAGNOSTIC_OP not in other_ops

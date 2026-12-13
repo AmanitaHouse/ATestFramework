@@ -144,12 +144,16 @@ def grant_active_for_objective(
     inactive for any other machine, and when the machine is omitted.
     """
     from atestframework.adapt.amigent.shell_rc_diagnostic import (
+        INTERACTIVE_OBJECTIVE_ID,
+        INTERACTIVE_TARGET_ID,
         OBJECTIVE_ID,
-        PROPOSED_TARGET_ID,
     )
 
     if objective_id == OBJECTIVE_ID:
-        return machine_id == PROPOSED_TARGET_ID
+        # The three-case live budget is exhausted.
+        return False
+    if objective_id == INTERACTIVE_OBJECTIVE_ID:
+        return machine_id == INTERACTIVE_TARGET_ID
     return True
 
 
@@ -164,12 +168,16 @@ def objective_grant_scope(
         ADMITTED_CAPABILITIES,
         ADMITTED_COMMANDS,
         DIAGNOSTIC_OP,
+        INTERACTIVE_COMMANDS,
+        INTERACTIVE_OBJECTIVE_ID,
         OBJECTIVE_ID,
     )
 
     if objective_id == OBJECTIVE_ID:
         # Exact diagnostic scope. Not added to any other objective.
         return (ADMITTED_CAPABILITIES, (DIAGNOSTIC_OP,), ADMITTED_COMMANDS)
+    if objective_id == INTERACTIVE_OBJECTIVE_ID:
+        return (ADMITTED_CAPABILITIES, (DIAGNOSTIC_OP,), INTERACTIVE_COMMANDS)
     if objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE:
         from atestframework.amiga_dos_oracle import DISPOSABLE_ECHO_ROUTE_COMMAND
 
