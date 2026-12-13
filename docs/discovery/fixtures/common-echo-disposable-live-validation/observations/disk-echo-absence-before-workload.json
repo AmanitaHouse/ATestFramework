@@ -1,0 +1,7 @@
+{
+  "observation": "disk-resident C:Echo absent before application workload",
+  "path": ".atestframework\\host-state\\independent-disposable\\amigaos31-a4000-echo-1\\DH0\\C\\Echo",
+  "exists": false,
+  "machine_id": "amigaos31-a4000-echo-1",
+  "objective_id": "COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION"
+}

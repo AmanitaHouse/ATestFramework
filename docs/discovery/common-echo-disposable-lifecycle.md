@@ -64,8 +64,12 @@ to the physical permit list does not enable it.
 
 ## Proposed live validation — not authorised
 
-Objective identifier, prepared and not granted:
+Objective identifier, prepared and not granted by this offline objective:
 `COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION`.
+
+A later ADR-0012 authorisation executed that objective once. The result is
+[`common-echo-disposable-live-validation.md`](common-echo-disposable-live-validation.md):
+qualification `REJECTED` at `Q1I`, Echo not contacted, target `TAINTED`.
 
 The qualified consumer entry and provisioner admit that objective only. The
 grant's application command is resident `Echo ATEST_ORACLE_OK`. `NewShell` and

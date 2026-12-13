@@ -1,0 +1,19 @@
+{
+  "target_id": "amigaos31-a4000-echo-1",
+  "disposition": "TAINTED",
+  "reason": "cleanup verification failed",
+  "recovery_verified": false,
+  "operator_confirmed": false,
+  "recovery_evidence_path": "",
+  "incomplete_run_ids": [],
+  "recovery_requirements": [],
+  "taint_run_id": "0277f5b2-6da1-4996-8e60-32b85c3db8c5",
+  "updated_at": "2026-12-13T03:24:57.210639+00:00",
+  "registration_binding": {
+    "machine_id": "amigaos31-a4000-echo-1",
+    "registry_root": "<WORKSPACE>\\.atestframework\\host-state\\target-registry",
+    "authoritative_disposition_dir": "<WORKSPACE>\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-echo-1\\disposition",
+    "registered_at": "2026-12-13T03:21:43Z",
+    "initialised_at": "2026-12-13T03:21:43Z"
+  }
+}
