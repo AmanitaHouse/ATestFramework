@@ -1,0 +1,8 @@
+{
+  "run_id": "blocked-6b9fafee-5571-47a4-8d54-b876a0225e7f",
+  "target_id": "amigaos31-a4000-shell-rc-diag-1",
+  "test_id": "amigaos31.indep.shell_rc_diagnostic",
+  "started_at": "2026-12-13T07:34:22.072442+00:00",
+  "status": "blocked",
+  "pid": 56184
+}

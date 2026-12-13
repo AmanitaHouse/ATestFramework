@@ -97,15 +97,16 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > Contact and usable real approval issuance stay refused.
 > Disposable Echo live acceptance remains outstanding.
 >
-> **Status note (2026-12-13, Shell return-code diagnostic):** One live run on
-> `amigaos31-a4000-shell-rc-diag-1` observed case 0 (`ATEST_SHELL_RC_0`,
-> numeric 0). Case 7's capture file was absent, so the numeric result is
-> `REJECTED` and case 20 was not run. Cleanup was rejected by an unreclaimed
-> 1360-byte delta under the 64-byte tolerance, and the target is `TAINTED`.
-> The session-created Shell was terminated and teardown was verified
+> **Status note (2026-12-13, Shell return-code diagnostic):** Closed
+> `REJECTED`. Case 0 established resident Echo output and `$RC` 0. Case 7
+> produced no capture file and no numeric value; that absence does not show
+> that `$RC` cannot represent 7. Case 20 was not run. Cleanup stayed
+> `CLEANUP_FAILED` (1360 bytes retained, 392 bytes recovered from the
+> execution reading, tolerance 64, signature not subtracted) and
+> `amigaos31-a4000-shell-rc-diag-1` stays `TAINTED`. The one-target budget is
+> exhausted
 > ([`discovery/native-shell-return-code-capture-diagnostic.md`](discovery/native-shell-return-code-capture-diagnostic.md)).
-> ADR-0015 and ADR-0016 are unchanged. General script execution stays outside
-> this grant.
+> ADR-0015 and ADR-0016 are unchanged.
 
 ---
 
@@ -720,10 +721,10 @@ investigation; genuine physical Echo BLOCKED):**
   remains `TAINTED`; the one-target budget is exhausted. Physical Echo
   execution, formal Sort acceptance and FreeArgs validation remain
   outstanding. Confined Echo implementation remains **BLOCKED** at the
-  preserved Pull Request #66 revision. The one authorised native Shell `$RC`
-  diagnostic on `amigaos31-a4000-shell-rc-diag-1` has been executed: numeric
-  `REJECTED` at case 7, reclamation rejected, target `TAINTED`, no retry.
-  Isolated-guest onboarding stays
+  preserved Pull Request #66 revision. Native Shell `$RC` capture is closed
+  `REJECTED`: case 0 observed, case 7 capture absent, case 20 not run,
+  `amigaos31-a4000-shell-rc-diag-1` remains `TAINTED`, and the one-target
+  budget is exhausted. Isolated-guest onboarding stays
   deferred (upstream ApolloExplorer PR #15 stays with its maintainers).
 - Cross-target portable compatibility across AmigaOS 3.1 and ApolloOS is not
   demonstrated. Phase 5 is **not** complete.

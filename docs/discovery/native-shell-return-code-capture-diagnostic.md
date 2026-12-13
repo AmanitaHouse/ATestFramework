@@ -1,11 +1,11 @@
 # Native Shell return-code capture — diagnostic preparation
 
-> **Status:** one live diagnostic executed on 2026-12-13. Case 0 observed
-> stdout `ATEST_SHELL_RC_0` and numeric 0. Case 7's capture file was absent,
-> so the numeric result is `REJECTED` and case 20 was not run. Reclamation
-> was rejected by an unreclaimed 1360-byte delta. The target is `TAINTED`.
-> ADR-0015 is unchanged. ADR-0016 does not authorise this diagnostic, and it
-> does not authorise a later physical resident-Shell diagnostic.
+> **Status:** closed `REJECTED` on 2026-12-13. The one-target budget is
+> exhausted. Case 0 established resident Echo output and `$RC` expansion to
+> 0. Case 7 produced no capture file and no numeric value. Case 20 was not
+> executed. Successful zero capture is a partial observation. Reclamation
+> remains `CLEANUP_FAILED` and the target remains `TAINTED`. ADR-0015 and
+> ADR-0016 are unchanged.
 
 The question is whether a Commodore AmigaOS 3.1 Shell expands `$RC` to the
 preceding command's numeric return code. The three admitted values are 0, 7
@@ -290,6 +290,121 @@ authoritative disposition `TAINTED`.
 
 These outcomes are the diagnostic result. They are not application lifecycle
 acceptance and they are not qualified-environment acceptance.
+
+## Closeout
+
+`NATIVE_SHELL_RETURN_CODE_CAPTURE_DIAGNOSTIC` is closed `REJECTED`. The
+one-target budget is exhausted. No retry and no replacement target are
+authorised.
+
+Case 0 established native resident `Echo` output and a subsequent `$RC`
+expansion to 0 on Commodore AmigaOS 3.1. The stdout bytes are
+`ATEST_SHELL_RC_0` plus a newline. The return-code bytes are `0` plus a
+newline. That zero is the return code recorded after the Echo in the owned
+script.
+
+Case 7 did not produce `RAM:atest-shell-rc/case7.rc`. No numeric value was
+observed. The directory listing completed without that name, so `get_bytes`
+was not called for it. The retained record says `present: false`, `hex: null`,
+and reason `capture file missing`. The provenance string
+`shell_route.get_bytes` and the step name `retrieved_case_7` are labels in
+that original record. They are not a retrieved numeric observation. The
+absence does not establish that `$RC` cannot represent 7.
+
+Case 20 was not executed. The route stops after a rejected case.
+
+No cause is assigned to nested `Execute`, `Quit`, `FailAt`, or whether the
+owned script continued. Those remain unobserved.
+
+| Boundary | Bytes |
+| --- | --- |
+| Cold baseline | 9556400 |
+| Execution reading | 9554648 |
+| Final cleanup reading | 9555040 |
+| Execution to cleanup | 392 recovered |
+| Cold baseline to cleanup | 1360 retained |
+
+The 392-byte recovery and the 1360-byte retention match the magnitude of
+previously observed framework-preparation and initialisation differences
+(a 392-byte workspace footprint, and Chip 1040 / Fast 320 / total 1360).
+This record is the arithmetic correspondence only. It does not assign those
+bytes to an owner. The 1360-byte signature was not subtracted. Tolerance
+stayed 64. `CLEANUP_FAILED` and authoritative `TAINTED` stay as recorded.
+
+Shell termination, managed WinUAE teardown, descendant termination, endpoint
+release and the later pre-contact refusal are accepted. The refusal is
+infrastructure `PREREQUISITE_BLOCKED`, functional `NOT_EXECUTED`, because the
+disposition is `TAINTED`.
+
+## Evidence-binding limitation
+
+The baseline artefact `art-baseline_observation-0a40f4191d5ceda5` binds run
+`afee8dd7-27e0-46a8-8dbf-534acd817ac7`. The baseline path reads
+`bound_run_id` from the active registration.
+
+The individual case artefacts and the aggregate capture artefact bind
+`objective_id`, `target_id` and `session_id`, and their `binding.run_id` is
+empty:
+
+- `art-filesystem-17514d591d77b3ca` (case 0)
+- `art-filesystem-de365d1f3442ecdc` (case 7)
+- `art-filesystem-413568ad57f033fe` (aggregate capture)
+- `art-filesystem-9479871ddfcc513c` (lifecycle workspace marker)
+
+Those observations are retained through `lifecycle_run_id`. The shell
+return-code path does not copy the active `bound_run_id` into
+`lifecycle_run_id` before retention. This is an evidence-integrity
+limitation, separate from the numeric result.
+
+The runner recorded `evidence_completeness: COMPLETE` for run
+`afee8dd7-27e0-46a8-8dbf-534acd817ac7`. That status stays in the historical
+result. It is not an independent verification that every artefact binding is
+complete. The empty run IDs are preserved. They are not filled in after the
+fact.
+
+## Evidence preservation
+
+Original artefact bodies, their sidecars, the artefact index, the run
+evidence, both refusal results, the registration record, the provisioning
+manifest, the managed-session record, the baseline admission and the
+diagnostic definition are under
+`docs/discovery/fixtures/native-shell-return-code-diagnostic/originals/`.
+`evidence-manifest.json` records each file's original SHA-256. The per-target
+AmiGent key is not included. Guest read-back bytes of the staged scripts were
+not retained; the route recorded `scripts_verified` only. Screen text, the
+Shell prompt and the per-poll directory listings were not retained.
+
+The manifest verifies the case 0 capture hex against the recorded capture
+digests, and each artefact `.bin` against the digest stored with the run.
+Case 7 remains an absent name after enumeration.
+
+### Comparisons
+
+Contemporaneous with the run, inside `live-summary.json`:
+
+- Disposition-record SHA-256 for each named historical machine, before launch
+  and after teardown. Those pairs match. `amigaos31-a4000-indep-1` was null
+  both times because that disposition file was absent.
+- Outside-session refusal `blocked-99c2c180-9e63-4d12-bf17-9ad0b2b04103`.
+- Post-taint refusal `blocked-6b9fafee-5571-47a4-8d54-b876a0225e7f`.
+
+Captured before provision, and not previously published in the session
+summary: registry-file SHA-256 for the nineteen historical registrations, and
+authority-file SHA-256
+`d4fa3f88a2c62d2eff4c67940595014360d172f228aea225e36c4df782373577`, in
+`originals/contemporaneous/pre-provision-registry-snapshot.json`. Those
+registry-file digests are a different comparison from the disposition-record
+digests in the summary.
+
+Not captured at teardown, and checked only while preserving this evidence:
+
+- A fresh hash of those same historical registry files. It agrees with the
+  pre-provision snapshot.
+- A fresh hash of the authority file. It agrees with the pre-provision
+  digest. The session summary has no authority-file field.
+- A fresh hash of the historical disposition records named in the summary.
+  It agrees with `protected_records_after`, including the null
+  `amigaos31-a4000-indep-1` entry.
 
 ## Still not established
 

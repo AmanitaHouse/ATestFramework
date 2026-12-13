@@ -1,0 +1,19 @@
+{
+  "target_id": "amigaos31-a4000-shell-rc-diag-1",
+  "disposition": "TAINTED",
+  "reason": "cleanup verification failed",
+  "recovery_verified": false,
+  "operator_confirmed": false,
+  "recovery_evidence_path": "",
+  "incomplete_run_ids": [],
+  "recovery_requirements": [],
+  "taint_run_id": "afee8dd7-27e0-46a8-8dbf-534acd817ac7",
+  "updated_at": "2026-12-13T07:34:19.886249+00:00",
+  "registration_binding": {
+    "machine_id": "amigaos31-a4000-shell-rc-diag-1",
+    "registry_root": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\target-registry",
+    "authoritative_disposition_dir": "D:\\Development\\per\\ATestFramework\\.atestframework\\host-state\\independent-disposable\\amigaos31-a4000-shell-rc-diag-1\\disposition",
+    "registered_at": "2026-12-13T07:30:12Z",
+    "initialised_at": "2026-12-13T07:30:13Z"
+  }
+}

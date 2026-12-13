@@ -1,0 +1,10 @@
+{
+  "run_id": "afee8dd7-27e0-46a8-8dbf-534acd817ac7",
+  "target_id": "amigaos31-a4000-shell-rc-diag-1",
+  "test_id": "amigaos31.indep.shell_rc_diagnostic",
+  "started_at": "2026-12-13T07:33:01.920113+00:00",
+  "status": "completed",
+  "pid": 18904,
+  "holder": "active",
+  "completed_at": "2026-12-13T07:34:19.890817+00:00"
+}
