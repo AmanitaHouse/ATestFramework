@@ -1,7 +1,11 @@
 # Proposal — confined Echo physical execution contract
 
-Status: **proposal only**. Not ratified. Does not authorise issuance, admission
-enablement or live contact.
+Status: **completed as a proposal, not ratified**. The review is
+[`physical-echo-execution-contract-review.md`](physical-echo-execution-contract-review.md)
+and the proposed decision is
+[`../adr/0016-confined-echo-physical-execution-contract.md`](../adr/0016-confined-echo-physical-execution-contract.md).
+Neither authorises issuance, admission enablement or live contact. Adding
+`confined_echo_oracle` to `PERMITTED_OPERATIONS` still does not enable contact.
 
 ## Why this is required
 
