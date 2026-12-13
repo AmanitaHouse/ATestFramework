@@ -51,19 +51,23 @@ OBJECTIVE = "QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION"
 MULTI_OBJECTIVE = "MULTI_APPLICATION_LIFECYCLE_VALIDATION"
 MULTI_OBJECTIVE_R2 = "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R2"
 MULTI_OBJECTIVE_R3_COPY = "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY"
+ECHO_OBJECTIVE = "COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION"
 MULTI_OBJECTIVES = frozenset(
     {MULTI_OBJECTIVE, MULTI_OBJECTIVE_R2, MULTI_OBJECTIVE_R3_COPY}
 )
-SUPPORTED_OBJECTIVES = frozenset({OBJECTIVE, *MULTI_OBJECTIVES})
+SUPPORTED_OBJECTIVES = frozenset({OBJECTIVE, ECHO_OBJECTIVE, *MULTI_OBJECTIVES})
 PLAN = "Q-amigaos31-a4000-workbench-newshell"
 SCHEMA = "atestframework.qualified_application_lifecycle_invocation.v1"
 PREFLIGHT_SCHEMA = "atestframework.qualified_application_lifecycle_preflight.v1"
 DEFAULT_APPLICATION_SPEC = {
     OBJECTIVE: SPECS / "avail_lifecycle_pass.json",
+    ECHO_OBJECTIVE: SPECS / "echo_lifecycle_pass.json",
     MULTI_OBJECTIVE: SPECS / "sort_lifecycle_pass.json",
     MULTI_OBJECTIVE_R2: SPECS / "sort_lifecycle_pass.json",
     MULTI_OBJECTIVE_R3_COPY: SPECS / "copy_lifecycle_pass.json",
 }
+ECHO_WORKLOAD_ID = "consumer-amigaos31-echo-workload"
+AVAIL_WORKLOAD_ID = "consumer-amigaos31-qualified-avail-workload"
 QUALIFIED_ALLOWED_COMMANDS = frozenset(
     {
         "C:Echo ATEST_ORACLE_OK",
@@ -88,6 +92,15 @@ MULTI_ALLOWED_COMMANDS = frozenset(
         "NewShell FROM NIL:",
     }
 )
+# Resident Echo application workload plus the ADR-0015 plan commands.
+# Sort, Copy, path-qualified C:Echo and unrestricted Execute are excluded.
+ECHO_ALLOWED_COMMANDS = frozenset(
+    {
+        "Echo ATEST_ORACLE_OK",
+        "C:Avail",
+        "NewShell",
+    }
+)
 # R3_COPY authorises sealed C:Copy only — Sort is excluded from the grant.
 MULTI_R3_COPY_ALLOWED_COMMANDS = frozenset(
     {
@@ -104,6 +117,8 @@ MULTI_R3_COPY_ALLOWED_COMMANDS = frozenset(
 
 
 def _allowed_commands_for_objective(objective_id: str) -> frozenset[str]:
+    if objective_id == ECHO_OBJECTIVE:
+        return ECHO_ALLOWED_COMMANDS
     if objective_id == MULTI_OBJECTIVE_R3_COPY:
         return MULTI_R3_COPY_ALLOWED_COMMANDS
     if objective_id in {MULTI_OBJECTIVE, MULTI_OBJECTIVE_R2}:
@@ -291,15 +306,19 @@ def _write_target_config(
     target: str,
     amigent: Path,
     qualified_admission: Path | None = None,
+    objective: str = OBJECTIVE,
 ) -> dict[str, Any]:
     options: dict[str, Any] = {"amigent_src": str(amigent.resolve())}
     if qualified_admission is not None:
         options["qualified_environment_admission_path"] = str(
             qualified_admission.resolve()
         )
+    workload_id = (
+        ECHO_WORKLOAD_ID if objective == ECHO_OBJECTIVE else AVAIL_WORKLOAD_ID
+    )
     config = {
         "adapter": "disposable_lifecycle",
-        "target_id": "consumer-amigaos31-qualified-avail-workload",
+        "target_id": workload_id,
         "registered_target": target,
         "adapter_options": options,
     }
@@ -370,6 +389,7 @@ def _cmd_inner(args: argparse.Namespace) -> int:
         qualification_cfg,
         target=args.target,
         amigent=Path(args.amigent),
+        objective=args.objective,
     )
     q_proc = _run_atest(
         ["run", args.qualification_spec, "--target-config", str(qualification_cfg)],
@@ -460,6 +480,7 @@ def _cmd_inner(args: argparse.Namespace) -> int:
             target=args.target,
             amigent=Path(args.amigent),
             qualified_admission=admission_path,
+            objective=args.objective,
         )
         app_proc = _run_atest(
             [
@@ -1044,11 +1065,24 @@ def run_preflight(
                         objective != MULTI_OBJECTIVE_R3_COPY
                         or "C:Sort" not in " ".join(grant.allowed_commands)
                     )
+                    and (
+                        objective != ECHO_OBJECTIVE
+                        or (
+                            set(grant.permitted_prepare_ops) == {"mkdir"}
+                            and "C:Sort" not in " ".join(grant.allowed_commands)
+                            and "C:Copy" not in " ".join(grant.allowed_commands)
+                            and "C:Echo ATEST_ORACLE_OK" not in set(
+                                grant.allowed_commands
+                            )
+                        )
+                    )
                 )
             finally:
                 q_path.unlink(missing_ok=True)
             probe_cfg = out.parent / f".{out.name}.probe-target.json"
-            _write_target_config(probe_cfg, target=target, amigent=amigent)
+            _write_target_config(
+                probe_cfg, target=target, amigent=amigent, objective=objective
+            )
             probe = _run_atest(
                 [
                     "run",
@@ -1470,7 +1504,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
             + ", ".join(missing_protected)
         )
     probe_cfg = inv / "probe-target.json"
-    _write_target_config(probe_cfg, target=args.target, amigent=Path(args.amigent))
+    _write_target_config(
+        probe_cfg,
+        target=args.target,
+        amigent=Path(args.amigent),
+        objective=args.objective,
+    )
     env = consumer_env()
     prelaunch = subprocess.run(
         [

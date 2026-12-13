@@ -150,6 +150,12 @@ def _norm_file(path: str) -> str:
     return path.rstrip("/")
 
 
+def _task_name(row: str) -> str:
+    parts = str(row).split("\t")
+    name = parts[2].strip().lower() if len(parts) > 2 else str(row).strip().lower()
+    return name
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -240,6 +246,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
     # Destination bytes retrieved after sealed Sort/Copy (for assertions).
     last_file_bytes: dict[str, bytes] = field(default_factory=dict)
     last_destination_evidence: dict[str, Any] | None = None
+    last_echo_capture: dict[str, Any] | None = None
     # Measured free_bytes variation vs stage-3 baseline (investigation only).
     last_reclaim_delta_bytes: int | None = None
     # Workspace parent created by this adapter after it was observed absent.
@@ -1514,6 +1521,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 type_text=screen.type_text,
                 key=screen.press,
                 read_text=helpers["read_text"],
+                get_bytes=helpers.get("get_bytes"),
                 menus=getattr(screen, "menus", None),
                 menu_select=getattr(screen, "menu_select", None),
                 move=getattr(screen, "move", None),
@@ -1589,6 +1597,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 type_text=screen.type_text,
                 key=screen.press,
                 read_text=read_text,
+                get_bytes=helpers.get("get_bytes"),
                 menus=screen.menus,
                 menu_select=menu_select,
                 move=screen.move,
@@ -1662,7 +1671,8 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         self.last_executed_command = command
         self.last_avail_report = None
         self.last_file_bytes = {}
-        self.last_destination_evidence: dict[str, Any] | None = None
+        self.last_destination_evidence = None
+        self.last_echo_capture = None
         dest = FILE_UTILITY_DESTINATION_BY_COMMAND.get(command)
         if dest is not None:
             with self._with_helpers() as helpers:
@@ -1694,9 +1704,14 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                                 )
                 else:
                     self._retrieve_and_own_destination(helpers, dest, command=command)
-        if route.outcome != "PASS":
-            # Oracle mismatch is an observed functional result and is returned
-            # below. An incomplete route, including retained staging, is not.
+        echo_functional = command in {
+            DISPOSABLE_ECHO_ROUTE_COMMAND,
+            ORACLE_COMMAND_ABSOLUTE,
+        }
+        if route.outcome != "PASS" or (route_failed and not echo_functional):
+            # Resident Echo and path-qualified C:Echo keep a completed route
+            # whose oracle failed, so Stage 6 can record the functional result.
+            # Avail, Sort and Copy still fail closed on route_failed.
             detail = getattr(route, "reason", "") or getattr(route, "oracle_detail", "")
             raise AdapterError(
                 f"lifecycle workload ({command}) failed: outcome={route.outcome} "
@@ -1718,6 +1733,7 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             if not av_ok or av_rep is None:
                 raise AdapterError(f"Avail oracle cross-check failed: {av_detail}")
             self.last_avail_report = av_rep.to_dict()
+        self._retain_echo_capture(route, command)
 
         with self._with_helpers() as helpers:
             health_raw, health_obs = self._observe_health(helpers)
@@ -1791,6 +1807,8 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         }
         if self.last_destination_evidence is not None:
             out_exec["destination_file"] = dict(self.last_destination_evidence)
+        if self.last_echo_capture is not None:
+            out_exec["echo_capture"] = dict(self.last_echo_capture)
         disclosure = self._echo_route_disclosure(command)
         if disclosure is not None:
             out_exec["echo_route"] = disclosure
@@ -2407,6 +2425,65 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             details.extend(self._echo_staging_absence_issues())
         return (not details), details
 
+    def _retain_echo_capture(self, route: Any, command: str) -> None:
+        """Retain transport-supplied stdout and return-code bytes for resident Echo.
+
+        Normalised text is not stored as captured bytes. When the transport
+        does not provide ``get_bytes``, the artefact records that absence.
+        """
+        if command != DISPOSABLE_ECHO_ROUTE_COMMAND:
+            return
+        stdout_bytes = getattr(route, "stdout_bytes", None)
+        rc_bytes = getattr(route, "rc_bytes", None)
+        supplied = isinstance(stdout_bytes, (bytes, bytearray)) and isinstance(
+            rc_bytes, (bytes, bytearray)
+        )
+        binding = self._binding_dict(VerificationStage.EXECUTE.value)
+        raw: dict[str, Any] = {
+            "event": "echo_capture",
+            "command": command,
+            "captured_bytes_present": supplied,
+            "observed_at": _utc_now(),
+        }
+        if supplied:
+            stdout_payload = bytes(stdout_bytes)
+            rc_payload = bytes(rc_bytes)
+            raw.update(
+                {
+                    "stdout_data_hex": stdout_payload.hex(),
+                    "rc_data_hex": rc_payload.hex(),
+                    "stdout_byte_count": len(stdout_payload),
+                    "rc_byte_count": len(rc_payload),
+                    "stdout_content_digest": hashlib.sha256(stdout_payload).hexdigest(),
+                    "rc_content_digest": hashlib.sha256(rc_payload).hexdigest(),
+                }
+            )
+        record = self.artefact_store.retain(
+            domain="filesystem",
+            payload={
+                "binding": binding,
+                "raw": raw,
+                "semantic": {
+                    "owned_paths": [],
+                    "still_present": [],
+                    "captured_bytes_present": supplied,
+                },
+            },
+        )
+        self.last_echo_capture = {
+            "command": command,
+            "captured_bytes_present": supplied,
+            "artefact_id": record.artefact_id,
+            "content_digest_record": record.content_digest,
+            "stdout_content_digest": raw.get("stdout_content_digest"),
+            "rc_content_digest": raw.get("rc_content_digest"),
+            "run_id": binding.get("run_id"),
+            "session_id": binding.get("session_id"),
+            "target_id": binding.get("target_id"),
+            "objective_id": binding.get("objective_id"),
+            "verification_stage": VerificationStage.EXECUTE.value,
+        }
+
     def _echo_route_disclosure(self, command: str) -> dict[str, Any] | None:
         """Record the route-specific command without rewriting ``C:Echo``."""
         if command not in {DISPOSABLE_ECHO_ROUTE_COMMAND, ORACLE_COMMAND_ABSOLUTE}:
@@ -2428,8 +2505,10 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "simulated": self.controlled_transport is not None,
         }
 
-    def _echo_staging_absence_issues(self) -> list[str]:
-        """Stage 8 must see the Shell-route staging directory gone."""
+    def _observe_echo_staging(self) -> dict[str, Any] | None:
+        """Fresh Shell-route staging observation. Empty listings stay ambiguous."""
+        if self.last_executed_command != DISPOSABLE_ECHO_ROUTE_COMMAND:
+            return None
         from atestframework.adapt.amigent.echo_shell_route_admission import (
             STAGING_DIR,
         )
@@ -2441,12 +2520,19 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
                 expect_present=False,
                 observer="disposable.echo_staging",
             )
+        return raw
+
+    def _echo_staging_absence_issues(self) -> list[str]:
+        """Stage 8 must see the Shell-route staging directory gone."""
+        raw = self._observe_echo_staging()
+        if raw is None:
+            return []
         status = str(raw.get("presence_status") or "")
+        path = str(raw.get("path") or "")
         if status == "confirmed_absent":
             return []
         return [
-            f"echo shell staging not confirmed absent: status={status} "
-            f"path={STAGING_DIR}"
+            f"echo shell staging not confirmed absent: status={status} path={path}"
         ]
 
     def _read_tasks(self) -> list[str]:
@@ -2500,6 +2586,16 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             fs_raw, still = self._observe_filesystem(
                 helpers, path, expect_present=False
             )
+        staging = self._observe_echo_staging()
+        if staging is not None:
+            fs_raw = dict(fs_raw)
+            fs_raw["echo_staging"] = {
+                "path": staging.get("path"),
+                "presence_status": staging.get("presence_status"),
+                "observer": staging.get("observer"),
+                "observed_at": staging.get("observed_at"),
+                "error": staging.get("error"),
+            }
         # Fresh final termination evidence — must not reuse execute-only tasks.
         term_raw, term_class, orderly = self._observe_termination(
             self.last_route,
@@ -2589,30 +2685,54 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
         """ORDERLY only when route succeeds and fresh tasks observation succeeds."""
         # Process termination is independent of the functional oracle. A
         # completed route whose stdout or return code is wrong still ended.
+        from atestframework.adapt.amigent.shell_command_delivery import (
+            interactive_shell_task_rows,
+        )
+
         route_ok = bool(
             route is not None and getattr(route, "outcome", "") == "PASS"
         )
+        rc = getattr(route, "rc", None) if route is not None else None
+        command = self.last_executed_command
+        echo_internal = command in {
+            DISPOSABLE_ECHO_ROUTE_COMMAND,
+            ORACLE_COMMAND_ABSOLUTE,
+        }
         tasks_ok = False
-        echo_present = False
+        shell_present: bool | None = None
+        separate_echo = False
         task_rows: list[str] = []
         tasks_error = ""
         if require_tasks:
             try:
                 task_rows = self._read_tasks()
+                if any(not str(row).strip() for row in task_rows):
+                    raise AdapterError("ambiguous empty task row")
                 tasks_ok = True
-                echo_present = any(
-                    tok in str(row).lower()
+                shell_rows = interactive_shell_task_rows(task_rows)
+                shell_present = bool(shell_rows)
+                separate_echo = any(
+                    _task_name(row) == "echo" or _task_name(row).startswith("echo ")
                     for row in task_rows
-                    for tok in ("echo", "avail")
                 )
             except Exception as exc:  # noqa: BLE001
                 tasks_error = str(exc)
                 tasks_ok = False
+                shell_present = None
+        # Command completion is the route outcome and return code. Shell
+        # quiescence is the absence of an interactive Shell/CLI task. Neither
+        # is a claim that a separate Echo process was terminated: resident
+        # Echo runs inside the Shell.
+        command_completed = bool(route_ok and rc == 0)
+        shell_quiescent = shell_present is False
+        orderly = bool(
+            route_ok and tasks_ok and shell_quiescent and not separate_echo
+        )
         raw = {
             "observer": "disposable.echo_shell_route+tasks",
             "observed_at": _utc_now(),
-            "command": self.last_executed_command,
-            "rc": getattr(route, "rc", None) if route is not None else None,
+            "command": command,
+            "rc": rc,
             "normalised_stdout": (
                 getattr(route, "normalised_stdout", None) if route is not None else None
             ),
@@ -2620,16 +2740,21 @@ class DisposableLifecycleAdapter(PhysicalEchoShellAdapter):
             "oracle_ok": getattr(route, "oracle_ok", None) if route is not None else None,
             "steps": list(getattr(route, "steps", ()) or ()) if route is not None else [],
             "tasks_observation_ok": tasks_ok,
-            "echo_task_present": echo_present,
+            "echo_task_present": separate_echo,
+            "shell_task_present": shell_present,
+            "command_completed": command_completed,
+            "shell_quiescent": shell_quiescent,
+            "separate_echo_process_terminated": False,
+            "termination_subject": (
+                "interactive_shell" if echo_internal else "workload_process"
+            ),
             "tasks_snapshot": task_rows[:40],
             "tasks_error": tasks_error,
             "fresh_final_observation": bool(fresh_final),
         }
-        orderly = bool(route_ok and tasks_ok and not echo_present)
         if not tasks_ok and require_tasks:
-            # Task observation failure must prevent orderly-termination acceptance.
             return raw, TerminationClass.UNKNOWN, False
-        if echo_present:
+        if shell_present or separate_echo:
             return raw, TerminationClass.STILL_RUNNING, False
         if orderly:
             return raw, TerminationClass.ORDERLY, True

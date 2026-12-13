@@ -96,6 +96,7 @@ MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R2 = (
 MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY = (
     "MULTI_APPLICATION_LIFECYCLE_VALIDATION_R3_COPY"
 )
+COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE = "COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION"
 APOLLOEXPLORER_QUALIFIED_LIFECYCLE_OBJECTIVE = (
     "APOLLOEXPLORER_QUALIFIED_LIFECYCLE_ACCEPTANCE"
 )
@@ -141,6 +142,20 @@ def objective_grant_scope(
     permit_environment_qualification: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     """Return capabilities, execute operations and commands for one objective."""
+    if objective_id == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE:
+        from atestframework.amiga_dos_oracle import DISPOSABLE_ECHO_ROUTE_COMMAND
+        from atestframework.qualification_plans import plan_commands
+
+        # Resident Echo plus the ADR-0015 plan's commands. No Sort, Copy,
+        # path-qualified C:Echo or unrestricted Execute.
+        qualification_commands = plan_commands(
+            "Q-amigaos31-a4000-workbench-newshell"
+        )
+        return (
+            (*PERMITTED_DISPOSABLE_CAPABILITIES, ENVIRONMENT_QUALIFICATION_CAPABILITY),
+            ("observe_application_lifecycle", ENVIRONMENT_QUALIFICATION_OP),
+            (DISPOSABLE_ECHO_ROUTE_COMMAND, *qualification_commands),
+        )
     if objective_id == MULTI_APPLICATION_LIFECYCLE_OBJECTIVE_R3_COPY:
         from atestframework.amiga_dos_oracle import COPY_COMMAND_ABSOLUTE
 

@@ -87,8 +87,9 @@ without changing the framework.
   (normalised stdout `ATEST_ORACLE_OK`, return code 0). The framework does not
   install a substitute `C:Echo`. Omitting the lifecycle command still means
   `C:Echo` and is not rewritten. Offline controlled-transport evidence is
-  simulated. Genuine non-loopback Echo contact remains refused. The 64-byte
-  reclaim tolerance is unchanged.
+  simulated. The future live objective `COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION`
+  is prepared and is not authorised. Genuine non-loopback Echo contact remains
+  refused. The 64-byte reclaim tolerance is unchanged.
 
 ### Version identity
 

@@ -177,6 +177,30 @@ def _raw_entails_termination_semantic(
             issues.append(
                 "ORDERLY termination not entailed: raw tasks observation not ok"
             )
+        if raw.get("fresh_final_observation") is False:
+            issues.append(
+                "ORDERLY termination refused: raw marks observation as stale "
+                "(fresh final termination evidence required)"
+            )
+        if raw.get("termination_subject") == "interactive_shell":
+            # Resident Echo completes inside the Shell. Orderly termination is
+            # Shell/CLI absence, not a claim that a separate Echo process ended,
+            # and not the functional oracle.
+            if raw.get("shell_task_present") is not False:
+                issues.append(
+                    "ORDERLY termination not entailed: interactive Shell/CLI "
+                    "task present or ambiguous"
+                )
+            if raw.get("separate_echo_process_terminated") is True:
+                issues.append(
+                    "ORDERLY termination must not claim a separate Echo process "
+                    "terminated"
+                )
+            if raw.get("echo_task_present") is True:
+                issues.append(
+                    "ORDERLY termination not entailed: raw reports Echo task present"
+                )
+            return issues
         if raw.get("echo_task_present") is True:
             issues.append(
                 "ORDERLY termination not entailed: raw reports Echo task present"
@@ -189,10 +213,10 @@ def _raw_entails_termination_semantic(
             issues.append(
                 "ORDERLY termination not entailed by raw Echo outcome"
             )
-        if raw.get("fresh_final_observation") is False:
+        if "shell_task_present" in raw and raw.get("shell_task_present") is not False:
             issues.append(
-                "ORDERLY termination refused: raw marks observation as stale "
-                "(fresh final termination evidence required)"
+                "ORDERLY termination not entailed: interactive Shell/CLI "
+                "task present or ambiguous"
             )
     return issues
 

@@ -31,9 +31,17 @@ the route and must be confirmed absent at Stage 8. A listing that still
 contains that directory fails the route before a functional pass.
 
 Command completion, Shell quiescence and process termination stay separate.
-Termination is orderly only when the route completed and a fresh task list
-shows no Shell or Echo task. A wrong stdout or a nonzero return code is a
-functional failure even when the Shell process has ended.
+The fresh final observation is orderly only when the route completed and a
+fresh task list shows no interactive Shell or CLI task. Resident Echo runs
+inside that Shell, so the observation does not claim a separate Echo process
+ended. A wrong stdout or a nonzero return code is a functional failure even
+when the Shell has ended.
+
+Captured stdout and the return code are retained as the transport's original
+bytes when `get_bytes` supplies them, bound to the run, session, target and
+objective. Normalised text is not described as those bytes. Stage 8 retains a
+filesystem observation of `RAM:atest-apollo-behav` with `confirmed_absent`.
+An empty listing remains ambiguous and is refused.
 
 ## What the offline regression does and does not show
 
@@ -56,6 +64,15 @@ to the physical permit list does not enable it.
 
 ## Proposed live validation — not authorised
 
+Objective identifier, prepared and not granted:
+`COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION`.
+
+The qualified consumer entry and provisioner admit that objective only. The
+grant permits resident `Echo ATEST_ORACLE_OK`, the ADR-0015 plan commands
+`NewShell` and `C:Avail`, and bounded `mkdir` / `rmdir`. It does not permit
+Sort, Copy, path-qualified `C:Echo`, unrelated application execution or
+unrestricted Execute. No grant is minted by this offline work.
+
 Budget: one fresh independently registered Commodore AmigaOS 3.1 disposable
 target. No replacement target, no retry, no historical target, no parallel
 execution, and no physical target.
@@ -69,8 +86,11 @@ Do not execute this plan under the offline objective.
 - The package identity of that revision is recorded. It is not `v0.1.0rc3`.
 - The target is a new registration. Its disposition is `CLEAN`. Its endpoint,
   configuration digest and managed-session identity match the registration.
-- The objective grant allows `Echo ATEST_ORACLE_OK`, `observe_application_lifecycle`,
-  the session `mkdir` / `rmdir`, and a reclaim tolerance of 64 bytes.
+- The objective is `COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION`. The grant allows
+  resident `Echo ATEST_ORACLE_OK`, the ADR-0015 commands `NewShell` and
+  `C:Avail`, `qualify_execution_environment`, `observe_application_lifecycle`,
+  the session `mkdir` / `rmdir`, and a reclaim tolerance of 64 bytes. It does
+  not allow Sort, Copy or path-qualified `C:Echo`.
 - A listing of `C:` on that target shows no `Echo` file before the workload.
   Do not copy an Echo executable onto the disk.
 - Zero unrelated WinUAE processes are confirmed before launch. The emulator is
@@ -96,11 +116,14 @@ all of the following:
   adapter success flag.
 - Infrastructure `COMPLETED`.
 - Stage 8 cleanup `CLEAN`.
-- Normalised stdout exactly `ATEST_ORACLE_OK` and return code 0, retained as
-  captured bytes.
-- Shell-route staging and the owned session workspace confirmed absent.
-- Command completion, Shell quiescence and process termination recorded as
-  separate observations.
+- Normalised stdout exactly `ATEST_ORACLE_OK` and return code 0, evaluated
+  from digest-verified captured bytes. The independent consumer acceptance
+  evaluator admits the Echo test identity and does not infer it from output.
+- Shell-route staging and the owned session workspace confirmed absent, with
+  the staging observation retained rather than only an empty issue list.
+- Command completion, Shell quiescence and interactive Shell/CLI termination
+  recorded as separate observations. Do not treat absence of an Echo task
+  name as termination of a separate Echo process.
 - Baseline and final resource measurements, with the final reading within
   64 bytes of the sealed application-ready baseline.
 - Authoritative disposition remains consistent with that result.

@@ -90,6 +90,14 @@ FILE_UTILITY_COMMAND_BY_TEST_ID = {
     "amigaos31.multi.sort_lifecycle": SORT_COMMAND_ABSOLUTE,
     "amigaos31.multi.copy_lifecycle": COPY_COMMAND_ABSOLUTE,
 }
+# Trusted admitted test identities for the resident Echo lifecycle. Output text
+# alone never selects this workload.
+ECHO_LIFECYCLE_TEST_IDS = frozenset(
+    {
+        "amigaos31.echo_disposable_lifecycle",
+        "amigaos31.indep.echo_lifecycle",
+    }
+)
 FILE_UTILITY_PREPARE_WRITE_BY_TEST_ID = {
     "amigaos31.multi.sort_lifecycle": frozenset({SORT_UNSORTED_PATH}),
     "amigaos31.multi.copy_lifecycle": frozenset({COPY_SOURCE_PATH}),
@@ -104,6 +112,15 @@ FILE_UTILITY_PREPARE_WRITE_BY_COMMAND = {
 # the unqualified resident form already named ``ORACLE_COMMAND``. It is not a
 # substitute binary and it does not replace the formal ``C:Echo`` observation.
 DISPOSABLE_ECHO_ROUTE_COMMAND = ORACLE_COMMAND
+ECHO_COMMAND_BY_TEST_ID = {
+    test_id: DISPOSABLE_ECHO_ROUTE_COMMAND for test_id in ECHO_LIFECYCLE_TEST_IDS
+}
+ECHO_OBJECTIVE_BY_TEST_ID = {
+    "amigaos31.echo_disposable_lifecycle": (
+        "COMMON_ECHO_DISPOSABLE_LIFECYCLE_INTEGRATION"
+    ),
+    "amigaos31.indep.echo_lifecycle": "COMMON_ECHO_DISPOSABLE_LIVE_VALIDATION",
+}
 
 ADMITTED_DISPOSABLE_LIFECYCLE_COMMANDS = frozenset(
     {

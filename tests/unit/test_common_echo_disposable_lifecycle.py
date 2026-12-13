@@ -9,6 +9,7 @@ observations are simulated controlled-transport readings, not live evidence.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -469,6 +470,8 @@ def _run(
     foreign_machine: bool = False,
     authorise_command: str | None = None,
     repeat: int = 1,
+    mutate_between: Any = None,
+    sink: list | None = None,
 ):
     harness = _FixtureHarness(tmp_path)
     reg, _uae = harness.build_registration(
@@ -513,7 +516,9 @@ def _run(
             record["metadata"]["machine_id"] = "foreign-machine"
             session.record_path.write_text(json.dumps(record), encoding="utf-8")
         results = []
-        for _attempt in range(repeat):
+        for attempt in range(repeat):
+            if attempt and mutate_between is not None:
+                mutate_between(chosen)
             adapter = DisposableLifecycleAdapter(
                 host="127.0.0.1",
                 port=reg.endpoint_port,
@@ -539,6 +544,15 @@ def _run(
                 ),
             )
             results.append(result)
+        if sink is not None:
+            sink.append(
+                {
+                    "registration": reg,
+                    "store": store,
+                    "session_id": session.session_id,
+                    "machine_id": reg.machine_id,
+                }
+            )
         result = results[0]
         persisted = (
             _persisted(store, result.run_id)
@@ -813,3 +827,553 @@ def test_path_qualified_c_echo_is_not_rewritten_to_success(
     assert execute["payload"]["command"] == ORACLE_COMMAND_ABSOLUTE
     assert execute["payload"]["echo_route"]["invocation"] == "path_qualified_c_echo"
     assert execute["payload"]["echo_route"]["simulated"] is True
+
+
+def _acceptance():
+    import importlib
+    import sys
+
+    cons = Path(__file__).resolve().parents[2] / "examples" / "amigaos31-independent-consumer"
+    sys.path.insert(0, str(cons))
+    return importlib.import_module("acceptance")
+
+
+def _inspect(store, run_id, *, session_id: str, machine_id: str):
+    acceptance = _acceptance()
+    return acceptance.inspect_run_evidence(
+        Path(store.root),
+        run_id,
+        machine_id=machine_id,
+        session_id=session_id,
+        objective_id=OBJECTIVE,
+    )
+
+
+def test_output_alone_does_not_select_the_echo_workload():
+    acceptance = _acceptance()
+    is_echo, command, problems = acceptance._admitted_echo_identity(
+        {"test_id": "amigaos31.indep.avail_lifecycle", "target_id": "machine"},
+        recorded_command="C:Avail",
+        objective_id="QUALIFIED_APPLICATION_LIFECYCLE_VALIDATION",
+    )
+    assert is_echo is False
+    assert command is None
+    assert problems == []
+
+
+def test_independent_evaluator_accepts_retained_echo_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    acceptance = _acceptance()
+    sink: list[dict[str, Any]] = []
+
+    def wrong_stdout(transport: _Transport) -> None:
+        transport.force_stdout = "NOPE\n"
+        transport.screen.title = "AmigaShell"
+        transport.screen.lines = ["1.RAM:> "]
+
+    results, store, _transport = _run(
+        tmp_path,
+        monkeypatch,
+        machine="amigaos31-echo-accept",
+        repeat=2,
+        mutate_between=wrong_stdout,
+        sink=sink,
+    )
+    primary, follow = results
+    ctx = sink[0]
+    assert primary.functional == FunctionalVerdict.PASS
+    assert primary.cleanup == CleanupDisposition.CLEAN
+    assert follow.functional == FunctionalVerdict.FAIL
+    assert follow.infrastructure == InfrastructureOutcome.COMPLETED
+    assert follow.cleanup == CleanupDisposition.CLEAN
+    facts, problems = _inspect(
+        store,
+        primary.run_id,
+        session_id=ctx["session_id"],
+        machine_id=ctx["machine_id"],
+    )
+    assert problems == [], problems
+    assert facts["workload_oracle"] == "echo"
+    assert facts["workload_oracle_ok"] is True
+    assert facts["durable_artefact_contract"] == "historical_echo"
+    assert facts["echo_staging_presence_status"] == "confirmed_absent"
+    assert facts["avail_oracle_ok"] is False
+    execute = _evidence(store, primary.run_id, "execute")
+    capture = execute["payload"]["echo_capture"]
+    assert capture["captured_bytes_present"] is True
+    assert capture["run_id"] == primary.run_id
+    assert capture["session_id"] == ctx["session_id"]
+    assert capture["target_id"] == ctx["machine_id"]
+    assert capture["objective_id"] == OBJECTIVE
+    record = json.loads(
+        (store.targets / f"{ctx['machine_id']}.json").read_text(encoding="utf-8")
+    )
+    held = tmp_path / "held-legacy" / "disposition" / "targets"
+    held_file = next(held.glob("*.json"))
+    held_sha = hashlib.sha256(held_file.read_bytes()).hexdigest()
+    from atestframework.validate.validate import ValidationError, load_and_validate
+
+    cons = Path(__file__).resolve().parents[2] / "examples" / "amigaos31-independent-consumer"
+
+    def _refused(name: str) -> str:
+        spec = json.loads((cons / "specs" / name).read_text(encoding="utf-8"))
+        try:
+            load_and_validate(spec)
+        except ValidationError as exc:
+            return str(exc)
+        raise AssertionError(f"{name} was accepted")
+
+    from atestframework.admit.disposable_registry import (
+        DisposableTargetRegistry,
+        TargetAdmissionError,
+        verify_live_session_target_admission,
+        verify_no_state_dir_bypass,
+    )
+
+    try:
+        verify_no_state_dir_bypass(ctx["registration"], tmp_path / "bypass-state")
+        bypass_error = ""
+    except TargetAdmissionError as exc:
+        bypass_error = str(exc)
+    monkeypatch.delenv(SESSION_RECORD_ENV, raising=False)
+    try:
+        verify_live_session_target_admission(
+            DisposableTargetRegistry(),
+            machine_id=ctx["machine_id"],
+            objective_id=OBJECTIVE,
+            adapter_name="disposable_lifecycle",
+        )
+        nosess_message = ""
+    except TargetAdmissionError as exc:
+        nosess_message = str(exc)
+    summary = {
+        "schema": "atestframework.independent_consumer_workflow_summary.v1",
+        "objective_id": OBJECTIVE,
+        "held_target_preserved": True,
+        "installation": {"editable": False, "distinct_from_rc2": True},
+        "prelaunch_negatives": {
+            "held_legacy_target": {
+                "checked": True,
+                "disposition": "TAINTED",
+                "admissible": False,
+                "prelaunch_exit_code": 1,
+                "preserved_byte_for_byte": True,
+                "sha256_before": held_sha,
+                "sha256_after": hashlib.sha256(held_file.read_bytes()).hexdigest(),
+            },
+            "limitation_observe_amiga_dos_command_avail": {
+                "exit_code": 1,
+                "stderr": _refused("limitation_dos_avail.json"),
+            },
+            "prohibited_amiga_exec": {
+                "exit_code": 1,
+                "stderr": _refused("prohibited_exec.json"),
+            },
+            "outside_managed_session_attempt": {
+                "infrastructure": "PREREQUISITE_BLOCKED",
+                "functional": "NOT_EXECUTED",
+                "messages": [nosess_message],
+            },
+            "state_dir_bypass_attempt": {
+                "exit_code": 1,
+                "stderr": bypass_error,
+                "bypass_targets_created": False,
+            },
+        },
+        "managed_session": {
+            "session_id": ctx["session_id"],
+            "status": "COMPLETED_TEARDOWN_VERIFIED",
+            "teardown_verified": True,
+            "post_check_endpoint_free": True,
+        },
+        "registered_target": {
+            "machine_id": ctx["machine_id"],
+            "authoritative_disposition_dir": str(store.root),
+        },
+        "genuine_execution": {
+            "disposition_before_primary": "CLEAN",
+            "disposition_after_primary": "CLEAN",
+            "disposition_record_after_primary": record,
+            "positive_run_result": {
+                "run_id": primary.run_id,
+                "functional": primary.functional.value,
+                "infrastructure": primary.infrastructure.value,
+                "cleanup": primary.cleanup.value,
+                "evidence_completeness": primary.evidence_completeness.value,
+                "tainted": primary.tainted,
+            },
+            "followup_check": {
+                "mode": "wrong_expected_functional_fail_check",
+                "exit_code": 1,
+                "result": {
+                    "functional": follow.functional.value,
+                    "infrastructure": follow.infrastructure.value,
+                    "cleanup": follow.cleanup.value,
+                },
+                "disposition_after": "CLEAN",
+            },
+            "evidence_problems": [],
+        },
+    }
+    assessed = acceptance.assess(summary, disposition_dir=Path(store.root))
+    assert assessed["verdict"] == acceptance.VERDICT_FUNCTIONAL_PASS, assessed[
+        "unsatisfied"
+    ]
+    assert assessed["recorded_command_rc"] == 0
+
+
+def test_independent_evaluator_demonstrates_reclamation_shortfall(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    acceptance = _acceptance()
+    sink: list[dict[str, Any]] = []
+    transport = _Transport(
+        ram=_Ram(),
+        screen=_Screen(),
+        free_bytes=BASELINE_FREE,
+        final_free_bytes=SHORTFALL_FREE,
+        switch_after_reads=2,
+    )
+    results, store, _transport = _run(
+        tmp_path,
+        monkeypatch,
+        machine="amigaos31-echo-defect",
+        transport=transport,
+        repeat=2,
+        sink=sink,
+    )
+    primary, follow = results
+    ctx = sink[0]
+    assert primary.cleanup == CleanupDisposition.CLEANUP_FAILED
+    assert primary.tainted
+    assert follow.infrastructure == InfrastructureOutcome.PREREQUISITE_BLOCKED
+    assert follow.functional == FunctionalVerdict.NOT_EXECUTED
+    facts, problems = _inspect(
+        store,
+        primary.run_id,
+        session_id=ctx["session_id"],
+        machine_id=ctx["machine_id"],
+    )
+    assert problems == [], problems
+    assert facts["reclaim_delta_bytes"] == 200
+    record = json.loads(
+        (store.targets / f"{ctx['machine_id']}.json").read_text(encoding="utf-8")
+    )
+    assert record["disposition"] == "TAINTED"
+    assert record["taint_run_id"] == primary.run_id
+    held = tmp_path / "held-legacy" / "disposition" / "targets"
+    held_file = next(held.glob("*.json"))
+    held_sha = hashlib.sha256(held_file.read_bytes()).hexdigest()
+    summary = {
+        "schema": "atestframework.independent_consumer_workflow_summary.v1",
+        "objective_id": OBJECTIVE,
+        "held_target_preserved": True,
+        "installation": {"editable": False, "distinct_from_rc2": True},
+        "prelaunch_negatives": {
+            "held_legacy_target": {
+                "checked": True,
+                "disposition": "TAINTED",
+                "admissible": False,
+                "prelaunch_exit_code": 1,
+                "preserved_byte_for_byte": True,
+                "sha256_before": held_sha,
+                "sha256_after": held_sha,
+            },
+            "limitation_observe_amiga_dos_command_avail": {
+                "exit_code": 1,
+                "stderr": "observe_amiga_dos_command admits only C:Echo",
+            },
+            "prohibited_amiga_exec": {
+                "exit_code": 1,
+                "stderr": "physical EXEC operation 'amiga_exec' is blocked",
+            },
+            "outside_managed_session_attempt": {
+                "infrastructure": "PREREQUISITE_BLOCKED",
+                "functional": "NOT_EXECUTED",
+                "messages": [
+                    "managed session verification failed for "
+                    f"{ctx['machine_id']!r}: ATEST_MANAGED_SESSION_RECORD not set"
+                ],
+            },
+            "state_dir_bypass_attempt": {
+                "exit_code": 1,
+                "stderr": (
+                    "disposition bypass refused; "
+                    "authoritative_disposition=CLEAN, admissible=True"
+                ),
+                "bypass_targets_created": False,
+            },
+        },
+        "managed_session": {
+            "session_id": ctx["session_id"],
+            "teardown_verified": True,
+            "post_check_endpoint_free": True,
+        },
+        "genuine_execution": {
+            "disposition_before_primary": "CLEAN",
+            "disposition_after_primary": "TAINTED",
+            "disposition_record_after_primary": record,
+            "positive_run_result": {
+                "run_id": primary.run_id,
+                "functional": primary.functional.value,
+                "infrastructure": primary.infrastructure.value,
+                "cleanup": primary.cleanup.value,
+                "evidence_completeness": primary.evidence_completeness.value,
+                "tainted": primary.tainted,
+                "taint_reason": primary.taint_reason,
+            },
+            "followup_check": {
+                "mode": "post_taint_prerequisite_blocked_check",
+                "exit_code": 1,
+                "result": {
+                    "infrastructure": follow.infrastructure.value,
+                    "functional": follow.functional.value,
+                    "messages": list(follow.messages),
+                },
+                "disposition_after": "TAINTED",
+            },
+            "evidence_problems": [],
+        },
+    }
+    assessed = acceptance.assess(summary, disposition_dir=Path(store.root))
+    assert (
+        assessed["verdict"] == acceptance.VERDICT_DEFECT_DETECTION
+    ), assessed["unsatisfied"]
+
+
+def test_independent_evaluator_rejects_missing_malformed_and_foreign_echo_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from atestframework.lifecycle.durable_artefacts import (
+        DurableRetainedArtefactStore,
+        decode_observation_payload,
+    )
+
+    sink: list[dict[str, Any]] = []
+    result, _persisted, store, _transport = _run(
+        tmp_path, monkeypatch, machine="amigaos31-echo-evidence", sink=sink
+    )
+    ctx = sink[0]
+    execute_path = next((store.runs / result.run_id / "evidence").glob("*_execute.json"))
+    original = execute_path.read_text(encoding="utf-8")
+
+    def inspect():
+        return _inspect(
+            store,
+            result.run_id,
+            session_id=ctx["session_id"],
+            machine_id=ctx["machine_id"],
+        )
+
+    doc = json.loads(original)
+    body = doc.get("payload") or doc
+    body.pop("echo_capture", None)
+    execute_path.write_text(json.dumps(doc), encoding="utf-8")
+    _facts, missing = inspect()
+    assert any("echo capture evidence missing" in item for item in missing), missing
+
+    execute_path.write_text(original, encoding="utf-8")
+    doc = json.loads(original)
+    body = doc.get("payload") or doc
+    foreign = dict(body["echo_capture"])
+    foreign["run_id"] = "foreign-run"
+    body["echo_capture"] = foreign
+    execute_path.write_text(json.dumps(doc), encoding="utf-8")
+    _facts, foreign_problems = inspect()
+    assert any("foreign-run" in item for item in foreign_problems), foreign_problems
+
+    execute_path.write_text(original, encoding="utf-8")
+    artefact_store = DurableRetainedArtefactStore.load(
+        Path(store.root) / "artefacts" / result.run_id
+    )
+    captured = None
+    for item in artefact_store._records.values():
+        if item.domain != "filesystem":
+            continue
+        payload = decode_observation_payload(item.content)
+        if (payload.get("raw") or {}).get("event") == "echo_capture":
+            captured = payload
+            break
+    assert captured is not None
+    malformed = json.loads(json.dumps(captured))
+    malformed["raw"]["stdout_data_hex"] = "zz"
+    retained = artefact_store.retain(domain="filesystem", payload=malformed)
+    doc = json.loads(original)
+    body = doc.get("payload") or doc
+    body["echo_capture"]["artefact_id"] = retained.artefact_id
+    body["echo_capture"]["content_digest_record"] = retained.content_digest
+    execute_path.write_text(json.dumps(doc), encoding="utf-8")
+    _facts, malformed_problems = inspect()
+    assert any(
+        "data_hex is malformed" in item for item in malformed_problems
+    ), malformed_problems
+
+    _facts, unbound = acceptance_inspect_foreign_objective(
+        store, result.run_id, ctx
+    )
+    assert any("not bound to objective" in item for item in unbound), unbound
+
+
+def acceptance_inspect_foreign_objective(store, run_id: str, ctx: dict) -> tuple:
+    acceptance = _acceptance()
+    return acceptance.inspect_run_evidence(
+        Path(store.root),
+        run_id,
+        machine_id=ctx["machine_id"],
+        session_id=ctx["session_id"],
+        objective_id="SOME_OTHER_OBJECTIVE",
+    )
+
+
+def test_echo_live_objective_grant_is_narrow_and_refuses_other_workloads(tmp_path: Path):
+    import importlib
+    import sys
+
+    from atestframework.admit.disposable_registry import (
+        ObjectiveAuthorisationGrant,
+        TargetAdmissionError,
+    )
+    from atestframework.admit.registered_binding import enforce_objective_grant_scope
+    from atestframework.amiga_dos_oracle import (
+        COPY_COMMAND_ABSOLUTE,
+        DISPOSABLE_ECHO_ROUTE_COMMAND,
+        ORACLE_COMMAND_ABSOLUTE,
+        SORT_COMMAND_ABSOLUTE,
+    )
+    from atestframework.model.load import load_and_validate
+    from tools.provision_amigaos31_disposable_target import (
+        COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE,
+        objective_grant_scope,
+    )
+
+    caps, execute_ops, commands = objective_grant_scope(
+        COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
+    )
+    assert DISPOSABLE_ECHO_ROUTE_COMMAND in commands
+    assert "C:Avail" in commands
+    assert "NewShell" in commands
+    assert ORACLE_COMMAND_ABSOLUTE not in commands
+    assert SORT_COMMAND_ABSOLUTE not in commands
+    assert COPY_COMMAND_ABSOLUTE not in commands
+    assert "qualify_execution_environment" in execute_ops
+    assert "observe_application_lifecycle" in execute_ops
+    assert set(execute_ops) == {
+        "qualify_execution_environment",
+        "observe_application_lifecycle",
+    }
+
+    cons = Path(__file__).resolve().parents[2] / "examples" / "amigaos31-independent-consumer"
+    sys.path.insert(0, str(cons))
+    qal = importlib.import_module("qualified_application_lifecycle")
+    assert COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE in qal.SUPPORTED_OBJECTIVES
+    assert qal.DEFAULT_APPLICATION_SPEC[COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE].name == (
+        "echo_lifecycle_pass.json"
+    )
+    assert qal._allowed_commands_for_objective(
+        COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
+    ) == set(commands)
+    parsed = qal._preflight_template(cons / "specs" / "echo_live_target_template.json")
+    assert parsed["objective_id"] == COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE
+    assert parsed["max_reclaim_tolerance_bytes"] == 64
+    config = qal._write_target_config(
+        tmp_path / "echo-workload-probe.json",
+        target="amigaos31-a4000-echo-unprovisioned",
+        amigent=cons,
+        objective=COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE,
+    )
+    assert config["target_id"] == qal.ECHO_WORKLOAD_ID
+    assert config["target_id"] != config["registered_target"]
+
+    grant = ObjectiveAuthorisationGrant(
+        objective_id=COMMON_ECHO_DISPOSABLE_LIVE_OBJECTIVE,
+        authorised_under="ADR-0012",
+        permitted_capabilities=caps,
+        allowed_commands=commands,
+        permitted_execute_ops=execute_ops,
+        permitted_prepare_ops=("mkdir",),
+        permitted_cleanup_ops=("rmdir",),
+        max_reclaim_tolerance_bytes=64,
+    )
+    reg = type(
+        "R",
+        (),
+        {
+            "machine_id": "offline-echo",
+            "find_objective_grant": lambda self, _o: grant,
+            "permitted_adapters": ("disposable_lifecycle",),
+        },
+    )()
+    echo_defn = load_and_validate(
+        json.loads(
+            (cons / "specs" / "echo_lifecycle_pass.json").read_text(encoding="utf-8")
+        )
+    )
+    sort_raw = json.loads(
+        (cons / "specs" / "sort_lifecycle_pass.json").read_text(encoding="utf-8")
+    )
+    copy_raw = json.loads(
+        (cons / "specs" / "copy_lifecycle_pass.json").read_text(encoding="utf-8")
+    )
+    sort_command = json.loads(json.dumps(sort_raw))
+    copy_command = json.loads(json.dumps(copy_raw))
+    for raw in (sort_command, copy_command):
+        raw["prepare"] = [op for op in raw["prepare"] if op.get("op") != "write"]
+    enforce_objective_grant_scope(
+        reg, grant, echo_defn, adapter_name="disposable_lifecycle"
+    )
+    with pytest.raises(TargetAdmissionError, match="write"):
+        enforce_objective_grant_scope(
+            reg, grant, load_and_validate(sort_raw), adapter_name="disposable_lifecycle"
+        )
+    with pytest.raises(TargetAdmissionError, match="C:Sort"):
+        enforce_objective_grant_scope(
+            reg,
+            grant,
+            load_and_validate(sort_command),
+            adapter_name="disposable_lifecycle",
+        )
+    with pytest.raises(TargetAdmissionError, match="C:Copy"):
+        enforce_objective_grant_scope(
+            reg,
+            grant,
+            load_and_validate(copy_command),
+            adapter_name="disposable_lifecycle",
+        )
+
+
+def test_missing_qualification_is_not_stamped_onto_an_echo_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """An unqualified Echo run must not become qualified by a later admission file."""
+    sink: list[dict[str, Any]] = []
+    result, _persisted, store, _transport = _run(
+        tmp_path, monkeypatch, machine="amigaos31-echo-unqualified", sink=sink
+    )
+    ctx = sink[0]
+    facts, problems = _inspect(
+        store,
+        result.run_id,
+        session_id=ctx["session_id"],
+        machine_id=ctx["machine_id"],
+    )
+    assert facts.get("durable_artefact_contract") == "historical_echo"
+    assert "qualified" not in str(facts.get("durable_artefact_contract"))
+    assert problems == [], problems
+    stamped = store.runs / result.run_id / "evidence" / "application_ready_baseline_admission.json"
+    stamped.write_text(
+        json.dumps({"schema": "not-a-real-qualification", "run_id": result.run_id})
+        + "\n",
+        encoding="utf-8",
+    )
+    _facts, stamped_problems = _inspect(
+        store,
+        result.run_id,
+        session_id=ctx["session_id"],
+        machine_id=ctx["machine_id"],
+    )
+    assert stamped_problems
+    assert any(
+        "application-ready" in item or "qualified" in item or "baseline" in item
+        for item in stamped_problems
+    ), stamped_problems

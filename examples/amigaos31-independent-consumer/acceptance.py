@@ -82,6 +82,17 @@ HISTORICAL_FILE_UTILITY_DURABLE_ARTEFACTS = 11
 CURRENT_FILE_UTILITY_DURABLE_ARTEFACTS = 12
 QUALIFIED_FILE_UTILITY_DURABLE_ARTEFACTS = 13
 FILE_UTILITY_FS_EVENTS = frozenset({"fixture_write", "destination_retrieve"})
+# Resident Echo adds one execute-stage capture artefact. Staging absence is
+# recorded on the existing post-cleanup filesystem observation.
+ECHO_DOMAIN_COUNTS = {
+    "filesystem": 4,
+    "target_health": 2,
+    "process_termination": 2,
+    "resources": 2,
+}
+HISTORICAL_ECHO_DURABLE_ARTEFACTS = 10
+CURRENT_ECHO_DURABLE_ARTEFACTS = 11
+QUALIFIED_ECHO_DURABLE_ARTEFACTS = 12
 LIVE_BASELINE_DOMAIN = "baseline_observation"
 LIVE_BASELINE_ADMISSION_FILENAME = "live_baseline_admission.json"
 APPLICATION_READY_DOMAIN = "application_ready_baseline"
@@ -655,6 +666,158 @@ def _admitted_file_utility_identity(
     return True, expected_command, problems
 
 
+def _verify_echo_capture(
+    pending: dict,
+    *,
+    records: list,
+    store,
+    run_id: str,
+    machine_id: str | None,
+    session_id: str | None,
+    objective_id: str | None,
+) -> tuple[bool, str]:
+    """Evaluate the Echo oracle from digest-verified captured bytes."""
+    import hashlib
+
+    from atestframework.amiga_dos_oracle import evaluate_oracle_capture
+    from atestframework.lifecycle.durable_artefacts import decode_observation_payload
+
+    if store is None:
+        return False, "durable artefact store unavailable for echo capture verification"
+    capture = pending.get("capture")
+    command = str(pending.get("command") or "")
+    if not isinstance(capture, dict):
+        return False, "echo capture evidence missing"
+    if capture.get("captured_bytes_present") is not True:
+        return False, "echo capture bytes not supplied by transport"
+    art_id = capture.get("artefact_id")
+    record_digest = capture.get("content_digest_record")
+    if capture.get("command") != command:
+        return False, "echo capture command disagrees with admitted execute command"
+    if capture.get("run_id") != run_id:
+        return (
+            False,
+            f"echo capture run_id {capture.get('run_id')!r} != retained run {run_id!r}",
+        )
+    if session_id is not None and capture.get("session_id") != session_id:
+        return False, "echo capture session_id disagrees with the managed session"
+    if machine_id is not None and capture.get("target_id") != machine_id:
+        return False, "echo capture target_id disagrees with the registered machine"
+    if objective_id is not None and capture.get("objective_id") != objective_id:
+        return False, "echo capture objective_id disagrees with the admitted objective"
+    if capture.get("verification_stage") != "execute":
+        return False, "echo capture verification_stage must be execute"
+    if not isinstance(record_digest, str) or not record_digest:
+        return False, "echo capture content_digest_record missing"
+    matched = [
+        rec
+        for rec in records
+        if rec.domain == "filesystem" and rec.artefact_id == art_id
+    ]
+    if not art_id or len(matched) != 1:
+        return False, "echo capture artefact reference missing or not unique"
+    rec = matched[0]
+    if rec.content_digest != record_digest:
+        return (
+            False,
+            "echo capture content_digest_record disagrees with retained artefact digest",
+        )
+    issues = store.verify(
+        artefact_id=str(art_id),
+        expected_digest=record_digest,
+        domain="filesystem",
+    )
+    if issues:
+        return False, f"echo capture artefact digest verification failed: {issues}"
+    try:
+        payload = decode_observation_payload(rec.content)
+    except Exception as exc:  # noqa: BLE001
+        return False, f"echo capture artefact undecodable: {exc}"
+    raw = payload.get("raw") or {}
+    bind = payload.get("binding") or {}
+    if raw.get("event") != "echo_capture":
+        return False, "echo capture artefact event is not echo_capture"
+    if raw.get("captured_bytes_present") is not True:
+        return False, "echo capture bytes not supplied by transport"
+    if raw.get("command") != command:
+        return False, "echo capture artefact command disagrees with admitted command"
+    if bind.get("run_id") != run_id:
+        return False, "echo capture binding run_id is foreign"
+    if session_id is not None and bind.get("session_id") != session_id:
+        return False, "echo capture binding session_id disagrees"
+    if machine_id is not None and bind.get("target_id") != machine_id:
+        return False, "echo capture binding target_id disagrees"
+    if objective_id is not None and bind.get("objective_id") != objective_id:
+        return False, "echo capture binding objective_id disagrees"
+    if bind.get("verification_stage") != "execute":
+        return False, "echo capture artefact verification_stage must be execute"
+    stdout_hex = raw.get("stdout_data_hex")
+    rc_hex = raw.get("rc_data_hex")
+    if not isinstance(stdout_hex, str) or not stdout_hex:
+        return False, "echo capture artefact lacks lossless stdout_data_hex bytes"
+    if not isinstance(rc_hex, str) or not rc_hex:
+        return False, "echo capture artefact lacks lossless rc_data_hex bytes"
+    try:
+        stdout_bytes = bytes.fromhex(stdout_hex)
+        rc_bytes = bytes.fromhex(rc_hex)
+    except ValueError:
+        return False, "echo capture data_hex is malformed"
+    if raw.get("stdout_content_digest") != hashlib.sha256(stdout_bytes).hexdigest():
+        return False, "echo capture stdout digest disagrees with retained stdout bytes"
+    if raw.get("rc_content_digest") != hashlib.sha256(rc_bytes).hexdigest():
+        return False, "echo capture rc digest disagrees with retained rc bytes"
+    if capture.get("stdout_content_digest") != raw.get("stdout_content_digest"):
+        return False, "execute summary stdout digest disagrees with retained echo bytes"
+    try:
+        rc_text = rc_bytes.decode("iso-8859-1")
+        rc = int(rc_text.strip())
+    except (UnicodeError, ValueError):
+        return False, "echo capture return-code bytes are not a recorded integer"
+    ok, detail = evaluate_oracle_capture(stdout_bytes, rc)
+    if not ok:
+        return False, detail
+    return True, detail
+
+
+def _admitted_echo_identity(
+    result: dict | None,
+    *,
+    recorded_command: str | None,
+    objective_id: str | None,
+) -> tuple[bool, str | None, list[str]]:
+    """Identify resident Echo from the admitted test id, never from stdout."""
+    from atestframework.amiga_dos_oracle import (
+        ECHO_COMMAND_BY_TEST_ID,
+        ECHO_LIFECYCLE_TEST_IDS,
+        ECHO_OBJECTIVE_BY_TEST_ID,
+    )
+
+    problems: list[str] = []
+    if not isinstance(result, dict):
+        return False, None, problems
+    test_id = result.get("test_id")
+    if test_id not in ECHO_LIFECYCLE_TEST_IDS:
+        return False, None, problems
+    expected_command = ECHO_COMMAND_BY_TEST_ID.get(str(test_id))
+    expected_objective = ECHO_OBJECTIVE_BY_TEST_ID.get(str(test_id))
+    if expected_command is None or expected_objective is None:
+        problems.append(f"admitted Echo test_id {test_id!r} has no sealed binding")
+        return False, None, problems
+    if recorded_command != expected_command:
+        problems.append(
+            f"recorded command {recorded_command!r} disagrees with admitted "
+            f"test_id {test_id!r} sealed command {expected_command!r}"
+        )
+        return False, None, problems
+    if objective_id is not None and objective_id != expected_objective:
+        problems.append(
+            f"echo workload is not bound to objective {expected_objective!r} "
+            f"(got {objective_id!r})"
+        )
+        return False, None, problems
+    return True, expected_command, problems
+
+
 def _validate_file_utility_filesystem_roles(
     records: list,
     *,
@@ -801,6 +964,7 @@ def _validate_durable_artefact_contract(
     reclaim_baseline_free_bytes: int | None = None,
     file_utility: bool = False,
     file_utility_command: str | None = None,
+    echo: bool = False,
 ) -> tuple[str | None, list[str]]:
     """Return (contract_name, problems) for historical or current durable evidence.
 
@@ -814,9 +978,12 @@ def _validate_durable_artefact_contract(
     Sort/Copy workloads identified from admitted test_id use the file-utility
     exact counts (13/5 under qualified scope) rather than the Avail 11/3 set.
     """
-    domain_counts = (
-        FILE_UTILITY_DOMAIN_COUNTS if file_utility else HISTORICAL_DOMAIN_COUNTS
-    )
+    if echo:
+        domain_counts = ECHO_DOMAIN_COUNTS
+    elif file_utility:
+        domain_counts = FILE_UTILITY_DOMAIN_COUNTS
+    else:
+        domain_counts = HISTORICAL_DOMAIN_COUNTS
     counts = _domain_counts(records)
     unexpected = sorted(
         set(counts)
@@ -861,13 +1028,19 @@ def _validate_durable_artefact_contract(
         or baseline_payload.get("fictional") is False
     )
     qualified_signals = app_ready_sealed is not None or app_ready_count > 0
-    suffix = "_file_utility" if file_utility else ""
+    if echo:
+        suffix = "_echo"
+    elif file_utility:
+        suffix = "_file_utility"
+    else:
+        suffix = ""
     if not current_signals and not qualified_signals:
-        expected_total = (
-            HISTORICAL_FILE_UTILITY_DURABLE_ARTEFACTS
-            if file_utility
-            else HISTORICAL_DURABLE_ARTEFACTS
-        )
+        if echo:
+            expected_total = HISTORICAL_ECHO_DURABLE_ARTEFACTS
+        elif file_utility:
+            expected_total = HISTORICAL_FILE_UTILITY_DURABLE_ARTEFACTS
+        else:
+            expected_total = HISTORICAL_DURABLE_ARTEFACTS
         label = f"historical{suffix}"
         if len(records) != expected_total:
             problems.append(
@@ -889,18 +1062,20 @@ def _validate_durable_artefact_contract(
         return ("invalid", problems)
 
     if qualified_signals:
-        expected_count = (
-            QUALIFIED_FILE_UTILITY_DURABLE_ARTEFACTS
-            if file_utility
-            else QUALIFIED_DURABLE_ARTEFACTS
-        )
+        if echo:
+            expected_count = QUALIFIED_ECHO_DURABLE_ARTEFACTS
+        elif file_utility:
+            expected_count = QUALIFIED_FILE_UTILITY_DURABLE_ARTEFACTS
+        else:
+            expected_count = QUALIFIED_DURABLE_ARTEFACTS
         label = f"qualified{suffix}"
     else:
-        expected_count = (
-            CURRENT_FILE_UTILITY_DURABLE_ARTEFACTS
-            if file_utility
-            else CURRENT_DURABLE_ARTEFACTS
-        )
+        if echo:
+            expected_count = CURRENT_ECHO_DURABLE_ARTEFACTS
+        elif file_utility:
+            expected_count = CURRENT_FILE_UTILITY_DURABLE_ARTEFACTS
+        else:
+            expected_count = CURRENT_DURABLE_ARTEFACTS
         label = f"current{suffix}"
     if len(records) != expected_count:
         problems.append(
@@ -1028,11 +1203,41 @@ def inspect_run_evidence(
     oracle_detail = "not evaluated"
     workload_oracle = "avail"
     file_utility_cmd: str | None = None
+    echo_cmd: str | None = None
+    from atestframework.amiga_dos_oracle import ECHO_LIFECYCLE_TEST_IDS
+
+    test_id = result.get("test_id") if isinstance(result, dict) else None
+    is_echo = test_id in ECHO_LIFECYCLE_TEST_IDS
+    if is_echo:
+        admitted_echo_ok, admitted_echo, echo_problems = _admitted_echo_identity(
+            result, recorded_command=command, objective_id=objective_id
+        )
+        problems.extend(echo_problems)
+        workload_oracle = "echo"
+        facts["avail_oracle_ok"] = False
+        facts["avail_oracle_detail"] = "not applicable for resident Echo workload"
+        facts["file_utility_oracle_ok"] = False
+        facts["file_utility_oracle_detail"] = "not applicable for resident Echo workload"
+        if admitted_echo_ok and admitted_echo is not None:
+            echo_cmd = admitted_echo
+            capture = exec_payload.get("echo_capture")
+            facts["_pending_echo_oracle"] = {
+                "command": echo_cmd,
+                "capture": capture if isinstance(capture, dict) else None,
+            }
+            oracle_detail = "pending durable artefact verification"
+        else:
+            oracle_ok = False
+            oracle_detail = "resident Echo identity could not be established"
+            problems.append(oracle_detail)
     is_file_utility, admitted_cmd, fu_id_problems = _admitted_file_utility_identity(
         result, recorded_command=command if command in FILE_UTILITY_COMMANDS else None
     )
-    problems.extend(fu_id_problems)
-    if is_file_utility or command in FILE_UTILITY_COMMANDS:
+    if not is_echo:
+        problems.extend(fu_id_problems)
+    if is_echo:
+        pass
+    elif is_file_utility or command in FILE_UTILITY_COMMANDS:
         # Prefer admitted test_id identity; fall back only when historical evidence
         # lacks test_id but carries a sealed file-utility command.
         workload_oracle = "file_utility"
@@ -1295,6 +1500,26 @@ def inspect_run_evidence(
         facts["workload_oracle_ok"] = False
         facts["workload_oracle_detail"] = oracle_detail
 
+    pending_echo = facts.pop("_pending_echo_oracle", None)
+    if isinstance(pending_echo, dict):
+        echo_ok, echo_detail = _verify_echo_capture(
+            pending_echo,
+            records=records,
+            store=store,
+            run_id=run_id,
+            machine_id=machine_id,
+            session_id=session_id,
+            objective_id=objective_id,
+        )
+        if not echo_ok:
+            problems.append(echo_detail)
+        oracle_ok = echo_ok
+        oracle_detail = echo_detail
+        facts["workload_oracle_ok"] = echo_ok
+        facts["workload_oracle_detail"] = echo_detail
+        facts["echo_oracle_ok"] = echo_ok
+        facts["echo_oracle_detail"] = echo_detail
+
     if store is not None:
         contract, contract_problems = _validate_durable_artefact_contract(
             run_id=run_id,
@@ -1307,10 +1532,11 @@ def inspect_run_evidence(
             reclaim_baseline_free_bytes=reclaim_baseline,
             file_utility=bool(file_utility_cmd) or is_file_utility,
             file_utility_command=file_utility_cmd,
+            echo=bool(echo_cmd),
         )
         facts["durable_artefact_contract"] = contract
         problems.extend(contract_problems)
-        if contract in {"qualified", "qualified_file_utility"}:
+        if contract in {"qualified", "qualified_file_utility", "qualified_echo"}:
             sealed_ready = _load_json(
                 run_dir / "evidence" / APPLICATION_READY_ADMISSION_FILENAME
             ) or {}
@@ -1423,6 +1649,42 @@ def inspect_run_evidence(
         and final_fs.get("still_present") == []
         and final_fs.get("owned_paths") == fs_sem.get("owned_paths")
     )
+    if facts.get("workload_oracle") == "echo":
+        from atestframework.adapt.amigent.echo_shell_route_admission import (
+            STAGING_DIR,
+        )
+
+        staging = fs_raw.get("echo_staging") if isinstance(fs_raw, dict) else None
+        if not isinstance(staging, dict):
+            problems.append("echo staging absence observation missing")
+        else:
+            status = str(staging.get("presence_status") or "")
+            facts["echo_staging_presence_status"] = status
+            if staging.get("path") != STAGING_DIR:
+                problems.append(
+                    "echo staging path is not the Shell-route staging directory"
+                )
+            elif status == "empty_listing_ambiguous":
+                problems.append(
+                    "echo staging absence ambiguous: empty_listing_ambiguous"
+                )
+            elif status != "confirmed_absent":
+                problems.append(
+                    f"echo staging absence refused: presence_status={status}"
+                )
+        term_subject = term_raw.get("termination_subject")
+        if term_subject != "interactive_shell":
+            problems.append(
+                "fresh final termination did not observe interactive Shell/CLI tasks"
+            )
+        elif term_raw.get("shell_task_present") is not False:
+            problems.append(
+                "fresh final Shell/CLI termination is absent or ambiguous"
+            )
+        if term_raw.get("separate_echo_process_terminated") is True:
+            problems.append(
+                "termination claims a separate Echo process ended"
+            )
     res_raw, res_sem = single("resources")
     baseline = res_raw.get("baseline_free_bytes")
     final = res_raw.get("final_free_bytes")
@@ -1743,7 +2005,7 @@ def assess(summary: dict, *, disposition_dir: Path | None = None) -> dict:
         "application_ready_and_qualification_evidence_integrity",
         not qualified_scope
         or facts.get("durable_artefact_contract")
-        in {"qualified", "qualified_file_utility"},
+        in {"qualified", "qualified_file_utility", "qualified_echo"},
         f"durable_artefact_contract={facts.get('durable_artefact_contract')}",
     )
     c.check(

@@ -59,6 +59,10 @@ class EchoShellRouteEvidence:
     steps: list[dict[str, Any]] = field(default_factory=list)
     stdout_raw: str = ""
     rc: int | None = None
+    # Original transport bytes when ``get_bytes`` supplied them. Absent means
+    # the transport did not provide bytes; ``stdout_raw`` is not a substitute.
+    stdout_bytes: bytes | None = None
+    rc_bytes: bytes | None = None
     normalised_stdout: str = ""
     # Transport/lifecycle/route outcome only (PASS = route completed cleanly).
     outcome: str = "NOT_STARTED"
@@ -167,6 +171,7 @@ def run_echo_shell_route(
     type_text: Callable[[str], Any],
     key: Callable[[str], Any],
     read_text: Callable[[str], str],
+    get_bytes: Callable[[str], Any] | None = None,
     menus: Callable[[], list] | None = None,
     menu_select: Callable[[str], str] | None = None,
     move: Callable[[int, int], Any] | None = None,
@@ -585,6 +590,27 @@ def run_echo_shell_route(
             rc_text = read_text(RC_PATH)
             ev.rc = int(normalise_amiga_dos_stdout(rc_text).strip())
             note("O3_read_rc", "amiga_read_text", f"rc={ev.rc}")
+
+        def _captured(path: str) -> bytes | None:
+            if not callable(get_bytes):
+                return None
+            try:
+                data = get_bytes(path)
+            except Exception:  # noqa: BLE001
+                return None
+            if isinstance(data, (bytes, bytearray)):
+                return bytes(data)
+            return None
+
+        if have_out:
+            ev.stdout_bytes = _captured(STDOUT_PATH)
+        if have_rc:
+            ev.rc_bytes = _captured(RC_PATH)
+        if ev.stdout_bytes is not None and len(ev.stdout_bytes) > max_capture_bytes:
+            raise EchoShellRouteHalt(
+                "CAPTURE_CEILING",
+                f"stdout exceeds {max_capture_bytes} bytes",
+            )
         mark("O3_results_read")
 
         ev.normalised_stdout = normalise_amiga_dos_stdout(ev.stdout_raw)
