@@ -91,7 +91,11 @@ through capability discovery, ApolloOS validation, and reusable multi-target sup
 > Ratification does not enable contact, issuance or admission, and it does not
 > establish that the production observations are available. Exact command
 > return code zero is required. The WARN-class capture is not that return
-> code. Disposable Echo live acceptance remains outstanding.
+> code. Offline implementation is **BLOCKED** and preserved unmerged at
+> Pull Request #66 head `0a66fa6`
+> ([`discovery/physical-echo-execution-contract-implementation-closeout.md`](discovery/physical-echo-execution-contract-implementation-closeout.md)).
+> Contact and usable real approval issuance stay refused.
+> Disposable Echo live acceptance remains outstanding.
 
 ---
 
@@ -690,6 +694,11 @@ investigation; genuine physical Echo BLOCKED):**
   [`adr/0016-confined-echo-physical-execution-contract.md`](adr/0016-confined-echo-physical-execution-contract.md).
   Contact stays refused even if the operation name is added to the permitted
   list. The WARN-class capture is not exact return code zero.
+  `PHYSICAL_ECHO_EXECUTION_CONTRACT_IMPLEMENTATION` is **BLOCKED**. The
+  partial implementation remains on
+  `feature/physical-echo-execution-contract-implementation` at `0a66fa6`
+  and was not merged
+  ([`discovery/physical-echo-execution-contract-implementation-closeout.md`](discovery/physical-echo-execution-contract-implementation-closeout.md)).
 - Live cross-platform compatibility was **not** demonstrated.
 - Physical inspection: `apollo-v4-sa-phys-1` contact-disabled; CLEAN is not
   authorisation and is not an active recovery hold.
@@ -700,7 +709,8 @@ investigation; genuine physical Echo BLOCKED):**
   Qualification halted at `Q1I`; Echo was not executed; `amigaos31-a4000-echo-1`
   remains `TAINTED`; the one-target budget is exhausted. Physical Echo
   execution, formal Sort acceptance and FreeArgs validation remain
-  outstanding. Isolated-guest onboarding stays
+  outstanding. Confined Echo implementation remains **BLOCKED** at the
+  preserved Pull Request #66 revision. Isolated-guest onboarding stays
   deferred (upstream ApolloExplorer PR #15 stays with its maintainers).
 - Cross-target portable compatibility across AmigaOS 3.1 and ApolloOS is not
   demonstrated. Phase 5 is **not** complete.
