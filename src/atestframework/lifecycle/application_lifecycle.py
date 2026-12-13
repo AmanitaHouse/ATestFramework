@@ -160,12 +160,15 @@ class LifecycleObjectiveAuthorisation:
         else:
             return False
         key = op_name.strip().lower()
+        # Each authorised operation is matched on its own. An earlier write
+        # with the same operation name does not decide a later write.
         for permitted in bucket:
             if permitted.op.strip().lower() != key:
                 continue
             if set(args.keys()) != set(permitted.args.keys()):
-                return False
-            return all(args.get(k) == v for k, v in permitted.args.items())
+                continue
+            if all(args.get(k) == v for k, v in permitted.args.items()):
+                return True
         return False
 
     def to_public_dict(self) -> dict[str, Any]:
