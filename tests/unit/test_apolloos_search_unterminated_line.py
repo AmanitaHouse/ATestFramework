@@ -29,6 +29,12 @@ def test_unterminated_final_line_oracle_is_independent_of_a_run():
     assert record["expected_stdout_bytes"] == len(EXPECTED)
     assert record["expected_return_value"] == 0
     assert record["version_string"] == "$VER: Search 42.4 (6.4.2008)"
-    assert record["distributed_binary"]["status"] == "unmeasured"
+    binary = record["distributed_binary"]
+    assert binary["status"] == "measured"
+    assert binary["byte_length"] == 8856
+    assert binary["sha256"] == (
+        "71948c64928ff9867a1c612a607464aecd1d39fef907390d3733484b93001eb5"
+    )
+    assert binary["version_string"] == "$VER: Search 42.4 (6.4.2008)"
     assert record["not_the_subject"] == "Commodore AmigaOS 3.1 C:Search"
     assert record["source_commit"] == "d08427416c7ce7676b06941d3a8994c9d05d69db"

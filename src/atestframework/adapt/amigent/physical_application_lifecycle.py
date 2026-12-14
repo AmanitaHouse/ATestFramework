@@ -2,8 +2,9 @@
 
 One sealed ``confined_application`` operation, one identity read, one owned
 ``RAM:`` fixture and the existing dedicated ``ATEST-FW`` Shell. ``amiga_exec``
-stays refused. A baseline session is not authority. Live contact stays
-disabled: the existing AmiGent channel is refused until that flag is enabled.
+stays refused. A baseline session is not authority. Search execution stays
+disabled. The identity read uses the same channel admission and does not
+execute the command.
 
 The captured return code is the confined script's ``IF WARN`` classification
 (``0`` or ``10``). It is not a numeric ``$RC``.
@@ -32,7 +33,7 @@ from atestframework.adapt.amigent.physical_authorisation import (
     verify_admitted_execution_ownership,
 )
 from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
-from atestframework.adapt.amigent.physical_network import parse_endpoint
+from atestframework.adapt.amigent.physical_network import parse_endpoint, tls_fingerprint
 from atestframework.adapt.protocol import ResourceSnapshot
 from atestframework.disposition.store import DispositionStore, TargetDisposition
 from atestframework.lifecycle.application_lifecycle import (
@@ -40,8 +41,8 @@ from atestframework.lifecycle.application_lifecycle import (
 )
 from atestframework.persist import atomic_write_json
 
-# Live execution authority is intentionally off. Offline regression is the
-# only path this module will run.
+# Search execution stays off. A controlled transport on the real adapter is
+# the regression path. A socket is refused until this flag is enabled.
 PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED = False
 
 # Private token. The Shell route accepts a sealed application only when the
@@ -298,11 +299,58 @@ def _require_channel_endpoint(authorisation: SessionAuthorisation, adapter) -> N
         raise PhysicalApplicationBlocked(
             "channel endpoint does not match the authorised endpoint"
         )
-    tls = getattr(adapter, "tls_peer_identity", None)
-    if tls is not None and tls != authorisation.tls_certificate_fingerprint:
+
+
+def _require_authorised_pin(
+    authorisation: SessionAuthorisation, authorised_tls_pin: bytes | None
+) -> bytes:
+    if not isinstance(authorised_tls_pin, (bytes, bytearray)) or not bytes(authorised_tls_pin):
+        raise PhysicalApplicationBlocked("authorised TLS pin is required")
+    pin = bytes(authorised_tls_pin)
+    if tls_fingerprint(pin) != authorisation.tls_certificate_fingerprint:
         raise PhysicalApplicationBlocked(
-            "channel TLS identity does not match the authorised endpoint"
+            "pin fingerprint does not match the authorised endpoint"
         )
+    return pin
+
+
+def read_installed_search_identity(
+    *,
+    adapter,
+    authorisation: SessionAuthorisation,
+    authorised_tls_pin: bytes,
+) -> dict[str, str | int]:
+    """Read exactly ``C:Search``. No write, no command, and no safety-hold clearance.
+
+    Search execution stays behind ``PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED``.
+    """
+    if not isinstance(authorisation, SessionAuthorisation):
+        raise PhysicalApplicationBlocked("a caller-supplied session id is not authority")
+    if authorisation.permitted_operation != CONFINED_APPLICATION_OPERATION:
+        raise PhysicalApplicationBlocked(
+            "the identity read requires confined_application authority"
+        )
+    pin = _require_authorised_pin(authorisation, authorised_tls_pin)
+    _require_channel_endpoint(authorisation, adapter)
+    adapter.confined_application_authorisation = authorisation
+    adapter.authorised_tls_pin = pin
+    data = adapter.read_exact_file("C:Search")
+    if not isinstance(data, (bytes, bytearray)):
+        raise PhysicalApplicationBlocked("C:Search read did not return bytes")
+    raw = bytes(data)
+    marker = raw.find(b"$VER:")
+    version = ""
+    if marker >= 0:
+        end = marker
+        while end < len(raw) and raw[end] not in (0, 10, 13):
+            end += 1
+        version = raw[marker:end].decode("latin-1")
+    return {
+        "path": "C:Search",
+        "byte_length": len(raw),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "version_string": version,
+    }
 
 
 def run_physical_application(
@@ -312,12 +360,14 @@ def run_physical_application(
     binding: PhysicalTargetBinding,
     transport=None,
     channel_adapter=None,
+    authorised_tls_pin: bytes | None = None,
 ) -> PhysicalApplicationResult:
     """Run Search after a confined_application approval on the authorised endpoint.
 
-    A baseline session is not authority. Live contact stays disabled: a channel
-    adapter is refused until ``PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED``.
-    Controlled transports exercise the same path without opening a socket.
+    A baseline session is not authority. A real socket stays disabled until
+    ``PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED``. A controlled transport on
+    the real adapter exercises admission, including the connected peer
+    certificate, while that flag stays false.
     """
     if not isinstance(authorisation, SessionAuthorisation):
         raise PhysicalApplicationBlocked("a caller-supplied session id is not authority")
@@ -336,8 +386,16 @@ def run_physical_application(
             "pass either the physical channel or a controlled transport"
         )
     if channel_adapter is not None:
+        pin = _require_authorised_pin(authorisation, authorised_tls_pin)
         _require_channel_endpoint(authorisation, channel_adapter)
-        if not PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED:
+        channel_adapter.confined_application_authorisation = authorisation
+        channel_adapter.authorised_tls_pin = pin
+        if getattr(channel_adapter, "controlled_transport", None) is not None:
+            try:
+                channel_adapter._require_contact_admission()
+            except Exception as exc:
+                raise PhysicalApplicationBlocked(str(exc)) from exc
+        elif not PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED:
             raise PhysicalApplicationBlocked(
                 "live physical application contact is not enabled"
             )

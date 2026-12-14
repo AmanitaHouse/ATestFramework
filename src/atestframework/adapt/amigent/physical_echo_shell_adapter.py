@@ -91,6 +91,12 @@ class PhysicalEchoShellAdapter:
     baseline_free_bytes_observed: int | None = None
     final_free_bytes_observed: int | None = None
     tls_peer_identity: str | None = None
+    # Sealed confined_application authority. Non-loopback contact is admitted
+    # only when this is a genuine issued confined_application contract.
+    confined_application_authorisation: object | None = None
+    # PEM bytes of the pin whose fingerprint was issued. Compared with the
+    # connected peer certificate, not with an adapter attribute.
+    authorised_tls_pin: bytes | None = None
     last_run_id: str = ""
     last_session_id: str = ""
     # Disposition root used to discover the active run id at execute/cleanup time.
@@ -132,8 +138,51 @@ class PhysicalEchoShellAdapter:
             return True
         return bool(self.dedicated_framework_shell_only)
 
+    def _confined_application_contact_allowed(self) -> bool:
+        """Non-loopback contact only for a genuine confined_application contract."""
+        from atestframework.adapt.amigent.physical_authorisation import (
+            CONFINED_APPLICATION_OPERATION,
+            SessionAuthorisation,
+            requires_issued_approval,
+        )
+
+        auth = self.confined_application_authorisation
+        if not isinstance(auth, SessionAuthorisation):
+            return False
+        return bool(
+            auth.permitted_operation == CONFINED_APPLICATION_OPERATION
+            and requires_issued_approval(auth)
+            and auth.application_workload_digest
+            and not auth.fictional
+            and not auth.path_verification
+        )
+
+    def _assert_connected_peer(self, peer: bytes | None = None) -> None:
+        from atestframework.adapt.amigent.physical_network import (
+            assert_connected_peer_certificate,
+        )
+
+        if peer is None:
+            transport = self.controlled_transport
+            if transport is None or not hasattr(transport, "connected_peer_certificate"):
+                raise AdapterError(
+                    "connected peer certificate is required before channel use"
+                )
+            peer = transport.connected_peer_certificate()
+        try:
+            assert_connected_peer_certificate(bytes(peer), bytes(self.authorised_tls_pin or b""))
+        except PermissionError as exc:
+            raise AdapterError(str(exc)) from exc
+
+    def _refuse_automatic_hold_clearance(self, safety) -> None:
+        if safety.held(self.host):
+            raise AdapterError(
+                "safety hold is set; automatic clearance during channel "
+                "operations is refused"
+            )
+
     def _require_contact_admission(self, *, pre_run: bool = False) -> None:
-        """Loopback disposable gate, genuine physical authority, or offline sim."""
+        """Loopback disposable gate, confined application, or offline sim."""
         from atestframework.admit.disposable_registry import is_loopback_host
         from atestframework.portable_echo_compatibility import (
             is_genuine_offline_simulated_execution,
@@ -141,6 +190,10 @@ class PhysicalEchoShellAdapter:
 
         if is_loopback_host(self.host):
             self._enforce_loopback_admission(pre_run=pre_run)
+            return
+        if self._confined_application_contact_allowed():
+            if self.controlled_transport is not None:
+                self._assert_connected_peer()
             return
         if self.physical_contact_allowed():
             return
@@ -162,17 +215,16 @@ class PhysicalEchoShellAdapter:
 
     def physical_contact_allowed(self) -> bool:
         """Genuine physical contact only — never fictional/simulated/offline-sim."""
+        from atestframework.admit.disposable_registry import is_loopback_host
+
+        if not is_loopback_host(self.host) and self._confined_application_contact_allowed():
+            return True
         if not (self.objective_authorised and self.confined_echo_shell_route):
             return False
         # DisposableLifecycleAdapter overrides this method entirely.
-        from atestframework.admit.disposable_registry import is_loopback_host
-
         if is_loopback_host(self.host):
             return True
-        # This increment: genuine non-loopback confined Echo contact is refused
-        # unconditionally. Offline simulated execution is a separate seal and
-        # does not pass through this predicate. Adding confined_echo_oracle to
-        # PERMITTED_OPERATIONS does not enable this path.
+        # Echo contact stays refused on a non-loopback host.
         return False
 
     def bind_lifecycle_run_context(
@@ -224,10 +276,16 @@ class PhysicalEchoShellAdapter:
         from amigent import safety
         from amigent.channel import AmigaChannel
 
-        safety.resume(self.host)
-        time.sleep(0.2)
+        confined = self._confined_application_contact_allowed()
+        if confined:
+            self._refuse_automatic_hold_clearance(safety)
+        else:
+            safety.resume(self.host)
+            time.sleep(0.2)
 
         def open_channel():
+            if confined:
+                self._refuse_automatic_hold_clearance(safety)
             ch = AmigaChannel(
                 self.roster,
                 self.port,
@@ -236,6 +294,12 @@ class PhysicalEchoShellAdapter:
                 address=self.host,
             )
             ch.connect()
+            if confined:
+                peer = b""
+                sock = getattr(ch, "_sock", None)
+                if sock is not None and hasattr(sock, "getpeercert"):
+                    peer = sock.getpeercert(binary_form=True) or b""
+                self._assert_connected_peer(peer)
             return ch
 
         try:
@@ -254,6 +318,42 @@ class PhysicalEchoShellAdapter:
         self.free_bytes = snap.free_bytes
         self.resource_source = source
         return snap
+
+    def read_exact_file(self, path: str) -> bytes:
+        """Read one file. Does not clear a safety hold and does not write."""
+        if path != "C:Search":
+            raise AdapterError("identity read admits only C:Search")
+        self._require_contact_admission()
+        if self.controlled_transport is not None:
+            self._transport_transmissions += 1
+            return bytes(self.controlled_transport.get_bytes(path))
+        self._env()
+        import sys
+
+        sys.path.insert(0, str(self.amigent_src))
+        from amigent import safety
+        from amigent.channel import AmigaChannel
+
+        self._refuse_automatic_hold_clearance(safety)
+        ch = AmigaChannel(
+            self.roster, self.port, timeout=60.0, key=self.key, address=self.host
+        )
+        try:
+            ch.connect()
+            peer = b""
+            sock = getattr(ch, "_sock", None)
+            if sock is not None and hasattr(sock, "getpeercert"):
+                peer = sock.getpeercert(binary_form=True) or b""
+            self._assert_connected_peer(peer)
+            data = ch.read_file(path)
+            if not isinstance(data, (bytes, bytearray)):
+                raise AdapterError("C:Search read did not return bytes")
+            return bytes(data)
+        finally:
+            try:
+                ch.close()
+            except Exception:
+                pass
 
     def capture_baseline(self) -> BaselineSnapshot:
         self._require_contact_admission()
@@ -594,15 +694,28 @@ class PhysicalEchoShellAdapter:
         from amigent.amigentd import Amigentd
         from amigent.channel import AmigaChannel
 
-        safety.resume(self.host)
-        time.sleep(0.3)
+        confined = self._confined_application_contact_allowed()
+        if confined:
+            self._refuse_automatic_hold_clearance(safety)
+        else:
+            safety.resume(self.host)
+            time.sleep(0.3)
 
         def channel():
-            safety.resume(self.host)
+            if confined:
+                self._refuse_automatic_hold_clearance(safety)
+            else:
+                safety.resume(self.host)
             ch = AmigaChannel(
                 self.roster, self.port, timeout=60.0, key=self.key, address=self.host
             )
             ch.connect()
+            if confined:
+                peer = b""
+                sock = getattr(ch, "_sock", None)
+                if sock is not None and hasattr(sock, "getpeercert"):
+                    peer = sock.getpeercert(binary_form=True) or b""
+                self._assert_connected_peer(peer)
             return ch
 
         def list_dir(path: str):

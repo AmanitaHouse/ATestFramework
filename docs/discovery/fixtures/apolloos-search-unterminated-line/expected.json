@@ -9,8 +9,14 @@
   "version_string": "$VER: Search 42.4 (6.4.2008)",
   "distributed_binary": {
     "path": "C:Search",
-    "status": "unmeasured",
-    "identity_requirement": "Version output must contain $VER: Search 42.4 (6.4.2008), and the file SHA-256 must be recorded, before this expected result is applied."
+    "status": "measured",
+    "framework_target_id": "apollo-v4-sa-phys-1",
+    "endpoint": "10.20.20.199:6801",
+    "retrieved": "2026-12-14",
+    "byte_length": 8856,
+    "sha256": "71948c64928ff9867a1c612a607464aecd1d39fef907390d3733484b93001eb5",
+    "version_string": "$VER: Search 42.4 (6.4.2008)",
+    "identity_requirement": "The sealed confined_application workload digest must include this SHA-256 before the expected result is applied."
   },
   "case": "unterminated_final_line",
   "command_shape": "Search FROM <file> SEARCH needle",

@@ -13,6 +13,10 @@ from atestframework.adapt.amigent.echo_shell_route_admission import (
     INVOKE_EXECUTE,
     STAGING_DIR,
 )
+from atestframework.adapt.amigent.physical_echo_shell_adapter import (
+    PhysicalEchoShellAdapter,
+)
+from atestframework.adapt.errors import AdapterError
 from atestframework.adapt.amigent.physical_application_lifecycle import (
     PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED,
     ApplicationWorkload,
@@ -20,6 +24,7 @@ from atestframework.adapt.amigent.physical_application_lifecycle import (
     application_workload_digest,
     assess_physical_application_op,
     run_physical_application,
+    read_installed_search_identity,
     seal_physical_application_authorisation,
     search_unterminated_line_workload,
 )
@@ -33,7 +38,10 @@ from atestframework.adapt.amigent.physical_authorisation import (
     seal_admitted_execution_ownership,
 )
 from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
-from atestframework.adapt.amigent.physical_network import tls_fingerprint
+from atestframework.adapt.amigent.physical_network import (
+    assert_connected_peer_certificate,
+    tls_fingerprint,
+)
 from atestframework.adapt.amigent.physical_operator_approval import (
     build_session_approval_proposal,
     persist_session_approval_proposal,
@@ -304,57 +312,141 @@ def test_consumed_approval_cannot_run_again(tmp_path: Path):
     assert second.transmissions == 0
 
 
-def test_live_channel_is_refused_before_helpers(tmp_path: Path, monkeypatch):
+def test_real_adapter_without_a_controlled_transport_stays_closed(tmp_path: Path):
     assert PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED is False
     auth, ownership, binding = _issued(tmp_path)
-    channel = _FakeChannel(binding, _target())
+    adapter = _real_adapter(tmp_path, binding)
     with pytest.raises(PhysicalApplicationBlocked, match="not enabled"):
         run_physical_application(
             authorisation=auth,
             admission_ownership=ownership,
             binding=binding,
-            channel_adapter=channel,
+            channel_adapter=adapter,
+            authorised_tls_pin=PIN_MATERIAL,
         )
-    assert channel.helper_binds == 0
-    assert channel.memory_reads == 0
+    assert adapter.transport_transmissions == 0
 
 
-def test_channel_endpoint_mismatch_is_refused(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(
-        "atestframework.adapt.amigent.physical_application_lifecycle."
-        "PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED",
-        True,
-    )
+def test_channel_endpoint_mismatch_is_refused(tmp_path: Path):
     auth, ownership, binding = _issued(tmp_path)
-    channel = _FakeChannel(binding, _target(), host="192.0.2.99")
+    adapter = _real_adapter(tmp_path, binding, host="192.0.2.99")
     with pytest.raises(PhysicalApplicationBlocked, match="endpoint"):
         run_physical_application(
             authorisation=auth,
             admission_ownership=ownership,
             binding=binding,
-            channel_adapter=channel,
+            channel_adapter=adapter,
+            authorised_tls_pin=PIN_MATERIAL,
         )
-    assert channel.helper_binds == 0
+    assert adapter.transport_transmissions == 0
 
 
-def test_authorised_channel_uses_existing_helpers_and_memory(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(
-        "atestframework.adapt.amigent.physical_application_lifecycle."
-        "PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED",
-        True,
-    )
+def test_peer_mismatch_is_refused_by_the_real_adapter(tmp_path: Path):
     auth, ownership, binding = _issued(tmp_path)
-    channel = _FakeChannel(binding, _target())
+    state = _target()
+    adapter, transport = _real_adapter(
+        tmp_path, binding, state=state, peer=b"other-certificate"
+    )
+    with pytest.raises(PhysicalApplicationBlocked, match="certificate"):
+        run_physical_application(
+            authorisation=auth,
+            admission_ownership=ownership,
+            binding=binding,
+            channel_adapter=adapter,
+            authorised_tls_pin=PIN_MATERIAL,
+        )
+    assert transport.transmissions == 0
+
+
+def test_confined_application_uses_the_real_adapter_admission_path(tmp_path: Path):
+    assert PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED is False
+    auth, ownership, binding = _issued(tmp_path)
+    bare = PhysicalEchoShellAdapter(
+        host="10.20.20.199",
+        port=6801,
+        roster="amiga",
+        key="k",
+        amigent_src=tmp_path,
+        objective_authorised=True,
+    )
+    assert bare.physical_contact_allowed() is False
+    state = _target()
+    adapter, transport = _real_adapter(tmp_path, binding, state=state)
     result = run_physical_application(
         authorisation=auth,
         admission_ownership=ownership,
         binding=binding,
-        channel_adapter=channel,
+        channel_adapter=adapter,
+        authorised_tls_pin=PIN_MATERIAL,
     )
     assert result.functional == "PASS"
     assert result.disposition == TargetDisposition.CLEAN.value
-    assert channel.helper_binds == 1
-    assert channel.memory_reads == 2
+    assert adapter.physical_contact_allowed() is True
+    assert transport.transmissions > 0
+
+
+def test_safety_hold_is_not_cleared(tmp_path: Path):
+    adapter = PhysicalEchoShellAdapter(
+        host="192.0.2.10",
+        port=6801,
+        roster="amiga-test-1",
+        key="k",
+        amigent_src=tmp_path,
+    )
+
+    class _Held:
+        def held(self, _host: str) -> bool:
+            return True
+
+    with pytest.raises(AdapterError, match="automatic clearance"):
+        adapter._refuse_automatic_hold_clearance(_Held())
+
+
+def test_identity_read_uses_the_real_adapter_and_does_not_write(tmp_path: Path):
+    auth, _ownership, binding = _issued(tmp_path)
+    state = _target()
+    adapter, _transport = _real_adapter(tmp_path, binding, state=state)
+    found = read_installed_search_identity(
+        adapter=adapter,
+        authorisation=auth,
+        authorised_tls_pin=PIN_MATERIAL,
+    )
+    assert found["path"] == "C:Search"
+    assert found["sha256"] == hashlib.sha256(APPROVED_BINARY).hexdigest()
+    assert str(found["version_string"]).startswith("$VER: Search 42.4")
+    assert state["puts"] == []
+    assert state["typed"] == []
+    assert PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED is False
+    with pytest.raises(AdapterError, match="only C:Search"):
+        adapter.read_exact_file("C:Sort")
+
+
+def test_connected_peer_certificate_is_the_socket_der():
+    from datetime import datetime, timedelta, timezone
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "peer")])
+    now = datetime.now(timezone.utc)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(now)
+        .not_valid_after(now + timedelta(days=1))
+        .sign(key, hashes.SHA256())
+    )
+    pem = cert.public_bytes(serialization.Encoding.PEM)
+    der = cert.public_bytes(serialization.Encoding.DER)
+    assert_connected_peer_certificate(der, pem)
+    with pytest.raises(PermissionError, match="does not match"):
+        assert_connected_peer_certificate(b"\x30\x03\x01\x01\xff", pem)
 
 
 def test_final_memory_failure_records_recovery(tmp_path: Path):
@@ -425,9 +517,10 @@ class _CountingTransport:
 
 
 class _BoundTransport:
-    def __init__(self, state: dict) -> None:
+    def __init__(self, state: dict, peer: bytes = PIN_MATERIAL) -> None:
         self.state = state
         self.transmissions = 0
+        self.peer = peer
 
     def get_bytes(self, path: str) -> bytes:
         self.transmissions += 1
@@ -440,6 +533,18 @@ class _BoundTransport:
     def read_free_bytes(self) -> int:
         self.transmissions += 1
         return self.state["read_free_bytes"]()
+
+    def read_resources(self, *, scratch_used_bytes: int = 0) -> ResourceSnapshot:
+        self.transmissions += 1
+        return ResourceSnapshot(
+            free_bytes=self.state["read_free_bytes"](),
+            reserve_bytes=0,
+            scratch_used_bytes=scratch_used_bytes,
+            verified=True,
+        )
+
+    def connected_peer_certificate(self) -> bytes:
+        return self.peer
 
     def helpers(self) -> dict:
         return self.state["route_kwargs"]
@@ -572,29 +677,29 @@ def _issued(tmp_path: Path):
     return auth, ownership, binding
 
 
-class _FakeChannel:
-    def __init__(self, binding, state, host: str | None = None) -> None:
-        endpoint = binding.network_endpoint
-        self.host = host or endpoint.rsplit(":", 1)[0]
-        self.port = int(endpoint.rsplit(":", 1)[1])
-        self.tls_peer_identity = binding.tls_peer_identity
-        self.state = state
-        self.helper_binds = 0
-        self.memory_reads = 0
-
-    def _bind_channel_helpers(self) -> dict:
-        self.helper_binds += 1
-        return self.state["route_kwargs"]
-
-    def read_resources(self) -> ResourceSnapshot:
-        self.memory_reads += 1
-        return ResourceSnapshot(
-            free_bytes=self.state["read_free_bytes"](),
-            reserve_bytes=0,
-            scratch_used_bytes=0,
-            volumes={},
-            verified=True,
-        )
+def _real_adapter(
+    tmp_path: Path,
+    binding,
+    *,
+    host: str | None = None,
+    state: dict | None = None,
+    peer: bytes = PIN_MATERIAL,
+):
+    transport = None
+    if state is not None:
+        transport = _BoundTransport(state, peer=peer)
+    endpoint = binding.network_endpoint
+    adapter = PhysicalEchoShellAdapter(
+        host=host or endpoint.rsplit(":", 1)[0],
+        port=int(endpoint.rsplit(":", 1)[1]),
+        roster=binding.amigent_roster_id,
+        key="not-used-by-controlled-transport",
+        amigent_src=tmp_path,
+        controlled_transport=transport,
+    )
+    if state is None:
+        return adapter
+    return adapter, transport
 
 
 def _target(

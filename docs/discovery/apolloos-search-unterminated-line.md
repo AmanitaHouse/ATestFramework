@@ -1,6 +1,6 @@
 # ApolloOS C:Search — unterminated final line
 
-> **Status:** Expected result prepared. Confined physical lifecycle implemented offline. Live contact is not enabled. Not run on ApolloOS.  
+> **Status:** Expected result prepared. Installed `C:Search` identified on 2026-12-14. Search execution is not enabled. Not run on ApolloOS.  
 > **Fixture:** `docs/discovery/fixtures/apolloos-search-unterminated-line/expected.json`  
 > **Implementation:** [`workbench/c/Search.c`](https://github.com/ApolloTeam-dev/ApolloOS/blob/d08427416c7ce7676b06941d3a8994c9d05d69db/workbench/c/Search.c) at commit `d08427416c7ce7676b06941d3a8994c9d05d69db`, blob `e3359ecca093fb4722ad0ef7af1d5ae41a4a6d00`.
 
@@ -28,18 +28,22 @@ A final unterminated line that is longer than the read buffer is a different pat
 
 ## Distributed binary
 
-The repository publishes `Search.c` and does not publish a built `C:Search`. Local A4000 `C:Search` copies are Commodore `search 40.1 (12.4.93)` and are not this command. The installed ApolloOS digest is therefore still unmeasured. Execution requires that SHA-256 to equal the digest sealed in a `confined_application` approval. A matching version string, and a baseline session, do not authorise the run.
+The repository publishes `Search.c` and does not publish a built `C:Search`. Local A4000 `C:Search` copies are Commodore `search 40.1 (12.4.93)`, SHA-256 `b3e70309e954ea4a27d2e83a900bd749e59f3759e4bb1f8cb1e6943646f7bf43`, and are a different command.
+
+On 2026-12-14 one read of exactly `C:Search` was taken from the registered machine `apollo-v4-sa-phys-1` at `10.20.20.199:6801`. The pin fingerprint matched the registration. Disposition was admissible and was not locked. The connected peer certificate matched the authorised pin. No safety hold was cleared. The file is 8,856 bytes, SHA-256 `71948c64928ff9867a1c612a607464aecd1d39fef907390d3733484b93001eb5`, and contains `$VER: Search 42.4 (6.4.2008)`. No guest write and no command were sent. Search itself was not run.
+
+Execution requires that SHA-256 to equal the digest sealed in a `confined_application` approval. A matching version string, and a baseline session, do not authorise the run.
 
 ## Authorisation required before any run
 
-The approved operation is `confined_application`, bound to the workload digest and the registered endpoint. A baseline session cannot run it. The route uses the existing AmiGent channel helpers when live contact is enabled. `PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED` stays false, so that channel is refused and no socket is opened. Final memory measurement and result persistence sit inside the recovery boundary: a failure there is `RECOVERY_REQUIRED`. The 14-byte expectation and the 64-byte reclamation tolerance stay separate.
+The approved operation is `confined_application`, bound to the workload digest and the registered endpoint. A baseline session cannot run it. Non-loopback channel admission accepts that authority only. The connected peer certificate is compared with the authorised pin. A safety hold is not cleared during channel operations. `PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED` stays false, so Search execution still refuses a socket. Final memory measurement and result persistence sit inside the recovery boundary: a failure there is `RECOVERY_REQUIRED`. The 14-byte expectation and the 64-byte reclamation tolerance stay separate.
 
-The remaining operational blocker is the installed digest. The narrow identification is one read-only retrieval of exactly `C:Search` on the registered endpoint, with no write, no Shell and no `amiga_exec`. After that digest is sealed, one `confined_application` authorisation is the Search run.
+The installed digest is recorded above. The remaining authorisation is one `confined_application` approval that seals SHA-256 `71948c64928ff9867a1c612a607464aecd1d39fef907390d3733484b93001eb5`, and an explicit decision to enable live contact for that run.
 
-One physical ApolloOS session, and no other target, once contact is enabled:
+One physical ApolloOS session, and no other target, once that authorisation enables contact:
 
 1. Read `C:Search` only. Stop unless its SHA-256 equals the digest sealed in the issued approval. A matching version string does not authorise the run.
 2. Write the six-byte haystack to a `RAM:` file and run `Search FROM` that file `SEARCH needle`. Compare the captured stdout with the 14-byte fixture and record the command return.
 3. Remove the `RAM:` file.
 
-The disposable AmigaOS 3.1 image must not be used: its `C:Search` is the Commodore command. The current physical route admits confined Echo, so this command needs its own authorisation before any contact. Phase 5 stays closed. No emulator session is part of this preparation.
+The disposable AmigaOS 3.1 image must not be used: its `C:Search` is the Commodore command. Phase 5 stays closed. No emulator session is part of this preparation.
