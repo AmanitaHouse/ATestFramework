@@ -41,6 +41,45 @@ from atestframework.amiga_dos_oracle import (
 from atestframework.model.types import Operation
 
 
+# Read-only C:Search identification. Distinct from execution authority.
+_IDENTITY_READ_PERMIT = object()
+
+
+def production_shell_bindings(helpers: dict) -> dict:
+    """Map the production channel helpers onto the Shell runner's interface.
+
+    Screen control comes from the connected screen object (``ui_tree``,
+    ``type_text``, ``press``), not from a substitute dictionary.
+    """
+    screen = helpers.get("screen") if isinstance(helpers, dict) else None
+    if (
+        screen is None
+        or not callable(getattr(screen, "ui_tree", None))
+        or not callable(getattr(screen, "type_text", None))
+        or not callable(getattr(screen, "press", None))
+    ):
+        raise AdapterError(
+            "shell route requires the production channel helpers, "
+            "including the screen-control connection"
+        )
+    return {
+        "list_dir": helpers["list_dir"],
+        "mkdir": helpers["mkdir"],
+        "put_bytes": helpers["put_bytes"],
+        "delete": helpers["delete"],
+        "read_text": helpers["read_text"],
+        "get_bytes": helpers["get_bytes"],
+        "screen_text": helpers["screen_text"],
+        "ui_tree": screen.ui_tree,
+        "type_text": screen.type_text,
+        "key": screen.press,
+        "menus": getattr(screen, "menus", None),
+        "move": getattr(screen, "move", None),
+        "button": getattr(screen, "button", None),
+        "click": getattr(screen, "click", None),
+    }
+
+
 @dataclass
 class PhysicalEchoShellAdapter:
     """Confined physical Echo behavioural adapter (Shell-route; no general EXEC)."""
@@ -91,12 +130,15 @@ class PhysicalEchoShellAdapter:
     baseline_free_bytes_observed: int | None = None
     final_free_bytes_observed: int | None = None
     tls_peer_identity: str | None = None
-    # Sealed confined_application authority. Non-loopback contact is admitted
-    # only when this is a genuine issued confined_application contract.
+    # Sealed confined_application authority. Non-loopback execution contact
+    # requires a genuine issued approval and active ownership. Cleared when
+    # the session ends. The identity-read permit is not this authority.
     confined_application_authorisation: object | None = None
+    confined_application_ownership: object | None = None
     # PEM bytes of the pin whose fingerprint was issued. Compared with the
     # connected peer certificate, not with an adapter attribute.
     authorised_tls_pin: bytes | None = None
+    _identity_read_permit: object | None = None
     last_run_id: str = ""
     last_session_id: str = ""
     # Disposition root used to discover the active run id at execute/cleanup time.
@@ -138,24 +180,101 @@ class PhysicalEchoShellAdapter:
             return True
         return bool(self.dedicated_framework_shell_only)
 
-    def _confined_application_contact_allowed(self) -> bool:
-        """Non-loopback contact only for a genuine confined_application contract."""
+    def _require_confined_execution_authority(self) -> None:
+        """Issued approval and active ownership. An identity read is not enough."""
         from atestframework.adapt.amigent.physical_authorisation import (
             CONFINED_APPLICATION_OPERATION,
             SessionAuthorisation,
+            require_issued_approval_for_nonfictional,
             requires_issued_approval,
+            verify_admitted_execution_ownership,
         )
 
         auth = self.confined_application_authorisation
         if not isinstance(auth, SessionAuthorisation):
+            raise AdapterError(
+                "confined application contact requires a genuine issued approval "
+                "and active ownership"
+            )
+        if (
+            auth.permitted_operation != CONFINED_APPLICATION_OPERATION
+            or not requires_issued_approval(auth)
+            or not auth.application_workload_digest
+            or auth.fictional
+            or auth.path_verification
+        ):
+            raise AdapterError(
+                "confined application contact requires a genuine issued approval "
+                "and active ownership"
+            )
+        try:
+            require_issued_approval_for_nonfictional(
+                authoritative_root=auth.authoritative_root,
+                authorisation=auth,
+            )
+            verify_admitted_execution_ownership(
+                authorisation=auth,
+                admission_ownership=self.confined_application_ownership,
+            )
+        except PermissionError as exc:
+            raise AdapterError(str(exc)) from exc
+
+    def _confined_application_contact_allowed(self) -> bool:
+        """Non-loopback execution contact only while ownership is active."""
+        try:
+            self._require_confined_execution_authority()
+        except AdapterError:
             return False
-        return bool(
-            auth.permitted_operation == CONFINED_APPLICATION_OPERATION
-            and requires_issued_approval(auth)
-            and auth.application_workload_digest
-            and not auth.fictional
-            and not auth.path_verification
-        )
+        return True
+
+    def grant_confined_application_contact(
+        self,
+        *,
+        authorisation: object,
+        ownership: object,
+        authorised_tls_pin: bytes,
+    ) -> None:
+        """Admit channel contact for one active confined_application session."""
+        self.confined_application_authorisation = authorisation
+        self.confined_application_ownership = ownership
+        self.authorised_tls_pin = authorised_tls_pin
+        self._identity_read_permit = None
+        try:
+            self._require_confined_execution_authority()
+        except Exception:
+            self.revoke_confined_application_authority()
+            raise
+
+    def grant_identity_read(self, authorised_tls_pin: bytes) -> None:
+        """Permit one read of C:Search. Does not admit application execution."""
+        self._identity_read_permit = _IDENTITY_READ_PERMIT
+        self.authorised_tls_pin = authorised_tls_pin
+
+    def revoke_confined_application_authority(self) -> None:
+        """Drop execution and identity-read authority at the end of the session."""
+        self.confined_application_authorisation = None
+        self.confined_application_ownership = None
+        self.authorised_tls_pin = None
+        self._identity_read_permit = None
+
+    def _assert_screen_control_peer(self, screen) -> None:
+        """The screen-control socket must present the authorised peer certificate."""
+        sock = getattr(screen, "_sock", None)
+        try:
+            if sock is None or not hasattr(sock, "getpeercert"):
+                raise AdapterError(
+                    "screen-control connection has no peer certificate"
+                )
+            peer = sock.getpeercert(binary_form=True) or b""
+            self._assert_connected_peer(peer)
+        except Exception:
+            closer = getattr(screen, "close", None)
+            if callable(closer):
+                try:
+                    closer()
+                except Exception:
+                    pass
+            raise
 
     def _assert_connected_peer(self, peer: bytes | None = None) -> None:
         from atestframework.adapt.amigent.physical_network import (
@@ -175,7 +294,7 @@ class PhysicalEchoShellAdapter:
             raise AdapterError(str(exc)) from exc
 
     def _refuse_automatic_hold_clearance(self, safety) -> None:
-        if safety.held(self.host):
+        if safety.held(self.host) or safety.held(self.roster):
             raise AdapterError(
                 "safety hold is set; automatic clearance during channel "
                 "operations is refused"
@@ -191,7 +310,11 @@ class PhysicalEchoShellAdapter:
         if is_loopback_host(self.host):
             self._enforce_loopback_admission(pre_run=pre_run)
             return
-        if self._confined_application_contact_allowed():
+        if (
+            self.confined_application_authorisation is not None
+            or self.confined_application_ownership is not None
+        ):
+            self._require_confined_execution_authority()
             if self.controlled_transport is not None:
                 self._assert_connected_peer()
             return
@@ -320,13 +443,45 @@ class PhysicalEchoShellAdapter:
         return snap
 
     def read_exact_file(self, path: str) -> bytes:
-        """Read one file. Does not clear a safety hold and does not write."""
+        """Read one file. Does not clear a safety hold and does not write.
+
+        This permit does not admit the Shell route or any other path.
+        """
         if path != "C:Search":
             raise AdapterError("identity read admits only C:Search")
-        self._require_contact_admission()
+        if self._identity_read_permit is not _IDENTITY_READ_PERMIT:
+            raise AdapterError("identity read authority is not active")
+        self._assert_connected_peer()
         if self.controlled_transport is not None:
             self._transport_transmissions += 1
             return bytes(self.controlled_transport.get_bytes(path))
+        self._env()
+        import sys
+
+        sys.path.insert(0, str(self.amigent_src))
+        from amigent import safety
+        from amigent.channel import AmigaChannel
+
+        self._refuse_automatic_hold_clearance(safety)
+        ch = AmigaChannel(
+            self.roster, self.port, timeout=60.0, key=self.key, address=self.host
+        )
+        try:
+            ch.connect()
+            peer = b""
+            sock = getattr(ch, "_sock", None)
+            if sock is not None and hasattr(sock, "getpeercert"):
+                peer = sock.getpeercert(binary_form=True) or b""
+            self._assert_connected_peer(peer)
+            data = ch.read_file(path)
+            if not isinstance(data, (bytes, bytearray)):
+                raise AdapterError("C:Search read did not return bytes")
+            return bytes(data)
+        finally:
+            try:
+                ch.close()
+            except Exception:
+                pass
         self._env()
         import sys
 
@@ -684,8 +839,12 @@ class PhysicalEchoShellAdapter:
         # including controlled offline transports that never open sockets.
         self._env()
         if self.controlled_transport is not None:
+            helpers = self.controlled_transport.helpers()
+            if self._confined_application_contact_allowed():
+                screen = helpers.get("screen") if isinstance(helpers, dict) else None
+                self._assert_screen_control_peer(screen)
             self._transport_transmissions += 1
-            return self.controlled_transport.helpers()
+            return helpers
         self._transport_transmissions += 1
         import sys
 
@@ -781,7 +940,13 @@ class PhysicalEchoShellAdapter:
 
         screen = Amigentd(self.roster, self.port, timeout=60, key=self.key)
         try:
+            if confined:
+                self._refuse_automatic_hold_clearance(safety)
             screen.connect()
+            if confined:
+                self._assert_screen_control_peer(screen)
+        except AdapterError:
+            raise
         except Exception as exc:  # noqa: BLE001
             raise CommunicationsError(str(exc)) from exc
 

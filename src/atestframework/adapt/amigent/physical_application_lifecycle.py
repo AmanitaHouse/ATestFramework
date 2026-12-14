@@ -320,9 +320,9 @@ def read_installed_search_identity(
     authorisation: SessionAuthorisation,
     authorised_tls_pin: bytes,
 ) -> dict[str, str | int]:
-    """Read exactly ``C:Search``. No write, no command, and no safety-hold clearance.
+    """Read exactly ``C:Search``. No write, no command, and no execution authority.
 
-    Search execution stays behind ``PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED``.
+    The identity permit is revoked before return. It does not admit the Shell route.
     """
     if not isinstance(authorisation, SessionAuthorisation):
         raise PhysicalApplicationBlocked("a caller-supplied session id is not authority")
@@ -332,9 +332,15 @@ def read_installed_search_identity(
         )
     pin = _require_authorised_pin(authorisation, authorised_tls_pin)
     _require_channel_endpoint(authorisation, adapter)
-    adapter.confined_application_authorisation = authorisation
-    adapter.authorised_tls_pin = pin
-    data = adapter.read_exact_file("C:Search")
+    adapter.grant_identity_read(pin)
+    try:
+        if adapter.physical_contact_allowed():
+            raise PhysicalApplicationBlocked(
+                "identity read conferred application execution authority"
+            )
+        data = adapter.read_exact_file("C:Search")
+    finally:
+        adapter.revoke_confined_application_authority()
     if not isinstance(data, (bytes, bytearray)):
         raise PhysicalApplicationBlocked("C:Search read did not return bytes")
     raw = bytes(data)
@@ -361,13 +367,13 @@ def run_physical_application(
     transport=None,
     channel_adapter=None,
     authorised_tls_pin: bytes | None = None,
+    enable_live_contact: bool = False,
 ) -> PhysicalApplicationResult:
     """Run Search after a confined_application approval on the authorised endpoint.
 
-    A baseline session is not authority. A real socket stays disabled until
-    ``PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED``. A controlled transport on
-    the real adapter exercises admission, including the connected peer
-    certificate, while that flag stays false.
+    A baseline session is not authority. A real socket opens only when
+    ``enable_live_contact`` is set for this call. Issued approval and active
+    ownership are required, and that authority is revoked when the call ends.
     """
     if not isinstance(authorisation, SessionAuthorisation):
         raise PhysicalApplicationBlocked("a caller-supplied session id is not authority")
@@ -385,22 +391,6 @@ def run_physical_application(
         raise PhysicalApplicationBlocked(
             "pass either the physical channel or a controlled transport"
         )
-    if channel_adapter is not None:
-        pin = _require_authorised_pin(authorisation, authorised_tls_pin)
-        _require_channel_endpoint(authorisation, channel_adapter)
-        channel_adapter.confined_application_authorisation = authorisation
-        channel_adapter.authorised_tls_pin = pin
-        if getattr(channel_adapter, "controlled_transport", None) is not None:
-            try:
-                channel_adapter._require_contact_admission()
-            except Exception as exc:
-                raise PhysicalApplicationBlocked(str(exc)) from exc
-        elif not PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED:
-            raise PhysicalApplicationBlocked(
-                "live physical application contact is not enabled"
-            )
-    elif transport is None:
-        raise PhysicalApplicationBlocked("no application transport")
     if not requires_issued_approval(authorisation) or not authorisation.application_workload_digest:
         raise PhysicalApplicationBlocked(
             "fictional, simulated or unsealed authority is not sufficient"
@@ -413,14 +403,34 @@ def run_physical_application(
         authorisation=authorisation,
         admission_ownership=admission_ownership,
     )
-    mark_provider_launch_consumed(
-        claim_path=admission_ownership.claim_path,
-        authorisation=authorisation,
-        run_id=admission_ownership.run_id,
-        approval=approval,
-    )
     if channel_adapter is not None:
-        transport = _channel_transport(channel_adapter)
+        pin = _require_authorised_pin(authorisation, authorised_tls_pin)
+        _require_channel_endpoint(authorisation, channel_adapter)
+        channel_adapter.grant_confined_application_contact(
+            authorisation=authorisation,
+            ownership=admission_ownership,
+            authorised_tls_pin=pin,
+        )
+    if channel_adapter is not None:
+        try:
+            if getattr(channel_adapter, "controlled_transport", None) is not None:
+                try:
+                    channel_adapter._require_contact_admission()
+                    preview = channel_adapter.controlled_transport.helpers()
+                    channel_adapter._assert_screen_control_peer(preview.get("screen"))
+                except PhysicalApplicationBlocked:
+                    raise
+                except Exception as exc:
+                    raise PhysicalApplicationBlocked(str(exc)) from exc
+            elif not enable_live_contact or not PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED:
+                raise PhysicalApplicationBlocked(
+                    "live physical application contact is not enabled"
+                )
+        except Exception:
+            channel_adapter.revoke_confined_application_authority()
+            raise
+    elif transport is None:
+        raise PhysicalApplicationBlocked("no application transport")
     store = DispositionStore(authorisation.authoritative_root)
     target_id = authorisation.framework_target_id
     run_id = admission_ownership.run_id
@@ -436,6 +446,14 @@ def run_physical_application(
         )
 
     try:
+        mark_provider_launch_consumed(
+            claim_path=admission_ownership.claim_path,
+            authorisation=authorisation,
+            run_id=admission_ownership.run_id,
+            approval=approval,
+        )
+        if channel_adapter is not None:
+            transport = _channel_transport(channel_adapter)
         identity = bytes(transport.get_bytes("C:Search"))
         digest = hashlib.sha256(identity).hexdigest()
         workload = search_unterminated_line_workload(identity_sha256=digest)
@@ -477,7 +495,14 @@ def run_physical_application(
         from atestframework.adapt.amigent.echo_shell_route_runner import (
             run_echo_shell_route,
         )
+        from atestframework.adapt.amigent.physical_echo_shell_adapter import (
+            production_shell_bindings,
+        )
 
+        pace = transport
+        if channel_adapter is not None:
+            pace = getattr(channel_adapter, "controlled_transport", None) or transport
+        poll = float(getattr(pace, "poll_seconds", 60.0) or 60.0)
         route = run_echo_shell_route(
             command=workload.command,
             dedicated_framework_shell_only=True,
@@ -485,7 +510,8 @@ def run_physical_application(
             sealed_application=SEALED_APPLICATION_ROUTE,
             prepare_owned_files=prepare_owned_files,
             owned_file_paths=(workload.fixture_path,),
-            **transport.helpers(),
+            poll_seconds=poll,
+            **production_shell_bindings(transport.helpers()),
         )
         stdout = route.stdout_bytes
         matches = stdout == workload.expected_stdout
@@ -584,3 +610,6 @@ def run_physical_application(
             reason=f"application route raised {type(exc).__name__}",
         )
         raise
+    finally:
+        if channel_adapter is not None:
+            channel_adapter.revoke_confined_application_authority()

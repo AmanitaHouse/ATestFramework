@@ -358,6 +358,40 @@ def test_peer_mismatch_is_refused_by_the_real_adapter(tmp_path: Path):
     assert transport.transmissions == 0
 
 
+def test_screen_peer_mismatch_is_refused_before_the_shell(tmp_path: Path):
+    auth, ownership, binding = _issued(tmp_path)
+    state = _target()
+    adapter, transport = _real_adapter(tmp_path, binding, state=state)
+    state["screen_peer"] = b"other-certificate"
+    with pytest.raises(PhysicalApplicationBlocked, match="certificate"):
+        run_physical_application(
+            authorisation=auth,
+            admission_ownership=ownership,
+            binding=binding,
+            channel_adapter=adapter,
+            authorised_tls_pin=PIN_MATERIAL,
+        )
+    assert transport.transmissions == 0
+    assert state["typed"] == []
+    assert adapter.physical_contact_allowed() is False
+
+
+def test_execution_contact_follows_active_ownership(tmp_path: Path):
+    auth, ownership, binding = _issued(tmp_path)
+    adapter = _real_adapter(tmp_path, binding)
+    adapter.confined_application_authorisation = auth
+    assert adapter.physical_contact_allowed() is False
+    adapter.grant_confined_application_contact(
+        authorisation=auth,
+        ownership=ownership,
+        authorised_tls_pin=PIN_MATERIAL,
+    )
+    assert adapter.physical_contact_allowed() is True
+    adapter.revoke_confined_application_authority()
+    assert adapter.physical_contact_allowed() is False
+    assert adapter.confined_application_ownership is None
+
+
 def test_confined_application_uses_the_real_adapter_admission_path(tmp_path: Path):
     assert PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED is False
     auth, ownership, binding = _issued(tmp_path)
@@ -381,7 +415,9 @@ def test_confined_application_uses_the_real_adapter_admission_path(tmp_path: Pat
     )
     assert result.functional == "PASS"
     assert result.disposition == TargetDisposition.CLEAN.value
-    assert adapter.physical_contact_allowed() is True
+    assert adapter.physical_contact_allowed() is False
+    assert adapter.confined_application_authorisation is None
+    assert state["typed"]
     assert transport.transmissions > 0
 
 
@@ -416,9 +452,13 @@ def test_identity_read_uses_the_real_adapter_and_does_not_write(tmp_path: Path):
     assert str(found["version_string"]).startswith("$VER: Search 42.4")
     assert state["puts"] == []
     assert state["typed"] == []
+    assert adapter.physical_contact_allowed() is False
+    assert adapter.confined_application_authorisation is None
     assert PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED is False
     with pytest.raises(AdapterError, match="only C:Search"):
         adapter.read_exact_file("C:Sort")
+    with pytest.raises(AdapterError, match="identity read authority"):
+        adapter.read_exact_file("C:Search")
 
 
 def test_connected_peer_certificate_is_the_socket_der():
@@ -521,6 +561,8 @@ class _BoundTransport:
         self.state = state
         self.transmissions = 0
         self.peer = peer
+        self.poll_seconds = 3.0
+        state["peer"] = peer
 
     def get_bytes(self, path: str) -> bytes:
         self.transmissions += 1
@@ -799,6 +841,26 @@ def _target(
         data = state["files"][path]
         return data if isinstance(data, bytes) else data.encode("iso-8859-1")
 
+    class _Sock:
+        def getpeercert(self, binary_form: bool = False):
+            if not binary_form:
+                return {}
+            return state.get("screen_peer", state.get("peer", PIN_MATERIAL))
+
+    class _Screen:
+        def __init__(self) -> None:
+            self._sock = _Sock()
+            self.ui_tree = ui_tree
+            self.type_text = type_text
+            self.press = key
+            self.menus = lambda: []
+            self.move = lambda *a, **k: None
+            self.button = lambda *a, **k: None
+            self.click = lambda *a, **k: None
+
+        def close(self) -> None:
+            return None
+
     def read_free_bytes() -> int:
         state["reads"] += 1
         if state["reads"] == 1:
@@ -813,13 +875,9 @@ def _target(
         "mkdir": mkdir,
         "put_bytes": put_bytes,
         "delete": delete,
-        "ui_tree": ui_tree,
-        "screen_text": screen_text,
-        "type_text": type_text,
-        "key": key,
         "read_text": read_text,
         "get_bytes": get_bytes,
-        "click": lambda *a, **k: None,
-        "poll_seconds": 3.0,
+        "screen_text": screen_text,
+        "screen": _Screen(),
     }
     return state
