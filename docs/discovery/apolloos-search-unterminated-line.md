@@ -1,6 +1,6 @@
 # ApolloOS C:Search — unterminated final line
 
-> **Status:** Expected result prepared. Installed `C:Search` identified on 2026-12-14. Two automated sessions on that date stopped before the command. Run `97221795-e07f-4a32-a334-7f0871c86a53` is preserved as `RECOVERY_REQUIRED`. Reclamation for that run is unmeasured. Target `apollo-v4-sa-phys-1` is `CLEAN` after the established recovery procedure. No automated Search acceptance is recorded. Phase 5 stays closed.  
+> **Status:** Expected result prepared. Installed `C:Search` identified on 2026-12-14. Three automated sessions on that date stopped before the command. Run `05e30618-357d-46d6-bb59-b3b8de2f5442` is preserved as `RECOVERY_REQUIRED`. The target is `RECOVERY_REQUIRED`. The manual operator Search sequence is withdrawn. Phase 5 stays closed.  
 > **Fixture:** `docs/discovery/fixtures/apolloos-search-unterminated-line/expected.json`  
 > **Implementation:** [`workbench/c/Search.c`](https://github.com/ApolloTeam-dev/ApolloOS/blob/d08427416c7ce7676b06941d3a8994c9d05d69db/workbench/c/Search.c) at commit `d08427416c7ce7676b06941d3a8994c9d05d69db`, blob `e3359ecca093fb4722ad0ef7af1d5ae41a4a6d00`.
 
@@ -56,30 +56,9 @@ A second automated session, run `97221795-e07f-4a32-a334-7f0871c86a53`, approval
 
 The established recovery procedure then used one sysinfo on `10.20.20.199:6801`. The pin fingerprint matched and the connected peer certificate matched. `chip_free=12036376`, `fast_free=959682416`, `total_free=971718792`, reserve `1048576`. Evidence `apollo-v4-sa-phys-1-caf2b39b.json`. Operator confirmation was recorded and `clear_taint` ran. The target disposition is `CLEAN`. Both failed run results stay intact. `clear_taint` resets `recovery_verified` and `operator_confirmed` on the target record after a successful clear. No guest write was sent. The difference from the post-reboot free-memory figure is not a Search reclamation measurement.
 
-## Operator-executed application evidence
+The request that the operator type the Search fixture, command, check and cleanup in `ATEST-FW` is withdrawn. Fixture preparation, execution, output comparison and cleanup stay with the automated lifecycle.
 
-The following sequence is for the operator to type in the resident `ATEST-FW` Shell. It is operator-executed application evidence. It is not automated framework acceptance, and it does not authorise another framework session.
-
-The prompt must be empty before the first command. If `RAM:atest-apollo-behav` already exists, stop and report that. Do not delete a drawer this sequence did not create. Do not type `EndShell`.
-
-```text
-MakeDir RAM:atest-apollo-behav
-Echo >RAM:atest-apollo-behav/hay.txt NOLINE needle
-C:Search FROM RAM:atest-apollo-behav/hay.txt SEARCH needle >RAM:atest-apollo-behav/out.txt
-IF WARN
-Echo "classification 10"
-ELSE
-Echo "classification 0"
-ENDIF
-List RAM:atest-apollo-behav/hay.txt
-List RAM:atest-apollo-behav/out.txt
-Type RAM:atest-apollo-behav/out.txt
-Delete RAM:atest-apollo-behav/out.txt
-Delete RAM:atest-apollo-behav/hay.txt
-Delete RAM:atest-apollo-behav
-```
-
-`hay.txt` is the six bytes `needle` and must list as 6 bytes. `out.txt` must list as 14 bytes. `Type` must show five spaces, `1`, one space, and `needle`. The `IF WARN` lines print `classification 0` or `classification 10`. That word is the classification. It is not a numeric `$RC`. Report those three observations. Leave `ATEST-FW` resident.
+A third automated session, run `05e30618-357d-46d6-bb59-b3b8de2f5442`, approval `auth-csearch-20261214c`, then stopped before transmission. AmiGent reported `AMIGENT_TESTING_ERR=not_attempted` and `[SSL: RECORD_LAYER_FAILURE] record layer failure (_ssl.c:1029)` for `amiga-38581fb312185f6b85f1ab249458af36:6801`. No safety hold was cleared and the session was not repeated. The authoritative result is functional `FAIL`, route `UNHANDLED`, cleanup `CLEANUP_FAILED`, disposition `RECOVERY_REQUIRED`, `blocked_reason` `AmigaError`, `identity_sha256` empty. No screen image was saved. Search was not executed. The target disposition is `RECOVERY_REQUIRED`, taint run `05e30618-357d-46d6-bb59-b3b8de2f5442`. This is the same record-layer failure previously cleared only after a controlled reboot. The host cannot restart the daemon while the handshake fails, and `amiga_restart` stays refused under `AMIGENT_TESTING`.
 
 The prepared automated case below is not an authorisation to contact the machine:
 
