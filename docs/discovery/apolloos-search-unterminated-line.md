@@ -46,9 +46,11 @@ Recovery follows the real-target procedure in [`docs/user/troubleshooting.md`](.
 
 The last retained record that the dedicated `ATEST-FW` Shell was present is the expansion campaign at `2026-12-05T09:59:33Z` (`shell_residency.present` true, left resident). The only retained physical screenshots are from `2026-12-05T03:42Z` to `2026-12-05T03:47Z`. The shell window in those pictures is titled `ApolloOS Shell`. They are not from the failed session, and they do not show `ATEST-FW`. Nothing retained shows that dedicated Shell still present immediately before the 2026-12-14 failure.
 
-The operator's console report on 2026-12-14 is: Workbench appears responsive; `ATEST-FW` is not visible; `RAM:atest-apollo-behav` is absent. That absence matches this run, which did not write the path. The observations are recorded and `recovery_verified` stays false. `comms_clear`, free memory and reserve were not remeasured, and the resident Shell was not seen quiescent, so `record_operator_confirmation` and `clear_taint` have not been called. Live contact stays disabled.
+The operator's console report on 2026-12-14 is: Workbench appears responsive; `ATEST-FW` is not visible; `RAM:atest-apollo-behav` is absent. That absence matches this run, which did not write the path. `ATEST-FW` is not a condition of recovery.
 
-Readiness for another Search test is a separate question. It stays blocked while `ATEST-FW` is not visible. This recovery does not create a Shell.
+One recovery-only sysinfo then used a single command channel to `10.20.20.199:6801`, with the explicit address and the registered pin. The pin fingerprint matched. The connection failed before transmission with an SSL record layer failure, and the peer certificate was not read. There was no resume and no second attempt. Memory, reserve and communications status were not established. `recovery_verified` and `operator_confirmed` stay false, and `clear_taint` has not been called. Run `b08f1340-a363-4596-b058-c82121777c8d` stays intact. The Shell was not observed, because that read follows verified recovery. Search execution stays disabled.
+
+A later physical application test captures the initial screen with the existing screen capture and verifies the dedicated `ATEST-FW` Shell before it stages fixtures.
 
 The prepared case below waits until that clearance and a new authorisation. It is not an authorisation to contact the machine:
 

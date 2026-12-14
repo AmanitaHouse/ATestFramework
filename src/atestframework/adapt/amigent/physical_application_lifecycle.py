@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from pathlib import Path
 
 from atestframework.adapt.amigent.echo_shell_route_admission import (
     RC_PATH,
@@ -265,6 +266,29 @@ def _persist(
         raise
 
 
+def _capture_initial_screen(screen, directory: Path) -> Path | None:
+    """Save the front screen with the existing AmiGent capture, before staging.
+
+    A controlled transport without ``screens`` and ``capture_screen`` records
+    nothing. The capture reads the bitmap; it does not open a Shell.
+    """
+    screens = getattr(screen, "screens", None)
+    capture = getattr(screen, "capture_screen", None)
+    if not callable(screens) or not callable(capture):
+        return None
+    listed = list(screens())
+    chosen = next((row for row in listed if row.get("display")), None)
+    if chosen is None and listed:
+        chosen = listed[0]
+    if not isinstance(chosen, dict):
+        raise PhysicalApplicationBlocked("initial screen capture found no screen")
+    image = capture(chosen)
+    directory.mkdir(parents=True, exist_ok=True)
+    dest = directory / "initial-screen.png"
+    image.save(dest)
+    return dest
+
+
 def _channel_transport(adapter):
     """Existing AmiGent channel helpers. Contact happens only when this is called."""
     helpers = adapter._bind_channel_helpers()
@@ -481,6 +505,65 @@ def run_physical_application(
                 )
             )
         baseline = int(transport.read_free_bytes())
+        screen = transport.helpers()["screen"]
+        _capture_initial_screen(screen, store.runs / run_id)
+        from atestframework.adapt.amigent.echo_shell_route_runner import (
+            EchoShellRouteHalt,
+            _find_dedicated_framework_shell,
+        )
+
+        try:
+            dedicated = _find_dedicated_framework_shell(screen.ui_tree())
+        except EchoShellRouteHalt as halt:
+            return _persist(
+                store,
+                target_id=target_id,
+                run_id=run_id,
+                result=PhysicalApplicationResult(
+                    functional="FAIL",
+                    cleanup="CLEANUP_FAILED",
+                    tainted=True,
+                    stdout_matches=False,
+                    return_code_capture="",
+                    if_warn=None,
+                    recorded_classification=None,
+                    identity_sha256=digest,
+                    version_matched=True,
+                    reclamation_shortfall_bytes=None,
+                    tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+                    route_outcome=halt.outcome,
+                    disposition=TargetDisposition.RECOVERY_REQUIRED.value,
+                    blocked_reason=halt.reason,
+                ),
+                hold=TargetDisposition.RECOVERY_REQUIRED,
+                reason=halt.reason,
+            )
+        if dedicated is None:
+            return _persist(
+                store,
+                target_id=target_id,
+                run_id=run_id,
+                result=PhysicalApplicationResult(
+                    functional="FAIL",
+                    cleanup="CLEANUP_FAILED",
+                    tainted=True,
+                    stdout_matches=False,
+                    return_code_capture="",
+                    if_warn=None,
+                    recorded_classification=None,
+                    identity_sha256=digest,
+                    version_matched=True,
+                    reclamation_shortfall_bytes=None,
+                    tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+                    route_outcome="ADMISSION_REFUSED",
+                    disposition=TargetDisposition.RECOVERY_REQUIRED.value,
+                    blocked_reason=(
+                        "dedicated ATEST-FW Shell absent; refusing to stage"
+                    ),
+                ),
+                hold=TargetDisposition.RECOVERY_REQUIRED,
+                reason="dedicated ATEST-FW Shell absent; refusing to stage",
+            )
 
         def prepare_owned_files() -> None:
             transport.put_bytes(workload.fixture_bytes, workload.fixture_path)

@@ -230,6 +230,9 @@ def test_search_controlled_transport_matches_the_fixture(tmp_path: Path):
     assert INVOKE_EXECUTE in typed
     assert workload.fixture_path not in state["files"]
     assert "IF WARN" in state["script"]
+    assert state["captured"]["handle"] == 1
+    image = next((tmp_path / "runs").rglob("initial-screen.png"))
+    assert image.read_bytes().startswith(b"\x89PNG")
     store = DispositionStore(tmp_path)
     assert store.load_target(auth.framework_target_id).disposition == TargetDisposition.CLEAN
 
@@ -265,6 +268,8 @@ def test_absent_dedicated_shell_requires_recovery(tmp_path: Path):
     assert result.route_outcome == "ADMISSION_REFUSED"
     assert result.functional == "FAIL"
     assert result.disposition == TargetDisposition.RECOVERY_REQUIRED.value
+    assert state["puts"] == []
+    assert state["captured"]["handle"] == 1
     store = DispositionStore(tmp_path)
     held = store.load_target(auth.framework_target_id)
     assert held.disposition == TargetDisposition.RECOVERY_REQUIRED
@@ -855,6 +860,20 @@ def _target(
             self.move = lambda *a, **k: None
             self.button = lambda *a, **k: None
             self.click = lambda *a, **k: None
+
+        def screens(self):
+            return [{"display": True, "width": 4, "height": 4, "handle": 1, "front": True}]
+
+        def capture_screen(self, screen: dict):
+            state["captured"] = dict(screen)
+
+            class _Image:
+                def save(self, path) -> None:
+                    from pathlib import Path
+
+                    Path(path).write_bytes(b"\x89PNG\r\n")
+
+            return _Image()
 
         def close(self) -> None:
             return None
