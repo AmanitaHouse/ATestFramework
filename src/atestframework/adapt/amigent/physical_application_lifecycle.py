@@ -267,26 +267,55 @@ def _persist(
 
 
 def _capture_initial_screen(screen, directory: Path) -> Path | None:
-    """Save the front screen with the existing AmiGent capture, before staging.
+    """Save a screen bitmap as supplementary evidence.
 
-    A controlled transport without ``screens`` and ``capture_screen`` records
-    nothing. The capture reads the bitmap; it does not open a Shell.
+    Shell identity and an idle command line are established separately. A
+    capture failure, or a transport without ``screens`` and ``capture_screen``,
+    does not decide the run. The capture reads a bitmap; it does not open a
+    Shell and it does not call AmiGent setup.
     """
+    directory.mkdir(parents=True, exist_ok=True)
+    note = directory / "initial-screen-capture.json"
     screens = getattr(screen, "screens", None)
     capture = getattr(screen, "capture_screen", None)
+
+    def record(captured: bool, error: str, path: Path | None) -> Path | None:
+        atomic_write_json(
+            note,
+            {"role": "supplementary", "captured": captured, "error": error},
+        )
+        return path
+
     if not callable(screens) or not callable(capture):
-        return None
-    listed = list(screens())
-    chosen = next((row for row in listed if row.get("display")), None)
-    if chosen is None and listed:
-        chosen = listed[0]
-    if not isinstance(chosen, dict):
-        raise PhysicalApplicationBlocked("initial screen capture found no screen")
-    image = capture(chosen)
-    directory.mkdir(parents=True, exist_ok=True)
-    dest = directory / "initial-screen.png"
-    image.save(dest)
-    return dest
+        return record(False, "", None)
+    try:
+        listed = list(screens())
+        chosen = next((row for row in listed if row.get("display")), None)
+        if chosen is None and listed:
+            chosen = listed[0]
+        if not isinstance(chosen, dict):
+            return record(False, "initial screen capture found no screen", None)
+        image = capture(chosen)
+        dest = directory / "initial-screen.png"
+        image.save(dest)
+    except Exception as exc:
+        return record(False, f"{type(exc).__name__}: {exc}", None)
+    return record(True, "", dest)
+
+
+def _shell_command_line_is_idle(screen_text) -> bool:
+    """True when the dedicated Shell prompt has no pending command."""
+    from atestframework.adapt.amigent.shell_command_delivery import (
+        is_command_line_empty,
+    )
+
+    if not callable(screen_text):
+        return False
+    try:
+        text = screen_text()
+    except Exception:
+        return False
+    return is_command_line_empty(str(text))
 
 
 def _channel_transport(adapter):
@@ -563,6 +592,32 @@ def run_physical_application(
                 ),
                 hold=TargetDisposition.RECOVERY_REQUIRED,
                 reason="dedicated ATEST-FW Shell absent; refusing to stage",
+            )
+        if not _shell_command_line_is_idle(transport.helpers().get("screen_text")):
+            return _persist(
+                store,
+                target_id=target_id,
+                run_id=run_id,
+                result=PhysicalApplicationResult(
+                    functional="FAIL",
+                    cleanup="CLEANUP_FAILED",
+                    tainted=True,
+                    stdout_matches=False,
+                    return_code_capture="",
+                    if_warn=None,
+                    recorded_classification=None,
+                    identity_sha256=digest,
+                    version_matched=True,
+                    reclamation_shortfall_bytes=None,
+                    tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+                    route_outcome="ADMISSION_REFUSED",
+                    disposition=TargetDisposition.RECOVERY_REQUIRED.value,
+                    blocked_reason=(
+                        "dedicated ATEST-FW Shell is not quiescent; refusing to stage"
+                    ),
+                ),
+                hold=TargetDisposition.RECOVERY_REQUIRED,
+                reason="dedicated ATEST-FW Shell is not quiescent; refusing to stage",
             )
 
         def prepare_owned_files() -> None:

@@ -275,6 +275,63 @@ def test_absent_dedicated_shell_requires_recovery(tmp_path: Path):
     assert held.disposition == TargetDisposition.RECOVERY_REQUIRED
 
 
+def test_failed_screen_capture_is_supplementary_when_shell_is_idle(tmp_path: Path):
+    auth, ownership, binding = _issued(tmp_path)
+    state = _target()
+    state["capture_raises"] = True
+    result = run_physical_application(
+        authorisation=auth,
+        admission_ownership=ownership,
+        binding=binding,
+        transport=_BoundTransport(state),
+    )
+    assert result.functional == "PASS"
+    assert result.disposition == TargetDisposition.CLEAN.value
+    assert state["puts"]
+    note = json.loads(
+        next((tmp_path / "runs").rglob("initial-screen-capture.json")).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert note["role"] == "supplementary"
+    assert note["captured"] is False
+    assert "front screen" in note["error"]
+    assert list((tmp_path / "runs").rglob("initial-screen.png")) == []
+
+
+def test_failed_screen_capture_still_refuses_an_absent_shell(tmp_path: Path):
+    auth, ownership, binding = _issued(tmp_path)
+    state = _target(shell=False)
+    state["capture_raises"] = True
+    result = run_physical_application(
+        authorisation=auth,
+        admission_ownership=ownership,
+        binding=binding,
+        transport=_BoundTransport(state),
+    )
+    assert result.route_outcome == "ADMISSION_REFUSED"
+    assert result.functional == "FAIL"
+    assert state["puts"] == []
+    assert "absent" in result.blocked_reason
+
+
+def test_pending_command_refuses_staging_without_a_screenshot(tmp_path: Path):
+    auth, ownership, binding = _issued(tmp_path)
+    state = _target()
+    state["lines"][-1] = "  (4,30) 3.Ram Disk:> leftover"
+    state["capture_raises"] = True
+    result = run_physical_application(
+        authorisation=auth,
+        admission_ownership=ownership,
+        binding=binding,
+        transport=_BoundTransport(state),
+    )
+    assert result.route_outcome == "ADMISSION_REFUSED"
+    assert result.functional == "FAIL"
+    assert state["puts"] == []
+    assert "not quiescent" in result.blocked_reason
+
+
 def test_transport_exception_holds_recovery_required(tmp_path: Path):
     auth, ownership, binding = _issued(tmp_path)
     transport = _CountingTransport()
@@ -865,6 +922,10 @@ def _target(
             return [{"display": True, "width": 4, "height": 4, "handle": 1, "front": True}]
 
         def capture_screen(self, screen: dict):
+            if state.get("capture_raises"):
+                raise RuntimeError(
+                    "amigentd on the Amiga can only picture the front screen"
+                )
             state["captured"] = dict(screen)
 
             class _Image:

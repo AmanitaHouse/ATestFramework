@@ -1,6 +1,6 @@
 # ApolloOS C:Search — unterminated final line
 
-> **Status:** Expected result prepared. Installed `C:Search` identified on 2026-12-14. One Search session on that date stopped during baseline memory measurement. The command was not run. Target `apollo-v4-sa-phys-1` is `RECOVERY_REQUIRED`.  
+> **Status:** Expected result prepared. Installed `C:Search` identified on 2026-12-14. Two automated sessions on that date stopped before the command. Run `97221795-e07f-4a32-a334-7f0871c86a53` is preserved as `RECOVERY_REQUIRED`. Reclamation for that run is unmeasured. Target `apollo-v4-sa-phys-1` is `CLEAN` after the established recovery procedure. No automated Search acceptance is recorded. Phase 5 stays closed.  
 > **Fixture:** `docs/discovery/fixtures/apolloos-search-unterminated-line/expected.json`  
 > **Implementation:** [`workbench/c/Search.c`](https://github.com/ApolloTeam-dev/ApolloOS/blob/d08427416c7ce7676b06941d3a8994c9d05d69db/workbench/c/Search.c) at commit `d08427416c7ce7676b06941d3a8994c9d05d69db`, blob `e3359ecca093fb4722ad0ef7af1d5ae41a4a6d00`.
 
@@ -50,9 +50,38 @@ The operator's console report on 2026-12-14 is: Workbench appears responsive; `A
 
 One recovery-only sysinfo then used a single command channel to `10.20.20.199:6801`, with the explicit address and the registered pin. The pin fingerprint matched. The connection failed before transmission with an SSL record layer failure, and the peer certificate was not read. There was no resume and no second attempt. Memory, reserve and communications status were not established. `recovery_verified` and `operator_confirmed` stay false, and `clear_taint` has not been called. Run `b08f1340-a363-4596-b058-c82121777c8d` stays intact. The Shell was not observed, because that read follows verified recovery. Search execution stays disabled.
 
-A later physical application test captures the initial screen with the existing screen capture and verifies the dedicated `ATEST-FW` Shell before it stages fixtures.
+A later physical application test treats the initial screen bitmap as supplementary evidence. Staging still requires the dedicated `ATEST-FW` Shell to be present and its command line to be idle. Those two facts are read from the window list and the Shell text. A capture failure does not decide the run when both are established, and it does not authorise an AmiGent change.
 
-The prepared case below waits until that clearance and a new authorisation. It is not an authorisation to contact the machine:
+A second automated session, run `97221795-e07f-4a32-a334-7f0871c86a53`, approval `auth-csearch-20261214b`, reached screen capture only after the retrieved `C:Search` bytes matched the sealed digest `71948c64928ff9867a1c612a607464aecd1d39fef907390d3733484b93001eb5`. Capture then raised `AmigentdError`: amigentd can picture only the front screen. The authoritative `result.json` stays as recorded: functional `FAIL`, route `UNHANDLED`, cleanup `CLEANUP_FAILED`, disposition `RECOVERY_REQUIRED`, `blocked_reason` `AmigentdError`, `identity_sha256` empty. Reclamation is unmeasured. The sealed digest is retained beside that result as supplementary evidence, not as a replacement of the result. The command was not executed, no fixture was staged, and `ATEST-FW` was not closed. There was no retry.
+
+The established recovery procedure then used one sysinfo on `10.20.20.199:6801`. The pin fingerprint matched and the connected peer certificate matched. `chip_free=12036376`, `fast_free=959682416`, `total_free=971718792`, reserve `1048576`. Evidence `apollo-v4-sa-phys-1-caf2b39b.json`. Operator confirmation was recorded and `clear_taint` ran. The target disposition is `CLEAN`. Both failed run results stay intact. `clear_taint` resets `recovery_verified` and `operator_confirmed` on the target record after a successful clear. No guest write was sent. The difference from the post-reboot free-memory figure is not a Search reclamation measurement.
+
+## Operator-executed application evidence
+
+The following sequence is for the operator to type in the resident `ATEST-FW` Shell. It is operator-executed application evidence. It is not automated framework acceptance, and it does not authorise another framework session.
+
+The prompt must be empty before the first command. If `RAM:atest-apollo-behav` already exists, stop and report that. Do not delete a drawer this sequence did not create. Do not type `EndShell`.
+
+```text
+MakeDir RAM:atest-apollo-behav
+Echo >RAM:atest-apollo-behav/hay.txt NOLINE needle
+C:Search FROM RAM:atest-apollo-behav/hay.txt SEARCH needle >RAM:atest-apollo-behav/out.txt
+IF WARN
+Echo "classification 10"
+ELSE
+Echo "classification 0"
+ENDIF
+List RAM:atest-apollo-behav/hay.txt
+List RAM:atest-apollo-behav/out.txt
+Type RAM:atest-apollo-behav/out.txt
+Delete RAM:atest-apollo-behav/out.txt
+Delete RAM:atest-apollo-behav/hay.txt
+Delete RAM:atest-apollo-behav
+```
+
+`hay.txt` is the six bytes `needle` and must list as 6 bytes. `out.txt` must list as 14 bytes. `Type` must show five spaces, `1`, one space, and `needle`. The `IF WARN` lines print `classification 0` or `classification 10`. That word is the classification. It is not a numeric `$RC`. Report those three observations. Leave `ATEST-FW` resident.
+
+The prepared automated case below is not an authorisation to contact the machine:
 
 1. Read `C:Search` only. Stop unless its SHA-256 equals the digest sealed in the issued approval. A matching version string does not authorise the run.
 2. Write the six-byte haystack to a `RAM:` file and run `Search FROM` that file `SEARCH needle`. Compare the captured stdout with the 14-byte fixture and record the command return.
