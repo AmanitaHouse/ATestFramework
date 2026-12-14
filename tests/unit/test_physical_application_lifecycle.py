@@ -462,31 +462,29 @@ def test_identity_read_uses_the_real_adapter_and_does_not_write(tmp_path: Path):
 
 
 def test_connected_peer_certificate_is_the_socket_der():
-    from datetime import datetime, timedelta, timezone
+    import ssl
 
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import rsa
-    from cryptography.x509.oid import NameOID
-
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "peer")])
-    now = datetime.now(timezone.utc)
-    cert = (
-        x509.CertificateBuilder()
-        .subject_name(name)
-        .issuer_name(name)
-        .public_key(key.public_key())
-        .serial_number(1)
-        .not_valid_before(now)
-        .not_valid_after(now + timedelta(days=1))
-        .sign(key, hashes.SHA256())
-    )
-    pem = cert.public_bytes(serialization.Encoding.PEM)
-    der = cert.public_bytes(serialization.Encoding.DER)
-    assert_connected_peer_certificate(der, pem)
+    pem = """-----BEGIN CERTIFICATE-----
+MIIClzCCAX+gAwIBAgIBATANBgkqhkiG9w0BAQsFADAPMQ0wCwYDVQQDDARwZWVy
+MB4XDTI2MTIxNDAxMjQzN1oXDTM2MTIxMTAxMjQzN1owDzENMAsGA1UEAwwEcGVl
+cjCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBALWSvPQclIRDaolYvyvN
+2VBA+PLJa1w9v47I2bn3UoaBdlRj/E2Sw/D+peALn3Uqve74H2abLlhNDBn0z+gF
+0ZlV1XOoBSCeZd5W8p38VYmpdhiAhtm4l/nBS4iP2RiAnFUgEP726tx858kVZfXd
+dEZdpYMwydNN1pQKhkOFToH1uqvnQiw4nzNdS6YBsaqqdJOL4UOm6lsVRtfYLAJ4
+/ftrC4ZYhlz8DKF+j+ClIMYzL6gzoebC4ka8+YrBuJH+5jfkoKMQzx89qmDv0t1B
+zpTs33NiAOaPh5QmqNbNWjXoOwBC4Djw9jxYXAm7Q/oqFJZ8D2GRlSwRdi70DhUQ
+w58CAwEAATANBgkqhkiG9w0BAQsFAAOCAQEAnapN0XvLX0cgyM2jTnW+5YxTbVIq
+FELxGxf/MHl4Ke4OQjqkWCB8cvB42HNCGXGLTb52X/jcp2Eyn3pMM+yxDy2OALrO
+fWOXtqh9WNqnwWR8fQtuhdz06zxv1YQn1E3dB1ReZ9d6Hm62gNVux6gqCgChLno5
+3Z+UkVhSQ7lAolD2nPH7OiFvLcwE9nDOYcwUesMLGi/pY8FeoQjSpzXKXSwO1RqQ
+EUxuNrq/f3iqAGNLvICzNukuyrBqNMJEiNfcGkF5XEu49SIli0HVaovKccN4pWPS
+GOuR6aD6whI+r9WFqt0V41fuM6aZ3ikA4OJuN36lqf1gPCx9diM4OHXaWw==
+-----END CERTIFICATE-----
+"""
+    der = ssl.PEM_cert_to_DER_cert(pem)
+    assert_connected_peer_certificate(der, pem.encode("ascii"))
     with pytest.raises(PermissionError, match="does not match"):
-        assert_connected_peer_certificate(b"\x30\x03\x01\x01\xff", pem)
+        assert_connected_peer_certificate(b"\x30\x03\x01\x01\xff", pem.encode("ascii"))
 
 
 def test_final_memory_failure_records_recovery(tmp_path: Path):
