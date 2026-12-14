@@ -1,6 +1,6 @@
 # ApolloOS C:Search — unterminated final line
 
-> **Status:** Expected result prepared. Installed `C:Search` identified on 2026-12-14. Search execution is not enabled. Not run on ApolloOS.  
+> **Status:** Expected result prepared. Installed `C:Search` identified on 2026-12-14. One Search session on that date stopped during baseline memory measurement. The command was not run. Target `apollo-v4-sa-phys-1` is `RECOVERY_REQUIRED`.  
 > **Fixture:** `docs/discovery/fixtures/apolloos-search-unterminated-line/expected.json`  
 > **Implementation:** [`workbench/c/Search.c`](https://github.com/ApolloTeam-dev/ApolloOS/blob/d08427416c7ce7676b06941d3a8994c9d05d69db/workbench/c/Search.c) at commit `d08427416c7ce7676b06941d3a8994c9d05d69db`, blob `e3359ecca093fb4722ad0ef7af1d5ae41a4a6d00`.
 
@@ -38,9 +38,9 @@ Execution requires that SHA-256 to equal the digest sealed in a `confined_applic
 
 The approved operation is `confined_application`, bound to the workload digest and the registered endpoint. A baseline session cannot run it. Actual channel contact requires a genuine issued approval and active ownership, and that authority is revoked when the session ends. The read-only identification of `C:Search` does not admit the Shell route. The Shell runner is given the production channel helpers, and the screen-control connection's peer certificate is checked against the authorised pin. A safety hold is not cleared during channel operations. `PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED` stays false. A real socket opens only when that flag and the session's live-contact enablement are both set. Final memory measurement and result persistence sit inside the recovery boundary: a failure there is `RECOVERY_REQUIRED`. The 14-byte expectation and the 64-byte reclamation tolerance stay separate.
 
-The installed digest is recorded above. The remaining authorisation is one `confined_application` approval that seals SHA-256 `71948c64928ff9867a1c612a607464aecd1d39fef907390d3733484b93001eb5`, and an explicit decision to enable live contact for that run.
+The installed digest is recorded above. On 2026-12-14, after Host CI succeeded for `f91a105dbea69848494cdd1193033438ef021d2d`, one `confined_application` session sealed that SHA-256. Live contact was enabled only for that call. A session sysinfo recorded `chip_free=12036376 B; fast_free=959509848 B; total_free=971546224 B`. The run retrieved `C:Search` and accepted it against the sealed digest, then the baseline memory measurement failed before the Shell route: TLS reported `tlsv1 alert decrypt error` and AmiGent testing mode stopped with `AMIGENT_TESTING_ERR=not_attempted`. No safety hold was cleared and the session was not repeated. Run `b08f1340-a363-4596-b058-c82121777c8d` is `RECOVERY_REQUIRED`. Functional `FAIL`. Route outcome `UNHANDLED`. Search was not executed.
 
-One physical ApolloOS session, and no other target, once that authorisation enables contact:
+One physical ApolloOS session, and no other target, once recovery is verified and a new authorisation enables contact:
 
 1. Read `C:Search` only. Stop unless its SHA-256 equals the digest sealed in the issued approval. A matching version string does not authorise the run.
 2. Write the six-byte haystack to a `RAM:` file and run `Search FROM` that file `SEARCH needle`. Compare the captured stdout with the 14-byte fixture and record the command return.
