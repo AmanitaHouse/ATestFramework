@@ -64,6 +64,32 @@ def tls_fingerprint(material: bytes | str) -> str:
     return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
+def assert_connected_peer_certificate(peer: bytes, authorised_pin: bytes) -> None:
+    """The connected certificate must be the authorised pin, not an adapter label.
+
+    ``peer`` is the socket peer certificate (DER or the pin bytes themselves).
+    ``authorised_pin`` is the PEM material whose fingerprint was issued.
+    """
+    import ssl
+
+    if not isinstance(peer, (bytes, bytearray)) or not bytes(peer):
+        raise PermissionError("connected peer certificate is missing")
+    if not isinstance(authorised_pin, (bytes, bytearray)) or not bytes(authorised_pin):
+        raise PermissionError("authorised TLS pin is missing")
+    peer_bytes = bytes(peer)
+    pin = bytes(authorised_pin)
+    if peer_bytes == pin:
+        return
+    try:
+        der = ssl.PEM_cert_to_DER_cert(pin.decode("ascii"))
+    except (ValueError, ssl.SSLError, UnicodeDecodeError) as exc:
+        raise PermissionError("authorised pin is not a PEM certificate") from exc
+    if peer_bytes != der:
+        raise PermissionError(
+            "connected peer certificate does not match the authorised pin"
+        )
+
+
 def resolve_selected_tls_pin(
     *,
     xdg_config_home: Path,

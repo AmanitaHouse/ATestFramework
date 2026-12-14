@@ -53,8 +53,15 @@ OperationClass = Literal[
     "physical_intervention",
 ]
 PERMITTED_OPERATION = "amiga_baseline"  # legacy default for baseline contracts
+# One sealed application lifecycle. Not amiga_exec and not a baseline session.
+CONFINED_APPLICATION_OPERATION = "confined_application"
 PERMITTED_OPERATIONS = frozenset(
-    {"amiga_baseline", "amiga_list", "amiga_screen_text"}
+    {
+        "amiga_baseline",
+        "amiga_list",
+        "amiga_screen_text",
+        CONFINED_APPLICATION_OPERATION,
+    }
 )
 SAFE_AUTH_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SAFE_SESSION = SAFE_AUTH_ID
@@ -160,6 +167,9 @@ class SessionAuthorisation:
     secret: str = field(default_factory=lambda: secrets.token_hex(16))
     # formal_observation only: sha256 of the canonical approved test JSON.
     test_specification_digest: str = ""
+    # Confined application lifecycle only. Empty for every other contract, so
+    # historical digests stay unchanged.
+    application_workload_digest: str = ""
 
     def is_bootstrap_discovery(self) -> bool:
         return self.operation_class == "bootstrap_discovery"
@@ -259,6 +269,28 @@ class SessionAuthorisation:
                     "readonly_discovery operation_class "
                     "(do not relabel as bootstrap_discovery)"
                 )
+        elif self.permitted_operation == CONFINED_APPLICATION_OPERATION:
+            if self.operation_class != "supervised_session":
+                raise PermissionError(
+                    "confined_application requires supervised_session"
+                )
+            if not _HEX64.match(self.application_workload_digest):
+                raise PermissionError(
+                    "confined_application requires application_workload_digest"
+                )
+            if self.permitted_arguments:
+                raise PermissionError(
+                    "confined_application binds the sealed workload digest, "
+                    "not separate tool arguments"
+                )
+            object.__setattr__(self, "permitted_arguments", MappingProxyType({}))
+        if (
+            self.permitted_operation != CONFINED_APPLICATION_OPERATION
+            and self.application_workload_digest
+        ):
+            raise PermissionError(
+                "application_workload_digest is bound only to confined_application"
+            )
         if self.path_verification:
             if not self.fictional:
                 raise PermissionError(
@@ -373,6 +405,8 @@ class SessionAuthorisation:
         # Present only when bound, so historical contract digests are unchanged.
         if self.test_specification_digest:
             payload["test_specification_digest"] = self.test_specification_digest
+        if self.application_workload_digest:
+            payload["application_workload_digest"] = self.application_workload_digest
         blob = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         return hashlib.sha256(blob).hexdigest()
 
@@ -1754,6 +1788,7 @@ __all__ = [
     "RETAINED_BASELINE_PRE_EVIDENCE_CLASSES",
     "PERMITTED_OPERATION",
     "PERMITTED_OPERATIONS",
+    "CONFINED_APPLICATION_OPERATION",
     "AdmittedExecutionOwnership",
     "IssuedSessionApproval",
     "SessionAuthorisation",

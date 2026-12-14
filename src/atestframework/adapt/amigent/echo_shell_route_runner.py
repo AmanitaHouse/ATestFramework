@@ -159,6 +159,12 @@ def _find_dedicated_framework_shell(tree: Any) -> dict | None:
     return fw
 
 
+def _active_shell(tree: Any, *, dedicated: bool) -> dict | None:
+    if dedicated:
+        return _find_dedicated_framework_shell(tree)
+    return _find_shell(tree)
+
+
 def _centre(entry: dict) -> tuple[int, int]:
     return (
         int(entry["x"]) + max(1, int(entry["w"]) // 2),
@@ -193,6 +199,9 @@ def run_echo_shell_route(
     shell_open_command: str | None = None,
     diagnostic_command: bool = False,
     dedicated_framework_shell_only: bool = False,
+    sealed_application: object | None = None,
+    prepare_owned_files: Callable[[], None] | None = None,
+    owned_file_paths: tuple[str, ...] = (),
 ) -> EchoShellRouteEvidence:
     """Run sealed Echo behavioural Shell-route. Requires AMIGENT_TESTING=1.
 
@@ -237,7 +246,32 @@ def run_echo_shell_route(
         raise EchoShellRouteHalt(
             "ADMISSION_REFUSED", f"Shell-opening command {shell_open_command!r} refused"
         )
+    from atestframework.adapt.amigent.physical_application_lifecycle import (
+        SEALED_APPLICATION_ROUTE,
+    )
+
+    sealed = sealed_application is not None
+    if sealed and sealed_application is not SEALED_APPLICATION_ROUTE:
+        raise EchoShellRouteHalt(
+            "ADMISSION_REFUSED",
+            "sealed application route token refused",
+        )
+    if sealed and not dedicated_framework_shell_only:
+        raise EchoShellRouteHalt(
+            "ADMISSION_REFUSED",
+            "sealed application route requires the dedicated ATEST-FW Shell",
+        )
+    if sealed and ("NewShell" in command or "EndShell" in command):
+        raise EchoShellRouteHalt(
+            "ADMISSION_REFUSED",
+            "sealed application command refuses NewShell and EndShell",
+        )
     numeric_echo = False
+    if diagnostic_command and sealed:
+        raise EchoShellRouteHalt(
+            "ADMISSION_REFUSED",
+            "sealed application route refuses qualification diagnostics",
+        )
     if diagnostic_command:
         try:
             require_admitted_qualification_shell_command(command)
@@ -247,30 +281,41 @@ def run_echo_shell_route(
         evaluate_oracle = False
         max_capture_bytes = RESIDENT_CAPTURE_CEILING_BYTES
     else:
-        if allow_disposable_utilities:
-            require_admitted_disposable_lifecycle_command(command)
-        else:
-            require_admitted_oracle_command(command)
-        numeric_echo = (
-            command == DISPOSABLE_ECHO_ROUTE_COMMAND
-            and not dedicated_framework_shell_only
-        )
-        if numeric_echo:
-            script_text = build_resident_echo_numeric_script()
-        else:
-            script_text = build_confined_shell_script(
-                command, allow_disposable_utilities=allow_disposable_utilities
+        if sealed:
+            from atestframework.adapt.amigent.echo_shell_route_admission import (
+                build_if_warn_capture_script,
             )
-        if command == AVAIL_COMMAND_ABSOLUTE:
-            max_capture_bytes = AVAIL_CAPTURE_CEILING_BYTES
-        elif command in FILE_UTILITY_COMMANDS:
+
+            script_text = build_if_warn_capture_script(command)
             max_capture_bytes = FILE_UTILITY_CAPTURE_CEILING_BYTES
+            evaluate_oracle = False
         else:
-            max_capture_bytes = RESULT_MAX_BYTES
+            if allow_disposable_utilities:
+                require_admitted_disposable_lifecycle_command(command)
+            else:
+                require_admitted_oracle_command(command)
+            numeric_echo = (
+                command == DISPOSABLE_ECHO_ROUTE_COMMAND
+                and not dedicated_framework_shell_only
+            )
+            if numeric_echo:
+                script_text = build_resident_echo_numeric_script()
+            else:
+                script_text = build_confined_shell_script(
+                    command, allow_disposable_utilities=allow_disposable_utilities
+                )
+            if command == AVAIL_COMMAND_ABSOLUTE:
+                max_capture_bytes = AVAIL_CAPTURE_CEILING_BYTES
+            elif command in FILE_UTILITY_COMMANDS:
+                max_capture_bytes = FILE_UTILITY_CAPTURE_CEILING_BYTES
+            else:
+                max_capture_bytes = RESULT_MAX_BYTES
 
     ev = EchoShellRouteEvidence()
     if numeric_echo:
         ev.capture_mechanism = "resident_echo_dollar_rc"
+    elif sealed:
+        ev.capture_mechanism = "if_warn"
 
     def note(step: str, op: str, detail: str = "") -> None:
         ev.steps.append({"step": step, "op": op, "detail": detail[:800]})
@@ -325,6 +370,9 @@ def run_echo_shell_route(
             ev.script_read_back_matches = True
         note("S2_put_script", "amiga_put")
         mark("S2_script")
+        if sealed and prepare_owned_files is not None:
+            prepare_owned_files()
+            note("S3_prepare_owned", "amiga_put", "owned fixtures prepared")
 
         _require("U0_open_or_verify_shell", "amiga_ui_tree", {})
         if dedicated_framework_shell_only:
@@ -459,7 +507,7 @@ def run_echo_shell_route(
                 note("U0_prompt_ready", "amiga_screen_text", f"ready={ready}")
         mark("U0_shell_ready")
 
-        shell = _find_shell(ui_tree())
+        shell = _active_shell(ui_tree(), dedicated=dedicated_framework_shell_only)
         cd_cmd = f"cd {SHELL_CWD}"
         _require("I0_cd_ram", "amiga_type", {"text": cd_cmd})
         try:
@@ -488,7 +536,7 @@ def run_echo_shell_route(
                     )
         mark("I0_cd")
 
-        shell = _find_shell(ui_tree())
+        shell = _active_shell(ui_tree(), dedicated=dedicated_framework_shell_only)
         _require("I1_type_execute_no_return", "amiga_type", {"text": INVOKE_EXECUTE})
         _require("I3_key_return_once", "amiga_key", {"combo": "return"})
 
@@ -843,6 +891,8 @@ def run_echo_shell_route(
             mark("R1_shell_terminated")
 
         to_delete: tuple[str, ...] = (STDOUT_PATH, RC_PATH, SCRIPT_PATH, STAGING_DIR)
+        if sealed and owned_file_paths:
+            to_delete = tuple(owned_file_paths) + to_delete
         if diagnostic_command:
             _require("C1_delete_staging", "amiga_list", {"path": STAGING_DIR})
             present = _entry_names(list_dir(STAGING_DIR))

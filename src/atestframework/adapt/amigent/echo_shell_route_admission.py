@@ -66,6 +66,13 @@ def build_confined_shell_script(
         require_admitted_disposable_lifecycle_command(command)
     else:
         require_admitted_oracle_command(command)
+    return build_if_warn_capture_script(command)
+
+
+def build_if_warn_capture_script(command: str) -> str:
+    """Record IF WARN as 10 or 0. This is not a numeric ``$RC`` capture."""
+    if not command.strip() or "\n" in command:
+        raise ValueError("confined command must be a single line")
     return (
         f"{command} >{STDOUT_PATH}\n"
         "IF WARN\n"
