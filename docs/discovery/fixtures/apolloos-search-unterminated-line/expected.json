@@ -1,0 +1,26 @@
+{
+  "application": "ApolloOS C:Search",
+  "implementation": "workbench/c/Search.c",
+  "repository": "https://github.com/ApolloTeam-dev/ApolloOS",
+  "source_commit": "d08427416c7ce7676b06941d3a8994c9d05d69db",
+  "source_blob": "e3359ecca093fb4722ad0ef7af1d5ae41a4a6d00",
+  "source_bytes": 15309,
+  "source_sha256": "8f0bef14e5155b950dfbea2b239a0bc6fd3dea0314cffb00927c6077cf9cef70",
+  "version_string": "$VER: Search 42.4 (6.4.2008)",
+  "distributed_binary": {
+    "path": "C:Search",
+    "status": "unmeasured",
+    "identity_requirement": "Version output must contain $VER: Search 42.4 (6.4.2008), and the file SHA-256 must be recorded, before this expected result is applied."
+  },
+  "case": "unterminated_final_line",
+  "command_shape": "Search FROM <file> SEARCH needle",
+  "switches": [],
+  "haystack_hex": "6e6565646c65",
+  "haystack_bytes": 6,
+  "haystack_terminating_newline": false,
+  "expected_stdout_hex": "202020202031206e6565646c650a",
+  "expected_stdout_bytes": 14,
+  "expected_return": "RETURN_OK",
+  "expected_return_value": 0,
+  "not_the_subject": "Commodore AmigaOS 3.1 C:Search"
+}
