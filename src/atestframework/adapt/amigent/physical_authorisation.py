@@ -160,6 +160,9 @@ class SessionAuthorisation:
     secret: str = field(default_factory=lambda: secrets.token_hex(16))
     # formal_observation only: sha256 of the canonical approved test JSON.
     test_specification_digest: str = ""
+    # Confined application lifecycle only. Empty for every other contract, so
+    # historical digests stay unchanged.
+    application_workload_digest: str = ""
 
     def is_bootstrap_discovery(self) -> bool:
         return self.operation_class == "bootstrap_discovery"
@@ -216,6 +219,12 @@ class SessionAuthorisation:
             raise PermissionError(
                 "test_specification_digest is bound only to formal_observation "
                 f"contracts (operation_class={self.operation_class!r})"
+            )
+        if self.application_workload_digest and not _HEX64.match(
+            self.application_workload_digest
+        ):
+            raise PermissionError(
+                "application_workload_digest must be 64 lowercase hex characters"
             )
         # Freeze / normalise permitted_arguments for the selected operation.
         if self.permitted_operation == "amiga_baseline":
@@ -373,6 +382,8 @@ class SessionAuthorisation:
         # Present only when bound, so historical contract digests are unchanged.
         if self.test_specification_digest:
             payload["test_specification_digest"] = self.test_specification_digest
+        if self.application_workload_digest:
+            payload["application_workload_digest"] = self.application_workload_digest
         blob = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         return hashlib.sha256(blob).hexdigest()
 

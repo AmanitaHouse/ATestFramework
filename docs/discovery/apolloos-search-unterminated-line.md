@@ -28,15 +28,15 @@ A final unterminated line that is longer than the read buffer is a different pat
 
 ## Distributed binary
 
-The repository publishes `Search.c` and does not publish a built `C:Search`. There is no GitHub release asset, and no ApolloOS disk image was found locally. The installed command's size and SHA-256 are therefore unmeasured. The expected result applies only after `Version` on that file shows `$VER: Search 42.4 (6.4.2008)`.
+The repository publishes `Search.c` and does not publish a built `C:Search`. There is no GitHub release asset, and no ApolloOS disk image was found locally. The installed command's size and SHA-256 are therefore unmeasured. A matching version string is not enough: execution requires that SHA-256 to equal the digest sealed in the issued session.
 
 ## Authorisation required before any run
 
-The confined physical lifecycle can identify a binary, stage this fixture, run the sealed `C:Search` command on the dedicated `ATEST-FW` Shell, retrieve the `IF WARN` classification and clean the owned directory. `PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED` stays false, so none of that runs against the machine until a later authorisation enables contact. A version mismatch stops before the fixture is written. The 14-byte expectation and the 64-byte reclamation tolerance stay separate.
+The confined lifecycle runs only after a genuine issued approval, a single-use claim and exclusive ownership. A session id is not authority. It identifies `C:Search` by the approved digest, checks the staged fixture and script bytes, runs the sealed command on the dedicated `ATEST-FW` Shell, retrieves stdout with `get_bytes`, and records an authoritative hold when the Shell or cleanup is uncertain. `PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED` stays false. The 14-byte expectation and the 64-byte reclamation tolerance stay separate.
 
 One physical ApolloOS session, and no other target, once contact is enabled:
 
-1. Read `C:Search` only. Record `Version` and the file's SHA-256 and length. Stop if the version string is not `$VER: Search 42.4 (6.4.2008)`.
+1. Read `C:Search` only. Stop unless its SHA-256 equals the digest sealed in the issued approval. A matching version string does not authorise the run.
 2. Write the six-byte haystack to a `RAM:` file and run `Search FROM` that file `SEARCH needle`. Compare the captured stdout with the 14-byte fixture and record the command return.
 3. Remove the `RAM:` file.
 

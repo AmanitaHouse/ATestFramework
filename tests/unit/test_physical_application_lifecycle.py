@@ -1,7 +1,8 @@
-"""Offline admission and execution for the confined physical application lifecycle."""
+"""Controlled-transport coverage for the confined physical application lifecycle."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -9,19 +10,39 @@ import pytest
 
 from atestframework.adapt.amigent.echo_shell_route_admission import (
     INVOKE_EXECUTE,
-    RC_PATH,
     STAGING_DIR,
-    STDOUT_PATH,
 )
 from atestframework.adapt.amigent.physical_application_lifecycle import (
     PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED,
     ApplicationWorkload,
     PhysicalApplicationBlocked,
+    application_workload_digest,
     assess_physical_application_op,
     run_physical_application,
     seal_physical_application_authorisation,
     search_unterminated_line_workload,
 )
+from atestframework.adapt.amigent.physical_authorisation import (
+    SessionAuthorisation,
+    associate_claim_with_run,
+    claim_authorisation_durably,
+    issue_real_session_approval,
+    registration_contract_digest,
+    seal_admitted_execution_ownership,
+)
+from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
+from atestframework.adapt.amigent.physical_network import tls_fingerprint
+from atestframework.adapt.amigent.physical_operator_approval import (
+    build_session_approval_proposal,
+    persist_session_approval_proposal,
+    record_operator_approval_response,
+)
+from atestframework.adapt.amigent.physical_preflight import (
+    SessionVolatileRefresh,
+    build_operator_preflight_from_console_package,
+    persist_session_volatile_refresh,
+)
+from atestframework.disposition.store import DispositionStore, TargetDisposition
 from atestframework.lifecycle.application_lifecycle import (
     ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
 )
@@ -34,7 +55,14 @@ FIXTURE = (
     / "apolloos-search-unterminated-line"
     / "expected.json"
 )
-SESSION = "phys-app-session-1"
+APPROVED_BINARY = b"hunk $VER: Search 42.4 (6.4.2008)"
+VERSION_ONLY_BINARY = b"hunk $VER: Search 42.4 (6.4.2008) OTHER"
+PIN_MATERIAL = b"-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n"
+FICTIONAL_O7 = (
+    "chip_free=2097152 B; fast_free=16777216 B; total_free=18874368 B; "
+    "operator_reserve=adequate_for_single_baseline"
+)
+DIGEST = hashlib.sha256(APPROVED_BINARY).hexdigest()
 
 
 @pytest.fixture(autouse=True)
@@ -42,35 +70,46 @@ def _amigent_testing(monkeypatch):
     monkeypatch.setenv("AMIGENT_TESTING", "1")
 
 
-def test_live_contact_stays_disabled_and_makes_no_target_call():
+def test_live_contact_stays_disabled_and_invalid_authority_makes_no_call():
     assert PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED is False
+    transport = _CountingTransport()
     auth = seal_physical_application_authorisation(
-        session_id=SESSION,
-        workload=search_unterminated_line_workload(),
+        session_id="phys-app-session-1",
+        workload=search_unterminated_line_workload(identity_sha256=DIGEST),
     )
-    calls = {"n": 0}
-
-    def boom(*_a, **_k):
-        calls["n"] += 1
-        raise AssertionError("target call")
-
-    with pytest.raises(PhysicalApplicationBlocked, match="not enabled"):
+    with pytest.raises(PhysicalApplicationBlocked, match="not authority"):
         run_physical_application(
             authorisation=auth,
-            managed_session_id=SESSION,
-            contact_mode="physical",
-            get_bytes=boom,
-            put_bytes=boom,
-            read_free_bytes=boom,
-            route_kwargs={},
+            admission_ownership=object(),
+            transport=transport,
         )
-    assert calls["n"] == 0
+    assert transport.transmissions == 0
+
+
+def test_unissued_session_is_refused_before_transport(tmp_path: Path):
+    auth, identity, xdg = _session(tmp_path)
+    ownership = seal_admitted_execution_ownership(
+        authorisation=auth,
+        run_id="run-unissued-1",
+        claim_path=tmp_path / "missing-claim",
+        approval=None,
+        runtime_interpreter=identity["executable"],
+        dedicated_xdg_config_home=xdg,
+    )
+    transport = _CountingTransport()
+    with pytest.raises(PermissionError, match="issued approval"):
+        run_physical_application(
+            authorisation=auth,
+            admission_ownership=ownership,
+            transport=transport,
+        )
+    assert transport.transmissions == 0
 
 
 def test_admission_binds_command_path_and_fixture_bytes():
-    workload = search_unterminated_line_workload()
+    workload = search_unterminated_line_workload(identity_sha256=DIGEST)
     auth = seal_physical_application_authorisation(
-        session_id=SESSION, workload=workload
+        session_id="phys-app-session-1", workload=workload
     )
     assert assess_physical_application_op(
         auth, "amiga_get_bytes", {"path": workload.identity_path}
@@ -94,69 +133,53 @@ def test_admission_binds_command_path_and_fixture_bytes():
         ).admitted
         is False
     )
-    assert (
-        assess_physical_application_op(
-            auth, "amiga_put", {"amiga_path": "DH0:hay.txt", "data": b"needle"}
-        ).admitted
-        is False
-    )
     assert assess_physical_application_op(auth, "amiga_exec", {"command": "Search"}).admitted is False
-    other = seal_physical_application_authorisation(
-        session_id=SESSION,
-        workload=ApplicationWorkload(
-            workload_id="example.other",
-            command=f"C:Echo FROM {STAGING_DIR}/hay.txt",
-            identity_path="C:Echo",
-            identity_version=b"$VER: Echo 1",
-            fixture_path=workload.fixture_path,
-            fixture_bytes=b"x",
-            expected_stdout=b"x\n",
-        ),
+    other = ApplicationWorkload(
+        workload_id="example.other",
+        command=f"C:Echo FROM {STAGING_DIR}/hay.txt",
+        identity_path="C:Echo",
+        identity_version=b"$VER: Echo 1",
+        fixture_path=workload.fixture_path,
+        fixture_bytes=b"x",
+        expected_stdout=b"x\n",
+        identity_sha256=DIGEST,
     )
-    assert other.permits_command(workload.command) is False
-    assert other.permits_command(other.workload.command) is True
-
-
-def test_version_mismatch_stops_before_the_fixture_and_the_shell():
-    auth = seal_physical_application_authorisation(
-        session_id=SESSION,
-        workload=search_unterminated_line_workload(),
+    sealed = seal_physical_application_authorisation(
+        session_id="phys-app-session-1", workload=other
     )
-    puts = []
+    assert sealed.permits_command(workload.command) is False
 
+
+def test_version_string_without_the_approved_digest_stops_before_staging(tmp_path: Path):
+    auth, ownership = _issued(tmp_path)
+    state = _target(binary=VERSION_ONLY_BINARY)
+    transport = _BoundTransport(state)
     result = run_physical_application(
         authorisation=auth,
-        managed_session_id=SESSION,
-        contact_mode="offline",
-        get_bytes=lambda _path: b"$VER: Search 37.1 (1.1.1992)",
-        put_bytes=lambda data, path: puts.append((path, data)),
-        read_free_bytes=lambda: (_ for _ in ()).throw(AssertionError("measured")),
-        route_kwargs={},
+        admission_ownership=ownership,
+        transport=transport,
     )
-    assert result.version_matched is False
+    assert result.version_matched is True
     assert result.functional == "NOT_EXECUTED"
     assert result.tainted is False
-    assert puts == []
+    assert result.disposition == TargetDisposition.CLEAN.value
+    assert state["puts"] == []
+    assert state["typed"] == []
 
 
-def test_search_offline_route_matches_the_fixture_without_newshell():
+def test_search_controlled_transport_matches_the_fixture(tmp_path: Path):
     record = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    workload = search_unterminated_line_workload()
+    workload = search_unterminated_line_workload(identity_sha256=DIGEST)
     assert workload.fixture_bytes == bytes.fromhex(record["haystack_hex"])
     assert workload.expected_stdout == bytes.fromhex(record["expected_stdout_hex"])
-    assert b"\n" not in workload.fixture_bytes
-    auth = seal_physical_application_authorisation(
-        session_id=SESSION, workload=workload
-    )
+    assert application_workload_digest(workload) == _session(tmp_path)[0].application_workload_digest
+    auth, ownership = _issued(tmp_path)
     state = _target(expected=workload.expected_stdout)
+    transport = _BoundTransport(state)
     result = run_physical_application(
         authorisation=auth,
-        managed_session_id=SESSION,
-        contact_mode="offline",
-        get_bytes=state["get_bytes"],
-        put_bytes=state["put_bytes"],
-        read_free_bytes=state["read_free_bytes"],
-        route_kwargs=state["route_kwargs"],
+        admission_ownership=ownership,
+        transport=transport,
     )
     assert result.functional == "PASS"
     assert result.stdout_matches is True
@@ -165,64 +188,273 @@ def test_search_offline_route_matches_the_fixture_without_newshell():
     assert result.recorded_classification == 0
     assert result.cleanup == "COMPLETED"
     assert result.tainted is False
+    assert result.disposition == TargetDisposition.CLEAN.value
     assert result.reclamation_shortfall_bytes == 0
     assert result.tolerance_bytes == ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES
-    assert result.version_matched is True
     typed = " ".join(state["typed"])
     assert "NewShell" not in typed
     assert "EndShell" not in typed
     assert INVOKE_EXECUTE in typed
     assert workload.fixture_path not in state["files"]
-    assert "IF WARN" in state["state"]["script"]
-    assert "Echo >" in state["state"]["script"]
+    assert "IF WARN" in state["script"]
+    store = DispositionStore(tmp_path)
+    assert store.load_target(auth.framework_target_id).disposition == TargetDisposition.CLEAN
 
 
-def test_reclamation_beyond_tolerance_stays_separate_from_the_stdout():
-    auth = seal_physical_application_authorisation(
-        session_id=SESSION,
-        workload=search_unterminated_line_workload(),
-    )
-    state = _target(
-        expected=search_unterminated_line_workload().expected_stdout,
-        final_free=1_000_000 - 65,
-    )
+def test_reclamation_beyond_tolerance_is_an_authoritative_hold(tmp_path: Path):
+    auth, ownership = _issued(tmp_path)
+    state = _target(final_free=1_000_000 - 65)
     result = run_physical_application(
         authorisation=auth,
-        managed_session_id=SESSION,
-        contact_mode="offline",
-        get_bytes=state["get_bytes"],
-        put_bytes=state["put_bytes"],
-        read_free_bytes=state["read_free_bytes"],
-        route_kwargs=state["route_kwargs"],
+        admission_ownership=ownership,
+        transport=_BoundTransport(state),
     )
     assert result.stdout_matches is True
     assert result.functional == "PASS"
     assert result.reclamation_shortfall_bytes == 65
     assert result.cleanup == "CLEANUP_FAILED"
     assert result.tainted is True
+    assert result.disposition == TargetDisposition.TAINTED.value
+    store = DispositionStore(tmp_path)
+    assert store.load_target(auth.framework_target_id).disposition == TargetDisposition.TAINTED
 
 
-def test_session_mismatch_is_refused_before_identity_read():
-    auth = seal_physical_application_authorisation(
-        session_id=SESSION,
-        workload=search_unterminated_line_workload(),
+def test_absent_dedicated_shell_requires_recovery(tmp_path: Path):
+    auth, ownership = _issued(tmp_path)
+    state = _target(shell=False)
+    result = run_physical_application(
+        authorisation=auth,
+        admission_ownership=ownership,
+        transport=_BoundTransport(state),
     )
-    with pytest.raises(PhysicalApplicationBlocked, match="session"):
+    assert result.route_outcome == "ADMISSION_REFUSED"
+    assert result.functional == "FAIL"
+    assert result.disposition == TargetDisposition.RECOVERY_REQUIRED.value
+    store = DispositionStore(tmp_path)
+    held = store.load_target(auth.framework_target_id)
+    assert held.disposition == TargetDisposition.RECOVERY_REQUIRED
+
+
+def test_transport_exception_holds_recovery_required(tmp_path: Path):
+    auth, ownership = _issued(tmp_path)
+    transport = _CountingTransport()
+
+    def fail(_path: str) -> bytes:
+        transport.transmissions += 1
+        raise RuntimeError("transport failed")
+
+    transport.get_bytes = fail
+    with pytest.raises(RuntimeError, match="transport failed"):
         run_physical_application(
             authorisation=auth,
-            managed_session_id="other-session",
-            contact_mode="offline",
-            get_bytes=lambda _p: (_ for _ in ()).throw(AssertionError("read")),
-            put_bytes=lambda *_a: None,
-            read_free_bytes=lambda: 0,
-            route_kwargs={},
+            admission_ownership=ownership,
+            transport=transport,
         )
+    store = DispositionStore(tmp_path)
+    held = store.load_target(auth.framework_target_id)
+    assert held.disposition == TargetDisposition.RECOVERY_REQUIRED
 
 
-def _target(*, expected: bytes, final_free: int = 1_000_000):
+def test_consumed_approval_cannot_run_again(tmp_path: Path):
+    auth, ownership = _issued(tmp_path)
+    first = _BoundTransport(_target())
+    result = run_physical_application(
+        authorisation=auth,
+        admission_ownership=ownership,
+        transport=first,
+    )
+    assert result.functional == "PASS"
+    second = _CountingTransport()
+    with pytest.raises(PermissionError):
+        run_physical_application(
+            authorisation=auth,
+            admission_ownership=ownership,
+            transport=second,
+        )
+    assert second.transmissions == 0
+
+
+class _CountingTransport:
+    def __init__(self) -> None:
+        self.transmissions = 0
+
+    def get_bytes(self, _path: str) -> bytes:
+        self.transmissions += 1
+        raise AssertionError("transport")
+
+    def put_bytes(self, _data: bytes, _path: str) -> None:
+        self.transmissions += 1
+        raise AssertionError("transport")
+
+    def read_free_bytes(self) -> int:
+        self.transmissions += 1
+        raise AssertionError("transport")
+
+    def helpers(self) -> dict:
+        self.transmissions += 1
+        raise AssertionError("transport")
+
+
+class _BoundTransport:
+    def __init__(self, state: dict) -> None:
+        self.state = state
+        self.transmissions = 0
+
+    def get_bytes(self, path: str) -> bytes:
+        self.transmissions += 1
+        return self.state["get_bytes"](path)
+
+    def put_bytes(self, data: bytes, path: str) -> None:
+        self.transmissions += 1
+        self.state["put_bytes"](data, path)
+
+    def read_free_bytes(self) -> int:
+        self.transmissions += 1
+        return self.state["read_free_bytes"]()
+
+    def helpers(self) -> dict:
+        return self.state["route_kwargs"]
+
+
+def _refresh() -> SessionVolatileRefresh:
+    return SessionVolatileRefresh(
+        o7_memory_and_reserve=FICTIONAL_O7,
+        o8_responsiveness_and_ram="responsive=yes; ram_usable=yes",
+        continued_supervision=True,
+        no_competing_clients=True,
+        stable_conditions_unchanged=True,
+        o5_daemon_tls_uncertainty_accepted=True,
+        recorded_at_utc="2026-12-04T05:00:00Z",
+    )
+
+
+def _session(tmp_path: Path):
+    binding = PhysicalTargetBinding(
+        framework_target_id="apollo-v4-sa-phys-test",
+        amigent_roster_id="amiga-test-1",
+        machine_selector="V4SA-test",
+        network_endpoint="192.0.2.10:6801",
+        tls_peer_identity=tls_fingerprint(PIN_MATERIAL),
+        operator_hardware_identity="particular-instance:test-board-1",
+        status="operator_confirmed",
+    )
+    pre = build_operator_preflight_from_console_package(
+        framework_target_id=binding.framework_target_id,
+        record_id="preflight-app-1",
+        o1_session_header="operator-assisted Stage 2; target V4SA-test",
+        o2_environment="Workbench",
+        o3_os_identity="ApolloOS release 9.5; Kickstart 51.51; Workbench 40.0",
+        o6_host_runtime="dedicated f3990b6 / amigent 1.5.0 / mcp 1.30.0",
+        o7_memory_and_reserve=FICTIONAL_O7,
+        o8_responsiveness_and_ram="responsive=yes; ram_usable=yes",
+        o9_physical_recovery="recovery_available=yes; console+power",
+        o10_binding=binding.framework_target_id,
+        o11_package_seal="manifest sealed; O4/O5 unavailable baseline-only",
+        no_concurrent_amigents_confirmed=True,
+    )
+    exe = tmp_path / "python"
+    exe.write_text("", encoding="utf-8")
+    pkg = tmp_path / "pkg" / "amigent" / "__init__.py"
+    pkg.parent.mkdir(parents=True, exist_ok=True)
+    pkg.write_text("", encoding="utf-8")
+    identity = {
+        "executable": str(exe),
+        "candidate_python": str(exe),
+        "package_file": str(pkg),
+        "package_version": "1.5.0",
+        "mcp_version": "1.30.0",
+        "src_content_digest": "digest-test-1",
+    }
+    refresh = _refresh()
+    workload = search_unterminated_line_workload(identity_sha256=DIGEST)
+    auth = SessionAuthorisation(
+        authorisation_id="auth-app-search-1",
+        contact_mode="physical",
+        framework_target_id=binding.framework_target_id,
+        amigent_roster_id=binding.amigent_roster_id,
+        machine_selector=binding.machine_selector,
+        network_endpoint=binding.network_endpoint,
+        tls_certificate_fingerprint=binding.tls_peer_identity,
+        operator_hardware_identity=binding.operator_hardware_identity,
+        runtime_identity_digest=identity["src_content_digest"],
+        runtime_package_file=identity["package_file"],
+        runtime_package_version=identity["package_version"],
+        runtime_mcp_version=identity["mcp_version"],
+        authoritative_root=str(Path(tmp_path).resolve()),
+        preflight_contract_digest=pre.contract_digest(),
+        registration_contract_digest=registration_contract_digest(binding),
+        session_id="sess-app-search-1",
+        fictional=False,
+        operator_supervision_confirmed=True,
+        residual_host_egress_acknowledged=True,
+        volatile_session_refresh_digest=refresh.contract_digest(),
+        o5_daemon_tls_uncertainty_accepted=True,
+        application_workload_digest=application_workload_digest(workload),
+    )
+    xdg = tmp_path / "xdg"
+    xdg.mkdir(exist_ok=True)
+    return auth, identity, xdg
+
+
+def _issued(tmp_path: Path):
+    auth, identity, xdg = _session(tmp_path)
+    refresh = _refresh()
+    persist_session_volatile_refresh(
+        authoritative_root=Path(auth.authoritative_root),
+        session_id=auth.session_id,
+        refresh=refresh,
+    )
+    proposal = build_session_approval_proposal(
+        authorisation=auth,
+        runtime_interpreter=identity["executable"],
+        dedicated_xdg_config_home=xdg,
+    )
+    persist_session_approval_proposal(
+        authoritative_root=Path(auth.authoritative_root), proposal=proposal
+    )
+    attestation = record_operator_approval_response(
+        proposal=proposal,
+        operator_response_text=f"I approve session contract {proposal.proposal_digest}",
+    )
+    issued = issue_real_session_approval(
+        authoritative_root=Path(auth.authoritative_root),
+        authorisation=auth,
+        runtime_interpreter=identity["executable"],
+        dedicated_xdg_config_home=xdg,
+        operator_approval_attestation=attestation,
+    )
+    claim_path = claim_authorisation_durably(
+        authoritative_root=Path(auth.authoritative_root),
+        authorisation=auth,
+        issued_approval=issued,
+    )
+    store = DispositionStore(tmp_path)
+    run_id = store.begin_execution(auth.framework_target_id, "physical:application")
+    associate_claim_with_run(claim_path=claim_path, authorisation=auth, run_id=run_id)
+    ownership = seal_admitted_execution_ownership(
+        authorisation=auth,
+        run_id=run_id,
+        claim_path=claim_path,
+        approval=issued,
+        runtime_interpreter=identity["executable"],
+        dedicated_xdg_config_home=xdg,
+    )
+    return auth, ownership
+
+
+def _target(
+    *,
+    expected: bytes | None = None,
+    final_free: int = 1_000_000,
+    binary: bytes = APPROVED_BINARY,
+    shell: bool = True,
+):
+    if expected is None:
+        expected = search_unterminated_line_workload(identity_sha256=DIGEST).expected_stdout
     state = {
         "files": {},
         "typed": [],
+        "puts": [],
         "lines": ["window 'ATEST-FW' 1 (0,11 640x100) active", "  (4,30) 3.Ram Disk:> "],
         "dir_present": False,
         "reads": 0,
@@ -243,6 +475,7 @@ def _target(*, expected: bytes, final_free: int = 1_000_000):
             state["dir_present"] = True
 
     def put_bytes(data: bytes, path: str):
+        state["puts"].append(path)
         state["files"][path] = data
         if path.endswith("/run"):
             state["script"] = data.decode("iso-8859-1")
@@ -276,11 +509,18 @@ def _target(*, expected: bytes, final_free: int = 1_000_000):
         if cmd == "cd RAM:":
             state["lines"].append("  (4,38) 3.Ram Disk:> ")
         elif cmd == INVOKE_EXECUTE:
+            from atestframework.adapt.amigent.echo_shell_route_admission import (
+                RC_PATH,
+                STDOUT_PATH,
+            )
+
             state["files"][STDOUT_PATH] = expected
             state["files"][RC_PATH] = b"0\n"
             state["lines"].append("  (4,46) 3.Ram Disk:> ")
 
     def ui_tree():
+        if not shell:
+            return []
         return [
             {
                 "kind": "window",
@@ -295,7 +535,7 @@ def _target(*, expected: bytes, final_free: int = 1_000_000):
 
     def get_bytes(path: str) -> bytes:
         if path == "C:Search":
-            return b"hunk $VER: Search 42.4 (6.4.2008)"
+            return binary
         data = state["files"][path]
         return data if isinstance(data, bytes) else data.encode("iso-8859-1")
 
@@ -305,25 +545,21 @@ def _target(*, expected: bytes, final_free: int = 1_000_000):
             return 1_000_000
         return final_free
 
-    return {
-        "files": state["files"],
-        "typed": state["typed"],
-        "script": "",
-        "get_bytes": get_bytes,
+    state["get_bytes"] = get_bytes
+    state["put_bytes"] = put_bytes
+    state["read_free_bytes"] = read_free_bytes
+    state["route_kwargs"] = {
+        "list_dir": list_dir,
+        "mkdir": mkdir,
         "put_bytes": put_bytes,
-        "read_free_bytes": read_free_bytes,
-        "state": state,
-        "route_kwargs": {
-            "list_dir": list_dir,
-            "mkdir": mkdir,
-            "put_bytes": put_bytes,
-            "delete": delete,
-            "ui_tree": ui_tree,
-            "screen_text": screen_text,
-            "type_text": type_text,
-            "key": key,
-            "read_text": read_text,
-            "click": lambda *a, **k: None,
-            "poll_seconds": 3.0,
-        },
+        "delete": delete,
+        "ui_tree": ui_tree,
+        "screen_text": screen_text,
+        "type_text": type_text,
+        "key": key,
+        "read_text": read_text,
+        "get_bytes": get_bytes,
+        "click": lambda *a, **k: None,
+        "poll_seconds": 3.0,
     }
+    return state

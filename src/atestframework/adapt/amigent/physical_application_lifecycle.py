@@ -11,12 +11,29 @@ The captured return code is the confined script's ``IF WARN`` classification
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass
 
-from atestframework.adapt.amigent.echo_shell_route_admission import STAGING_DIR
+from atestframework.adapt.amigent.echo_shell_route_admission import (
+    RC_PATH,
+    SCRIPT_PATH,
+    STAGING_DIR,
+    STDOUT_PATH,
+    build_if_warn_capture_script,
+)
+from atestframework.adapt.amigent.physical_authorisation import (
+    AdmittedExecutionOwnership,
+    SessionAuthorisation,
+    mark_provider_launch_consumed,
+    require_issued_approval_for_nonfictional,
+    requires_issued_approval,
+    verify_admitted_execution_ownership,
+)
+from atestframework.disposition.store import DispositionStore, TargetDisposition
 from atestframework.lifecycle.application_lifecycle import (
     ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
 )
+from atestframework.persist import atomic_write_json
 
 # Live execution authority is intentionally off. Offline regression is the
 # only path this module will run.
@@ -55,6 +72,7 @@ class ApplicationWorkload:
     fixture_path: str
     fixture_bytes: bytes
     expected_stdout: bytes
+    identity_sha256: str
 
     def __post_init__(self) -> None:
         if "\n" in self.command or "NewShell" in self.command or "EndShell" in self.command:
@@ -63,6 +81,8 @@ class ApplicationWorkload:
             raise ValueError("fixture path must sit in the owned staging directory")
         if self.identity_path == self.fixture_path or "*" in self.identity_path:
             raise ValueError("identity path must be one exact file")
+        if len(self.identity_sha256) != 64:
+            raise ValueError("approved binary digest must be 64 hex characters")
 
 
 SEARCH_WORKLOAD_ID = "apolloos.search.unterminated_final_line"
@@ -74,8 +94,28 @@ SEARCH_COMMAND = f"C:Search FROM {SEARCH_FIXTURE_PATH} SEARCH needle"
 SEARCH_EXPECTED_STDOUT = b"     1 needle\n"
 
 
-def search_unterminated_line_workload() -> ApplicationWorkload:
-    """First supported workload. The same seal accepts any other command."""
+def application_workload_digest(workload: ApplicationWorkload) -> str:
+    """Digest of the exact command, script, fixture and permitted paths."""
+    payload = {
+        "workload_id": workload.workload_id,
+        "command": workload.command,
+        "script": build_if_warn_capture_script(workload.command),
+        "fixture_path": workload.fixture_path,
+        "fixture_sha256": hashlib.sha256(workload.fixture_bytes).hexdigest(),
+        "expected_stdout_sha256": hashlib.sha256(workload.expected_stdout).hexdigest(),
+        "identity_path": workload.identity_path,
+        "identity_sha256": workload.identity_sha256,
+        "staging_dir": STAGING_DIR,
+        "script_path": SCRIPT_PATH,
+        "stdout_path": STDOUT_PATH,
+        "rc_path": RC_PATH,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def search_unterminated_line_workload(*, identity_sha256: str) -> ApplicationWorkload:
+    """ApolloOS C:Search, final line with no terminating newline."""
     if b"\n" in SEARCH_FIXTURE_BYTES:
         raise ValueError("Search haystack must not contain a newline")
     return ApplicationWorkload(
@@ -86,6 +126,7 @@ def search_unterminated_line_workload() -> ApplicationWorkload:
         fixture_path=SEARCH_FIXTURE_PATH,
         fixture_bytes=SEARCH_FIXTURE_BYTES,
         expected_stdout=SEARCH_EXPECTED_STDOUT,
+        identity_sha256=identity_sha256,
     )
 
 
@@ -153,102 +194,210 @@ class PhysicalApplicationResult:
     reclamation_shortfall_bytes: int | None
     tolerance_bytes: int
     route_outcome: str
+    disposition: str
     blocked_reason: str = ""
+
+
+def _result_payload(result: PhysicalApplicationResult, *, run_id: str) -> dict:
+    return {
+        "run_id": run_id,
+        "functional": result.functional,
+        "cleanup": result.cleanup,
+        "tainted": result.tainted,
+        "disposition": result.disposition,
+        "route_outcome": result.route_outcome,
+        "blocked_reason": result.blocked_reason,
+        "identity_sha256": result.identity_sha256,
+    }
+
+
+def _finish(
+    store: DispositionStore,
+    *,
+    target_id: str,
+    run_id: str,
+    result: PhysicalApplicationResult,
+    hold: TargetDisposition | None,
+    reason: str,
+) -> PhysicalApplicationResult:
+    atomic_write_json(store.runs / run_id / "result.json", _result_payload(result, run_id=run_id))
+    if hold is not None:
+        store.mark_tainted(target_id, reason, hold, run_id=run_id)
+    store.complete_execution(target_id, run_id)
+    return result
 
 
 def run_physical_application(
     *,
-    authorisation: PhysicalApplicationAuthorisation,
-    managed_session_id: str,
-    contact_mode: str,
-    get_bytes,
-    put_bytes,
-    read_free_bytes,
-    route_kwargs: dict,
+    authorisation: SessionAuthorisation,
+    admission_ownership: AdmittedExecutionOwnership,
+    transport,
 ) -> PhysicalApplicationResult:
-    """Run one sealed application offline on the dedicated Shell.
+    """Run Search only after genuine issued ownership.
 
-    ``contact_mode`` other than ``offline`` is refused. No target call is made
-    on that refusal.
+    A session id or an offline label is not authority. Live contact stays
+    disabled: this path uses the supplied controlled transport and never opens
+    a socket of its own.
     """
-    if contact_mode != "offline" or PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED:
+    if PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED:
+        raise PhysicalApplicationBlocked("live physical application contact is not enabled")
+    if not isinstance(authorisation, SessionAuthorisation):
+        raise PhysicalApplicationBlocked("a caller-supplied session id is not authority")
+    if not isinstance(admission_ownership, AdmittedExecutionOwnership):
+        raise PhysicalApplicationBlocked("exclusive ownership is required")
+    if not requires_issued_approval(authorisation) or not authorisation.application_workload_digest:
         raise PhysicalApplicationBlocked(
-            "live physical application contact is not enabled"
+            "fictional, simulated or unsealed authority is not sufficient"
         )
-    if managed_session_id != authorisation.session_id:
-        raise PhysicalApplicationBlocked("managed session does not match the authorisation")
-
-    identity_decision = assess_physical_application_op(
-        authorisation,
-        "amiga_get_bytes",
-        {"path": authorisation.workload.identity_path},
+    approval = require_issued_approval_for_nonfictional(
+        authoritative_root=authorisation.authoritative_root,
+        authorisation=authorisation,
     )
-    if not identity_decision.admitted:
-        raise PhysicalApplicationBlocked(identity_decision.reason)
-    identity = bytes(get_bytes(authorisation.workload.identity_path))
-    version_matched = authorisation.workload.identity_version in identity
-    digest = hashlib.sha256(identity).hexdigest()
-    if not version_matched:
-        return PhysicalApplicationResult(
-            functional="NOT_EXECUTED",
-            cleanup="CLEANUP_NOT_REQUIRED",
-            tainted=False,
+    verify_admitted_execution_ownership(
+        authorisation=authorisation,
+        admission_ownership=admission_ownership,
+    )
+    mark_provider_launch_consumed(
+        claim_path=admission_ownership.claim_path,
+        authorisation=authorisation,
+        run_id=admission_ownership.run_id,
+        approval=approval,
+    )
+    store = DispositionStore(authorisation.authoritative_root)
+    target_id = authorisation.framework_target_id
+    run_id = admission_ownership.run_id
+
+    def refuse_before_write(result: PhysicalApplicationResult) -> PhysicalApplicationResult:
+        return _finish(store, target_id=target_id, run_id=run_id, result=result, hold=None, reason="")
+
+    try:
+        identity = bytes(transport.get_bytes("C:Search"))
+        digest = hashlib.sha256(identity).hexdigest()
+        workload = search_unterminated_line_workload(identity_sha256=digest)
+        approved = (
+            application_workload_digest(workload) == authorisation.application_workload_digest
+            and workload.identity_version in identity
+        )
+        if not approved:
+            return refuse_before_write(
+                PhysicalApplicationResult(
+                    functional="NOT_EXECUTED",
+                    cleanup="CLEANUP_NOT_REQUIRED",
+                    tainted=False,
+                    stdout_matches=False,
+                    return_code_capture="",
+                    if_warn=None,
+                    recorded_classification=None,
+                    identity_sha256=digest,
+                    version_matched=workload.identity_version in identity,
+                    reclamation_shortfall_bytes=None,
+                    tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+                    route_outcome="NOT_EXECUTED",
+                    disposition=TargetDisposition.CLEAN.value,
+                    blocked_reason="retrieved binary does not match the approved digest",
+                )
+            )
+        baseline = int(transport.read_free_bytes())
+
+        def prepare_owned_files() -> None:
+            transport.put_bytes(workload.fixture_bytes, workload.fixture_path)
+            staged = bytes(transport.get_bytes(workload.fixture_path))
+            if staged != workload.fixture_bytes:
+                raise PhysicalApplicationBlocked("staged fixture bytes do not match")
+            script = bytes(transport.get_bytes(SCRIPT_PATH))
+            expected_script = build_if_warn_capture_script(workload.command).encode("iso-8859-1")
+            if script != expected_script:
+                raise PhysicalApplicationBlocked("staged script bytes do not match")
+
+        from atestframework.adapt.amigent.echo_shell_route_runner import (
+            run_echo_shell_route,
+        )
+
+        route = run_echo_shell_route(
+            command=workload.command,
+            dedicated_framework_shell_only=True,
+            evaluate_oracle=False,
+            sealed_application=SEALED_APPLICATION_ROUTE,
+            prepare_owned_files=prepare_owned_files,
+            owned_file_paths=(workload.fixture_path,),
+            **transport.helpers(),
+        )
+    except PhysicalApplicationBlocked as exc:
+        held = PhysicalApplicationResult(
+            functional="FAIL",
+            cleanup="CLEANUP_FAILED",
+            tainted=True,
             stdout_matches=False,
             return_code_capture="",
             if_warn=None,
             recorded_classification=None,
-            identity_sha256=digest,
+            identity_sha256="",
             version_matched=False,
             reclamation_shortfall_bytes=None,
             tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
-            route_outcome="NOT_EXECUTED",
-            blocked_reason="installed binary version string does not match",
+            route_outcome="STAGING",
+            disposition=TargetDisposition.TAINTED.value,
+            blocked_reason=str(exc),
         )
+        _finish(
+            store,
+            target_id=target_id,
+            run_id=run_id,
+            result=held,
+            hold=TargetDisposition.TAINTED,
+            reason=str(exc),
+        )
+        raise
+    except Exception as exc:
+        held = PhysicalApplicationResult(
+            functional="FAIL",
+            cleanup="CLEANUP_FAILED",
+            tainted=True,
+            stdout_matches=False,
+            return_code_capture="",
+            if_warn=None,
+            recorded_classification=None,
+            identity_sha256="",
+            version_matched=False,
+            reclamation_shortfall_bytes=None,
+            tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+            route_outcome="UNHANDLED",
+            disposition=TargetDisposition.RECOVERY_REQUIRED.value,
+            blocked_reason=type(exc).__name__,
+        )
+        _finish(
+            store,
+            target_id=target_id,
+            run_id=run_id,
+            result=held,
+            hold=TargetDisposition.RECOVERY_REQUIRED,
+            reason=f"application route raised {type(exc).__name__}",
+        )
+        raise
 
-    baseline = int(read_free_bytes())
-    fixture = authorisation.workload.fixture_bytes
-    write_decision = assess_physical_application_op(
-        authorisation,
-        "amiga_put",
-        {"amiga_path": authorisation.workload.fixture_path, "data": fixture},
-    )
-    if not write_decision.admitted:
-        raise PhysicalApplicationBlocked(write_decision.reason)
-
-    def prepare_owned_files() -> None:
-        put_bytes(fixture, authorisation.workload.fixture_path)
-
-    from atestframework.adapt.amigent.echo_shell_route_runner import (
-        run_echo_shell_route,
-    )
-
-    route = run_echo_shell_route(
-        command=authorisation.workload.command,
-        dedicated_framework_shell_only=True,
-        evaluate_oracle=False,
-        sealed_application=SEALED_APPLICATION_ROUTE,
-        prepare_owned_files=prepare_owned_files,
-        owned_file_paths=(authorisation.workload.fixture_path,),
-        **route_kwargs,
-    )
     stdout = route.stdout_bytes
-    if stdout is None and route.stdout_raw:
-        stdout = route.stdout_raw.encode("iso-8859-1", errors="replace")
-    matches = stdout == authorisation.workload.expected_stdout
+    matches = stdout == workload.expected_stdout
     classification = route.rc if route.rc in (0, 10) else None
     if_warn = None if classification is None else classification == 10
-    final = int(read_free_bytes())
+    final = int(transport.read_free_bytes())
     shortfall = baseline - final
     reclamation_ok = 0 <= shortfall <= ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES
-    route_ok = route.outcome == "PASS"
+    route_ok = route.outcome == "PASS" and stdout is not None
     functional = "PASS" if route_ok and matches and if_warn is False else "FAIL"
-    if not route_ok:
-        functional = "FAIL"
-    cleanup = "COMPLETED" if route_ok and reclamation_ok else "CLEANUP_FAILED"
-    return PhysicalApplicationResult(
+    uncertain = route.outcome in {"ADMISSION_REFUSED", "UNCERTAIN-HALT", "TIMEOUT", "ENV"}
+    if uncertain or stdout is None:
+        disposition = TargetDisposition.RECOVERY_REQUIRED
+        cleanup = "CLEANUP_FAILED"
+    elif route.outcome == "CLEANUP-FAIL" or not reclamation_ok:
+        disposition = TargetDisposition.TAINTED
+        cleanup = "CLEANUP_FAILED"
+    else:
+        disposition = None
+        cleanup = "COMPLETED"
+    result = PhysicalApplicationResult(
         functional=functional,
         cleanup=cleanup,
-        tainted=cleanup == "CLEANUP_FAILED",
+        tainted=disposition is not None,
         stdout_matches=matches,
         return_code_capture="if_warn" if classification is not None else "unrecognised",
         if_warn=if_warn,
@@ -258,5 +407,16 @@ def run_physical_application(
         reclamation_shortfall_bytes=shortfall,
         tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
         route_outcome=route.outcome,
-        blocked_reason="" if route_ok else route.reason,
+        disposition=(disposition or TargetDisposition.CLEAN).value,
+        blocked_reason="" if route_ok and reclamation_ok and not uncertain else (
+            route.reason or "reclamation shortfall exceeds tolerance"
+        ),
+    )
+    return _finish(
+        store,
+        target_id=target_id,
+        run_id=run_id,
+        result=result,
+        hold=disposition,
+        reason=result.blocked_reason or route.outcome,
     )
