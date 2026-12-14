@@ -28,11 +28,13 @@ A final unterminated line that is longer than the read buffer is a different pat
 
 ## Distributed binary
 
-The repository publishes `Search.c` and does not publish a built `C:Search`. There is no GitHub release asset, and no ApolloOS disk image was found locally. The installed command's size and SHA-256 are therefore unmeasured. A matching version string is not enough: execution requires that SHA-256 to equal the digest sealed in the issued session.
+The repository publishes `Search.c` and does not publish a built `C:Search`. Local A4000 `C:Search` copies are Commodore `search 40.1 (12.4.93)` and are not this command. The installed ApolloOS digest is therefore still unmeasured. Execution requires that SHA-256 to equal the digest sealed in a `confined_application` approval. A matching version string, and a baseline session, do not authorise the run.
 
 ## Authorisation required before any run
 
-The confined lifecycle runs only after a genuine issued approval, a single-use claim and exclusive ownership. A session id is not authority. It identifies `C:Search` by the approved digest, checks the staged fixture and script bytes, runs the sealed command on the dedicated `ATEST-FW` Shell, retrieves stdout with `get_bytes`, and records an authoritative hold when the Shell or cleanup is uncertain. `PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED` stays false. The 14-byte expectation and the 64-byte reclamation tolerance stay separate.
+The approved operation is `confined_application`, bound to the workload digest and the registered endpoint. A baseline session cannot run it. The route uses the existing AmiGent channel helpers when live contact is enabled. `PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED` stays false, so that channel is refused and no socket is opened. Final memory measurement and result persistence sit inside the recovery boundary: a failure there is `RECOVERY_REQUIRED`. The 14-byte expectation and the 64-byte reclamation tolerance stay separate.
+
+The remaining operational blocker is the installed digest. The narrow identification is one read-only retrieval of exactly `C:Search` on the registered endpoint, with no write, no Shell and no `amiga_exec`. After that digest is sealed, one `confined_application` authorisation is the Search run.
 
 One physical ApolloOS session, and no other target, once contact is enabled:
 

@@ -1,8 +1,9 @@
 """Confined physical application lifecycle.
 
-One sealed command, one identity read, one owned ``RAM:`` fixture and the
-existing dedicated ``ATEST-FW`` Shell. ``amiga_exec`` stays refused. Live
-contact stays disabled: this module can be exercised offline only.
+One sealed ``confined_application`` operation, one identity read, one owned
+``RAM:`` fixture and the existing dedicated ``ATEST-FW`` Shell. ``amiga_exec``
+stays refused. A baseline session is not authority. Live contact stays
+disabled: the existing AmiGent channel is refused until that flag is enabled.
 
 The captured return code is the confined script's ``IF WARN`` classification
 (``0`` or ``10``). It is not a numeric ``$RC``.
@@ -22,6 +23,7 @@ from atestframework.adapt.amigent.echo_shell_route_admission import (
     build_if_warn_capture_script,
 )
 from atestframework.adapt.amigent.physical_authorisation import (
+    CONFINED_APPLICATION_OPERATION,
     AdmittedExecutionOwnership,
     SessionAuthorisation,
     mark_provider_launch_consumed,
@@ -29,6 +31,9 @@ from atestframework.adapt.amigent.physical_authorisation import (
     requires_issued_approval,
     verify_admitted_execution_ownership,
 )
+from atestframework.adapt.amigent.physical_binding import PhysicalTargetBinding
+from atestframework.adapt.amigent.physical_network import parse_endpoint
+from atestframework.adapt.protocol import ResourceSnapshot
 from atestframework.disposition.store import DispositionStore, TargetDisposition
 from atestframework.lifecycle.application_lifecycle import (
     ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
@@ -227,24 +232,117 @@ def _finish(
     return result
 
 
+def _persist(
+    store: DispositionStore,
+    *,
+    target_id: str,
+    run_id: str,
+    result: PhysicalApplicationResult,
+    hold: TargetDisposition | None,
+    reason: str,
+) -> PhysicalApplicationResult:
+    """Write the result, then the hold. A failed write still records the hold."""
+    try:
+        return _finish(
+            store,
+            target_id=target_id,
+            run_id=run_id,
+            result=result,
+            hold=hold,
+            reason=reason,
+        )
+    except Exception as exc:
+        try:
+            store.mark_tainted(
+                target_id,
+                f"result persistence failed: {type(exc).__name__}",
+                TargetDisposition.RECOVERY_REQUIRED,
+                run_id=run_id,
+            )
+        except Exception:
+            pass
+        raise
+
+
+def _channel_transport(adapter):
+    """Existing AmiGent channel helpers. Contact happens only when this is called."""
+    helpers = adapter._bind_channel_helpers()
+
+    class _ChannelTransport:
+        transmissions = 0
+
+        def get_bytes(self, path: str) -> bytes:
+            self.transmissions += 1
+            return bytes(helpers["get_bytes"](path))
+
+        def put_bytes(self, data: bytes, path: str) -> None:
+            self.transmissions += 1
+            helpers["put_bytes"](data, path)
+
+        def read_free_bytes(self) -> int:
+            self.transmissions += 1
+            snap = adapter.read_resources()
+            if not isinstance(snap, ResourceSnapshot) or not snap.verified:
+                raise RuntimeError("memory measurement is unverified")
+            return int(snap.free_bytes)
+
+        def helpers(self) -> dict:
+            return helpers
+
+    return _ChannelTransport()
+
+
+def _require_channel_endpoint(authorisation: SessionAuthorisation, adapter) -> None:
+    host, port = parse_endpoint(authorisation.network_endpoint)
+    if str(getattr(adapter, "host", "")) != host or int(getattr(adapter, "port", -1)) != int(port):
+        raise PhysicalApplicationBlocked(
+            "channel endpoint does not match the authorised endpoint"
+        )
+    tls = getattr(adapter, "tls_peer_identity", None)
+    if tls is not None and tls != authorisation.tls_certificate_fingerprint:
+        raise PhysicalApplicationBlocked(
+            "channel TLS identity does not match the authorised endpoint"
+        )
+
+
 def run_physical_application(
     *,
     authorisation: SessionAuthorisation,
     admission_ownership: AdmittedExecutionOwnership,
-    transport,
+    binding: PhysicalTargetBinding,
+    transport=None,
+    channel_adapter=None,
 ) -> PhysicalApplicationResult:
-    """Run Search only after genuine issued ownership.
+    """Run Search after a confined_application approval on the authorised endpoint.
 
-    A session id or an offline label is not authority. Live contact stays
-    disabled: this path uses the supplied controlled transport and never opens
-    a socket of its own.
+    A baseline session is not authority. Live contact stays disabled: a channel
+    adapter is refused until ``PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED``.
+    Controlled transports exercise the same path without opening a socket.
     """
-    if PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED:
-        raise PhysicalApplicationBlocked("live physical application contact is not enabled")
     if not isinstance(authorisation, SessionAuthorisation):
         raise PhysicalApplicationBlocked("a caller-supplied session id is not authority")
+    if authorisation.permitted_operation != CONFINED_APPLICATION_OPERATION:
+        raise PhysicalApplicationBlocked(
+            "the approved operation must be confined_application; "
+            "baseline authority does not cover this lifecycle"
+        )
     if not isinstance(admission_ownership, AdmittedExecutionOwnership):
         raise PhysicalApplicationBlocked("exclusive ownership is required")
+    if not isinstance(binding, PhysicalTargetBinding):
+        raise PhysicalApplicationBlocked("registered endpoint identity is required")
+    authorisation.assert_matches_binding(binding)
+    if channel_adapter is not None and transport is not None:
+        raise PhysicalApplicationBlocked(
+            "pass either the physical channel or a controlled transport"
+        )
+    if channel_adapter is not None:
+        _require_channel_endpoint(authorisation, channel_adapter)
+        if not PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED:
+            raise PhysicalApplicationBlocked(
+                "live physical application contact is not enabled"
+            )
+    elif transport is None:
+        raise PhysicalApplicationBlocked("no application transport")
     if not requires_issued_approval(authorisation) or not authorisation.application_workload_digest:
         raise PhysicalApplicationBlocked(
             "fictional, simulated or unsealed authority is not sufficient"
@@ -263,12 +361,21 @@ def run_physical_application(
         run_id=admission_ownership.run_id,
         approval=approval,
     )
+    if channel_adapter is not None:
+        transport = _channel_transport(channel_adapter)
     store = DispositionStore(authorisation.authoritative_root)
     target_id = authorisation.framework_target_id
     run_id = admission_ownership.run_id
 
     def refuse_before_write(result: PhysicalApplicationResult) -> PhysicalApplicationResult:
-        return _finish(store, target_id=target_id, run_id=run_id, result=result, hold=None, reason="")
+        return _persist(
+            store,
+            target_id=target_id,
+            run_id=run_id,
+            result=result,
+            hold=None,
+            reason="",
+        )
 
     try:
         identity = bytes(transport.get_bytes("C:Search"))
@@ -322,6 +429,51 @@ def run_physical_application(
             owned_file_paths=(workload.fixture_path,),
             **transport.helpers(),
         )
+        stdout = route.stdout_bytes
+        matches = stdout == workload.expected_stdout
+        classification = route.rc if route.rc in (0, 10) else None
+        if_warn = None if classification is None else classification == 10
+        final = int(transport.read_free_bytes())
+        shortfall = baseline - final
+        reclamation_ok = 0 <= shortfall <= ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES
+        route_ok = route.outcome == "PASS" and stdout is not None
+        functional = "PASS" if route_ok and matches and if_warn is False else "FAIL"
+        uncertain = route.outcome in {"ADMISSION_REFUSED", "UNCERTAIN-HALT", "TIMEOUT", "ENV"}
+        if uncertain or stdout is None:
+            disposition = TargetDisposition.RECOVERY_REQUIRED
+            cleanup = "CLEANUP_FAILED"
+        elif route.outcome == "CLEANUP-FAIL" or not reclamation_ok:
+            disposition = TargetDisposition.TAINTED
+            cleanup = "CLEANUP_FAILED"
+        else:
+            disposition = None
+            cleanup = "COMPLETED"
+        result = PhysicalApplicationResult(
+            functional=functional,
+            cleanup=cleanup,
+            tainted=disposition is not None,
+            stdout_matches=matches,
+            return_code_capture="if_warn" if classification is not None else "unrecognised",
+            if_warn=if_warn,
+            recorded_classification=classification,
+            identity_sha256=digest,
+            version_matched=True,
+            reclamation_shortfall_bytes=shortfall,
+            tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
+            route_outcome=route.outcome,
+            disposition=(disposition or TargetDisposition.CLEAN).value,
+            blocked_reason="" if route_ok and reclamation_ok and not uncertain else (
+                route.reason or "reclamation shortfall exceeds tolerance"
+            ),
+        )
+        return _persist(
+            store,
+            target_id=target_id,
+            run_id=run_id,
+            result=result,
+            hold=disposition,
+            reason=result.blocked_reason or route.outcome,
+        )
     except PhysicalApplicationBlocked as exc:
         held = PhysicalApplicationResult(
             functional="FAIL",
@@ -339,7 +491,7 @@ def run_physical_application(
             disposition=TargetDisposition.TAINTED.value,
             blocked_reason=str(exc),
         )
-        _finish(
+        _persist(
             store,
             target_id=target_id,
             run_id=run_id,
@@ -365,7 +517,7 @@ def run_physical_application(
             disposition=TargetDisposition.RECOVERY_REQUIRED.value,
             blocked_reason=type(exc).__name__,
         )
-        _finish(
+        _persist(
             store,
             target_id=target_id,
             run_id=run_id,
@@ -374,49 +526,3 @@ def run_physical_application(
             reason=f"application route raised {type(exc).__name__}",
         )
         raise
-
-    stdout = route.stdout_bytes
-    matches = stdout == workload.expected_stdout
-    classification = route.rc if route.rc in (0, 10) else None
-    if_warn = None if classification is None else classification == 10
-    final = int(transport.read_free_bytes())
-    shortfall = baseline - final
-    reclamation_ok = 0 <= shortfall <= ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES
-    route_ok = route.outcome == "PASS" and stdout is not None
-    functional = "PASS" if route_ok and matches and if_warn is False else "FAIL"
-    uncertain = route.outcome in {"ADMISSION_REFUSED", "UNCERTAIN-HALT", "TIMEOUT", "ENV"}
-    if uncertain or stdout is None:
-        disposition = TargetDisposition.RECOVERY_REQUIRED
-        cleanup = "CLEANUP_FAILED"
-    elif route.outcome == "CLEANUP-FAIL" or not reclamation_ok:
-        disposition = TargetDisposition.TAINTED
-        cleanup = "CLEANUP_FAILED"
-    else:
-        disposition = None
-        cleanup = "COMPLETED"
-    result = PhysicalApplicationResult(
-        functional=functional,
-        cleanup=cleanup,
-        tainted=disposition is not None,
-        stdout_matches=matches,
-        return_code_capture="if_warn" if classification is not None else "unrecognised",
-        if_warn=if_warn,
-        recorded_classification=classification,
-        identity_sha256=digest,
-        version_matched=True,
-        reclamation_shortfall_bytes=shortfall,
-        tolerance_bytes=ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
-        route_outcome=route.outcome,
-        disposition=(disposition or TargetDisposition.CLEAN).value,
-        blocked_reason="" if route_ok and reclamation_ok and not uncertain else (
-            route.reason or "reclamation shortfall exceeds tolerance"
-        ),
-    )
-    return _finish(
-        store,
-        target_id=target_id,
-        run_id=run_id,
-        result=result,
-        hold=disposition,
-        reason=result.blocked_reason or route.outcome,
-    )

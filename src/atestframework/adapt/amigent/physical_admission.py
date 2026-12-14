@@ -28,6 +28,7 @@ from atestframework.adapt.amigent.screen_text_admission import (
     ADMITTED_SCREEN_TEXT_TOOL,
 )
 from atestframework.adapt.amigent.physical_authorisation import (
+    CONFINED_APPLICATION_OPERATION,
     PERMITTED_OPERATIONS,
     AdmittedExecutionOwnership,
     IssuedSessionApproval,
@@ -1242,6 +1243,11 @@ def open_restricted_physical_admission_session(
             raise PermissionError(
                 "formal_observation contracts execute only through "
                 "prepare_physical_formal_observation (not single-op discovery)"
+            )
+        if authorisation.permitted_operation == CONFINED_APPLICATION_OPERATION:
+            raise PermissionError(
+                "confined_application executes through run_physical_application; "
+                "a baseline discovery session is not that authority"
             )
         entry = _validate_session_entry(
             registration=registration,

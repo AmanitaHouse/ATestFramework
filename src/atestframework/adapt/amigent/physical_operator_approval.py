@@ -74,6 +74,7 @@ class SessionApprovalProposal:
     operation_class: str = "supervised_session"
     permitted_arguments: dict[str, Any] | None = None
     test_specification_digest: str = ""
+    application_workload_digest: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         out = {
@@ -106,6 +107,8 @@ class SessionApprovalProposal:
         }
         if self.test_specification_digest:
             out["test_specification_digest"] = self.test_specification_digest
+        if self.application_workload_digest:
+            out["application_workload_digest"] = self.application_workload_digest
         return out
 
     def presentation_text(self) -> str:
@@ -119,6 +122,10 @@ class SessionApprovalProposal:
         if self.test_specification_digest:
             lines.append(
                 f"test_specification_digest: {self.test_specification_digest}"
+            )
+        if self.application_workload_digest:
+            lines.append(
+                f"application_workload_digest: {self.application_workload_digest}"
             )
         lines += [
             f"authorisation_id: {self.authorisation_id}",
@@ -210,6 +217,8 @@ def build_session_approval_proposal(
     }
     if authorisation.test_specification_digest:
         body["test_specification_digest"] = authorisation.test_specification_digest
+    if authorisation.application_workload_digest:
+        body["application_workload_digest"] = authorisation.application_workload_digest
     digest = _proposal_digest_payload(body)
     return SessionApprovalProposal(proposal_digest=digest, **body)  # type: ignore[arg-type]
 
@@ -271,11 +280,16 @@ def _proposal_body_from_mapping(data: Mapping[str, Any]) -> dict[str, Any]:
         "o5_daemon_tls_uncertainty_accepted",
         "presented_at",
         "test_specification_digest",
+        "application_workload_digest",
     )
     body: dict[str, Any] = {}
     for key in keys:
         if key not in data:
-            if key in ("permitted_arguments", "test_specification_digest"):
+            if key in (
+                "permitted_arguments",
+                "test_specification_digest",
+                "application_workload_digest",
+            ):
                 # Omit from digest body for records that never carried the key.
                 continue
             raise PermissionError(f"persisted proposal missing field {key!r}")
@@ -666,6 +680,28 @@ def validate_complete_approved_contract(
         raise PermissionError(
             "approved proposal refuses amiga_baseline with readonly_discovery"
         )
+    if authorisation.permitted_operation == "confined_application":
+        if authorisation.operation_class != "supervised_session":
+            raise PermissionError(
+                "approved contract refuses confined_application without "
+                "supervised_session"
+            )
+        if proposal.operation_class != "supervised_session":
+            raise PermissionError(
+                "approved proposal refuses confined_application without "
+                "supervised_session"
+            )
+        if authorisation.application_workload_digest != (
+            proposal.application_workload_digest
+        ):
+            raise PermissionError(
+                "approved contract application_workload_digest mismatch"
+            )
+        if not authorisation.application_workload_digest:
+            raise PermissionError(
+                "approved contract confined_application requires "
+                "application_workload_digest"
+            )
     if float(proposal.process_wall_s) != float(authorisation.process_wall_s):
         raise PermissionError("approved contract process_wall_s mismatch")
     if float(proposal.baseline_operation_s) != float(

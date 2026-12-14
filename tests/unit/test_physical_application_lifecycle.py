@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -23,6 +24,7 @@ from atestframework.adapt.amigent.physical_application_lifecycle import (
     search_unterminated_line_workload,
 )
 from atestframework.adapt.amigent.physical_authorisation import (
+    CONFINED_APPLICATION_OPERATION,
     SessionAuthorisation,
     associate_claim_with_run,
     claim_authorisation_durably,
@@ -42,6 +44,7 @@ from atestframework.adapt.amigent.physical_preflight import (
     build_operator_preflight_from_console_package,
     persist_session_volatile_refresh,
 )
+from atestframework.adapt.protocol import ResourceSnapshot
 from atestframework.disposition.store import DispositionStore, TargetDisposition
 from atestframework.lifecycle.application_lifecycle import (
     ABSOLUTE_MAX_RECLAIM_TOLERANCE_BYTES,
@@ -81,13 +84,14 @@ def test_live_contact_stays_disabled_and_invalid_authority_makes_no_call():
         run_physical_application(
             authorisation=auth,
             admission_ownership=object(),
+            binding=object(),
             transport=transport,
         )
     assert transport.transmissions == 0
 
 
 def test_unissued_session_is_refused_before_transport(tmp_path: Path):
-    auth, identity, xdg = _session(tmp_path)
+    auth, identity, xdg, binding = _session(tmp_path)
     ownership = seal_admitted_execution_ownership(
         authorisation=auth,
         run_id="run-unissued-1",
@@ -101,6 +105,25 @@ def test_unissued_session_is_refused_before_transport(tmp_path: Path):
         run_physical_application(
             authorisation=auth,
             admission_ownership=ownership,
+            binding=binding,
+            transport=transport,
+        )
+    assert transport.transmissions == 0
+
+
+def test_baseline_authority_is_refused_before_transport(tmp_path: Path):
+    auth, _identity, _xdg, binding = _session(tmp_path)
+    baseline = replace(
+        auth,
+        permitted_operation="amiga_baseline",
+        application_workload_digest="",
+    )
+    transport = _CountingTransport()
+    with pytest.raises(PhysicalApplicationBlocked, match="confined_application"):
+        run_physical_application(
+            authorisation=baseline,
+            admission_ownership=object(),
+            binding=binding,
             transport=transport,
         )
     assert transport.transmissions == 0
@@ -151,12 +174,13 @@ def test_admission_binds_command_path_and_fixture_bytes():
 
 
 def test_version_string_without_the_approved_digest_stops_before_staging(tmp_path: Path):
-    auth, ownership = _issued(tmp_path)
+    auth, ownership, _binding = _issued(tmp_path)
     state = _target(binary=VERSION_ONLY_BINARY)
     transport = _BoundTransport(state)
     result = run_physical_application(
         authorisation=auth,
         admission_ownership=ownership,
+        binding=_binding,
         transport=transport,
     )
     assert result.version_matched is True
@@ -173,12 +197,13 @@ def test_search_controlled_transport_matches_the_fixture(tmp_path: Path):
     assert workload.fixture_bytes == bytes.fromhex(record["haystack_hex"])
     assert workload.expected_stdout == bytes.fromhex(record["expected_stdout_hex"])
     assert application_workload_digest(workload) == _session(tmp_path)[0].application_workload_digest
-    auth, ownership = _issued(tmp_path)
+    auth, ownership, binding = _issued(tmp_path)
     state = _target(expected=workload.expected_stdout)
     transport = _BoundTransport(state)
     result = run_physical_application(
         authorisation=auth,
         admission_ownership=ownership,
+        binding=binding,
         transport=transport,
     )
     assert result.functional == "PASS"
@@ -202,11 +227,12 @@ def test_search_controlled_transport_matches_the_fixture(tmp_path: Path):
 
 
 def test_reclamation_beyond_tolerance_is_an_authoritative_hold(tmp_path: Path):
-    auth, ownership = _issued(tmp_path)
+    auth, ownership, binding = _issued(tmp_path)
     state = _target(final_free=1_000_000 - 65)
     result = run_physical_application(
         authorisation=auth,
         admission_ownership=ownership,
+        binding=binding,
         transport=_BoundTransport(state),
     )
     assert result.stdout_matches is True
@@ -220,11 +246,12 @@ def test_reclamation_beyond_tolerance_is_an_authoritative_hold(tmp_path: Path):
 
 
 def test_absent_dedicated_shell_requires_recovery(tmp_path: Path):
-    auth, ownership = _issued(tmp_path)
+    auth, ownership, binding = _issued(tmp_path)
     state = _target(shell=False)
     result = run_physical_application(
         authorisation=auth,
         admission_ownership=ownership,
+        binding=binding,
         transport=_BoundTransport(state),
     )
     assert result.route_outcome == "ADMISSION_REFUSED"
@@ -236,7 +263,7 @@ def test_absent_dedicated_shell_requires_recovery(tmp_path: Path):
 
 
 def test_transport_exception_holds_recovery_required(tmp_path: Path):
-    auth, ownership = _issued(tmp_path)
+    auth, ownership, binding = _issued(tmp_path)
     transport = _CountingTransport()
 
     def fail(_path: str) -> bytes:
@@ -248,6 +275,7 @@ def test_transport_exception_holds_recovery_required(tmp_path: Path):
         run_physical_application(
             authorisation=auth,
             admission_ownership=ownership,
+            binding=binding,
             transport=transport,
         )
     store = DispositionStore(tmp_path)
@@ -256,11 +284,12 @@ def test_transport_exception_holds_recovery_required(tmp_path: Path):
 
 
 def test_consumed_approval_cannot_run_again(tmp_path: Path):
-    auth, ownership = _issued(tmp_path)
+    auth, ownership, binding = _issued(tmp_path)
     first = _BoundTransport(_target())
     result = run_physical_application(
         authorisation=auth,
         admission_ownership=ownership,
+        binding=binding,
         transport=first,
     )
     assert result.functional == "PASS"
@@ -269,9 +298,109 @@ def test_consumed_approval_cannot_run_again(tmp_path: Path):
         run_physical_application(
             authorisation=auth,
             admission_ownership=ownership,
+            binding=binding,
             transport=second,
         )
     assert second.transmissions == 0
+
+
+def test_live_channel_is_refused_before_helpers(tmp_path: Path, monkeypatch):
+    assert PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED is False
+    auth, ownership, binding = _issued(tmp_path)
+    channel = _FakeChannel(binding, _target())
+    with pytest.raises(PhysicalApplicationBlocked, match="not enabled"):
+        run_physical_application(
+            authorisation=auth,
+            admission_ownership=ownership,
+            binding=binding,
+            channel_adapter=channel,
+        )
+    assert channel.helper_binds == 0
+    assert channel.memory_reads == 0
+
+
+def test_channel_endpoint_mismatch_is_refused(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(
+        "atestframework.adapt.amigent.physical_application_lifecycle."
+        "PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED",
+        True,
+    )
+    auth, ownership, binding = _issued(tmp_path)
+    channel = _FakeChannel(binding, _target(), host="192.0.2.99")
+    with pytest.raises(PhysicalApplicationBlocked, match="endpoint"):
+        run_physical_application(
+            authorisation=auth,
+            admission_ownership=ownership,
+            binding=binding,
+            channel_adapter=channel,
+        )
+    assert channel.helper_binds == 0
+
+
+def test_authorised_channel_uses_existing_helpers_and_memory(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(
+        "atestframework.adapt.amigent.physical_application_lifecycle."
+        "PHYSICAL_APPLICATION_LIVE_CONTACT_ENABLED",
+        True,
+    )
+    auth, ownership, binding = _issued(tmp_path)
+    channel = _FakeChannel(binding, _target())
+    result = run_physical_application(
+        authorisation=auth,
+        admission_ownership=ownership,
+        binding=binding,
+        channel_adapter=channel,
+    )
+    assert result.functional == "PASS"
+    assert result.disposition == TargetDisposition.CLEAN.value
+    assert channel.helper_binds == 1
+    assert channel.memory_reads == 2
+
+
+def test_final_memory_failure_records_recovery(tmp_path: Path):
+    auth, ownership, binding = _issued(tmp_path)
+    state = _target()
+    original = state["read_free_bytes"]
+
+    def fail_final() -> int:
+        value = original()
+        if state["reads"] > 1:
+            raise RuntimeError("final memory")
+        return value
+
+    state["read_free_bytes"] = fail_final
+    with pytest.raises(RuntimeError, match="final memory"):
+        run_physical_application(
+            authorisation=auth,
+            admission_ownership=ownership,
+            binding=binding,
+            transport=_BoundTransport(state),
+        )
+    held = DispositionStore(tmp_path).load_target(auth.framework_target_id)
+    assert held.disposition == TargetDisposition.RECOVERY_REQUIRED
+
+
+def test_result_persistence_failure_still_records_recovery(tmp_path: Path, monkeypatch):
+    auth, ownership, binding = _issued(tmp_path)
+    import atestframework.adapt.amigent.physical_application_lifecycle as lifecycle
+
+    real = lifecycle.atomic_write_json
+
+    def fail_result(path, payload):
+        if str(path).endswith("result.json"):
+            raise OSError("result persist")
+        return real(path, payload)
+
+    monkeypatch.setattr(lifecycle, "atomic_write_json", fail_result)
+    with pytest.raises(OSError, match="result persist"):
+        run_physical_application(
+            authorisation=auth,
+            admission_ownership=ownership,
+            binding=binding,
+            transport=_BoundTransport(_target()),
+        )
+    held = DispositionStore(tmp_path).load_target(auth.framework_target_id)
+    assert held.disposition == TargetDisposition.RECOVERY_REQUIRED
 
 
 class _CountingTransport:
@@ -389,15 +518,16 @@ def _session(tmp_path: Path):
         residual_host_egress_acknowledged=True,
         volatile_session_refresh_digest=refresh.contract_digest(),
         o5_daemon_tls_uncertainty_accepted=True,
+        permitted_operation=CONFINED_APPLICATION_OPERATION,
         application_workload_digest=application_workload_digest(workload),
     )
     xdg = tmp_path / "xdg"
     xdg.mkdir(exist_ok=True)
-    return auth, identity, xdg
+    return auth, identity, xdg, binding
 
 
 def _issued(tmp_path: Path):
-    auth, identity, xdg = _session(tmp_path)
+    auth, identity, xdg, binding = _session(tmp_path)
     refresh = _refresh()
     persist_session_volatile_refresh(
         authoritative_root=Path(auth.authoritative_root),
@@ -439,7 +569,32 @@ def _issued(tmp_path: Path):
         runtime_interpreter=identity["executable"],
         dedicated_xdg_config_home=xdg,
     )
-    return auth, ownership
+    return auth, ownership, binding
+
+
+class _FakeChannel:
+    def __init__(self, binding, state, host: str | None = None) -> None:
+        endpoint = binding.network_endpoint
+        self.host = host or endpoint.rsplit(":", 1)[0]
+        self.port = int(endpoint.rsplit(":", 1)[1])
+        self.tls_peer_identity = binding.tls_peer_identity
+        self.state = state
+        self.helper_binds = 0
+        self.memory_reads = 0
+
+    def _bind_channel_helpers(self) -> dict:
+        self.helper_binds += 1
+        return self.state["route_kwargs"]
+
+    def read_resources(self) -> ResourceSnapshot:
+        self.memory_reads += 1
+        return ResourceSnapshot(
+            free_bytes=self.state["read_free_bytes"](),
+            reserve_bytes=0,
+            scratch_used_bytes=0,
+            volumes={},
+            verified=True,
+        )
 
 
 def _target(
